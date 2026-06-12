@@ -1,0 +1,4471 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <title>Camp Z: Last Night · Zombie Types</title>
+
+  <style>
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    :root {
+      --glass: rgba(8, 12, 18, .68);
+      --border: rgba(255, 255, 255, .12);
+      --text-soft: rgba(255, 255, 255, .68);
+      --green: #65df8d;
+      --red: #ff4b61;
+      --yellow: #ffd86b;
+      --blue: #77b7ff;
+    }
+
+    html,
+    body {
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      overflow: hidden;
+      font-family: Inter, Arial, sans-serif;
+      color: #fff;
+      background: #08100b;
+    }
+
+    body {
+      overscroll-behavior: none;
+    }
+
+    .game {
+      position: relative;
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      cursor: crosshair;
+      touch-action: none;
+      background: #102012;
+    }
+
+    .hud {
+      position: fixed;
+      z-index: 30;
+      top: 14px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: min(1320px, calc(100vw - 24px));
+      display: grid;
+      grid-template-columns: 1.35fr repeat(7, 1fr);
+      gap: 10px;
+      pointer-events: none;
+    }
+
+    .card {
+      min-height: 58px;
+      padding: 10px 12px;
+      border: 1px solid var(--border);
+      border-radius: 17px;
+      background: var(--glass);
+      backdrop-filter: blur(16px);
+      box-shadow: 0 18px 44px rgba(0, 0, 0, .22);
+    }
+
+    .label {
+      display: block;
+      margin-bottom: 6px;
+      color: var(--text-soft);
+      font-size: 11px;
+      font-weight: 900;
+      letter-spacing: .06em;
+      text-transform: uppercase;
+      white-space: nowrap;
+    }
+
+    .value {
+      font-size: 18px;
+      font-weight: 950;
+      line-height: 1;
+      white-space: nowrap;
+    }
+
+    .health-wrap,
+    .camp-wrap,
+    .armor-wrap,
+    .phase-wrap {
+      width: 100%;
+      height: 12px;
+      overflow: hidden;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, .12);
+    }
+
+    .health-bar,
+    .camp-bar,
+    .armor-bar,
+    .phase-bar {
+      width: 100%;
+      height: 100%;
+      border-radius: inherit;
+      transition: width .15s linear, background .2s linear;
+    }
+
+    .health-bar {
+      background: linear-gradient(90deg, #ff3150, #ffb02e);
+    }
+
+    .camp-bar {
+      background: linear-gradient(90deg, #65df8d, #ffe16d);
+    }
+
+    .armor-bar {
+      width: 0%;
+      background: linear-gradient(90deg, #5aa7ff, #9bd0ff);
+    }
+
+    .phase-bar.day {
+      background: linear-gradient(90deg, #ffe16d, #68e891);
+    }
+
+    .phase-bar.night {
+      background: linear-gradient(90deg, #6aa9ff, #b46dff);
+    }
+
+    .toast {
+      position: fixed;
+      z-index: 35;
+      left: 50%;
+      top: 88px;
+      transform: translateX(-50%);
+      min-width: 220px;
+      max-width: min(580px, calc(100vw - 28px));
+      padding: 12px 16px;
+      border: 1px solid rgba(255, 255, 255, .12);
+      border-radius: 999px;
+      color: rgba(255, 255, 255, .90);
+      background: rgba(8, 12, 18, .74);
+      backdrop-filter: blur(16px);
+      box-shadow: 0 18px 46px rgba(0, 0, 0, .26);
+      font-size: 13px;
+      font-weight: 800;
+      text-align: center;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity .2s ease, transform .2s ease;
+    }
+
+    .toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(4px);
+    }
+
+    .quest-card {
+      position: fixed;
+      z-index: 34;
+      top: 88px;
+      left: 14px;
+      width: min(360px, calc(100vw - 28px));
+      padding: 11px 13px;
+      border: 1px solid rgba(255, 255, 255, .12);
+      border-radius: 18px;
+      color: rgba(255, 255, 255, .88);
+      background: rgba(8, 12, 18, .58);
+      backdrop-filter: blur(16px);
+      box-shadow: 0 18px 46px rgba(0, 0, 0, .22);
+      pointer-events: none;
+    }
+
+    .quest-card.hidden {
+      display: none;
+    }
+
+    .quest-label {
+      display: block;
+      margin-bottom: 5px;
+      color: rgba(255, 216, 107, .86);
+      font-size: 10px;
+      font-weight: 950;
+      letter-spacing: .08em;
+      text-transform: uppercase;
+    }
+
+    .quest-title {
+      display: block;
+      font-size: 13px;
+      font-weight: 950;
+      line-height: 1.25;
+    }
+
+    .quest-progress {
+      display: block;
+      margin-top: 4px;
+      color: rgba(255,255,255,.62);
+      font-size: 11px;
+      font-weight: 850;
+    }
+
+    .phase-banner {
+      position: fixed;
+      top: 50%;
+      left: 50%;
+      z-index: 70;
+      opacity: 0;
+      pointer-events: none;
+      transform: translate(-50%, -50%) scale(.96);
+      transition: opacity .16s ease, transform .16s ease;
+    }
+
+    .phase-banner.show {
+      opacity: 1;
+      transform: translate(-50%, -50%) scale(1);
+    }
+
+    .phase-banner-card {
+      position: relative;
+      padding: 0;
+      text-align: center;
+      background: transparent;
+      border: 0;
+      border-radius: 0;
+      box-shadow: none;
+    }
+
+    .phase-banner-card::after {
+      content: none;
+    }
+
+    .phase-banner-eyebrow,
+    .phase-banner-text,
+    .phase-banner-tips {
+      display: none;
+    }
+
+    .phase-banner-title {
+      display: block;
+      font-size: clamp(78px, 18vw, 168px);
+      font-weight: 1000;
+      line-height: .82;
+      letter-spacing: -.08em;
+      text-transform: uppercase;
+      white-space: nowrap;
+      user-select: none;
+    }
+
+    .phase-banner-card.day .phase-banner-title {
+      color: rgba(255, 225, 109, .98);
+      text-shadow:
+        0 0 18px rgba(255, 225, 109, .18),
+        0 12px 38px rgba(0, 0, 0, .34);
+    }
+
+    .phase-banner-card.night .phase-banner-title {
+      color: rgba(225, 235, 255, .98);
+      text-shadow:
+        0 0 18px rgba(119, 183, 255, .18),
+        0 12px 38px rgba(0, 0, 0, .38);
+    }
+
+    .phase-tip {
+      display: none;
+    }
+
+    .panel {
+      position: fixed;
+      z-index: 30;
+      left: 14px;
+      bottom: 14px;
+      width: min(520px, calc(100vw - 28px));
+      padding: 12px;
+      border: 1px solid var(--border);
+      border-radius: 22px;
+      background: rgba(8, 12, 18, .64);
+      backdrop-filter: blur(16px);
+      box-shadow: 0 18px 44px rgba(0, 0, 0, .25);
+      pointer-events: none;
+      opacity: 0;
+      visibility: hidden;
+      transform: translateY(10px);
+      transition: opacity .18s ease, transform .18s ease, visibility .18s ease;
+    }
+
+    .panel.show {
+      opacity: 1;
+      visibility: visible;
+      transform: translateY(0);
+    }
+
+    .panel-title {
+      margin: 0 0 8px;
+      color: rgba(255, 255, 255, .86);
+      font-size: 13px;
+      font-weight: 950;
+    }
+
+    .controls {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 6px 10px;
+      color: rgba(255, 255, 255, .68);
+      font-size: 12px;
+      line-height: 1.35;
+    }
+
+    .kbd {
+      display: inline-flex;
+      min-width: 24px;
+      height: 22px;
+      align-items: center;
+      justify-content: center;
+      padding: 0 7px;
+      border: 1px solid rgba(255, 255, 255, .14);
+      border-radius: 8px;
+      color: #fff;
+      background: rgba(255, 255, 255, .08);
+      font-size: 11px;
+      font-weight: 950;
+    }
+
+    .buildbar {
+      position: fixed;
+      z-index: 31;
+      left: 50%;
+      bottom: 16px;
+      transform: translateX(-50%);
+      display: none;
+      gap: 10px;
+      padding: 10px;
+      border: 1px solid var(--border);
+      border-radius: 24px;
+      background: rgba(8, 12, 18, .72);
+      backdrop-filter: blur(16px);
+      box-shadow: 0 18px 44px rgba(0, 0, 0, .25);
+      pointer-events: none;
+    }
+
+    .buildbar.show {
+      display: flex;
+      pointer-events: auto;
+    }
+
+    .slot {
+      min-width: 112px;
+      padding: 10px 12px;
+      border: 1px solid rgba(255, 255, 255, .12);
+      border-radius: 18px;
+      background: rgba(255, 255, 255, .06);
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .slot.shop {
+      border-color: rgba(119, 183, 255, .28);
+      background: rgba(119, 183, 255, .08);
+    }
+
+    .slot.weapon {
+      border-color: rgba(255, 216, 107, .22);
+      background: rgba(255, 216, 107, .07);
+    }
+
+    .slot.start {
+      min-width: 142px;
+    }
+
+    .slot.disabled {
+      opacity: .48;
+    }
+
+    .slot.active {
+      border-color: rgba(255, 216, 107, .72);
+      background: rgba(255, 216, 107, .12);
+      box-shadow: 0 0 0 3px rgba(255, 216, 107, .10);
+    }
+
+    .slot strong {
+      display: block;
+      margin-bottom: 4px;
+      font-size: 13px;
+      font-weight: 950;
+    }
+
+    .slot span {
+      color: rgba(255, 255, 255, .62);
+      font-size: 11px;
+      font-weight: 800;
+    }
+
+    .mobile-controls {
+      position: fixed;
+      z-index: 40;
+      left: 0;
+      right: 0;
+      bottom: 16px;
+      display: none;
+      justify-content: space-between;
+      align-items: end;
+      padding: 0 16px;
+      pointer-events: none;
+    }
+
+    .dpad {
+      display: grid;
+      grid-template-columns: repeat(3, 54px);
+      grid-template-rows: repeat(3, 54px);
+      gap: 8px;
+      pointer-events: auto;
+    }
+
+    .touch-actions {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      pointer-events: auto;
+    }
+
+    .touch-btn {
+      width: 54px;
+      height: 54px;
+      border: 1px solid rgba(255, 255, 255, .14);
+      border-radius: 18px;
+      color: #fff;
+      background: rgba(8, 12, 18, .70);
+      backdrop-filter: blur(14px);
+      font-weight: 950;
+      font-size: 16px;
+      touch-action: none;
+    }
+
+    .touch-btn.big {
+      width: 84px;
+      height: 84px;
+      border-radius: 50%;
+      background: rgba(255, 75, 97, .76);
+    }
+
+
+    .fullscreen-btn {
+      position: fixed;
+      z-index: 42;
+      top: 86px;
+      right: 14px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 142px;
+      height: 42px;
+      padding: 0 14px;
+      border: 1px solid rgba(255, 255, 255, .14);
+      border-radius: 999px;
+      color: #fff;
+      background: rgba(8, 12, 18, .68);
+      backdrop-filter: blur(16px);
+      box-shadow: 0 14px 34px rgba(0, 0, 0, .24);
+      font-size: 12px;
+      font-weight: 950;
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .fullscreen-btn:active {
+      transform: translateY(1px);
+    }
+
+    .overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 80;
+      display: grid;
+      place-items: center;
+      padding: 22px;
+      background:
+        radial-gradient(circle at center, rgba(255, 216, 107, .14), transparent 34%),
+        rgba(0, 0, 0, .60);
+      backdrop-filter: blur(9px);
+    }
+
+    .overlay.hidden {
+      display: none;
+    }
+
+    .modal {
+      width: min(620px, 100%);
+      padding: 30px;
+      border: 1px solid rgba(255, 255, 255, .14);
+      border-radius: 30px;
+      background: rgba(8, 12, 18, .88);
+      box-shadow: 0 30px 90px rgba(0, 0, 0, .52);
+      text-align: center;
+    }
+
+    .modal h1 {
+      margin: 0 0 12px;
+      font-size: clamp(34px, 6vw, 64px);
+      line-height: .95;
+      letter-spacing: -.065em;
+    }
+
+    .modal p {
+      margin: 0 auto 22px;
+      max-width: 500px;
+      color: rgba(255, 255, 255, .72);
+      font-size: 16px;
+      line-height: 1.55;
+    }
+
+    .btn {
+      appearance: none;
+      border: 0;
+      border-radius: 999px;
+      padding: 15px 25px;
+      color: #12130d;
+      background: linear-gradient(135deg, #ffe16d, #65df8d);
+      font-weight: 950;
+      font-size: 16px;
+      cursor: pointer;
+      box-shadow: 0 16px 40px rgba(101, 223, 141, .26);
+    }
+
+    .btn:active {
+      transform: translateY(1px);
+    }
+
+    @media (max-width: 980px) {
+      .hud {
+        top: 10px;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 8px;
+      }
+
+      .card {
+        min-height: 52px;
+        padding: 9px 10px;
+        border-radius: 14px;
+      }
+
+      .label {
+        font-size: 9px;
+      }
+
+      .value {
+        font-size: 15px;
+      }
+
+      .panel {
+        display: none;
+      }
+
+      .quest-card {
+        top: auto;
+        left: 14px;
+        bottom: 176px;
+        width: min(360px, calc(100vw - 28px));
+      }
+
+      .fullscreen-btn {
+        top: auto;
+        right: 14px;
+        bottom: 112px;
+        min-width: 108px;
+        height: 38px;
+        font-size: 11px;
+      }
+
+      .buildbar {
+        left: 50%;
+        bottom: 112px;
+        width: calc(100vw - 28px);
+        justify-content: center;
+        overflow: hidden;
+      }
+
+      .slot {
+        min-width: 88px;
+        padding: 8px;
+      }
+
+      .slot strong {
+        font-size: 12px;
+      }
+
+      .slot span {
+        display: none;
+      }
+
+      .mobile-controls {
+        display: flex;
+      }
+    }
+
+    @media (max-width: 620px) {
+      .phase-banner-title {
+        font-size: clamp(62px, 24vw, 108px);
+      }
+
+      .hud {
+        grid-template-columns: repeat(2, 1fr);
+      }
+
+      .card:nth-child(7),
+      .card:nth-child(8) {
+        display: none;
+      }
+    }
+  </style>
+</head>
+
+<body>
+  <main class="game">
+    <canvas id="gameCanvas"></canvas>
+    <button id="fullscreenBtn" class="fullscreen-btn" type="button" aria-label="Полный экран">⛶ Fullscreen</button>
+
+    <section class="hud">
+      <div class="card">
+        <span class="label">HP героя</span>
+        <div class="health-wrap"><div id="healthBar" class="health-bar"></div></div>
+      </div>
+
+      <div class="card">
+        <span class="label">🏕️ Лагерь</span>
+        <div class="camp-wrap"><div id="campBar" class="camp-bar"></div></div>
+        <strong id="campText" class="value">380 / 380</strong>
+      </div>
+
+      <div class="card">
+        <span class="label">🦺 Броня</span>
+        <div class="armor-wrap"><div id="armorBar" class="armor-bar"></div></div>
+        <strong id="armorText" class="value">0 / 100</strong>
+      </div>
+
+      <div class="card">
+        <span class="label">Фаза</span>
+        <strong id="phaseText" class="value">День</strong>
+      </div>
+
+      <div class="card">
+        <span id="timerLabel" class="label">До ночи</span>
+        <strong id="timerText" class="value">00:00</strong>
+      </div>
+
+      <div class="card">
+        <span class="label">Ночь</span>
+        <strong id="waveText" class="value">1</strong>
+      </div>
+
+      <div class="card">
+        <span class="label">🪙 Золото</span>
+        <strong id="woodText" class="value">0</strong>
+      </div>
+
+      <div class="card">
+        <span class="label">Постройка</span>
+        <strong id="buildText" class="value">Выкл</strong>
+      </div>
+    </section>
+
+    <div id="toast" class="toast">Сообщение</div>
+
+    <div id="questCard" class="quest-card hidden">
+      <span class="quest-label">Задание дня</span>
+      <strong id="questTitle" class="quest-title">—</strong>
+      <span id="questProgress" class="quest-progress">0 / 0</span>
+    </div>
+
+    <div id="phaseBanner" class="phase-banner" aria-live="polite">
+      <div id="phaseBannerCard" class="phase-banner-card day">
+        <span id="phaseBannerEyebrow" class="phase-banner-eyebrow"></span>
+        <strong id="phaseBannerTitle" class="phase-banner-title">ДЕНЬ</strong>
+        <p id="phaseBannerText" class="phase-banner-text">
+
+        </p>
+        <div id="phaseBannerTips" class="phase-banner-tips"></div>
+      </div>
+    </div>
+
+    <section id="pausePanel" class="panel">
+      <h2 class="panel-title">Управление</h2>
+      <div class="controls">
+        <div><span class="kbd">WASD</span> / стрелки — движение</div>
+        <div><span class="kbd">ЛКМ</span> — стрелять / строить</div>
+        <div><span class="kbd">E</span> — меню · при наведении ремонт/улучшение</div>
+        <div>Цель — защищать лагерь. Если HP лагеря 0 — конец.</div>
+        <div><span class="kbd">1</span> стена · <span class="kbd">2</span> турель · <span class="kbd">3</span> медпост</div>
+        <div><span class="kbd">4</span> ночь · <span class="kbd">5</span> броня · <span class="kbd">6/7</span> оружие</div>
+        <div><span class="kbd">⛶</span> — Fullscreen · зомби: ⚡ 💪 🧪 📢 🏃</div>
+        <div><span class="kbd">ПКМ</span> — чинить/улучшать · <span class="kbd">R</span> перезарядка</div>
+      </div>
+    </section>
+
+    <section id="buildMenu" class="buildbar">
+      <div id="slotWall" class="slot active">
+        <strong>1 · 🧱 Стена</strong>
+        <span>12 золота · базовая защита</span>
+      </div>
+      <div id="slotTurret" class="slot">
+        <strong>2 · 🔫 Турель</strong>
+        <span>45 золота · медленная, но растёт с Lv</span>
+      </div>
+      <div id="slotMedic" class="slot">
+        <strong>3 · ✚ Медпост</strong>
+        <span>35 золота · слабое лечение, сильнее с Lv</span>
+      </div>
+      <div id="slotStart" class="slot start">
+        <strong>4 · 🌙 Запустить ночь</strong>
+        <span>Без ожидания таймера</span>
+      </div>
+      <div id="slotArmor" class="slot shop">
+        <strong>5 · 🦺 Броня</strong>
+        <span>55 золота · +45 брони</span>
+      </div>
+      <div id="slotShotgun" class="slot shop weapon">
+        <strong>6 · 💥 Дробовик</strong>
+        <span>130 золота · близкая дистанция</span>
+      </div>
+      <div id="slotRifle" class="slot shop weapon">
+        <strong>7 · ⚡ Автомат</strong>
+        <span>170 золота · стабильный DPS</span>
+      </div>
+    </section>
+
+    <section class="mobile-controls">
+      <div class="dpad">
+        <span></span>
+        <button class="touch-btn" data-key="KeyW">▲</button>
+        <span></span>
+
+        <button class="touch-btn" data-key="KeyA">◀</button>
+        <span></span>
+        <button class="touch-btn" data-key="KeyD">▶</button>
+
+        <span></span>
+        <button class="touch-btn" data-key="KeyS">▼</button>
+        <span></span>
+      </div>
+
+      <div class="touch-actions">
+        <button id="buildTouch" class="touch-btn">E</button>
+        <button id="interactTouch" class="touch-btn">F</button>
+        <button id="fireTouch" class="touch-btn big">●</button>
+      </div>
+    </section>
+
+    <section id="overlay" class="overlay">
+      <div class="modal">
+        <h1 id="overlayTitle">Camp Z: Last Night</h1>
+        <p id="overlayText">
+Открой меню клавишей E, выбери постройку цифрами 1/2/3 и строй ЛКМ.
+          Ночью приходят разные зомби: быстрые, толстые, кислотные, крикуны и рывковые.
+        </p>
+        <button id="startBtn" class="btn">Начать игру</button>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    'use strict'
+
+    const canvas = document.getElementById('gameCanvas')
+    const ctx = canvas.getContext('2d', { alpha: false })
+
+    const overlay = document.getElementById('overlay')
+    const overlayTitle = document.getElementById('overlayTitle')
+    const overlayText = document.getElementById('overlayText')
+    const startBtn = document.getElementById('startBtn')
+    const toastEl = document.getElementById('toast')
+    const questCard = document.getElementById('questCard')
+    const questTitle = document.getElementById('questTitle')
+    const questProgress = document.getElementById('questProgress')
+    const phaseBanner = document.getElementById('phaseBanner')
+    const phaseBannerCard = document.getElementById('phaseBannerCard')
+    const phaseBannerEyebrow = document.getElementById('phaseBannerEyebrow')
+    const phaseBannerTitle = document.getElementById('phaseBannerTitle')
+    const phaseBannerText = document.getElementById('phaseBannerText')
+    const phaseBannerTips = document.getElementById('phaseBannerTips')
+    const fullscreenBtn = document.getElementById('fullscreenBtn')
+
+    const healthBar = document.getElementById('healthBar')
+    const campBar = document.getElementById('campBar')
+    const campText = document.getElementById('campText')
+    const armorBar = document.getElementById('armorBar')
+    const armorText = document.getElementById('armorText')
+    const phaseText = document.getElementById('phaseText')
+    const timerLabel = document.getElementById('timerLabel')
+    const timerText = document.getElementById('timerText')
+    const waveText = document.getElementById('waveText')
+    const woodText = document.getElementById('woodText')
+    const buildText = document.getElementById('buildText')
+
+    const buildMenu = document.getElementById('buildMenu')
+    const pausePanel = document.getElementById('pausePanel')
+    const slotWall = document.getElementById('slotWall')
+    const slotTurret = document.getElementById('slotTurret')
+    const slotMedic = document.getElementById('slotMedic')
+    const slotStart = document.getElementById('slotStart')
+    const slotArmor = document.getElementById('slotArmor')
+    const slotShotgun = document.getElementById('slotShotgun')
+    const slotRifle = document.getElementById('slotRifle')
+
+    const WORLD_W = 4096
+    const WORLD_H = 2304
+    const GRID = 56
+    const WALL_DRAW_SIZE = 48
+    const WALL_HIT_SIZE = 50
+    const WALL_VISUAL_SIZE = 54
+    const WALL_VISUAL_RADIUS = 25
+
+    const MAX_ZOMBIES = 170
+    const MAX_BULLETS = 240
+    const MAX_PARTICLES = 560
+    const MAX_FOOTPRINTS = 180
+    const MAX_DROPS = 180
+    const MAX_BUILDINGS = 520
+
+    const DAY_SECONDS = 48
+    const NIGHT_MIN_SECONDS = 30
+
+    const BUILD_COSTS = {
+      wall: { gold: 12 },
+      turret: { gold: 45 },
+      medic: { gold: 35 }
+    }
+
+    const SHOP_COSTS = {
+      armor: { gold: 55, amount: 45 }
+    }
+
+    const STORAGE_KEYS = {
+      bestNights: 'camp_z_last_night_best_nights',
+      bestScore: 'camp_z_last_night_best_score'
+    }
+
+    const WEAPONS = {
+      pistol: {
+        label: 'Пистолет',
+        cost: 0,
+        damage: 22,
+        cooldown: 0.18,
+        spread: 0.045,
+        pellets: 1,
+        bulletSpeed: 760,
+        bulletLife: 0.78,
+        bulletRadius: 3.8,
+        maxAmmo: 14,
+        reloadTime: 1.25,
+        color: '#fff4b5'
+      },
+      shotgun: {
+        label: 'Дробовик',
+        cost: 130,
+        damage: 11,
+        cooldown: 0.72,
+        spread: 0.28,
+        pellets: 6,
+        bulletSpeed: 650,
+        bulletLife: 0.44,
+        bulletRadius: 4.2,
+        maxAmmo: 6,
+        reloadTime: 1.65,
+        color: '#ffd18a'
+      },
+      rifle: {
+        label: 'Автомат',
+        cost: 170,
+        damage: 15,
+        cooldown: 0.105,
+        spread: 0.07,
+        pellets: 1,
+        bulletSpeed: 850,
+        bulletLife: 0.74,
+        bulletRadius: 3.3,
+        maxAmmo: 26,
+        reloadTime: 1.42,
+        color: '#c9f2ff'
+      }
+    }
+
+    const DAILY_QUESTS = [
+      { id: 'buildWalls', title: 'Построй 3 стены', action: 'buildWall', target: 3, reward: 26 },
+      { id: 'buildAny', title: 'Построй 2 любые постройки', action: 'buildAny', target: 2, reward: 24 },
+      { id: 'repair', title: 'Почини 1 постройку', action: 'repair', target: 1, reward: 22 },
+      { id: 'upgrade', title: 'Улучши 1 постройку', action: 'upgrade', target: 1, reward: 30 },
+      { id: 'armor', title: 'Купи броню', action: 'buyArmor', target: 1, reward: 24 },
+      { id: 'weapon', title: 'Купи или смени оружие', action: 'weapon', target: 1, reward: 26 }
+    ]
+
+    const BUILD_NAMES = {
+      wall: 'Стена',
+      turret: 'Турель',
+      medic: 'Медпост'
+    }
+
+    const BUILD_EMOJIS = {
+      wall: '🧱',
+      turret: '🔫',
+      medic: '✚'
+    }
+
+
+    const ZOMBIE_TYPES = {
+      normal: {
+        name: 'Обычный',
+        iconKey: null,
+        r: 18,
+        hp: 42,
+        hpNight: 7,
+        speed: 68,
+        speedNight: 1.8,
+        damage: 7,
+        score: 10,
+        aura: 'rgba(62, 210, 101, .14)',
+        hitColor: '#ff4b61',
+        lootRolls: 1,
+        lootAmount: 1,
+        lootChance: 0.38,
+        buildingDamage: 0.68,
+        attackCooldown: 1.02,
+        spriteSize: 64
+      },
+      fast: {
+        name: 'Быстрый',
+        iconKey: 'iconFast',
+        spriteKey: 'fastZombie',
+        r: 16,
+        hp: 30,
+        hpNight: 5,
+        speed: 112,
+        speedNight: 2.7,
+        damage: 5,
+        score: 14,
+        aura: 'rgba(169, 255, 89, .20)',
+        hitColor: '#a9ff59',
+        lootRolls: 1,
+        lootAmount: 1,
+        lootChance: 0.32,
+        buildingDamage: 0.52,
+        attackCooldown: 1.08,
+        spriteSize: 56
+      },
+      tank: {
+        name: 'Толстый',
+        iconKey: 'iconTank',
+        spriteKey: 'tankZombie',
+        r: 30,
+        hp: 92,
+        hpNight: 15,
+        speed: 43,
+        speedNight: 1.7,
+        damage: 13,
+        score: 27,
+        aura: 'rgba(255, 216, 107, .16)',
+        hitColor: '#ffb74d',
+        lootRolls: 2,
+        lootAmount: 1,
+        lootChance: 0.82,
+        buildingDamage: 1.05,
+        attackCooldown: 0.9,
+        spriteSize: 92
+      },
+      acid: {
+        name: 'Кислотный',
+        iconKey: 'iconAcid',
+        spriteKey: 'acidZombie',
+        r: 19,
+        hp: 44,
+        hpNight: 7,
+        speed: 74,
+        speedNight: 2.1,
+        damage: 7,
+        score: 18,
+        aura: 'rgba(126, 255, 91, .20)',
+        hitColor: '#7eff5b',
+        lootRolls: 1,
+        lootAmount: 1,
+        lootChance: 0.45,
+        buildingDamage: 1.02,
+        attackCooldown: 0.96,
+        spriteSize: 64
+      },
+      screamer: {
+        name: 'Крикун',
+        iconKey: 'iconScreamer',
+        spriteKey: 'screamerZombie',
+        r: 18,
+        hp: 38,
+        hpNight: 7,
+        speed: 65,
+        speedNight: 2.0,
+        damage: 4,
+        score: 22,
+        aura: 'rgba(196, 125, 255, .18)',
+        hitColor: '#c47dff',
+        lootRolls: 1,
+        lootAmount: 1,
+        lootChance: 0.45,
+        buildingDamage: 0.62,
+        attackCooldown: 1.08,
+        spriteSize: 64
+      },
+      dasher: {
+        name: 'Рывковый',
+        iconKey: 'iconDash',
+        spriteKey: 'fastZombie',
+        r: 20,
+        hp: 42,
+        hpNight: 8,
+        speed: 80,
+        speedNight: 2.4,
+        damage: 8,
+        score: 21,
+        aura: 'rgba(120, 183, 255, .20)',
+        hitColor: '#77b7ff',
+        lootRolls: 1,
+        lootAmount: 1,
+        lootChance: 0.42,
+        buildingDamage: 0.82,
+        attackCooldown: 0.98,
+        spriteSize: 58
+      }
+    }
+
+    const keys = new Set()
+
+    const pointer = {
+      x: 0,
+      y: 0,
+      worldX: 0,
+      worldY: 0,
+      down: false,
+      rightDown: false
+    }
+
+    const camera = {
+      x: 0,
+      y: 0,
+      w: 1280,
+      h: 720
+    }
+
+    const game = {
+      running: false,
+      paused: false,
+      over: false,
+      rafId: 0,
+      lastTime: 0,
+      phase: 'day',
+      phaseTimer: DAY_SECONDS,
+      night: 1,
+      score: 0,
+      spawnLeft: 0,
+      spawnTimer: 0,
+      spawnInterval: 0.5,
+      buildMode: false,
+      buildType: 'wall',
+      shake: 0,
+      hudDirty: true,
+      toastTimer: 0,
+      phaseBannerTimer: 0,
+      ambientTick: 0,
+      dayQuest: null,
+      questProgress: 0,
+      questCompleted: false,
+      gameOverReason: 'player'
+    }
+
+    const player = {
+      x: WORLD_W / 2,
+      y: WORLD_H / 2,
+      r: 17,
+      speed: 265,
+      angle: 0,
+      hp: 100,
+      maxHp: 100,
+      armor: 0,
+      maxArmor: 100,
+      weapon: 'pistol',
+      ownedWeapons: { pistol: true, shotgun: false, rifle: false },
+      ammo: 20,
+      maxAmmo: 20,
+      reloadTime: 1.08,
+      reload: 0,
+      shootCooldown: 0,
+      invincible: 0,
+      isMoving: false,
+      moveX: 0,
+      moveY: 0,
+      walkTime: 0,
+      breatheTime: 0,
+      recoil: 0,
+      footSmokeTimer: 0,
+      footprintTimer: 0,
+      stepSide: 1
+    }
+
+    const resources = {
+      gold: 70
+    }
+
+    const camp = {
+      x: WORLD_W / 2,
+      y: WORLD_H / 2,
+      r: 46,
+      hp: 380,
+      maxHp: 380,
+      flash: 0,
+      warningCooldown: 0
+    }
+
+    const stats = {
+      zombiesKilled: 0,
+      buildingsBuilt: 0,
+      buildingsRepaired: 0,
+      buildingsUpgraded: 0,
+      armorBought: 0,
+      weaponsBought: 0,
+      shotsFired: 0,
+      goldSpent: 0
+    }
+
+    const zombies = []
+    const bullets = []
+    const particles = []
+    const footprints = []
+    const drops = []
+    const buildings = []
+    const floatingText = []
+
+    const pools = {
+      zombie: [],
+      bullet: [],
+      particle: [],
+      footprint: [],
+      drop: [],
+      building: [],
+      text: []
+    }
+
+    const forest = {
+      bgCanvas: document.createElement('canvas'),
+      bgCtx: null,
+      trees: [],
+      rocks: [],
+      grass: [],
+      ready: false
+    }
+
+    const sprites = {}
+
+    const audioSafe = {
+      muted: true
+    }
+
+    const ZOMBIE_ASSET_PATHS = [
+      'img/enemies/optimized/',
+      'img/enimies/optimized/'
+    ]
+
+    const WALL_ASSET_PATHS = [
+      'img/obj/wall/optimized/'
+    ]
+
+    const PLAYER_ASSET_PATHS = [
+      'img/player/original/'
+    ]
+
+    const PLAYER_DRAW_SIZE = 92
+
+    // Новая система ассетов героя — только правая половина + зеркала:
+    // 0°   = ranger_up.png
+    // 45°  = ranger_up_right.png
+    // 90°  = ranger_right.png
+    // 135° = ranger_down_right.png
+    // 180° = ranger_down.png
+    // Левая сторона собирается через mirrorX.
+    const PLAYER_DIRECTION_SPRITES = {
+      // scale — визуальная подгонка размера.
+      // Up/Down кажутся меньше, потому что у них силуэт уже и нет длинного пистолета в сторону.
+      0: { key: 'up', filename: 'ranger_up.png', scale: 1.3 },
+      45: { key: 'upRight', filename: 'ranger_up_right.png', scale: 1.15 },
+      90: { key: 'right', filename: 'ranger_right.png', scale: 1.15 },
+      135: { key: 'downRight', filename: 'ranger_down_right.png', scale: 1.00 },
+      180: { key: 'down', filename: 'ranger_down.png', scale: 1.00 }
+    }
+
+    function initSprites() {
+      sprites.normalZombie = makeImageSprite('normal-zombie.webp', '🧟‍♂️', 72)
+      sprites.femaleZombie = makeImageSprite('female-zombie.webp', '🧟‍♀️', 72)
+      sprites.fastZombie = makeImageSprite('fast-zombie.webp', '🧟‍♀️', 62)
+      sprites.tankZombie = makeImageSprite('tank-zombie.webp', '🧟‍♂️', 96)
+      sprites.acidZombie = makeImageSprite('acid-zombie.webp', '🧟‍♂️', 70)
+      sprites.screamerZombie = makeImageSprite('screamer-zombie.webp', '🧟‍♀️', 72)
+
+      sprites.zombieMale = sprites.normalZombie
+      sprites.zombieFemale = sprites.femaleZombie
+      sprites.bigZombie = sprites.tankZombie
+
+      sprites.iconFast = makeEmojiSprite('⚡', 26)
+      sprites.iconTank = makeEmojiSprite('💪', 28)
+      sprites.iconAcid = makeEmojiSprite('🧪', 28)
+      sprites.iconScreamer = makeEmojiSprite('📢', 28)
+      sprites.iconDash = makeEmojiSprite('🏃', 28)
+      sprites.gold = makeEmojiSprite('🪙', 28)
+
+      sprites.wallLv1 = makeImageSprite('wall-lv1.webp', '🧱', 70, WALL_ASSET_PATHS, 'Wall')
+      sprites.wallLv2 = makeImageSprite('wall-lv2.webp', '🧱', 70, WALL_ASSET_PATHS, 'Wall')
+      sprites.wallLv3 = makeImageSprite('wall-lv3.webp', '🧱', 70, WALL_ASSET_PATHS, 'Wall')
+      sprites.wall = sprites.wallLv1
+
+      sprites.player = {}
+      for (const spriteData of Object.values(PLAYER_DIRECTION_SPRITES)) {
+        sprites.player[spriteData.key] = makeTrimmedImageSprite(spriteData.filename, '🧍', PLAYER_DRAW_SIZE, PLAYER_ASSET_PATHS, 'Player')
+      }
+
+      sprites.turret = makeEmojiSprite('🔫', 34)
+      sprites.medic = makeEmojiSprite('✚', 34)
+    }
+
+    function makeImageSprite(filename, fallbackEmoji, size, assetPaths = ZOMBIE_ASSET_PATHS, assetLabel = 'Image') {
+      const fallback = makeEmojiSprite(fallbackEmoji, size)
+      const sprite = {
+        canvas: fallback.canvas,
+        size,
+        loaded: false,
+        filename,
+        pathIndex: 0
+      }
+
+      const image = new Image()
+      image.decoding = 'async'
+
+      const paths = Array.isArray(assetPaths) && assetPaths.length ? assetPaths : ZOMBIE_ASSET_PATHS
+
+      image.onload = () => {
+        sprite.canvas = makeCanvasSpriteFromImage(image, size)
+        sprite.loaded = true
+
+        if (!game.running) draw()
+      }
+
+      image.onerror = () => {
+        sprite.pathIndex += 1
+
+        if (sprite.pathIndex < paths.length) {
+          image.src = paths[sprite.pathIndex] + filename
+          return
+        }
+
+        console.warn(`${assetLabel} image not found: ${filename}`)
+      }
+
+      image.src = paths[sprite.pathIndex] + filename
+      return sprite
+    }
+
+    function makeTrimmedImageSprite(filename, fallbackEmoji, size, assetPaths = PLAYER_ASSET_PATHS, assetLabel = 'Player') {
+      const fallback = makeEmojiSprite(fallbackEmoji, size)
+      const sprite = {
+        canvas: fallback.canvas,
+        size,
+        loaded: false,
+        filename,
+        pathIndex: 0
+      }
+
+      const image = new Image()
+      image.decoding = 'async'
+
+      const paths = Array.isArray(assetPaths) && assetPaths.length ? assetPaths : PLAYER_ASSET_PATHS
+
+      image.onload = () => {
+        sprite.canvas = makeTrimmedCanvasSpriteFromImage(image, size, 6)
+        sprite.loaded = true
+
+        if (!game.running) draw()
+      }
+
+      image.onerror = () => {
+        sprite.pathIndex += 1
+
+        if (sprite.pathIndex < paths.length) {
+          image.src = paths[sprite.pathIndex] + filename
+          return
+        }
+
+        console.warn(`${assetLabel} image not found: ${filename}`)
+      }
+
+      image.src = paths[sprite.pathIndex] + filename
+      return sprite
+    }
+
+    function makeTrimmedCanvasSpriteFromImage(image, size, padding = 6) {
+      const sourceW = image.naturalWidth || image.width
+      const sourceH = image.naturalHeight || image.height
+
+      if (!sourceW || !sourceH) return makeCanvasSpriteFromImage(image, size)
+
+      const source = document.createElement('canvas')
+      source.width = sourceW
+      source.height = sourceH
+
+      const sourceCtx = source.getContext('2d')
+      sourceCtx.clearRect(0, 0, sourceW, sourceH)
+      sourceCtx.drawImage(image, 0, 0)
+
+      let minX = sourceW
+      let minY = sourceH
+      let maxX = -1
+      let maxY = -1
+
+      try {
+        const data = sourceCtx.getImageData(0, 0, sourceW, sourceH).data
+
+        for (let y = 0; y < sourceH; y++) {
+          for (let x = 0; x < sourceW; x++) {
+            const alpha = data[(y * sourceW + x) * 4 + 3]
+            if (alpha > 8) {
+              if (x < minX) minX = x
+              if (y < minY) minY = y
+              if (x > maxX) maxX = x
+              if (y > maxY) maxY = y
+            }
+          }
+        }
+      } catch (error) {
+        return makeCanvasSpriteFromImage(image, size)
+      }
+
+      if (maxX < minX || maxY < minY) return makeCanvasSpriteFromImage(image, size)
+
+      const cropW = maxX - minX + 1
+      const cropH = maxY - minY + 1
+      const safeSize = Math.max(1, size - padding * 2)
+      const scale = safeSize / Math.max(cropW, cropH)
+      const drawW = cropW * scale
+      const drawH = cropH * scale
+      const drawX = (size - drawW) / 2
+      const drawY = (size - drawH) / 2
+
+      const dpr = 2
+      const canvasSprite = document.createElement('canvas')
+      canvasSprite.width = size * dpr
+      canvasSprite.height = size * dpr
+
+      const sctx = canvasSprite.getContext('2d')
+      sctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+      sctx.imageSmoothingEnabled = true
+      sctx.imageSmoothingQuality = 'high'
+      sctx.clearRect(0, 0, size, size)
+      sctx.drawImage(source, minX, minY, cropW, cropH, drawX, drawY, drawW, drawH)
+
+      return canvasSprite
+    }
+
+    function makeCanvasSpriteFromImage(image, size) {
+      const dpr = 2
+      const canvasSprite = document.createElement('canvas')
+      canvasSprite.width = size * dpr
+      canvasSprite.height = size * dpr
+
+      const sctx = canvasSprite.getContext('2d')
+      sctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+      sctx.imageSmoothingEnabled = true
+      sctx.imageSmoothingQuality = 'high'
+      sctx.clearRect(0, 0, size, size)
+      sctx.drawImage(image, 0, 0, size, size)
+
+      return canvasSprite
+    }
+
+    function makeEmojiSprite(emoji, size) {
+      const dpr = 2
+      const sprite = document.createElement('canvas')
+      sprite.width = size * dpr
+      sprite.height = size * dpr
+
+      const sctx = sprite.getContext('2d')
+      sctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+      sctx.textAlign = 'center'
+      sctx.textBaseline = 'middle'
+      sctx.font = `${Math.floor(size * 0.72)}px Apple Color Emoji, Segoe UI Emoji, Noto Color Emoji, Arial`
+      sctx.fillText(emoji, size / 2, size / 2 + 1)
+
+      return { canvas: sprite, size, loaded: true }
+    }
+
+    function getWallSprite(level) {
+      if (level >= 3) return sprites.wallLv3 || sprites.wall
+      if (level === 2) return sprites.wallLv2 || sprites.wall
+      return sprites.wallLv1 || sprites.wall
+    }
+
+    function initForest() {
+      forest.bgCanvas.width = WORLD_W
+      forest.bgCanvas.height = WORLD_H
+      forest.bgCtx = forest.bgCanvas.getContext('2d', { alpha: false })
+      forest.trees.length = 0
+      forest.rocks.length = 0
+      forest.grass.length = 0
+
+      const bctx = forest.bgCtx
+      const ground = bctx.createLinearGradient(0, 0, WORLD_W, WORLD_H)
+      ground.addColorStop(0, '#1d4f2b')
+      ground.addColorStop(0.45, '#15391f')
+      ground.addColorStop(1, '#102716')
+      bctx.fillStyle = ground
+      bctx.fillRect(0, 0, WORLD_W, WORLD_H)
+
+      drawNoiseGround(bctx)
+      generateForestObjects()
+      drawForestObjects(bctx)
+
+      forest.ready = true
+    }
+
+    function drawNoiseGround(bctx) {
+      for (let i = 0; i < 12000; i++) {
+        const x = Math.random() * WORLD_W
+        const y = Math.random() * WORLD_H
+        const r = random(1, 4)
+        const alpha = random(0.02, 0.075)
+
+        bctx.fillStyle = Math.random() > 0.42
+          ? `rgba(172, 216, 116, ${alpha})`
+          : `rgba(38, 84, 42, ${alpha})`
+
+        bctx.beginPath()
+        bctx.arc(x, y, r, 0, Math.PI * 2)
+        bctx.fill()
+      }
+
+      for (let i = 0; i < 220; i++) {
+        const x = Math.random() * WORLD_W
+        const y = Math.random() * WORLD_H
+        const w = random(120, 360)
+        const h = random(20, 56)
+
+        bctx.save()
+        bctx.translate(x, y)
+        bctx.rotate(random(0, Math.PI * 2))
+        bctx.fillStyle = `rgba(86, 72, 43, ${random(0.08, 0.18)})`
+        bctx.beginPath()
+        bctx.ellipse(0, 0, w, h, 0, 0, Math.PI * 2)
+        bctx.fill()
+        bctx.restore()
+      }
+    }
+
+    function generateForestObjects() {
+      const safeRadius = 310
+      const centerX = WORLD_W / 2
+      const centerY = WORLD_H / 2
+
+      for (let i = 0; i < 560; i++) {
+        const x = random(90, WORLD_W - 90)
+        const y = random(90, WORLD_H - 90)
+        const dist = Math.hypot(x - centerX, y - centerY)
+
+        if (dist < safeRadius) continue
+
+        forest.trees.push({
+          x,
+          y,
+          r: random(18, 42),
+          trunk: random(8, 15),
+          tone: Math.random() > 0.5 ? 1 : 0,
+          shadow: random(0.14, 0.28)
+        })
+      }
+
+      for (let i = 0; i < 110; i++) {
+        forest.rocks.push({
+          x: random(80, WORLD_W - 80),
+          y: random(80, WORLD_H - 80),
+          r: random(10, 28),
+          a: random(0, Math.PI * 2)
+        })
+      }
+
+      for (let i = 0; i < 900; i++) {
+        forest.grass.push({
+          x: random(20, WORLD_W - 20),
+          y: random(20, WORLD_H - 20),
+          len: random(8, 20),
+          a: random(-0.8, 0.8),
+          alpha: random(0.08, 0.22)
+        })
+      }
+    }
+
+    function drawForestObjects(bctx) {
+      for (const g of forest.grass) {
+        bctx.save()
+        bctx.translate(g.x, g.y)
+        bctx.rotate(g.a)
+        bctx.strokeStyle = `rgba(181, 234, 135, ${g.alpha})`
+        bctx.lineWidth = 2
+        bctx.beginPath()
+        bctx.moveTo(0, 0)
+        bctx.lineTo(0, -g.len)
+        bctx.stroke()
+        bctx.restore()
+      }
+
+      for (const rock of forest.rocks) {
+        bctx.save()
+        bctx.translate(rock.x, rock.y)
+        bctx.rotate(rock.a)
+        bctx.fillStyle = '#576158'
+        bctx.beginPath()
+        bctx.ellipse(0, 0, rock.r * 1.25, rock.r * 0.82, 0, 0, Math.PI * 2)
+        bctx.fill()
+        bctx.fillStyle = 'rgba(255,255,255,.10)'
+        bctx.beginPath()
+        bctx.ellipse(-rock.r * 0.3, -rock.r * 0.22, rock.r * 0.42, rock.r * 0.22, 0, 0, Math.PI * 2)
+        bctx.fill()
+        bctx.restore()
+      }
+
+      const sortedTrees = forest.trees.slice().sort((a, b) => a.y - b.y)
+      for (const tree of sortedTrees) {
+        bctx.fillStyle = `rgba(0,0,0,${tree.shadow})`
+        bctx.beginPath()
+        bctx.ellipse(tree.x + 12, tree.y + 18, tree.r * 1.2, tree.r * 0.45, 0, 0, Math.PI * 2)
+        bctx.fill()
+
+        bctx.fillStyle = '#6d4325'
+        roundRect(bctx, tree.x - tree.trunk / 2, tree.y - tree.r * 0.1, tree.trunk, tree.r * 1.15, tree.trunk / 2)
+        bctx.fill()
+
+        const green1 = tree.tone ? '#2f8f49' : '#28793f'
+        const green2 = tree.tone ? '#1d6332' : '#1a542e'
+
+        bctx.fillStyle = green2
+        bctx.beginPath()
+        bctx.arc(tree.x + 4, tree.y - tree.r * 0.16, tree.r * 0.95, 0, Math.PI * 2)
+        bctx.fill()
+
+        bctx.fillStyle = green1
+        bctx.beginPath()
+        bctx.arc(tree.x - 8, tree.y - tree.r * 0.38, tree.r * 0.76, 0, Math.PI * 2)
+        bctx.arc(tree.x + 12, tree.y - tree.r * 0.44, tree.r * 0.68, 0, Math.PI * 2)
+        bctx.arc(tree.x, tree.y - tree.r * 0.84, tree.r * 0.70, 0, Math.PI * 2)
+        bctx.fill()
+      }
+
+      bctx.strokeStyle = 'rgba(255,255,255,.20)'
+      bctx.lineWidth = 7
+      roundRect(bctx, 22, 22, WORLD_W - 44, WORLD_H - 44, 26)
+      bctx.stroke()
+    }
+
+    function resizeCanvas() {
+      const dpr = Math.max(1, Math.min(window.devicePixelRatio || 1, 2))
+      const w = window.innerWidth
+      const h = window.innerHeight
+
+      canvas.width = Math.floor(w * dpr)
+      canvas.height = Math.floor(h * dpr)
+      canvas.style.width = `${w}px`
+      canvas.style.height = `${h}px`
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+
+      camera.w = w
+      camera.h = h
+      updateCamera()
+      game.hudDirty = true
+
+      if (!game.running) draw()
+    }
+
+    function resetGame() {
+      stopLoop()
+
+      game.running = true
+      game.paused = false
+      game.over = false
+      game.lastTime = performance.now()
+      game.phase = 'day'
+      game.phaseTimer = DAY_SECONDS
+      game.night = 1
+      game.score = 0
+      game.spawnLeft = 0
+      game.spawnTimer = 0
+      game.spawnInterval = 0.5
+      game.buildMode = false
+      game.buildType = 'wall'
+      game.shake = 0
+      game.toastTimer = 0
+      game.phaseBannerTimer = 0
+      game.ambientTick = 0
+      game.dayQuest = null
+      game.questProgress = 0
+      game.questCompleted = false
+      game.gameOverReason = 'player'
+      game.hudDirty = true
+
+      resetStats()
+
+      player.x = WORLD_W / 2
+      player.y = WORLD_H / 2
+      player.hp = player.maxHp
+      player.armor = 0
+      player.weapon = 'pistol'
+      player.ownedWeapons = { pistol: true, shotgun: false, rifle: false }
+      applyWeaponStats('pistol', true)
+      player.ammo = player.maxAmmo
+      player.reload = 0
+      player.shootCooldown = 0
+      player.invincible = 1.2
+      player.angle = 0
+      player.isMoving = false
+      player.moveX = 0
+      player.moveY = 0
+      player.walkTime = 0
+      player.breatheTime = 0
+      player.recoil = 0
+      player.footSmokeTimer = 0
+      player.footprintTimer = 0
+      player.stepSide = 1
+
+      camp.x = Math.round(player.x / GRID) * GRID
+      camp.y = Math.round(player.y / GRID) * GRID
+      camp.hp = camp.maxHp
+      camp.flash = 0
+      camp.warningCooldown = 0
+
+      resources.gold = 70
+
+      clearActiveArrays()
+
+      pointer.worldX = player.x + 120
+      pointer.worldY = player.y
+      pointer.x = camera.w / 2 + 120
+      pointer.y = camera.h / 2
+
+      addStartingCamp()
+      updateSlots()
+      startDailyQuest()
+      updateCamera()
+      updateHud(true)
+      overlay.classList.add('hidden')
+      showPhaseBanner('day')
+      showToast('День: нажми E для меню стройки или 4/N, чтобы начать ночь.', 3.5)
+      startLoop()
+    }
+
+    function clearActiveArrays() {
+      releaseAll(zombies, pools.zombie)
+      releaseAll(bullets, pools.bullet)
+      releaseAll(particles, pools.particle)
+      releaseAll(footprints, pools.footprint)
+      releaseAll(drops, pools.drop)
+      releaseAll(buildings, pools.building)
+      releaseAll(floatingText, pools.text)
+    }
+
+    function releaseAll(active, pool) {
+      while (active.length) {
+        const obj = active.pop()
+        obj.active = false
+        pool.push(obj)
+      }
+    }
+
+    function addStartingCamp() {
+      const cx = Math.round(player.x / GRID) * GRID
+      const cy = Math.round(player.y / GRID) * GRID
+
+      addBuilding('wall', cx - GRID, cy - GRID)
+      addBuilding('wall', cx, cy - GRID)
+      addBuilding('wall', cx + GRID, cy - GRID)
+      addBuilding('turret', cx, cy + GRID)
+      addBuilding('medic', cx + GRID * 2, cy)
+    }
+
+    function startLoop() {
+      if (game.rafId) cancelAnimationFrame(game.rafId)
+      game.rafId = requestAnimationFrame(loop)
+    }
+
+    function stopLoop() {
+      if (game.rafId) {
+        cancelAnimationFrame(game.rafId)
+        game.rafId = 0
+      }
+    }
+
+    function loop(time) {
+      if (!game.running) return
+
+      const dt = Math.min((time - game.lastTime) / 1000, 0.034)
+      game.lastTime = time
+
+      if (!game.paused && !game.over) update(dt)
+      draw()
+
+      game.rafId = requestAnimationFrame(loop)
+    }
+
+    function update(dt) {
+      updatePointerWorld()
+      updatePlayer(dt)
+      updateDayNight(dt)
+      updateCamp(dt)
+      updateBuildings(dt)
+      updateBullets(dt)
+      updateZombies(dt)
+      updateDrops(dt)
+      updateParticles(dt)
+      updateFootprints(dt)
+      updateFloatingText(dt)
+      updateCamera()
+
+      if (game.shake > 0) game.shake = Math.max(0, game.shake - dt * 20)
+      if (game.toastTimer > 0) {
+        game.toastTimer -= dt
+        if (game.toastTimer <= 0) toastEl.classList.remove('show')
+      }
+
+      if (game.phaseBannerTimer > 0) {
+        game.phaseBannerTimer -= dt
+        if (game.phaseBannerTimer <= 0) phaseBanner.classList.remove('show')
+      }
+
+      if (camp.hp <= 0) {
+        game.gameOverReason = 'camp'
+        endGame()
+        return
+      }
+
+      if (player.hp <= 0) {
+        game.gameOverReason = 'player'
+        endGame()
+        return
+      }
+
+      updateHud()
+    }
+
+    function updatePlayer(dt) {
+      let dx = 0
+      let dy = 0
+
+      if (keys.has('KeyW') || keys.has('ArrowUp')) dy -= 1
+      if (keys.has('KeyS') || keys.has('ArrowDown')) dy += 1
+      if (keys.has('KeyA') || keys.has('ArrowLeft')) dx -= 1
+      if (keys.has('KeyD') || keys.has('ArrowRight')) dx += 1
+
+      const len = Math.hypot(dx, dy)
+      if (len > 0) {
+        dx /= len
+        dy /= len
+      }
+
+      player.isMoving = len > 0
+      player.moveX = dx
+      player.moveY = dy
+      player.breatheTime += dt
+      player.recoil = Math.max(0, player.recoil - dt * 6.5)
+      player.footSmokeTimer = Math.max(0, player.footSmokeTimer - dt)
+      player.footprintTimer = Math.max(0, player.footprintTimer - dt)
+
+      if (player.isMoving) {
+        player.walkTime += dt * 13.2
+
+        if (player.footSmokeTimer <= 0) {
+          emitPlayerFootDust()
+          player.footSmokeTimer = 0.06
+        }
+
+        if (player.footprintTimer <= 0) {
+          leavePlayerFootprint()
+          player.footprintTimer = 0.12
+          player.stepSide *= -1
+        }
+      }
+
+      player.x += dx * player.speed * dt
+      player.y += dy * player.speed * dt
+
+      player.x = clamp(player.x, player.r + 26, WORLD_W - player.r - 26)
+      player.y = clamp(player.y, player.r + 26, WORLD_H - player.r - 26)
+      player.angle = Math.atan2(pointer.worldY - player.y, pointer.worldX - player.x)
+
+      player.shootCooldown = Math.max(0, player.shootCooldown - dt)
+      player.invincible = Math.max(0, player.invincible - dt)
+
+      if (player.reload > 0) {
+        player.reload -= dt
+        if (player.reload <= 0) {
+          player.reload = 0
+          player.ammo = player.maxAmmo
+          makeParticles(player.x, player.y, 12, '#ffffff', 95)
+          game.hudDirty = true
+        }
+      }
+
+      for (const b of buildings) {
+        if (b.type !== 'medic') continue
+        if (b.hp <= 0) continue
+        const dist = Math.hypot(player.x - b.x, player.y - b.y)
+        const medicRange = 82 + b.level * 16
+        const healPerSecond = 1.3 + b.level * 0.95
+        if (dist < medicRange && player.hp < player.maxHp) {
+          player.hp = Math.min(player.maxHp, player.hp + healPerSecond * dt)
+          game.hudDirty = true
+        }
+      }
+
+      if (pointer.down && !game.buildMode) shoot()
+    }
+
+    function updateDayNight(dt) {
+      tickPhaseTimer(dt)
+
+      if (game.phase === 'day') {
+        if (game.phaseTimer <= 0) startNight()
+      } else {
+        updateNightSpawner(dt)
+
+        if (game.spawnLeft <= 0 && zombies.length === 0 && game.phaseTimer <= NIGHT_MIN_SECONDS) {
+          startDay()
+        }
+      }
+    }
+
+    function tickPhaseTimer(dt) {
+      const previousSecond = Math.ceil(game.phaseTimer)
+      game.phaseTimer = Math.max(0, game.phaseTimer - dt)
+
+      if (Math.ceil(game.phaseTimer) !== previousSecond) {
+        game.hudDirty = true
+      }
+    }
+
+    function startNight() {
+      const night = game.night
+      game.phase = 'night'
+      game.phaseTimer = Math.max(NIGHT_MIN_SECONDS, 34 + night * 5)
+      game.spawnLeft = Math.min(MAX_ZOMBIES, Math.floor(8 + night * 5 + Math.pow(night, 1.25) * 2.2))
+      game.spawnTimer = 0.65
+      game.spawnInterval = Math.max(0.24, 1.18 - night * 0.085)
+      game.hudDirty = true
+      showPhaseBanner('night')
+      showToast(`Ночь ${game.night}: врагов ${game.spawnLeft}. Чем дальше — тем сильнее орда.`, 3.2)
+    }
+
+    function startDay() {
+      const completedNight = game.night
+      const survivalBonus = 10 + Math.min(30, completedNight * 3)
+      game.phase = 'day'
+      game.phaseTimer = DAY_SECONDS
+      game.night += 1
+      resources.gold += survivalBonus
+      player.hp = Math.min(player.maxHp, player.hp + 14)
+      camp.hp = Math.min(camp.maxHp, camp.hp + 18)
+      player.ammo = player.maxAmmo
+      player.reload = 0
+      startDailyQuest()
+      game.hudDirty = true
+      showPhaseBanner('day')
+      showToast(`Рассвет. Бонус за ночь: +${survivalBonus} золота.`, 4)
+      addFloatingText(player.x, player.y - 36, `+${survivalBonus} золота`, '#ffe16d')
+    }
+
+    function updateNightSpawner(dt) {
+      if (game.spawnLeft <= 0) return
+      if (zombies.length >= MAX_ZOMBIES) return
+
+      game.spawnTimer -= dt
+      if (game.spawnTimer <= 0) {
+        spawnZombie()
+        game.spawnLeft -= 1
+        game.spawnTimer = game.spawnInterval * random(0.65, 1.22)
+      }
+    }
+
+    function startSurvival() {
+      if (!game.running || game.over) return
+
+      if (game.phase !== 'day') {
+        showToast('Ночная волна уже идёт.', 1.4)
+        return
+      }
+
+      game.buildMode = false
+      game.hudDirty = true
+      startNight()
+    }
+
+    function updateCamp(dt) {
+      camp.flash = Math.max(0, camp.flash - dt)
+      camp.warningCooldown = Math.max(0, camp.warningCooldown - dt)
+    }
+
+    function updateBuildings(dt) {
+      for (const b of buildings) {
+        if (b.hp <= 0) continue
+
+        b.flash = Math.max(0, b.flash - dt)
+        b.cooldown = Math.max(0, b.cooldown - dt)
+
+        if (b.type === 'turret') updateTurret(b, dt)
+      }
+    }
+
+    function updateTurret(turret) {
+      if (turret.cooldown > 0) return
+      if (zombies.length === 0) return
+
+      const range = 270 + turret.level * 42
+      let target = null
+      let best = range * range
+
+      for (const z of zombies) {
+        const d2 = distSq(turret.x, turret.y, z.x, z.y)
+        if (d2 < best) {
+          best = d2
+          target = z
+        }
+      }
+
+      if (!target) return
+
+      const angle = Math.atan2(target.y - turret.y, target.x - turret.x)
+      const bullet = acquire(pools.bullet, bullets, MAX_BULLETS)
+      if (!bullet) return
+
+      bullet.active = true
+      bullet.x = turret.x + Math.cos(angle) * 26
+      bullet.y = turret.y + Math.sin(angle) * 26
+      bullet.vx = Math.cos(angle) * (520 + turret.level * 45)
+      bullet.vy = Math.sin(angle) * (520 + turret.level * 45)
+      bullet.r = 3.8 + turret.level * 0.12
+      bullet.damage = 10 + turret.level * 8
+      bullet.life = 1.05
+      bullet.owner = 'turret'
+      bullet.color = '#9ee8ff'
+
+      turret.cooldown = Math.max(0.52, 1.18 - turret.level * 0.13)
+      turret.angle = angle
+    }
+
+    function updateBullets(dt) {
+      for (let i = bullets.length - 1; i >= 0; i--) {
+        const b = bullets[i]
+        b.x += b.vx * dt
+        b.y += b.vy * dt
+        b.life -= dt
+
+        if (b.life <= 0 || b.x < -80 || b.y < -80 || b.x > WORLD_W + 80 || b.y > WORLD_H + 80) {
+          releaseAt(bullets, i, pools.bullet)
+          continue
+        }
+
+        let hit = false
+        for (let zi = zombies.length - 1; zi >= 0; zi--) {
+          const z = zombies[zi]
+          if (distSq(b.x, b.y, z.x, z.y) < (b.r + z.r) * (b.r + z.r)) {
+            z.hp -= b.damage
+            z.hit = 0.08
+            makeParticles(b.x, b.y, 8, b.owner === 'turret' ? '#9ee8ff' : '#ffe16d', 130)
+
+            if (z.hp <= 0) killZombie(zi, z)
+            hit = true
+            break
+          }
+        }
+
+        if (hit) releaseAt(bullets, i, pools.bullet)
+      }
+    }
+
+    function updateZombies(dt) {
+      for (let i = zombies.length - 1; i >= 0; i--) {
+        const z = zombies[i]
+        z.hit = Math.max(0, z.hit - dt)
+        z.attackCooldown = Math.max(0, z.attackCooldown - dt)
+        z.specialCooldown = Math.max(0, z.specialCooldown - dt)
+        z.boostTimer = Math.max(0, z.boostTimer - dt)
+        z.dashTimer = Math.max(0, z.dashTimer - dt)
+        z.attackAnim = Math.max(0, z.attackAnim - dt)
+
+        if (z.type === 'screamer') updateScreamerZombie(z)
+        if (z.type === 'dasher') updateDasherZombie(z)
+
+        const target = findZombieTarget(z)
+        const angle = Math.atan2(target.y - z.y, target.x - z.x)
+        const nightBoost = game.phase === 'night' ? 1.12 : 1
+        const screamBoost = z.boostTimer > 0 ? 1.28 : 1
+        const dashBoost = z.dashTimer > 0 ? 2.35 : 1
+        const speed = z.speed * nightBoost * screamBoost * dashBoost
+
+        const oldX = z.x
+        const oldY = z.y
+        z.x += Math.cos(angle) * speed * dt
+        z.y += Math.sin(angle) * speed * dt
+        z.angle = angle
+
+        z.x = clamp(z.x, z.r + 24, WORLD_W - z.r - 24)
+        z.y = clamp(z.y, z.r + 24, WORLD_H - z.r - 24)
+
+        const faceDirection = Math.cos(angle)
+        if (Math.abs(faceDirection) > 0.14) {
+          z.faceX = faceDirection >= 0 ? -1 : 1
+        }
+
+        const moved = Math.hypot(z.x - oldX, z.y - oldY)
+        const walkRate = z.type === 'tank' ? 5.2 : z.type === 'fast' ? 10.5 : z.type === 'dasher' ? 9.5 : 7.4
+        z.walkTime += dt * walkRate * (z.dashTimer > 0 ? 1.65 : 1) + moved * 0.035
+        z.walkPower = clamp(z.walkPower + ((moved > 0.06 ? 1 : 0.35) - z.walkPower) * Math.min(1, dt * 10), 0, 1)
+
+        handleZombieBuildingCollision(z, oldX, oldY)
+        handleZombiePlayerCollision(z)
+      }
+    }
+
+    function updateScreamerZombie(z) {
+      if (z.specialCooldown > 0) return
+      z.specialCooldown = random(1.15, 1.85)
+
+      const range = 330
+      const rangeSq = range * range
+      let buffed = 0
+
+      for (const other of zombies) {
+        if (other === z) continue
+        if (distSq(z.x, z.y, other.x, other.y) <= rangeSq) {
+          other.boostTimer = Math.max(other.boostTimer, 1.35)
+          buffed += 1
+          if (buffed >= 12) break
+        }
+      }
+
+      if (buffed > 0) {
+        makeParticles(z.x, z.y, 7, '#c47dff', 95)
+      }
+    }
+
+    function updateDasherZombie(z) {
+      if (z.dashTimer > 0 || z.specialCooldown > 0) return
+      const closeEnough = distSq(z.x, z.y, player.x, player.y) < 620 * 620
+      if (!closeEnough) return
+
+      z.dashTimer = 0.28
+      z.specialCooldown = random(2.4, 3.4)
+      makeParticles(z.x, z.y, 5, '#77b7ff', 100)
+    }
+
+    function findZombieTarget(z) {
+      let target = { x: player.x, y: player.y, kind: 'player', ref: player }
+      let best = distSq(z.x, z.y, player.x, player.y)
+
+      if (camp.hp > 0) {
+        const campD2 = distSq(z.x, z.y, camp.x, camp.y) * 0.46
+        if (campD2 < best && campD2 < 720 * 720) {
+          best = campD2
+          target = { x: camp.x, y: camp.y, kind: 'camp', ref: camp }
+        }
+      }
+
+      for (const b of buildings) {
+        if (b.hp <= 0) continue
+        const radiusBias = b.type === 'wall' ? 0.72 : 0.5
+        const d2 = distSq(z.x, z.y, b.x, b.y) * radiusBias
+        if (d2 < best && d2 < 420 * 420) {
+          best = d2
+          target = { x: b.x, y: b.y, kind: 'building', ref: b }
+        }
+      }
+
+      return target
+    }
+
+    function handleZombieBuildingCollision(z, oldX, oldY) {
+      if (camp.hp > 0) {
+        const campHitRadius = z.r + camp.r
+        if (distSq(z.x, z.y, camp.x, camp.y) < campHitRadius * campHitRadius) {
+          const a = Math.atan2(z.y - camp.y, z.x - camp.x)
+          z.x = camp.x + Math.cos(a) * campHitRadius
+          z.y = camp.y + Math.sin(a) * campHitRadius
+          damageCampByZombie(z)
+          return
+        }
+      }
+
+      for (const b of buildings) {
+        if (b.hp <= 0) continue
+
+        if (b.type === 'wall') {
+          if (circleRectCollision(z.x, z.y, z.r, b.x - b.w / 2, b.y - b.h / 2, b.w, b.h)) {
+            z.x = oldX
+            z.y = oldY
+            pushZombieFromRect(z, b)
+            damageBuildingByZombie(z, b)
+            return
+          }
+        } else {
+          const rr = z.r + b.r
+          if (distSq(z.x, z.y, b.x, b.y) < rr * rr) {
+            const a = Math.atan2(z.y - b.y, z.x - b.x)
+            z.x = b.x + Math.cos(a) * rr
+            z.y = b.y + Math.sin(a) * rr
+            damageBuildingByZombie(z, b)
+            return
+          }
+        }
+      }
+    }
+
+    function pushZombieFromRect(z, b) {
+      const left = b.x - b.w / 2
+      const top = b.y - b.h / 2
+      const nearestX = clamp(z.x, left, left + b.w)
+      const nearestY = clamp(z.y, top, top + b.h)
+      let dx = z.x - nearestX
+      let dy = z.y - nearestY
+      const len = Math.hypot(dx, dy) || 1
+      dx /= len
+      dy /= len
+      z.x += dx * 3
+      z.y += dy * 3
+    }
+
+    function damageBuildingByZombie(z, b) {
+      if (z.attackCooldown > 0) return
+      const profile = ZOMBIE_TYPES[z.type] || ZOMBIE_TYPES.normal
+      z.attackCooldown = profile.attackCooldown
+      z.attackAnim = 0.18
+      b.hp -= z.damage * profile.buildingDamage
+      b.flash = 0.12
+      makeParticles(b.x, b.y, z.type === 'acid' ? 7 : 5, z.type === 'acid' ? '#7eff5b' : '#d8c28d', 90)
+
+      if (b.hp <= 0) {
+        b.hp = 0
+        addFloatingText(b.x, b.y - 26, `${BUILD_NAMES[b.type]} сломана`, '#ff7a7a')
+        makeParticles(b.x, b.y, 24, '#b99255', 160)
+        game.hudDirty = true
+      }
+    }
+
+    function damageCampByZombie(z) {
+      if (z.attackCooldown > 0 || camp.hp <= 0) return
+
+      const profile = ZOMBIE_TYPES[z.type] || ZOMBIE_TYPES.normal
+      const damage = z.damage * profile.buildingDamage * 0.82
+      z.attackCooldown = profile.attackCooldown
+      z.attackAnim = 0.18
+      camp.hp = Math.max(0, camp.hp - damage)
+      camp.flash = 0.16
+      game.hudDirty = true
+
+      makeParticles(camp.x, camp.y, z.type === 'acid' ? 8 : 5, z.type === 'acid' ? '#7eff5b' : '#ffd86b', 95)
+
+      if (camp.warningCooldown <= 0 && camp.hp > 0) {
+        showToast('Лагерь атакован! Защищай центр базы.', 1.7)
+        camp.warningCooldown = 3.2
+      }
+
+      if (camp.hp <= 0) {
+        camp.hp = 0
+        addFloatingText(camp.x, camp.y - 42, 'Лагерь разрушен', '#ff4b61')
+        makeParticles(camp.x, camp.y, 36, '#ff4b61', 190)
+      }
+    }
+
+    function handleZombiePlayerCollision(z) {
+      const rr = z.r + player.r
+      const d2 = distSq(z.x, z.y, player.x, player.y)
+      if (d2 > rr * rr) return
+
+      const d = Math.sqrt(d2) || 1
+      const nx = (player.x - z.x) / d
+      const ny = (player.y - z.y) / d
+      const push = rr - d + 2
+
+      player.x += nx * push * 0.68
+      player.y += ny * push * 0.68
+      z.x -= nx * push * 0.36
+      z.y -= ny * push * 0.36
+
+      if (player.invincible <= 0) {
+        applyDamageToPlayer(z.damage, 0.42)
+        z.attackAnim = 0.18
+      }
+    }
+
+    function applyDamageToPlayer(amount, invincibility = 0.42, particleColor = '#ff4b61') {
+      let damageLeft = amount
+      let absorbed = 0
+
+      if (player.armor > 0) {
+        absorbed = Math.min(player.armor, damageLeft)
+        player.armor -= absorbed
+        damageLeft -= absorbed
+      }
+
+      if (absorbed > 0) {
+        addFloatingText(player.x, player.y - 30, `-${Math.ceil(absorbed)} броня`, '#77b7ff')
+        makeParticles(player.x, player.y, 10, '#77b7ff', 120)
+      }
+
+      if (damageLeft > 0) {
+        player.hp -= damageLeft
+        addFloatingText(player.x, player.y - 46, `-${Math.ceil(damageLeft)} HP`, '#ff8c8c')
+        makeParticles(player.x, player.y, 16, particleColor, 145)
+      }
+
+      player.invincible = invincibility
+      game.shake = Math.max(game.shake, damageLeft > 0 ? 8 : 4)
+      game.hudDirty = true
+    }
+
+    function updateDrops(dt) {
+      for (let i = drops.length - 1; i >= 0; i--) {
+        const d = drops[i]
+        d.life -= dt
+        d.float += dt * 5
+
+        const magnetRange = 130
+        const d2 = distSq(player.x, player.y, d.x, d.y)
+        if (d2 < magnetRange * magnetRange) {
+          const a = Math.atan2(player.y - d.y, player.x - d.x)
+          const speed = d2 < 46 * 46 ? 420 : 185
+          d.x += Math.cos(a) * speed * dt
+          d.y += Math.sin(a) * speed * dt
+        }
+
+        if (distSq(player.x, player.y, d.x, d.y) < (player.r + d.r + 7) * (player.r + d.r + 7)) {
+          resources[d.type] += d.amount
+          game.hudDirty = true
+          addFloatingText(d.x, d.y - 12, `+${d.amount} ${resourceLabel(d.type)}`, '#ffe16d')
+          makeParticles(d.x, d.y, 10, '#ffe16d', 90)
+          releaseAt(drops, i, pools.drop)
+          continue
+        }
+
+        if (d.life <= 0) releaseAt(drops, i, pools.drop)
+      }
+    }
+
+    function updateParticles(dt) {
+      for (let i = particles.length - 1; i >= 0; i--) {
+        const p = particles[i]
+        p.x += p.vx * dt
+        p.y += p.vy * dt
+        p.vx *= 0.94
+        p.vy *= 0.94
+        p.life -= dt
+
+        if (p.life <= 0) releaseAt(particles, i, pools.particle)
+      }
+    }
+
+    function updateFootprints(dt) {
+      for (let i = footprints.length - 1; i >= 0; i--) {
+        const f = footprints[i]
+        f.life -= dt
+        if (f.life <= 0) {
+          releaseAt(footprints, i, pools.footprint)
+          continue
+        }
+
+        f.alpha = clamp(f.life / f.maxLife, 0, 1) * 0.42
+      }
+    }
+
+    function updateFloatingText(dt) {
+      for (let i = floatingText.length - 1; i >= 0; i--) {
+        const t = floatingText[i]
+        t.y -= dt * 34
+        t.life -= dt
+        if (t.life <= 0) releaseAt(floatingText, i, pools.text)
+      }
+    }
+
+    function shoot() {
+      if (player.reload > 0) return
+      if (player.shootCooldown > 0) return
+
+      if (player.ammo <= 0) {
+        reload()
+        return
+      }
+
+      const weapon = getCurrentWeapon()
+      let fired = 0
+
+      for (let i = 0; i < weapon.pellets; i++) {
+        const bullet = acquire(pools.bullet, bullets, MAX_BULLETS)
+        if (!bullet) break
+
+        const pelletCenter = (weapon.pellets - 1) / 2
+        const pelletOffset = weapon.pellets > 1 ? (i - pelletCenter) * (weapon.spread / Math.max(1, pelletCenter)) : 0
+        const randomSpread = random(-weapon.spread, weapon.spread) * (weapon.pellets > 1 ? 0.25 : 1)
+        const a = player.angle + pelletOffset + randomSpread
+
+        bullet.active = true
+        bullet.x = player.x + Math.cos(a) * 27
+        bullet.y = player.y + Math.sin(a) * 27
+        bullet.vx = Math.cos(a) * weapon.bulletSpeed
+        bullet.vy = Math.sin(a) * weapon.bulletSpeed
+        bullet.r = weapon.bulletRadius
+        bullet.damage = weapon.damage
+        bullet.life = weapon.bulletLife
+        bullet.owner = 'player'
+        bullet.color = weapon.color
+        fired += 1
+      }
+
+      if (fired <= 0) return
+
+      player.shootCooldown = weapon.cooldown
+      player.ammo -= 1
+      player.recoil = Math.min(1, player.recoil + (weapon.pellets > 1 ? 1 : 0.72))
+      game.shake = Math.min(5.6, game.shake + (weapon.pellets > 1 ? 2.2 : 1.2))
+      stats.shotsFired += 1
+      game.hudDirty = true
+      makeParticles(
+        player.x + Math.cos(player.angle) * 28,
+        player.y + Math.sin(player.angle) * 28,
+        weapon.pellets > 1 ? 12 : 5,
+        weapon.color,
+        weapon.pellets > 1 ? 230 : 180
+      )
+
+      if (player.ammo <= 0) reload()
+    }
+
+    function reload() {
+      if (player.reload > 0) return
+      if (player.ammo >= player.maxAmmo) return
+      player.reload = player.reloadTime
+      game.hudDirty = true
+    }
+
+    function spawnZombie() {
+      const z = acquire(pools.zombie, zombies, MAX_ZOMBIES)
+      if (!z) return
+
+      const edge = Math.floor(Math.random() * 4)
+      const margin = 90
+      let x = 0
+      let y = 0
+
+      if (edge === 0) {
+        x = random(-margin, WORLD_W + margin)
+        y = -margin
+      } else if (edge === 1) {
+        x = WORLD_W + margin
+        y = random(-margin, WORLD_H + margin)
+      } else if (edge === 2) {
+        x = random(-margin, WORLD_W + margin)
+        y = WORLD_H + margin
+      } else {
+        x = -margin
+        y = random(-margin, WORLD_H + margin)
+      }
+
+      const typeKey = chooseZombieType()
+      const profile = ZOMBIE_TYPES[typeKey]
+      const female = Math.random() > 0.5
+      const spriteKey = profile.spriteKey || (female ? 'zombieFemale' : 'zombieMale')
+
+      z.active = true
+      z.type = typeKey
+      z.typeName = profile.name
+      z.x = x
+      z.y = y
+      z.r = profile.r
+      const nightIndex = Math.max(0, game.night - 1)
+      const hpScale = 1 + nightIndex * 0.06 + Math.max(0, game.night - 5) * 0.035
+      const speedScale = 1 + Math.min(0.28, nightIndex * 0.018)
+      const damageScale = 1 + Math.max(0, game.night - 3) * 0.045
+
+      z.maxHp = Math.round((profile.hp + nightIndex * profile.hpNight) * hpScale)
+      z.hp = z.maxHp
+      z.speed = (profile.speed + nightIndex * profile.speedNight) * speedScale
+      z.damage = profile.damage * damageScale
+      z.angle = 0
+      z.hit = 0
+      z.big = typeKey === 'tank'
+      z.fast = typeKey === 'fast'
+      z.female = female
+      z.spriteKey = spriteKey
+      z.iconKey = profile.iconKey
+      z.spriteSize = profile.spriteSize
+      z.faceX = 1
+      z.walkTime = random(0, Math.PI * 2)
+      z.walkPower = 0
+      z.attackAnim = 0
+      z.attackCooldown = random(0, 0.45)
+      z.specialCooldown = random(0.4, 1.5)
+      z.boostTimer = 0
+      z.dashTimer = 0
+    }
+
+    function chooseZombieType() {
+      const night = game.night
+      const weights = [
+        { type: 'normal', weight: Math.max(28, 72 - night * 3.2) },
+        { type: 'fast', weight: night >= 2 ? Math.min(18, 4 + night * 1.25) : 1 },
+        { type: 'tank', weight: night >= 3 ? Math.min(18, 2 + night * 1.15) : 0 },
+        { type: 'acid', weight: night >= 4 ? Math.min(15, 2 + night * 0.95) : 0 },
+        { type: 'screamer', weight: night >= 5 ? Math.min(10, 1 + night * 0.55) : 0 },
+        { type: 'dasher', weight: night >= 6 ? Math.min(12, 1 + night * 0.75) : 0 }
+      ]
+
+      let total = 0
+      for (const item of weights) total += item.weight
+
+      let roll = Math.random() * total
+      for (const item of weights) {
+        roll -= item.weight
+        if (roll <= 0) return item.type
+      }
+
+      return 'normal'
+    }
+
+    function killZombie(index, z) {
+      const profile = ZOMBIE_TYPES[z.type] || ZOMBIE_TYPES.normal
+      game.score += profile.score
+      stats.zombiesKilled += 1
+      trackDailyQuest('killZombie')
+      game.hudDirty = true
+      makeParticles(z.x, z.y, z.type === 'tank' ? 28 : 18, profile.hitColor, 160)
+
+      if (z.type === 'acid') acidSplash(z.x, z.y)
+      if (z.type === 'screamer') addFloatingText(z.x, z.y - 22, 'Крикун убит', '#c47dff')
+
+      dropSmallLoot(z.x, z.y, z.type)
+      releaseAt(zombies, index, pools.zombie)
+    }
+
+    function acidSplash(x, y) {
+      const radius = 118
+      const radiusSq = radius * radius
+      makeParticles(x, y, 18, '#7eff5b', 170)
+      addFloatingText(x, y - 28, 'Кислота', '#7eff5b')
+
+      for (const b of buildings) {
+        if (b.hp <= 0) continue
+        if (distSq(x, y, b.x, b.y) > radiusSq) continue
+        b.hp = Math.max(0, b.hp - 16)
+        b.flash = 0.18
+        if (b.hp <= 0) addFloatingText(b.x, b.y - 24, `${BUILD_NAMES[b.type]} растворена`, '#7eff5b')
+      }
+
+      if (camp.hp > 0 && distSq(x, y, camp.x, camp.y) <= radiusSq) {
+        camp.hp = Math.max(0, camp.hp - 12)
+        camp.flash = 0.2
+        game.hudDirty = true
+        addFloatingText(camp.x, camp.y - 38, '-кислота', '#7eff5b')
+      }
+
+      if (distSq(x, y, player.x, player.y) <= 82 * 82 && player.invincible <= 0) {
+        applyDamageToPlayer(7, 0.32, '#7eff5b')
+      }
+    }
+
+    function dropSmallLoot(x, y, zombieType) {
+      const profile = ZOMBIE_TYPES[zombieType] || ZOMBIE_TYPES.normal
+      const rolls = profile.lootRolls
+      const amount = Math.max(1, profile.lootAmount)
+      const chance = typeof profile.lootChance === 'number' ? profile.lootChance : 0.35
+
+      for (let i = 0; i < rolls; i++) {
+        if (Math.random() > chance) continue
+
+        const typeBonus = zombieType === 'tank' ? 1 : zombieType === 'screamer' ? 1 : 0
+        const lateNightBonus = game.night >= 7 && Math.random() < 0.22 ? 1 : 0
+        addDrop('gold', x + random(-18, 18), y + random(-18, 18), amount + typeBonus + lateNightBonus)
+      }
+    }
+
+    function addDrop(type, x, y, amount) {
+      const d = acquire(pools.drop, drops, MAX_DROPS)
+      if (!d) return
+
+      d.active = true
+      d.type = type
+      d.amount = amount
+      d.x = clamp(x, 30, WORLD_W - 30)
+      d.y = clamp(y, 30, WORLD_H - 30)
+      d.r = 9
+      d.life = 19
+      d.float = random(0, Math.PI * 2)
+    }
+
+    function tryBuild() {
+      if (!game.buildMode) return
+
+      const pos = snapToGrid(pointer.worldX, pointer.worldY)
+      if (buildings.length >= MAX_BUILDINGS) {
+        showToast('Лимит построек достигнут. Улучшай существующие.', 2)
+        return
+      }
+
+      if (!canAfford(BUILD_COSTS[game.buildType])) {
+        showToast(`Не хватает ресурсов для: ${BUILD_NAMES[game.buildType]}`, 2)
+        return
+      }
+
+      if (!canPlaceBuilding(game.buildType, pos.x, pos.y)) {
+        showToast('Здесь нельзя построить: место занято.', 1.6)
+        return
+      }
+
+      spend(BUILD_COSTS[game.buildType])
+      addBuilding(game.buildType, pos.x, pos.y)
+      stats.buildingsBuilt += 1
+      trackDailyQuest('buildAny')
+      if (game.buildType === 'wall') trackDailyQuest('buildWall')
+      makeParticles(pos.x, pos.y, 18, '#ffe16d', 130)
+      game.hudDirty = true
+    }
+
+    function canPlaceBuilding(type, x, y) {
+      if (x < 60 || y < 60 || x > WORLD_W - 60 || y > WORLD_H - 60) return false
+
+      for (const b of buildings) {
+        if (b.hp <= 0) continue
+        if (Math.abs(b.x - x) < GRID * 0.75 && Math.abs(b.y - y) < GRID * 0.75) return false
+      }
+
+      const playerClearance = type === 'wall' ? player.r + 18 : player.r + 26
+      if (distSq(player.x, player.y, x, y) < playerClearance * playerClearance) return false
+
+      return true
+    }
+
+    function addBuilding(type, x, y) {
+      const b = acquire(pools.building, buildings, MAX_BUILDINGS)
+      if (!b) return null
+
+      const isWall = type === 'wall'
+      b.active = true
+      b.type = type
+      b.x = x
+      b.y = y
+      b.level = 1
+      b.w = isWall ? WALL_HIT_SIZE : 44
+      b.h = isWall ? WALL_HIT_SIZE : 44
+      b.r = isWall ? WALL_VISUAL_RADIUS : 26
+      b.maxHp = type === 'wall' ? 135 : type === 'turret' ? 105 : 125
+      b.hp = b.maxHp
+      b.cooldown = random(0, 0.3)
+      b.flash = 0
+      b.angle = 0
+      return b
+    }
+
+    function handleMenuAction() {
+      if (!game.running || game.over) return
+
+      if (game.buildMode) {
+        closeBuildMenu()
+        return
+      }
+
+      const hovered = getHoveredBuilding()
+      if (hovered) {
+        interactBuilding(hovered)
+        return
+      }
+
+      openBuildMenu()
+    }
+
+    function tryInteract() {
+      const b = getHoveredBuilding() || findNearestBuilding(player.x, player.y, 110)
+      if (!b) {
+        showToast('Наведи курсор на постройку или подойди ближе.', 1.7)
+        return
+      }
+
+      interactBuilding(b)
+    }
+
+    function interactBuilding(b) {
+      if (b.hp < b.maxHp) {
+        repairBuilding(b)
+      } else {
+        upgradeBuilding(b)
+      }
+    }
+
+    function getHoveredBuilding() {
+      return findNearestBuilding(pointer.worldX, pointer.worldY, 78)
+    }
+
+    function findNearestBuilding(x, y, range) {
+      let best = range * range
+      let selected = null
+
+      for (const b of buildings) {
+        if (b.hp <= 0) continue
+        const d2 = distSq(x, y, b.x, b.y)
+        if (d2 < best) {
+          best = d2
+          selected = b
+        }
+      }
+
+      return selected
+    }
+
+    function repairBuilding(b) {
+      const missing = b.maxHp - b.hp
+      const cost = { gold: Math.max(1, Math.ceil(missing / 44)) }
+
+      if (!canAfford(cost)) {
+        showToast('Не хватает ресурсов на ремонт.', 1.8)
+        return
+      }
+
+      spend(cost)
+      b.hp = Math.min(b.maxHp, b.hp + 34 + b.level * 11)
+      b.flash = 0.18
+      stats.buildingsRepaired += 1
+      trackDailyQuest('repair')
+      game.hudDirty = true
+      makeParticles(b.x, b.y, 14, '#65df8d', 120)
+      addFloatingText(b.x, b.y - 28, 'Ремонт', '#65df8d')
+    }
+
+    function upgradeBuilding(b) {
+      const maxLevel = b.type === 'wall' ? 3 : 5
+
+      if (b.level >= maxLevel) {
+        showToast('Эта постройка уже максимального уровня.', 1.8)
+        return
+      }
+
+      const cost = {
+        gold: b.type === 'wall'
+          ? 18 + b.level * 14
+          : b.type === 'turret'
+            ? 40 + b.level * 28
+            : 32 + b.level * 22
+      }
+
+      if (!canAfford(cost)) {
+        showToast('Не хватает ресурсов на улучшение.', 1.8)
+        return
+      }
+
+      spend(cost)
+      b.level += 1
+      b.maxHp += b.type === 'wall' ? 45 : b.type === 'turret' ? 24 : 28
+      b.hp = b.maxHp
+      b.flash = 0.22
+      stats.buildingsUpgraded += 1
+      trackDailyQuest('upgrade')
+      game.hudDirty = true
+      makeParticles(b.x, b.y, 22, '#ffe16d', 145)
+      addFloatingText(b.x, b.y - 30, `Уровень ${b.level}`, '#ffe16d')
+    }
+
+    function canAfford(cost) {
+      return resources.gold >= cost.gold
+    }
+
+    function spend(cost) {
+      resources.gold -= cost.gold
+      stats.goldSpent += cost.gold || 0
+    }
+
+    function makeParticles(x, y, count, color, power) {
+      for (let i = 0; i < count; i++) {
+        const p = acquire(pools.particle, particles, MAX_PARTICLES)
+        if (!p) return
+        const a = random(0, Math.PI * 2)
+        const s = random(power * 0.18, power)
+
+        p.active = true
+        p.x = x
+        p.y = y
+        p.vx = Math.cos(a) * s
+        p.vy = Math.sin(a) * s
+        p.r = random(1.8, 4.7)
+        p.color = color
+        p.life = random(0.18, 0.62)
+      }
+    }
+
+    function emitPlayerFootDust() {
+      const moveAngle = Math.atan2(player.moveY || Math.sin(player.angle), player.moveX || Math.cos(player.angle))
+      const sideAngle = moveAngle + Math.PI / 2
+      const stepSpread = Math.sin(player.walkTime) >= 0 ? 1 : -1
+      const footX = player.x - Math.cos(moveAngle) * 9 + Math.cos(sideAngle) * 8 * stepSpread
+      const footY = player.y - Math.sin(moveAngle) * 9 + Math.sin(sideAngle) * 4 * stepSpread + 16
+
+      for (let i = 0; i < 2; i++) {
+        const p = acquire(pools.particle, particles, MAX_PARTICLES)
+        if (!p) return
+
+        p.active = true
+        p.x = footX + random(-4, 4)
+        p.y = footY + random(-3, 3)
+        p.vx = Math.cos(sideAngle) * random(-12, 12) - player.moveX * random(8, 18)
+        p.vy = -random(10, 26) - player.moveY * 10
+        p.r = random(5, 9)
+        p.color = Math.random() > 0.5 ? 'rgba(216, 229, 206, .20)' : 'rgba(149, 172, 128, .18)'
+        p.life = random(0.22, 0.42)
+      }
+    }
+
+    function leavePlayerFootprint() {
+      const moveAngle = player.isMoving ? Math.atan2(player.moveY, player.moveX) : player.angle
+      const sideAngle = moveAngle + Math.PI / 2
+      const side = player.stepSide || 1
+      const fx = player.x - Math.cos(moveAngle) * 12 + Math.cos(sideAngle) * 8 * side
+      const fy = player.y - Math.sin(moveAngle) * 12 + Math.sin(sideAngle) * 5 * side + 18
+      const footprint = acquire(pools.footprint, footprints, MAX_FOOTPRINTS)
+      if (!footprint) return
+
+      footprint.active = true
+      footprint.x = fx + random(-1.5, 1.5)
+      footprint.y = fy + random(-1.5, 1.5)
+      footprint.angle = moveAngle + random(-0.12, 0.12)
+      footprint.size = random(12, 14)
+      footprint.width = random(5, 6.5)
+      footprint.life = random(5.2, 7.4)
+      footprint.maxLife = footprint.life
+      footprint.alpha = 0.42
+    }
+
+    function addFloatingText(x, y, text, color) {
+      const t = acquire(pools.text, floatingText, 90)
+      if (!t) return
+      t.active = true
+      t.x = x
+      t.y = y
+      t.text = text
+      t.color = color
+      t.life = 1.1
+    }
+
+    function acquire(pool, active, maxActive) {
+      if (active.length >= maxActive) return null
+      const obj = pool.pop() || {}
+      active.push(obj)
+      return obj
+    }
+
+    function releaseAt(active, index, pool) {
+      const obj = active[index]
+      const last = active.pop()
+      if (index < active.length) active[index] = last
+      obj.active = false
+      pool.push(obj)
+    }
+
+    function draw() {
+      if (!forest.ready) return
+
+      ctx.save()
+
+      const sx = game.shake > 0 ? random(-game.shake, game.shake) : 0
+      const sy = game.shake > 0 ? random(-game.shake, game.shake) : 0
+      ctx.translate(sx, sy)
+
+      drawWorldBackground()
+      drawFootprints()
+      drawDrops()
+      drawCamp()
+      drawBuildings()
+      drawBullets()
+      drawZombies()
+      drawPlayer()
+      drawParticles()
+      drawFloatingText()
+      drawBuildPreview()
+      drawNightOverlay()
+      drawMinimap()
+      drawPauseLayer()
+
+      ctx.restore()
+    }
+
+    function drawWorldBackground() {
+      ctx.drawImage(
+        forest.bgCanvas,
+        camera.x,
+        camera.y,
+        camera.w,
+        camera.h,
+        0,
+        0,
+        camera.w,
+        camera.h
+      )
+
+      if (game.phase === 'day') {
+        const glow = ctx.createRadialGradient(camera.w * 0.5, camera.h * 0.1, 40, camera.w * 0.5, camera.h * 0.1, camera.w * 0.95)
+        glow.addColorStop(0, 'rgba(255, 232, 126, .16)')
+        glow.addColorStop(1, 'rgba(255, 232, 126, 0)')
+        ctx.fillStyle = glow
+        ctx.fillRect(0, 0, camera.w, camera.h)
+      }
+    }
+
+    function drawFootprints() {
+      for (const f of footprints) {
+        const sx = f.x - camera.x
+        const sy = f.y - camera.y
+        if (sx < -30 || sy < -30 || sx > camera.w + 30 || sy > camera.h + 30) continue
+
+        ctx.save()
+        ctx.translate(sx, sy)
+        ctx.rotate(f.angle)
+        ctx.globalAlpha = f.alpha
+
+        ctx.fillStyle = 'rgba(34, 44, 29, .52)'
+        ctx.beginPath()
+        ctx.ellipse(0, 0, f.width, f.size * 0.7, 0, 0, Math.PI * 2)
+        ctx.fill()
+
+        ctx.fillStyle = 'rgba(89, 107, 76, .18)'
+        ctx.beginPath()
+        ctx.ellipse(0, -f.size * 0.16, f.width * 0.56, f.size * 0.28, 0, 0, Math.PI * 2)
+        ctx.fill()
+
+        ctx.restore()
+      }
+
+      ctx.globalAlpha = 1
+    }
+
+    function drawCamp() {
+      if (camp.hp <= 0) return
+
+      const sx = camp.x - camera.x
+      const sy = camp.y - camera.y
+      if (sx < -110 || sy < -110 || sx > camera.w + 110 || sy > camera.h + 110) return
+
+      const hpRatio = clamp(camp.hp / camp.maxHp, 0, 1)
+
+      ctx.save()
+      ctx.translate(sx, sy)
+      if (camp.flash > 0) ctx.globalAlpha = 0.72
+
+      ctx.fillStyle = 'rgba(0, 0, 0, .30)'
+      ctx.beginPath()
+      ctx.ellipse(0, 34, 62, 24, 0, 0, Math.PI * 2)
+      ctx.fill()
+
+      const glow = ctx.createRadialGradient(0, 0, 18, 0, 0, 86)
+      glow.addColorStop(0, 'rgba(255, 216, 107, .18)')
+      glow.addColorStop(1, 'rgba(255, 216, 107, 0)')
+      ctx.fillStyle = glow
+      ctx.beginPath()
+      ctx.arc(0, 0, 86, 0, Math.PI * 2)
+      ctx.fill()
+
+      ctx.fillStyle = '#614225'
+      roundRect(ctx, -48, 4, 96, 38, 14)
+      ctx.fill()
+
+      ctx.fillStyle = '#8e5b2d'
+      roundRect(ctx, -42, -8, 84, 36, 14)
+      ctx.fill()
+
+      ctx.fillStyle = '#324f35'
+      ctx.beginPath()
+      ctx.moveTo(-54, 8)
+      ctx.lineTo(0, -42)
+      ctx.lineTo(54, 8)
+      ctx.closePath()
+      ctx.fill()
+
+      ctx.fillStyle = '#4f7a46'
+      ctx.beginPath()
+      ctx.moveTo(-42, 8)
+      ctx.lineTo(0, -34)
+      ctx.lineTo(42, 8)
+      ctx.closePath()
+      ctx.fill()
+
+      ctx.strokeStyle = 'rgba(255,255,255,.16)'
+      ctx.lineWidth = 3
+      ctx.beginPath()
+      ctx.moveTo(0, -34)
+      ctx.lineTo(0, 28)
+      ctx.stroke()
+
+      ctx.fillStyle = '#1c2419'
+      roundRect(ctx, -13, 7, 26, 35, 9)
+      ctx.fill()
+
+      ctx.fillStyle = '#ffd86b'
+      ctx.beginPath()
+      ctx.arc(0, 24, 4, 0, Math.PI * 2)
+      ctx.fill()
+
+      ctx.globalAlpha = 1
+      ctx.fillStyle = 'rgba(8,12,18,.60)'
+      roundRect(ctx, -50, 54, 100, 10, 5)
+      ctx.fill()
+      ctx.fillStyle = hpRatio > 0.45 ? '#65df8d' : '#ff4b61'
+      roundRect(ctx, -50, 54, 100 * hpRatio, 10, 5)
+      ctx.fill()
+
+      ctx.fillStyle = '#fff'
+      ctx.font = '950 12px Arial'
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      ctx.fillText('ЛАГЕРЬ', 0, -56)
+
+      ctx.restore()
+    }
+
+    function drawBuildings() {
+      const visible = getVisibleWorldRect(90)
+
+      for (const b of buildings) {
+        if (b.hp <= 0) continue
+        if (!pointNearRect(b.x, b.y, visible)) continue
+
+        const sx = b.x - camera.x
+        const sy = b.y - camera.y
+        const hpRatio = clamp(b.hp / b.maxHp, 0, 1)
+
+        ctx.save()
+        ctx.translate(sx, sy)
+
+        if (b.flash > 0) ctx.globalAlpha = 0.68
+
+        if (b.type === 'wall') {
+          const wallOverPlayer = circleRectCollision(player.x, player.y, player.r + 4, b.x - b.w / 2, b.y - b.h / 2, b.w, b.h)
+          if (wallOverPlayer) ctx.globalAlpha *= 0.44
+          drawWallBlockVisual(b.level, hpRatio)
+        } else {
+          if (b.type === 'turret') {
+            drawTurretVisual(b.level, b.angle, hpRatio)
+          } else {
+            drawMedicVisual(b.level, hpRatio)
+          }
+        }
+
+        ctx.globalAlpha = 1
+
+        if (shouldShowBuildingInfo(b)) {
+          const barWidth = b.type === 'wall' ? 42 : 48
+          const barY = b.r + 12
+
+          ctx.fillStyle = 'rgba(0,0,0,.38)'
+          roundRect(ctx, -barWidth / 2, barY, barWidth, 6, 4)
+          ctx.fill()
+          ctx.fillStyle = hpRatio > 0.45 ? '#65df8d' : '#ff4b61'
+          roundRect(ctx, -barWidth / 2, barY, barWidth * hpRatio, 6, 4)
+          ctx.fill()
+
+          ctx.fillStyle = '#fff'
+          ctx.font = '900 11px Arial'
+          ctx.textAlign = 'center'
+          ctx.textBaseline = 'middle'
+          ctx.fillText(`Lv.${b.level}`, 0, -b.r - 16)
+        }
+
+        const hoverRange = b.type === 'wall' ? GRID * 0.72 : 78
+        const isHovered = distSq(pointer.worldX, pointer.worldY, b.x, b.y) <= hoverRange * hoverRange
+        if (isHovered && !game.buildMode) {
+          const actionText = b.hp < b.maxHp ? 'E · чинить' : 'E · улучшить'
+          ctx.fillStyle = 'rgba(8,12,18,.66)'
+          roundRect(ctx, -42, -b.r - 38, 84, 20, 10)
+          ctx.fill()
+          ctx.fillStyle = '#fff'
+          ctx.font = '900 11px Arial'
+          ctx.textAlign = 'center'
+          ctx.textBaseline = 'middle'
+          ctx.fillText(actionText, 0, -b.r - 28)
+        }
+
+        ctx.restore()
+      }
+    }
+
+    function shouldShowBuildingInfo(b) {
+      if (b.type !== 'wall') return true
+      if (b.level > 1) return true
+      if (b.hp < b.maxHp) return true
+
+      const hoverRange = GRID * 0.72
+      return distSq(pointer.worldX, pointer.worldY, b.x, b.y) <= hoverRange * hoverRange
+    }
+
+    function drawWallBlockVisual(level, hpRatio = 1) {
+      const size = WALL_VISUAL_SIZE
+      const half = size / 2
+      const depth = 8
+      const frontY = -half + depth
+      const frontH = size - depth - 2
+      const damageShade = 1 - (1 - hpRatio) * 0.22
+
+      const palettes = {
+        1: {
+          top1: '#d48758', top2: '#b6683f',
+          front1: '#bb6d45', front2: '#8d4f31',
+          mortar: 'rgba(82, 53, 42, .62)',
+          edge: '#6b3c26',
+          metal: '#8d8f96',
+          rivet: '#d4d7dd'
+        },
+        2: {
+          top1: '#d07f4f', top2: '#af613a',
+          front1: '#b7653f', front2: '#86492e',
+          mortar: 'rgba(74, 48, 38, .66)',
+          edge: '#653723',
+          metal: '#727982',
+          rivet: '#d8dbe2'
+        },
+        3: {
+          top1: '#ca7848', top2: '#a95a35',
+          front1: '#b05e39', front2: '#7e4329',
+          mortar: 'rgba(68, 42, 34, .68)',
+          edge: '#5d311f',
+          metal: '#626973',
+          rivet: '#e1e5ea'
+        }
+      }
+
+      const pal = palettes[level] || palettes[1]
+
+      ctx.save()
+      ctx.scale(damageShade, damageShade)
+
+      ctx.shadowColor = 'rgba(0, 0, 0, .26)'
+      ctx.shadowBlur = 10
+      ctx.shadowOffsetY = 5
+      ctx.fillStyle = 'rgba(0, 0, 0, .16)'
+      ctx.beginPath()
+      ctx.ellipse(0, half - 2, half * 0.92, 7, 0, 0, Math.PI * 2)
+      ctx.fill()
+      ctx.shadowBlur = 0
+      ctx.shadowOffsetY = 0
+
+      const topGrad = ctx.createLinearGradient(0, -half, 0, frontY + 6)
+      topGrad.addColorStop(0, pal.top1)
+      topGrad.addColorStop(1, pal.top2)
+      ctx.fillStyle = topGrad
+      ctx.beginPath()
+      ctx.moveTo(-half + 5, frontY)
+      ctx.lineTo(half - 5, frontY)
+      ctx.lineTo(half - 1, -half + 2)
+      ctx.lineTo(-half + 1, -half + 2)
+      ctx.closePath()
+      ctx.fill()
+
+      const frontGrad = ctx.createLinearGradient(0, frontY, 0, half)
+      frontGrad.addColorStop(0, pal.front1)
+      frontGrad.addColorStop(1, pal.front2)
+      ctx.fillStyle = frontGrad
+      roundRect(ctx, -half + 1, frontY - 1, size - 2, frontH + 1, 7)
+      ctx.fill()
+
+      ctx.strokeStyle = 'rgba(255,255,255,.10)'
+      ctx.lineWidth = 1.5
+      ctx.beginPath()
+      ctx.moveTo(-half + 3, frontY + 1)
+      ctx.lineTo(half - 3, frontY + 1)
+      ctx.stroke()
+
+      drawBrickGrid(-half + 5, frontY + 4, size - 10, frontH - 8, level, pal)
+      drawTopBrickHints(-half + 7, -half + 5, size - 14, depth - 2, pal)
+
+      ctx.lineWidth = 2
+      ctx.strokeStyle = pal.edge
+      roundRect(ctx, -half + 1, frontY - 1, size - 2, frontH + 1, 7)
+      ctx.stroke()
+      ctx.beginPath()
+      ctx.moveTo(-half + 5, frontY)
+      ctx.lineTo(half - 5, frontY)
+      ctx.lineTo(half - 1, -half + 2)
+      ctx.lineTo(-half + 1, -half + 2)
+      ctx.closePath()
+      ctx.stroke()
+
+      if (level >= 2) {
+        drawMetalBrace(-half + 4, -2, size - 8, 7, pal)
+        drawMetalBrace(-half + 4, 12, size - 8, 7, pal)
+      }
+
+      if (level >= 3) {
+        drawVerticalBrace(-half + 4, -half + 4, 8, size - 10, pal)
+        drawVerticalBrace(half - 12, -half + 4, 8, size - 10, pal)
+        drawMetalBrace(-half + 4, -half + 3, size - 8, 8, pal)
+        drawMetalBrace(-half + 4, 18, size - 8, 8, pal)
+      }
+
+      ctx.restore()
+    }
+
+    function drawBrickGrid(x, y, w, h, level, pal) {
+      const rows = 4
+      const brickH = Math.floor(h / rows)
+      const brickW = level >= 3 ? 16 : 17
+      ctx.save()
+      ctx.strokeStyle = pal.mortar
+      ctx.lineWidth = 1.2
+      for (let r = 0; r <= rows; r++) {
+        const yy = y + r * brickH - .5
+        ctx.beginPath()
+        ctx.moveTo(x, yy)
+        ctx.lineTo(x + w, yy)
+        ctx.stroke()
+      }
+      for (let r = 0; r < rows; r++) {
+        const offset = r % 2 === 0 ? 0 : brickW / 2
+        for (let xx = x + offset; xx <= x + w; xx += brickW) {
+          ctx.beginPath()
+          ctx.moveTo(xx - .5, y + r * brickH)
+          ctx.lineTo(xx - .5, y + (r + 1) * brickH)
+          ctx.stroke()
+        }
+      }
+      ctx.restore()
+    }
+
+    function drawTopBrickHints(x, y, w, h, pal) {
+      ctx.save()
+      ctx.strokeStyle = 'rgba(90, 56, 41, .35)'
+      ctx.lineWidth = 1
+      const brickW = 14
+      for (let xx = x + brickW; xx < x + w; xx += brickW) {
+        ctx.beginPath()
+        ctx.moveTo(xx, y + 1)
+        ctx.lineTo(xx - 2, y + h)
+        ctx.stroke()
+      }
+      ctx.restore()
+    }
+
+    function drawMetalBrace(x, y, w, h, pal) {
+      const grad = ctx.createLinearGradient(x, y, x, y + h)
+      grad.addColorStop(0, '#a2a8b1')
+      grad.addColorStop(.45, pal.metal)
+      grad.addColorStop(1, '#535962')
+      ctx.fillStyle = grad
+      roundRect(ctx, x, y, w, h, 3)
+      ctx.fill()
+      ctx.strokeStyle = 'rgba(30, 36, 42, .45)'
+      ctx.lineWidth = 1
+      roundRect(ctx, x + .5, y + .5, w - 1, h - 1, 3)
+      ctx.stroke()
+      const rivets = [x + 6, x + w / 2, x + w - 6]
+      ctx.fillStyle = pal.rivet
+      for (const rx of rivets) {
+        ctx.beginPath()
+        ctx.arc(rx, y + h / 2, 1.4, 0, Math.PI * 2)
+        ctx.fill()
+      }
+    }
+
+    function drawVerticalBrace(x, y, w, h, pal) {
+      const grad = ctx.createLinearGradient(x, y, x + w, y)
+      grad.addColorStop(0, '#a6adb7')
+      grad.addColorStop(.45, pal.metal)
+      grad.addColorStop(1, '#525860')
+      ctx.fillStyle = grad
+      roundRect(ctx, x, y, w, h, 3)
+      ctx.fill()
+      ctx.strokeStyle = 'rgba(30, 36, 42, .45)'
+      ctx.lineWidth = 1
+      roundRect(ctx, x + .5, y + .5, w - 1, h - 1, 3)
+      ctx.stroke()
+      ctx.fillStyle = pal.rivet
+      const rivets = [y + 6, y + h / 2, y + h - 6]
+      for (const ry of rivets) {
+        ctx.beginPath()
+        ctx.arc(x + w / 2, ry, 1.4, 0, Math.PI * 2)
+        ctx.fill()
+      }
+    }
+
+
+    function drawTurretVisual(level, angle = 0, hpRatio = 1) {
+      const styleLevel = Math.min(3, level)
+      const damageScale = 1 - (1 - hpRatio) * 0.16
+      const baseR = 22
+      const bodyR = 16
+      const colors = {
+        1: {
+          base1: '#57657a', base2: '#2d3644', ring: '#9ec8ff',
+          head1: '#d6dde8', head2: '#8f9aab', barrel: '#c9d2de',
+          accent: '#6fe7ff', detail: '#455264'
+        },
+        2: {
+          base1: '#636d79', base2: '#313a47', ring: '#ffd86b',
+          head1: '#d9dee7', head2: '#99a6b6', barrel: '#d5dce6',
+          accent: '#ffd86b', detail: '#505c6d'
+        },
+        3: {
+          base1: '#6d7480', base2: '#343b48', ring: '#ff8d72',
+          head1: '#dfe4eb', head2: '#a4afbe', barrel: '#e2e7ee',
+          accent: '#ff8d72', detail: '#5c6674'
+        }
+      }
+      const pal = colors[styleLevel] || colors[1]
+
+      ctx.save()
+      ctx.scale(damageScale, damageScale)
+
+      ctx.shadowColor = 'rgba(0, 0, 0, .28)'
+      ctx.shadowBlur = 10
+      ctx.shadowOffsetY = 5
+      ctx.fillStyle = 'rgba(0, 0, 0, .18)'
+      ctx.beginPath()
+      ctx.ellipse(0, 20, 22, 8, 0, 0, Math.PI * 2)
+      ctx.fill()
+      ctx.shadowBlur = 0
+      ctx.shadowOffsetY = 0
+
+      const baseGrad = ctx.createLinearGradient(0, -baseR, 0, baseR)
+      baseGrad.addColorStop(0, pal.base1)
+      baseGrad.addColorStop(1, pal.base2)
+      ctx.fillStyle = baseGrad
+      ctx.beginPath()
+      ctx.arc(0, 4, baseR, 0, Math.PI * 2)
+      ctx.fill()
+
+      ctx.lineWidth = 3
+      ctx.strokeStyle = 'rgba(255,255,255,.10)'
+      ctx.beginPath()
+      ctx.arc(0, 4, baseR - 1.5, 0, Math.PI * 2)
+      ctx.stroke()
+
+      ctx.lineWidth = 3.5
+      ctx.strokeStyle = pal.ring
+      ctx.beginPath()
+      ctx.arc(0, 4, baseR + 2, 0.25 * Math.PI, 1.75 * Math.PI)
+      ctx.stroke()
+
+      const pedestalGrad = ctx.createLinearGradient(0, -12, 0, 14)
+      pedestalGrad.addColorStop(0, '#8c98a9')
+      pedestalGrad.addColorStop(1, '#505b6c')
+      ctx.fillStyle = pedestalGrad
+      roundRect(ctx, -8, -5, 16, 18, 6)
+      ctx.fill()
+      ctx.strokeStyle = 'rgba(36, 44, 52, .45)'
+      ctx.lineWidth = 1.5
+      roundRect(ctx, -7.5, -4.5, 15, 17, 5.5)
+      ctx.stroke()
+
+      if (styleLevel >= 2) {
+        ctx.fillStyle = pal.accent
+        ctx.beginPath()
+        ctx.arc(-10, 4, 2.4, 0, Math.PI * 2)
+        ctx.arc(10, 4, 2.4, 0, Math.PI * 2)
+        ctx.fill()
+      }
+
+      ctx.save()
+      ctx.rotate(angle)
+
+      const headGrad = ctx.createLinearGradient(0, -10, 0, 12)
+      headGrad.addColorStop(0, pal.head1)
+      headGrad.addColorStop(1, pal.head2)
+      ctx.fillStyle = headGrad
+      roundRect(ctx, -12, -10, 24, 20, 7)
+      ctx.fill()
+      ctx.strokeStyle = 'rgba(54, 63, 75, .55)'
+      ctx.lineWidth = 1.4
+      roundRect(ctx, -11.5, -9.5, 23, 19, 6.5)
+      ctx.stroke()
+
+      ctx.fillStyle = pal.detail
+      ctx.beginPath()
+      ctx.arc(0, 0, 4.4, 0, Math.PI * 2)
+      ctx.fill()
+      ctx.fillStyle = 'rgba(255,255,255,.18)'
+      ctx.beginPath()
+      ctx.arc(-2, -2, 1.5, 0, Math.PI * 2)
+      ctx.fill()
+
+      if (styleLevel >= 2) {
+        ctx.fillStyle = pal.accent
+        roundRect(ctx, -7, -12, 14, 4, 2)
+        ctx.fill()
+      }
+
+      const barrelLen = styleLevel === 1 ? 24 : styleLevel === 2 ? 28 : 32
+      const barrelGrad = ctx.createLinearGradient(8, 0, 8 + barrelLen, 0)
+      barrelGrad.addColorStop(0, pal.barrel)
+      barrelGrad.addColorStop(1, '#7e8a9a')
+      ctx.fillStyle = barrelGrad
+      roundRect(ctx, 6, -4.5, barrelLen, 9, 4)
+      ctx.fill()
+      ctx.strokeStyle = 'rgba(45, 52, 59, .38)'
+      ctx.lineWidth = 1
+      roundRect(ctx, 6.5, -4, barrelLen - 1, 8, 4)
+      ctx.stroke()
+
+      if (styleLevel >= 2) {
+        ctx.fillStyle = pal.detail
+        roundRect(ctx, 14, -8, 10, 3.5, 2)
+        ctx.fill()
+      }
+
+      if (styleLevel >= 3) {
+        ctx.fillStyle = pal.detail
+        roundRect(ctx, -8, -3, 5, 6, 2)
+        ctx.fill()
+        roundRect(ctx, -8, -11, 5, 6, 2)
+        ctx.fill()
+      }
+
+      ctx.fillStyle = '#ffefb5'
+      ctx.beginPath()
+      ctx.arc(7, 0, 2.3, 0, Math.PI * 2)
+      ctx.fill()
+      ctx.fillStyle = 'rgba(255,255,255,.20)'
+      ctx.beginPath()
+      ctx.arc(5.5, -1.4, 1, 0, Math.PI * 2)
+      ctx.fill()
+
+      ctx.fillStyle = pal.accent
+      ctx.beginPath()
+      ctx.arc(6 + barrelLen, 0, styleLevel === 3 ? 3 : 2.4, 0, Math.PI * 2)
+      ctx.fill()
+
+      ctx.restore()
+      ctx.restore()
+    }
+
+
+    function drawMedicVisual(level, hpRatio = 1) {
+      const styleLevel = Math.min(3, level)
+      const damageScale = 1 - (1 - hpRatio) * 0.14
+      const colors = {
+        1: {
+          base1: '#41634a', base2: '#274030', edge: '#16301d',
+          pad1: '#d4e1d7', pad2: '#a3b5a7', accent: '#ff6767', glow: 'rgba(101, 223, 141, .32)',
+          pack1: '#ecf2ef', pack2: '#b8c8bc'
+        },
+        2: {
+          base1: '#477255', base2: '#294737', edge: '#173525',
+          pad1: '#d8e6dc', pad2: '#acbfaf', accent: '#ff7373', glow: 'rgba(135, 245, 166, .34)',
+          pack1: '#f1f5f2', pack2: '#c4d2c7'
+        },
+        3: {
+          base1: '#4b7d5d', base2: '#2d4d3b', edge: '#193c2b',
+          pad1: '#deece3', pad2: '#b7cbbc', accent: '#ff7e7e', glow: 'rgba(164, 255, 186, .36)',
+          pack1: '#f5f8f6', pack2: '#d0dbd2'
+        }
+      }
+      const pal = colors[styleLevel] || colors[1]
+
+      ctx.save()
+      ctx.scale(damageScale, damageScale)
+
+      ctx.shadowColor = 'rgba(0, 0, 0, .24)'
+      ctx.shadowBlur = 10
+      ctx.shadowOffsetY = 5
+      ctx.fillStyle = 'rgba(0, 0, 0, .16)'
+      ctx.beginPath()
+      ctx.ellipse(0, 20, 24, 9, 0, 0, Math.PI * 2)
+      ctx.fill()
+      ctx.shadowBlur = 0
+      ctx.shadowOffsetY = 0
+
+      const baseGrad = ctx.createLinearGradient(0, -16, 0, 22)
+      baseGrad.addColorStop(0, pal.base1)
+      baseGrad.addColorStop(1, pal.base2)
+      ctx.fillStyle = baseGrad
+      roundRect(ctx, -22, -8, 44, 28, 9)
+      ctx.fill()
+      ctx.lineWidth = 2
+      ctx.strokeStyle = 'rgba(255,255,255,.09)'
+      roundRect(ctx, -21.5, -7.5, 43, 27, 8.5)
+      ctx.stroke()
+      ctx.strokeStyle = pal.edge
+      roundRect(ctx, -21, -7, 42, 26, 8)
+      ctx.stroke()
+
+      const topGrad = ctx.createLinearGradient(0, -22, 0, -1)
+      topGrad.addColorStop(0, pal.pad1)
+      topGrad.addColorStop(1, pal.pad2)
+      ctx.fillStyle = topGrad
+      roundRect(ctx, -16, -18, 32, 16, 6)
+      ctx.fill()
+      ctx.strokeStyle = 'rgba(50, 61, 53, .28)'
+      ctx.lineWidth = 1.2
+      roundRect(ctx, -15.5, -17.5, 31, 15, 5.5)
+      ctx.stroke()
+
+      ctx.fillStyle = pal.accent
+      roundRect(ctx, -3.5, -15.5, 7, 11, 2.2)
+      ctx.fill()
+      roundRect(ctx, -10, -12, 20, 4, 2)
+      ctx.fill()
+
+      if (styleLevel >= 2) {
+        const packGrad = ctx.createLinearGradient(0, -10, 0, 8)
+        packGrad.addColorStop(0, pal.pack1)
+        packGrad.addColorStop(1, pal.pack2)
+        ctx.fillStyle = packGrad
+        roundRect(ctx, -25, -2, 10, 16, 4)
+        ctx.fill()
+        roundRect(ctx, 15, -2, 10, 16, 4)
+        ctx.fill()
+        ctx.strokeStyle = 'rgba(60, 75, 64, .28)'
+        ctx.lineWidth = 1
+        roundRect(ctx, -24.5, -1.5, 9, 15, 3.5)
+        ctx.stroke()
+        roundRect(ctx, 15.5, -1.5, 9, 15, 3.5)
+        ctx.stroke()
+      }
+
+      if (styleLevel >= 3) {
+        ctx.fillStyle = '#eaf4ed'
+        roundRect(ctx, -8, -24, 16, 7, 3)
+        ctx.fill()
+        ctx.fillStyle = 'rgba(101, 223, 141, .20)'
+        roundRect(ctx, -19, 4, 38, 9, 4)
+        ctx.fill()
+        ctx.strokeStyle = 'rgba(164, 255, 186, .32)'
+        ctx.lineWidth = 1
+        roundRect(ctx, -18.5, 4.5, 37, 8, 3.5)
+        ctx.stroke()
+      }
+
+      ctx.strokeStyle = pal.glow
+      ctx.lineWidth = styleLevel === 3 ? 3.5 : 2.5
+      ctx.beginPath()
+      ctx.arc(0, 6, 24 + styleLevel, 0.2 * Math.PI, 1.8 * Math.PI)
+      ctx.stroke()
+
+      ctx.restore()
+    }
+
+    function drawDrops() {
+      const visible = getVisibleWorldRect(50)
+
+      for (const d of drops) {
+        if (!pointNearRect(d.x, d.y, visible)) continue
+
+        const sx = d.x - camera.x
+        const sy = d.y - camera.y + Math.sin(d.float) * 3
+        const sprite = sprites.gold
+
+        ctx.save()
+        ctx.translate(sx, sy)
+        ctx.shadowColor = '#ffe16d'
+        ctx.shadowBlur = 12
+        drawSprite(sprite, 0, 0, 18)
+        ctx.shadowBlur = 0
+        ctx.restore()
+      }
+    }
+
+    function drawBullets() {
+      for (const b of bullets) {
+        const sx = b.x - camera.x
+        const sy = b.y - camera.y
+        if (sx < -20 || sy < -20 || sx > camera.w + 20 || sy > camera.h + 20) continue
+
+        ctx.save()
+        ctx.fillStyle = b.color
+        ctx.shadowColor = b.color
+        ctx.shadowBlur = 14
+        ctx.beginPath()
+        ctx.arc(sx, sy, b.r, 0, Math.PI * 2)
+        ctx.fill()
+        ctx.restore()
+      }
+    }
+
+    function drawZombies() {
+      for (const z of zombies) {
+        const sx = z.x - camera.x
+        const sy = z.y - camera.y
+        if (sx < -100 || sy < -100 || sx > camera.w + 100 || sy > camera.h + 100) continue
+
+        const profile = ZOMBIE_TYPES[z.type] || ZOMBIE_TYPES.normal
+        const spriteSize = z.spriteSize || profile.spriteSize
+
+        ctx.save()
+        ctx.translate(sx, sy)
+
+        // WebP-зомби у нас статичные, поэтому делаем лёгкую псевдо-анимацию:
+        // шаг = bob/squash/sway, без полного rotate по направлению движения.
+        // Так спрайты не переворачиваются и не начинают идти «спиной».
+        const flipX = z.faceX < 0 ? -1 : 1
+        const walk = z.walkTime || 0
+        const power = clamp(z.walkPower || 0, 0, 1)
+        const step = Math.sin(walk)
+        const stepAbs = Math.abs(step) * power
+        const bobY = -stepAbs * (z.type === 'tank' ? 2.2 : 3.8)
+        const sway = Math.sin(walk * 0.5) * (z.type === 'tank' ? 0.035 : 0.065) * power * flipX
+        const scaleX = 1 + stepAbs * (z.type === 'tank' ? 0.025 : 0.035)
+        const scaleY = 1 - stepAbs * (z.type === 'tank' ? 0.018 : 0.026)
+        const attack = clamp((z.attackAnim || 0) / 0.18, 0, 1)
+        const hitShake = z.hit > 0 ? random(-1.4, 1.4) : 0
+
+        ctx.fillStyle = 'rgba(0, 0, 0, .22)'
+        ctx.beginPath()
+        ctx.ellipse(0, z.r + 8, z.r * (1.05 + stepAbs * 0.08), z.r * 0.34, 0, 0, Math.PI * 2)
+        ctx.fill()
+
+        if (z.hit > 0) {
+          ctx.globalAlpha = 0.72
+          ctx.fillStyle = '#fff'
+          ctx.beginPath()
+          ctx.arc(0, bobY, z.r + 8, 0, Math.PI * 2)
+          ctx.fill()
+        }
+
+        ctx.globalAlpha = 1
+        ctx.fillStyle = z.boostTimer > 0 ? 'rgba(196, 125, 255, .26)' : profile.aura
+        ctx.beginPath()
+        ctx.arc(0, bobY, z.r + 8 + stepAbs * 2, 0, Math.PI * 2)
+        ctx.fill()
+
+        if (z.dashTimer > 0) {
+          ctx.save()
+          ctx.rotate(z.angle + Math.PI)
+          ctx.fillStyle = 'rgba(119, 183, 255, .24)'
+          roundRect(ctx, 4, -6, z.r + 28, 12, 6)
+          ctx.fill()
+          ctx.restore()
+        }
+
+        ctx.save()
+        ctx.translate(hitShake + attack * 3 * flipX, bobY)
+        ctx.rotate(sway)
+        ctx.scale(flipX * scaleX, scaleY + attack * 0.035)
+        drawSprite(sprites[z.spriteKey] || sprites.zombieMale, 0, 0, spriteSize)
+        ctx.restore()
+
+        ctx.restore()
+
+        if (z.iconKey) {
+          ctx.save()
+          ctx.translate(sx, sy - z.r - 22)
+          ctx.fillStyle = 'rgba(8, 12, 18, .58)'
+          ctx.beginPath()
+          ctx.arc(0, 0, 13, 0, Math.PI * 2)
+          ctx.fill()
+          drawSprite(sprites[z.iconKey], 0, 0, 21)
+          ctx.restore()
+        }
+      }
+    }
+
+    function drawPlayer() {
+      const sx = player.x - camera.x
+      const sy = player.y - camera.y
+      const spriteInfo = getPlayerSpriteInfo()
+      const playerSprite = sprites.player?.[spriteInfo.key] || sprites.player?.up
+      const spriteReady = playerSprite && playerSprite.loaded && playerSprite.canvas
+      const walkSwing = Math.sin(player.walkTime)
+      const walkSwingFast = Math.sin(player.walkTime * 2)
+      const lift = Math.max(0, Math.sin(player.walkTime * 2))
+      const moveBob = player.isMoving ? walkSwingFast * 4.2 - lift * 1.2 : Math.sin(player.breatheTime * 2.2) * 0.7
+      const swayX = player.isMoving ? walkSwing * 3.4 : 0
+      const tilt = player.isMoving ? walkSwing * 0.075 : Math.sin(player.breatheTime * 2.4) * 0.01
+      const squashX = player.isMoving ? 1 + Math.abs(walkSwingFast) * 0.06 : 1
+      const squashY = player.isMoving ? 1 - Math.abs(walkSwingFast) * 0.05 : 1
+      const recoilOffset = player.recoil * 5.5
+      const recoilX = -Math.cos(player.angle) * recoilOffset
+      const recoilY = -Math.sin(player.angle) * recoilOffset
+      const alpha = player.invincible > 0 && Math.floor(player.invincible * 18) % 2 === 0 ? 0.55 : 1
+
+      ctx.save()
+      ctx.translate(sx, sy)
+
+      const fogPulse = player.isMoving ? 0.16 + Math.abs(walkSwingFast) * 0.10 : 0.08
+      ctx.save()
+      ctx.globalAlpha = fogPulse
+      ctx.fillStyle = game.phase === 'night' ? 'rgba(214, 233, 222, .32)' : 'rgba(196, 215, 184, .30)'
+      ctx.shadowColor = game.phase === 'night' ? 'rgba(190, 220, 210, .28)' : 'rgba(210, 226, 194, .24)'
+      ctx.shadowBlur = player.isMoving ? 18 : 12
+      ctx.beginPath()
+      ctx.ellipse(-10 + walkSwing * 5, 18 + Math.abs(walkSwingFast) * 3, 19, 8, 0, 0, Math.PI * 2)
+      ctx.ellipse(12 - walkSwing * 5, 22 + Math.abs(walkSwingFast) * 3, 21, 9, 0, 0, Math.PI * 2)
+      ctx.fill()
+      ctx.restore()
+
+      ctx.fillStyle = 'rgba(0, 0, 0, .29)'
+      ctx.beginPath()
+      ctx.ellipse(0, 23, 28 + Math.abs(walkSwingFast) * 3, 11 + Math.abs(walkSwingFast) * 1.6, 0, 0, Math.PI * 2)
+      ctx.fill()
+
+      ctx.globalAlpha = alpha
+
+      if (spriteReady) {
+        ctx.save()
+        ctx.translate(swayX + recoilX, moveBob + recoilY)
+        ctx.rotate(tilt)
+        ctx.scale(
+          spriteInfo.mirrorX ? -squashX : squashX,
+          spriteInfo.mirrorY ? -squashY : squashY
+        )
+        const spriteDrawSize = PLAYER_DRAW_SIZE * (spriteInfo.scale || 1)
+        ctx.drawImage(
+          playerSprite.canvas,
+          -spriteDrawSize / 2,
+          -spriteDrawSize / 2,
+          spriteDrawSize,
+          spriteDrawSize
+        )
+        ctx.restore()
+      } else {
+        drawPlayerFallback()
+      }
+
+      if (player.reload > 0) {
+        const reloadRatio = 1 - clamp(player.reload / player.reloadTime, 0, 1)
+        ctx.globalAlpha = 1
+        ctx.strokeStyle = 'rgba(255, 255, 255, .78)'
+        ctx.lineWidth = 3
+        ctx.beginPath()
+        ctx.arc(0, -30, 13, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * reloadRatio)
+        ctx.stroke()
+      }
+
+      ctx.restore()
+
+      ctx.save()
+      ctx.strokeStyle = game.phase === 'night' ? 'rgba(255,255,255,.13)' : 'rgba(255,255,255,.18)'
+      ctx.setLineDash([7, 8])
+      ctx.beginPath()
+      ctx.moveTo(sx, sy)
+      ctx.lineTo(pointer.x, pointer.y)
+      ctx.stroke()
+      ctx.restore()
+    }
+
+    function drawPlayerFallback() {
+      ctx.save()
+      ctx.rotate(player.angle)
+
+      ctx.fillStyle = '#142318'
+      ctx.beginPath()
+      ctx.arc(0, 0, player.r + 7, 0, Math.PI * 2)
+      ctx.fill()
+
+      ctx.fillStyle = '#2f6f3e'
+      ctx.beginPath()
+      ctx.arc(0, 0, player.r, 0, Math.PI * 2)
+      ctx.fill()
+
+      ctx.fillStyle = '#d8c08a'
+      roundRect(ctx, -8, -7, 16, 14, 5)
+      ctx.fill()
+
+      ctx.fillStyle = '#10151b'
+      roundRect(ctx, 4, -4, 30, 8, 4)
+      ctx.fill()
+
+      ctx.restore()
+    }
+
+    function getPlayerSpriteInfo() {
+      return angleToPlayerSpriteInfo(player.angle)
+    }
+
+    function angleToPlayerSpriteInfo(angle) {
+      // Canvas angle:
+      // 0° = вправо, 90° = вниз, 180° = влево, 270° = вверх.
+      const canvasDeg = ((angle * 180 / Math.PI) + 360) % 360
+
+      // Asset angle:
+      // 0° = вверх, 90° = вправо, 180° = вниз, 270° = влево.
+      // Так удобнее думать по игровым стрелкам.
+      const assetDeg = (canvasDeg + 90) % 360
+
+      // У нас нарисована только правая половина: 0°..180°.
+      // Левая половина 180°..360° получается горизонтальным зеркалом.
+      let halfDeg = assetDeg
+      let mirrorX = false
+
+      if (assetDeg > 180) {
+        halfDeg = 360 - assetDeg
+        mirrorX = true
+      }
+
+      const snappedDeg = clamp(Math.round(halfDeg / 45) * 45, 0, 180)
+      const spriteData = PLAYER_DIRECTION_SPRITES[snappedDeg] || PLAYER_DIRECTION_SPRITES[0]
+
+      return {
+        key: spriteData.key,
+        mirrorX,
+        mirrorY: false,
+        scale: spriteData.scale || 1,
+        assetDeg,
+        snappedDeg
+      }
+    }
+
+    function drawParticles() {
+      for (const p of particles) {
+        const sx = p.x - camera.x
+        const sy = p.y - camera.y
+        if (sx < -20 || sy < -20 || sx > camera.w + 20 || sy > camera.h + 20) continue
+
+        ctx.globalAlpha = Math.max(0, p.life * 2)
+        ctx.fillStyle = p.color
+        ctx.beginPath()
+        ctx.arc(sx, sy, p.r, 0, Math.PI * 2)
+        ctx.fill()
+        ctx.globalAlpha = 1
+      }
+    }
+
+    function drawFloatingText() {
+      ctx.save()
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      ctx.font = '900 14px Arial'
+
+      for (const t of floatingText) {
+        const sx = t.x - camera.x
+        const sy = t.y - camera.y
+        ctx.globalAlpha = clamp(t.life, 0, 1)
+        ctx.fillStyle = 'rgba(0,0,0,.48)'
+        ctx.fillText(t.text, sx + 1, sy + 1)
+        ctx.fillStyle = t.color
+        ctx.fillText(t.text, sx, sy)
+      }
+
+      ctx.globalAlpha = 1
+      ctx.restore()
+    }
+
+    function drawBuildPreview() {
+      if (!game.buildMode || game.over || game.paused) return
+
+      const pos = snapToGrid(pointer.worldX, pointer.worldY)
+      const ok = canAfford(BUILD_COSTS[game.buildType]) && canPlaceBuilding(game.buildType, pos.x, pos.y)
+      const sx = pos.x - camera.x
+      const sy = pos.y - camera.y
+
+      ctx.save()
+      ctx.translate(sx, sy)
+      ctx.globalAlpha = 0.72
+      ctx.strokeStyle = ok ? 'rgba(101, 223, 141, .92)' : 'rgba(255, 75, 97, .92)'
+      ctx.fillStyle = ok ? 'rgba(101, 223, 141, .16)' : 'rgba(255, 75, 97, .16)'
+      ctx.lineWidth = 3
+      ctx.setLineDash([7, 7])
+
+      if (game.buildType === 'wall') {
+        roundRect(ctx, -WALL_VISUAL_SIZE / 2, -WALL_VISUAL_SIZE / 2, WALL_VISUAL_SIZE, WALL_VISUAL_SIZE, 9)
+        ctx.fill()
+        ctx.stroke()
+        ctx.globalAlpha = 0.86
+        drawWallBlockVisual(1, 1)
+      } else {
+        ctx.beginPath()
+        ctx.arc(0, 0, 28, 0, Math.PI * 2)
+        ctx.fill()
+        ctx.stroke()
+        if (game.buildType === 'turret') {
+          ctx.globalAlpha = 0.86
+          drawTurretVisual(1, 0, 1)
+        } else {
+          ctx.globalAlpha = 0.86
+          drawMedicVisual(1, 1)
+        }
+      }
+
+      ctx.restore()
+    }
+
+    function drawNightOverlay() {
+      ctx.save()
+
+      if (game.phase === 'day') {
+        ctx.fillStyle = 'rgba(255, 236, 150, .055)'
+        ctx.fillRect(0, 0, camera.w, camera.h)
+        ctx.restore()
+        return
+      }
+
+      // Ночь теперь не скрывает карту. Это просто мягкий сине-тёмный фильтр,
+      // чтобы было понятно, что наступила ночь, но всё оставалось читаемым.
+      ctx.fillStyle = 'rgba(8, 18, 42, .30)'
+      ctx.fillRect(0, 0, camera.w, camera.h)
+
+      const glow = ctx.createRadialGradient(
+        player.x - camera.x,
+        player.y - camera.y,
+        24,
+        player.x - camera.x,
+        player.y - camera.y,
+        360
+      )
+      glow.addColorStop(0, 'rgba(255, 244, 190, .16)')
+      glow.addColorStop(1, 'rgba(255, 244, 190, 0)')
+      ctx.fillStyle = glow
+      ctx.fillRect(0, 0, camera.w, camera.h)
+
+      for (const b of buildings) {
+        if (b.hp <= 0) continue
+        if (b.type !== 'turret' && b.type !== 'medic') continue
+
+        const radius = b.type === 'turret' ? 180 + b.level * 14 : 145 + b.level * 10
+        const light = ctx.createRadialGradient(b.x - camera.x, b.y - camera.y, 12, b.x - camera.x, b.y - camera.y, radius)
+        light.addColorStop(0, 'rgba(255, 230, 150, .11)')
+        light.addColorStop(1, 'rgba(255, 230, 150, 0)')
+        ctx.fillStyle = light
+        ctx.fillRect(0, 0, camera.w, camera.h)
+      }
+
+      ctx.restore()
+    }
+
+    function drawLight(x, y, radius, inner) {
+      const g = ctx.createRadialGradient(x, y, inner, x, y, radius)
+      g.addColorStop(0, 'rgba(255,255,255,.92)')
+      g.addColorStop(0.55, 'rgba(255,255,255,.36)')
+      g.addColorStop(1, 'rgba(255,255,255,0)')
+      ctx.fillStyle = g
+      ctx.beginPath()
+      ctx.arc(x, y, radius, 0, Math.PI * 2)
+      ctx.fill()
+    }
+
+    function drawMinimap() {
+      const mapW = 174
+      const mapH = 98
+      const x = camera.w - mapW - 16
+      const y = camera.h - mapH - 16
+      const sx = mapW / WORLD_W
+      const sy = mapH / WORLD_H
+
+      ctx.save()
+      ctx.fillStyle = 'rgba(8, 12, 18, .64)'
+      roundRect(ctx, x, y, mapW, mapH, 16)
+      ctx.fill()
+      ctx.strokeStyle = 'rgba(255,255,255,.14)'
+      ctx.stroke()
+
+      if (camp.hp > 0) {
+        ctx.fillStyle = '#ffd86b'
+        ctx.beginPath()
+        ctx.arc(x + camp.x * sx, y + camp.y * sy, 4.2, 0, Math.PI * 2)
+        ctx.fill()
+      }
+
+      ctx.fillStyle = '#65df8d'
+      ctx.beginPath()
+      ctx.arc(x + player.x * sx, y + player.y * sy, 3.2, 0, Math.PI * 2)
+      ctx.fill()
+
+      ctx.fillStyle = '#ff4b61'
+      for (const z of zombies) {
+        ctx.fillRect(x + z.x * sx - 1, y + z.y * sy - 1, 2, 2)
+      }
+
+      ctx.fillStyle = '#ffe16d'
+      for (const b of buildings) {
+        if (b.hp <= 0) continue
+        ctx.fillRect(x + b.x * sx - 1.4, y + b.y * sy - 1.4, 2.8, 2.8)
+      }
+
+      ctx.strokeStyle = 'rgba(255,255,255,.36)'
+      ctx.strokeRect(x + camera.x * sx, y + camera.y * sy, camera.w * sx, camera.h * sy)
+      ctx.restore()
+    }
+
+    function drawPauseLayer() {
+      if (!game.paused) return
+
+      ctx.save()
+      ctx.fillStyle = 'rgba(0,0,0,.45)'
+      ctx.fillRect(0, 0, camera.w, camera.h)
+      ctx.fillStyle = '#fff'
+      ctx.font = '950 46px Arial'
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      ctx.fillText('Пауза', camera.w / 2, camera.h / 2)
+      ctx.restore()
+    }
+
+    function drawSprite(sprite, x, y, size) {
+      if (!sprite || !sprite.canvas) return
+
+      const drawSize = size || sprite.size || 48
+      ctx.drawImage(sprite.canvas, x - drawSize / 2, y - drawSize / 2, drawSize, drawSize)
+    }
+
+    function updateCamera() {
+      camera.x = clamp(player.x - camera.w / 2, 0, WORLD_W - camera.w)
+      camera.y = clamp(player.y - camera.h / 2, 0, WORLD_H - camera.h)
+    }
+
+    function updatePointerWorld() {
+      pointer.worldX = clamp(pointer.x + camera.x, 0, WORLD_W)
+      pointer.worldY = clamp(pointer.y + camera.y, 0, WORLD_H)
+    }
+
+    function canvasPoint(clientX, clientY) {
+      const rect = canvas.getBoundingClientRect()
+      return {
+        x: clientX - rect.left,
+        y: clientY - rect.top
+      }
+    }
+
+    function snapToGrid(x, y) {
+      return {
+        x: Math.round(x / GRID) * GRID,
+        y: Math.round(y / GRID) * GRID
+      }
+    }
+
+    function updateHud(force = false) {
+      if (!force && !game.hudDirty) return
+      game.hudDirty = false
+
+      const hpPercent = clamp(player.hp / player.maxHp, 0, 1) * 100
+      const campPercent = clamp(camp.hp / camp.maxHp, 0, 1) * 100
+      const armorPercent = clamp(player.armor / player.maxArmor, 0, 1) * 100
+      healthBar.style.width = `${hpPercent}%`
+      campBar.style.width = `${campPercent}%`
+      armorBar.style.width = `${armorPercent}%`
+
+      campText.textContent = `${Math.ceil(camp.hp)} / ${camp.maxHp}`
+      armorText.textContent = `${Math.round(player.armor)} / ${player.maxArmor}`
+      phaseText.textContent = game.phase === 'day' ? '☀️ День' : '🌙 Ночь'
+      timerLabel.textContent = game.phase === 'day' ? 'До ночи' : 'До рассвета'
+      timerText.textContent = formatTime(game.phaseTimer)
+      waveText.textContent = String(game.night)
+      woodText.textContent = String(resources.gold)
+      buildText.textContent = game.buildMode ? 'E магазин' : getCurrentWeapon().label
+
+      updateQuestUI()
+      updateSlots()
+    }
+
+    function updateSlots() {
+      buildMenu.classList.toggle('show', game.buildMode)
+      slotWall.classList.toggle('active', game.buildType === 'wall')
+      slotTurret.classList.toggle('active', game.buildType === 'turret')
+      slotMedic.classList.toggle('active', game.buildType === 'medic')
+      slotStart.classList.toggle('disabled', game.phase !== 'day')
+      slotArmor.classList.toggle('disabled', player.armor >= player.maxArmor || resources.gold < SHOP_COSTS.armor.gold)
+      slotShotgun.classList.toggle('active', player.weapon === 'shotgun')
+      slotRifle.classList.toggle('active', player.weapon === 'rifle')
+      slotShotgun.classList.toggle('disabled', !player.ownedWeapons.shotgun && resources.gold < WEAPONS.shotgun.cost)
+      slotRifle.classList.toggle('disabled', !player.ownedWeapons.rifle && resources.gold < WEAPONS.rifle.cost)
+    }
+
+    function resetStats() {
+      stats.zombiesKilled = 0
+      stats.buildingsBuilt = 0
+      stats.buildingsRepaired = 0
+      stats.buildingsUpgraded = 0
+      stats.armorBought = 0
+      stats.weaponsBought = 0
+      stats.shotsFired = 0
+      stats.goldSpent = 0
+    }
+
+    function getCurrentWeapon() {
+      return WEAPONS[player.weapon] || WEAPONS.pistol
+    }
+
+    function applyWeaponStats(type, refill = true) {
+      const weapon = WEAPONS[type] || WEAPONS.pistol
+      player.weapon = type
+      player.maxAmmo = weapon.maxAmmo
+      player.reloadTime = weapon.reloadTime
+      if (refill) player.ammo = player.maxAmmo
+      else player.ammo = Math.min(player.ammo, player.maxAmmo)
+      player.reload = 0
+      game.hudDirty = true
+    }
+
+    function openBuildMenu() {
+      game.buildMode = true
+      pointer.down = false
+      game.hudDirty = true
+      showToast('E меню: стройка, броня, оружие. Наведи на постройку и нажми E для ремонта.', 2.4)
+    }
+
+    function closeBuildMenu() {
+      game.buildMode = false
+      pointer.down = false
+      game.hudDirty = true
+      showToast('Меню закрыто.', 1.2)
+    }
+
+    function startDailyQuest() {
+      const available = DAILY_QUESTS.filter((quest) => {
+        if (quest.id === 'armor' && player.armor >= player.maxArmor) return false
+        if (quest.id === 'weapon' && player.ownedWeapons.shotgun && player.ownedWeapons.rifle) return false
+        return true
+      })
+
+      const list = available.length ? available : DAILY_QUESTS
+      const index = Math.floor(Math.random() * list.length)
+      game.dayQuest = list[index]
+      game.questProgress = 0
+      game.questCompleted = false
+      updateQuestUI()
+    }
+
+    function trackDailyQuest(action, amount = 1) {
+      if (!game.dayQuest || game.questCompleted) return
+      if (game.dayQuest.action !== action) return
+
+      game.questProgress = Math.min(game.dayQuest.target, game.questProgress + amount)
+
+      if (game.questProgress >= game.dayQuest.target) completeDailyQuest()
+      else updateQuestUI()
+    }
+
+    function completeDailyQuest() {
+      if (!game.dayQuest || game.questCompleted) return
+
+      game.questCompleted = true
+      resources.gold += game.dayQuest.reward
+      game.hudDirty = true
+      updateQuestUI()
+      makeParticles(player.x, player.y, 22, '#ffe16d', 150)
+      addFloatingText(player.x, player.y - 42, `+${game.dayQuest.reward} золота`, '#ffe16d')
+      showToast(`Задание выполнено: +${game.dayQuest.reward} золота.`, 2.2)
+    }
+
+    function updateQuestUI() {
+      if (!game.dayQuest || !questCard) {
+        questCard?.classList.add('hidden')
+        return
+      }
+
+      questCard.classList.remove('hidden')
+      questTitle.textContent = game.questCompleted ? `✓ ${game.dayQuest.title}` : game.dayQuest.title
+      questProgress.textContent = game.questCompleted
+        ? `Награда получена: +${game.dayQuest.reward} золота`
+        : `${game.questProgress} / ${game.dayQuest.target} · награда +${game.dayQuest.reward} золота`
+    }
+
+    function loadRecord() {
+      return {
+        nights: Number(localStorage.getItem(STORAGE_KEYS.bestNights) || 0),
+        score: Number(localStorage.getItem(STORAGE_KEYS.bestScore) || 0)
+      }
+    }
+
+    function saveRecord(nights, score) {
+      const current = loadRecord()
+      const isNew = nights > current.nights || (nights === current.nights && score > current.score)
+
+      if (isNew) {
+        localStorage.setItem(STORAGE_KEYS.bestNights, String(nights))
+        localStorage.setItem(STORAGE_KEYS.bestScore, String(score))
+        return { ...loadRecord(), isNew: true }
+      }
+
+      return { ...current, isNew: false }
+    }
+
+    function showToast(text, seconds = 2) {
+      toastEl.textContent = text
+      toastEl.classList.add('show')
+      game.toastTimer = seconds
+    }
+
+    function syncPauseUI() {
+      const shouldShowPanel = game.running && game.paused && !game.over && overlay.classList.contains('hidden')
+      pausePanel.classList.toggle('show', shouldShowPanel)
+    }
+
+    function showPhaseBanner(phase) {
+      const isDay = phase === 'day'
+
+      phaseBannerCard.className = `phase-banner-card ${isDay ? 'day' : 'night'}`
+      phaseBannerEyebrow.textContent = ''
+      phaseBannerTitle.textContent = isDay ? 'ДЕНЬ' : 'НОЧЬ'
+      phaseBannerText.textContent = ''
+      phaseBannerTips.innerHTML = ''
+
+      phaseBanner.classList.add('show')
+      game.phaseBannerTimer = 1.05
+    }
+
+    function endGame() {
+      game.over = true
+      game.running = false
+      stopLoop()
+      pointer.down = false
+      keys.clear()
+      updateHud(true)
+
+      const survivedNights = Math.max(0, game.night - 1)
+      const record = saveRecord(survivedNights, game.score)
+      const recordLine = record.isNew
+        ? 'Новый рекорд!'
+        : `Рекорд: ${record.nights} ночей · ${record.score} очков`
+
+      const reasonText = game.gameOverReason === 'camp'
+        ? 'Лагерь разрушен. База не выдержала волну.'
+        : 'Герой погиб. Выживание окончено.'
+
+      overlayTitle.textContent = 'Итоги выживания'
+      overlayText.innerHTML = `
+        <strong>${reasonText}</strong><br>
+        <strong>${recordLine}</strong><br><br>
+        Пережито ночей: <strong>${survivedNights}</strong><br>
+        Очки: <strong>${game.score}</strong><br>
+        Убито зомби: <strong>${stats.zombiesKilled}</strong><br>
+        Построено: <strong>${stats.buildingsBuilt}</strong><br>
+        Починено: <strong>${stats.buildingsRepaired}</strong><br>
+        Улучшено: <strong>${stats.buildingsUpgraded}</strong><br>
+        HP лагеря: <strong>${Math.ceil(camp.hp)} / ${camp.maxHp}</strong><br>
+        Потрачено золота: <strong>${stats.goldSpent}</strong><br>
+        Оружие: <strong>${getCurrentWeapon().label}</strong>
+      `
+      startBtn.textContent = 'Играть снова'
+      overlay.classList.remove('hidden')
+      syncPauseUI()
+    }
+
+    function togglePause() {
+      if (!game.running || game.over) return
+      game.paused = !game.paused
+      game.hudDirty = true
+      syncPauseUI()
+      if (game.paused) showToast('Пауза', 1)
+    }
+
+    function selectBuildType(type) {
+      if (!game.running || game.over) return
+      game.buildType = type
+      game.buildMode = true
+      game.hudDirty = true
+      updateSlots()
+      showToast(`Выбрано: ${BUILD_NAMES[type]}. ЛКМ — построить.`, 1.5)
+    }
+
+    function buyArmor() {
+      if (!game.running || game.over) return
+
+      const item = SHOP_COSTS.armor
+      if (player.armor >= player.maxArmor) {
+        showToast('Броня уже полная.', 1.5)
+        return
+      }
+
+      if (resources.gold < item.gold) {
+        showToast(`Не хватает золота: нужно ${item.gold}.`, 1.8)
+        return
+      }
+
+      spend(item)
+      player.armor = Math.min(player.maxArmor, player.armor + item.amount)
+      stats.armorBought += 1
+      trackDailyQuest('buyArmor')
+      game.hudDirty = true
+      updateSlots()
+      makeParticles(player.x, player.y, 16, '#77b7ff', 130)
+      addFloatingText(player.x, player.y - 34, `+${item.amount} броня`, '#77b7ff')
+      showToast(`Куплена броня: +${item.amount}.`, 1.5)
+    }
+
+    function toggleBuildMode() {
+      if (!game.running || game.over) return
+      if (game.buildMode) closeBuildMenu()
+      else openBuildMenu()
+    }
+
+    function buyOrEquipWeapon(type) {
+      if (!game.running || game.over) return
+
+      const weapon = WEAPONS[type]
+      if (!weapon) return
+
+      if (player.ownedWeapons[type]) {
+        applyWeaponStats(type, true)
+        trackDailyQuest('weapon')
+        showToast(`Выбрано оружие: ${weapon.label}.`, 1.5)
+        updateSlots()
+        return
+      }
+
+      if (resources.gold < weapon.cost) {
+        showToast(`Не хватает золота: нужно ${weapon.cost}.`, 1.8)
+        return
+      }
+
+      spend({ gold: weapon.cost })
+      player.ownedWeapons[type] = true
+      stats.weaponsBought += 1
+      applyWeaponStats(type, true)
+      trackDailyQuest('weapon')
+      updateSlots()
+      makeParticles(player.x, player.y, 18, weapon.color, 145)
+      addFloatingText(player.x, player.y - 34, weapon.label, weapon.color)
+      showToast(`Куплено оружие: ${weapon.label}.`, 1.8)
+    }
+
+
+
+    async function toggleFullscreen() {
+      try {
+        if (!document.fullscreenElement) {
+          const root = document.documentElement
+          if (!root.requestFullscreen) {
+            showToast('Браузер не поддерживает Fullscreen API.', 2)
+            return
+          }
+          await root.requestFullscreen()
+        } else {
+          await document.exitFullscreen()
+        }
+        updateFullscreenButton()
+      } catch (error) {
+        showToast('Fullscreen не запустился. Попробуй нажать кнопку ещё раз.', 2.2)
+      }
+    }
+
+    function updateFullscreenButton() {
+      fullscreenBtn.textContent = document.fullscreenElement ? '⤢ Выйти' : '⛶ Fullscreen'
+    }
+
+    function formatTime(seconds) {
+      const s = Math.max(0, Math.ceil(seconds))
+      const mm = Math.floor(s / 60)
+      const ss = s % 60
+      return `${String(mm).padStart(2, '0')}:${String(ss).padStart(2, '0')}`
+    }
+
+    function resourceLabel() {
+      return 'золота'
+    }
+
+    function getVisibleWorldRect(pad = 0) {
+      return {
+        left: camera.x - pad,
+        top: camera.y - pad,
+        right: camera.x + camera.w + pad,
+        bottom: camera.y + camera.h + pad
+      }
+    }
+
+    function pointNearRect(x, y, rect) {
+      return x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom
+    }
+
+    function circleRectCollision(cx, cy, cr, rx, ry, rw, rh) {
+      const nearestX = clamp(cx, rx, rx + rw)
+      const nearestY = clamp(cy, ry, ry + rh)
+      return distSq(cx, cy, nearestX, nearestY) < cr * cr
+    }
+
+    function distSq(x1, y1, x2, y2) {
+      const dx = x2 - x1
+      const dy = y2 - y1
+      return dx * dx + dy * dy
+    }
+
+    function roundRect(context, x, y, width, height, radius) {
+      const r = Math.min(radius, width / 2, height / 2)
+      context.beginPath()
+      context.moveTo(x + r, y)
+      context.arcTo(x + width, y, x + width, y + height, r)
+      context.arcTo(x + width, y + height, x, y + height, r)
+      context.arcTo(x, y + height, x, y, r)
+      context.arcTo(x, y, x + width, y, r)
+      context.closePath()
+    }
+
+    function clamp(value, min, max) {
+      return Math.max(min, Math.min(max, value))
+    }
+
+    function random(min, max) {
+      return min + Math.random() * (max - min)
+    }
+
+    window.addEventListener('resize', resizeCanvas)
+
+    window.addEventListener('keydown', (event) => {
+      if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(event.code)) {
+        event.preventDefault()
+      }
+
+      keys.add(event.code)
+
+      if (event.code === 'KeyE') handleMenuAction()
+
+      if (game.buildMode && event.code === 'Digit1') selectBuildType('wall')
+      if (game.buildMode && event.code === 'Digit2') selectBuildType('turret')
+      if (game.buildMode && event.code === 'Digit3') selectBuildType('medic')
+      if (game.buildMode && event.code === 'Digit4') startSurvival()
+      if (game.buildMode && event.code === 'Digit5') buyArmor()
+      if (game.buildMode && event.code === 'Digit6') buyOrEquipWeapon('shotgun')
+      if (game.buildMode && event.code === 'Digit7') buyOrEquipWeapon('rifle')
+
+      if (event.code === 'KeyN') startSurvival()
+      if (event.code === 'KeyR') reload()
+
+      if (event.code === 'Escape' && game.buildMode) {
+        closeBuildMenu()
+        return
+      }
+
+      if (event.code === 'KeyP' || event.code === 'Escape') togglePause()
+    })
+
+    window.addEventListener('keyup', (event) => {
+      keys.delete(event.code)
+    })
+
+    canvas.addEventListener('mousemove', (event) => {
+      const p = canvasPoint(event.clientX, event.clientY)
+      pointer.x = p.x
+      pointer.y = p.y
+      updatePointerWorld()
+    })
+
+    canvas.addEventListener('mousedown', (event) => {
+      const p = canvasPoint(event.clientX, event.clientY)
+      pointer.x = p.x
+      pointer.y = p.y
+      updatePointerWorld()
+
+      if (event.button === 2) {
+        pointer.rightDown = true
+        tryInteract()
+        return
+      }
+
+      if (event.button !== 0) return
+      pointer.down = true
+
+      if (game.buildMode) tryBuild()
+    })
+
+    window.addEventListener('mouseup', (event) => {
+      if (event.button === 0) pointer.down = false
+      if (event.button === 2) pointer.rightDown = false
+    })
+
+    canvas.addEventListener('contextmenu', (event) => {
+      event.preventDefault()
+    })
+
+    canvas.addEventListener('touchstart', (event) => {
+      const touch = event.touches[0]
+      const p = canvasPoint(touch.clientX, touch.clientY)
+      pointer.x = p.x
+      pointer.y = p.y
+      updatePointerWorld()
+      pointer.down = true
+      if (game.buildMode) tryBuild()
+      event.preventDefault()
+    }, { passive: false })
+
+    canvas.addEventListener('touchmove', (event) => {
+      const touch = event.touches[0]
+      const p = canvasPoint(touch.clientX, touch.clientY)
+      pointer.x = p.x
+      pointer.y = p.y
+      updatePointerWorld()
+      event.preventDefault()
+    }, { passive: false })
+
+    canvas.addEventListener('touchend', () => {
+      pointer.down = false
+    })
+
+    document.querySelectorAll('[data-key]').forEach((button) => {
+      const code = button.dataset.key
+
+      button.addEventListener('pointerdown', (event) => {
+        keys.add(code)
+        button.setPointerCapture(event.pointerId)
+      })
+
+      button.addEventListener('pointerup', () => keys.delete(code))
+      button.addEventListener('pointercancel', () => keys.delete(code))
+      button.addEventListener('pointerleave', () => keys.delete(code))
+    })
+
+    document.getElementById('fireTouch').addEventListener('pointerdown', (event) => {
+      pointer.down = true
+      event.currentTarget.setPointerCapture(event.pointerId)
+      if (game.buildMode) tryBuild()
+    })
+
+    document.getElementById('fireTouch').addEventListener('pointerup', () => {
+      pointer.down = false
+    })
+
+    document.getElementById('fireTouch').addEventListener('pointercancel', () => {
+      pointer.down = false
+    })
+
+    document.getElementById('buildTouch').addEventListener('pointerdown', () => handleMenuAction())
+    document.getElementById('interactTouch').addEventListener('pointerdown', () => tryInteract())
+
+    slotWall.addEventListener('pointerdown', (event) => {
+      event.stopPropagation()
+      selectBuildType('wall')
+    })
+
+    slotTurret.addEventListener('pointerdown', (event) => {
+      event.stopPropagation()
+      selectBuildType('turret')
+    })
+
+    slotMedic.addEventListener('pointerdown', (event) => {
+      event.stopPropagation()
+      selectBuildType('medic')
+    })
+
+    slotStart.addEventListener('pointerdown', (event) => {
+      event.stopPropagation()
+      startSurvival()
+    })
+
+    slotArmor.addEventListener('pointerdown', (event) => {
+      event.stopPropagation()
+      buyArmor()
+    })
+
+    slotShotgun.addEventListener('pointerdown', (event) => {
+      event.stopPropagation()
+      buyOrEquipWeapon('shotgun')
+    })
+
+    slotRifle.addEventListener('pointerdown', (event) => {
+      event.stopPropagation()
+      buyOrEquipWeapon('rifle')
+    })
+
+    fullscreenBtn.addEventListener('click', toggleFullscreen)
+    document.addEventListener('fullscreenchange', updateFullscreenButton)
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden && game.running && !game.paused) {
+        game.paused = true
+        game.hudDirty = true
+        syncPauseUI()
+      }
+    })
+
+    startBtn.addEventListener('click', () => {
+      overlayTitle.textContent = 'Camp Z: Last Night'
+      overlayText.textContent = 'E открывает меню, а при наведении на постройку чинит или улучшает её. 1/2/3 строят, 5 покупает броню, 6/7 оружие.'
+      startBtn.textContent = 'Начать игру'
+      syncPauseUI()
+      resetGame()
+    })
+
+    initSprites()
+    initForest()
+    resizeCanvas()
+    updateHud(true)
+    draw()
+  </script>
+</body>
+</html>
