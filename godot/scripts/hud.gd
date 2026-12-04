@@ -345,6 +345,7 @@ var build_cards: Dictionary = {}
 var shop_sheet: Control
 var shop_cards: Dictionary = {}
 var signal_time := 0.0
+var night_view: NightPresentation    # night banner, event chips, boss bar, dev overlay (scripts/night)
 var toast_time := 0.0
 var menu_mode := "start"
 var has_touch := false
@@ -457,6 +458,8 @@ func make_status() -> void:
 	toast_label = label("", 15, PAPER, notice_panel.get_child(0), true)
 	toast_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	notice_panel.hide()
+	night_view = NightPresentation.new(self)
+	status.add_child(night_view)
 
 # ---------------------------------------------------------------- touch layout
 
@@ -817,6 +820,7 @@ func refresh() -> void:
 			building_label.text = "%s  ·  ур. %d  ·  %d HP   /   %s" % [Rules.BUILDINGS[target.kind].title, target.level, ceili(target.hp), "E ремонт" if target.hp < target.max_hp else "E улучшить"]
 		radar.queue_redraw()
 	reticle.queue_redraw()
+	night_view.refresh(game)
 
 func refresh_touch(is_day: bool, spec: Dictionary) -> void:
 	gold_chip.text = "%d  золота" % game.gold
@@ -885,6 +889,7 @@ func adapt_layout() -> void:
 		set_offsets(palette, Vector4(-131, -268, 131, -111) if narrow else Vector4(-322, -178, 322, -70))
 		set_offsets(signal_panel, Vector4(-180, 129, 180, 0))
 		set_offsets(notice_panel, Vector4(-215, 220, 215, 0))
+		night_view.layout(false)
 	if overlay.visible and overlay.get_child_count() > 0:
 		layout_menu(overlay.get_child(0) as Control)
 
@@ -923,6 +928,7 @@ func layout_touch() -> void:
 	set_offsets(build_bar, Vector4(bar_left, -84, bar_left + 440, -12))
 	set_offsets(signal_panel, Vector4(-190, 150, 190, 0))
 	set_offsets(notice_panel, Vector4(-210, 146, 210, 0))
+	night_view.layout(true)
 
 func layout_menu(section: Control) -> void:
 	var width := minf(600 if has_touch else 550, root.size.x - 24)
@@ -946,6 +952,19 @@ func announce(title: String, subtitle: String) -> void:
 	signal_subtitle.text = subtitle
 	signal_time = 2.5
 	signal_panel.show()
+
+## Night falls: the night's banner takes the signal's place (scripts/night/night_presentation.gd).
+func show_night(context: NightContext, wave: String) -> void:
+	signal_time = 0.0
+	signal_panel.hide()
+	night_view.show_night(context, wave)
+
+func clear_night() -> void:
+	if night_view != null:
+		night_view.clear()
+
+func toggle_night_debug() -> void:
+	night_view.toggle_debug()
 
 func notice(message: String) -> void:
 	toast_label.text = message

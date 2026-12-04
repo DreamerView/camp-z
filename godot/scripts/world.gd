@@ -49,6 +49,12 @@ var board_paint := ShaderMaterial.new()
 var shadow_plane := PlaneMesh.new()
 var horizon := ShaderMaterial.new()
 var night_light := 0.0
+## Tonight's atmosphere (NightContext values: tint, ambient, sun, fog_end, fire, headlamp): `mood` eases toward
+## `mood_target` over a few seconds and only shows as far as night has fallen, so dawn takes it away smoothly.
+var mood := mood_of({})
+var mood_target := mood_of({})
+const MOOD_RATE := 0.45
+const FAR := 85.0
 
 func _ready() -> void:
 	paint.shader = SCENERY
@@ -124,7 +130,22 @@ func _ready() -> void:
 	make_ground()
 	make_forest()
 
+static func mood_of(values: Dictionary) -> Dictionary:
+	var fog_end := float(values.get("fog_end", 0.0))
+	var tint: Color = values.get("tint", Color(1, 1, 1))
+	return {"tint_r": tint.r, "tint_g": tint.g, "tint_b": tint.b, "tint": float(values.get("tint_strength", 0.0)),
+		"ambient": float(values.get("ambient", 1.0)), "sun": float(values.get("sun", 1.0)),
+		"fog": 1.0 if fog_end > 0.0 else 0.0, "fog_end": fog_end if fog_end > 0.0 else 46.0,
+		"fire": float(values.get("fire", 1.0)), "headlamp": float(values.get("headlamp", 1.0))}
+
+func set_night_mood(values: Dictionary, immediate := false) -> void:
+	mood_target = mood_of(values)
+	if immediate:
+		mood = mood_target.duplicate()
+
 func light_for_night(is_night: bool, delta: float) -> void:
+	for key in mood:
+		mood[key] = move_toward(mood[key], mood_target[key], delta * MOOD_RATE * maxf(1.0, absf(mood_target[key] - mood[key])))
 	var previous := night_light
 	night_light = move_toward(night_light, float(is_night), delta * 0.62)
 	if night_light != previous:
@@ -134,17 +155,25 @@ func light_for_night(is_night: bool, delta: float) -> void:
 		for material in [paint, foliage_paint, grass_paint, board_paint]:
 			material.set_shader_parameter("night", night_light)
 	var glow := 0.08 * sin(Time.get_ticks_msec() * 0.009)
-	environment.ambient_light_color = DAY_AMBIENT.lerp(NIGHT_AMBIENT, night_light)
-	environment.ambient_light_energy = lerpf(0.66, 0.52, night_light)
-	sun.light_color = DAY_SUN.lerp(NIGHT_SUN, night_light)
-	sun.light_energy = lerpf(1.08, 0.42, night_light)
-	environment.fog_light_color = DAY_FOG.lerp(NIGHT_FOG, night_light)
-	environment.fog_depth_end = lerpf(58.0, 46.0, night_light)
-	environment.fog_density = lerpf(0.84, 0.94, night_light)
+	var tint := Color(mood.tint_r, mood.tint_g, mood.tint_b)
+	var tinted := float(mood.tint) * night_light
+	var fogged := float(mood.fog) * night_light
+	environment.ambient_light_color = DAY_AMBIENT.lerp(NIGHT_AMBIENT, night_light).lerp(tint, tinted * 0.7)
+	environment.ambient_light_energy = lerpf(0.66, 0.52, night_light) * lerpf(1.0, mood.ambient, night_light)
+	sun.light_color = DAY_SUN.lerp(NIGHT_SUN, night_light).lerp(tint, tinted * 0.8)
+	sun.light_energy = lerpf(1.08, 0.42, night_light) * lerpf(1.0, mood.sun, night_light)
+	# fog night: a pale, near wall of fog; the camera stops drawing what the fog hides (cheaper on phones)
+	environment.fog_light_color = DAY_FOG.lerp(NIGHT_FOG, night_light).lerp(tint * 0.42, tinted * 0.6).lerp(Color("#5d6670"), fogged * 0.8)
+	environment.fog_depth_begin = lerpf(9.0, 2.5, fogged)
+	environment.fog_depth_end = lerpf(lerpf(58.0, 46.0, night_light), mood.fog_end, fogged)
+	environment.fog_density = lerpf(lerpf(0.84, 0.94, night_light), 1.0, fogged)
+	camera.far = lerpf(FAR, maxf(30.0, mood.fog_end + 14.0), fogged)
 	if is_instance_valid(fire):
-		fire.light_energy = lerpf(0.69, 2.5, night_light) + glow
+		fire.light_energy = (lerpf(0.69, 2.5, night_light) + glow) * lerpf(1.0, mood.fire, night_light)
+	if embers != null:
+		embers.emitting = mood.fire > 0.3 or night_light < 0.5
 	headlamp.visible = night_light > 0.04
-	headlamp.light_energy = night_light * 1.95
+	headlamp.light_energy = night_light * 1.95 * mood.headlamp
 
 ## The camp level brings its own fire light (CampLevel FireLight): the world drives that one from now on
 ## and moves the embers over it.

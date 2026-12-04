@@ -64,4 +64,37 @@ static func draw(item: CanvasItem, kind: String, c: Vector2, s: float, color: Co
 		"phone":
 			item.draw_rect(Rect2(c - Vector2(0.45, 0.8) * s, Vector2(0.9, 1.6) * s), color, false, w)
 			item.draw_circle(c + Vector2(0, 0.6) * s, w * 0.6, color)
-
+		# night kinds (assets/nights/nights.tres "icon")
+		"moon":
+			item.draw_arc(c + Vector2(-0.08, 0) * s, s * 0.52, PI * 0.3, PI * 1.7, 24, color, s * 0.4, true)
+		"drop":
+			var drop := PackedVector2Array([c + Vector2(0, -0.95) * s])
+			for k in 17:
+				var t := -PI * 0.1 + float(k) / 16.0 * PI * 1.2
+				drop.append(c + Vector2(0, 0.2) * s + Vector2(cos(t), sin(t)) * s * 0.58)
+			item.draw_colored_polygon(drop, color)
+		"fog":
+			for k in 3:
+				var y := c.y + (k - 1) * s * 0.5
+				var shift := s * (0.18 if k == 1 else -0.1)
+				item.draw_line(Vector2(c.x - s * 0.8 + shift, y), Vector2(c.x + s * 0.8 + shift, y), color, w * 1.2, true)
+		"paw":
+			item.draw_circle(c + Vector2(0, 0.35) * s, s * 0.38, color)
+			for toe in [Vector2(-0.58, -0.12), Vector2(-0.22, -0.55), Vector2(0.22, -0.55), Vector2(0.58, -0.12)]:
+				item.draw_circle(c + toe * s, s * 0.17, color)
+		"dark":
+			item.draw_arc(c, s * 0.7, 0, TAU, 28, color, w, true)
+			item.draw_line(c + Vector2(-0.75, 0.75) * s, c + Vector2(0.75, -0.75) * s, color, w * 1.1, true)
+		"castle":
+			item.draw_rect(Rect2(c + Vector2(-0.7, -0.2) * s, Vector2(1.4, 0.95) * s), color)
+			for k in 3:
+				item.draw_rect(Rect2(c + Vector2(-0.7 + k * 0.53, -0.62) * s, Vector2(0.34, 0.42) * s), color)
+		"skull":
+			item.draw_circle(c + Vector2(0, -0.12) * s, s * 0.62, color)
+			item.draw_rect(Rect2(c + Vector2(-0.34, 0.3) * s, Vector2(0.68, 0.45) * s), color)
+			var hole := Color(0.08, 0.06, 0.04, 0.9)
+			item.draw_circle(c + Vector2(-0.24, -0.1) * s, s * 0.16, hole)
+			item.draw_circle(c + Vector2(0.24, -0.1) * s, s * 0.16, hole)
+		"coin":
+			item.draw_circle(c, s * 0.72, color)
+			item.draw_arc(c, s * 0.48, 0, TAU, 24, Color(0.08, 0.06, 0.04, 0.55), w * 0.8, true)

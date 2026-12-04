@@ -4,7 +4,10 @@ const GRID := 1.4
 const BOUNDS := Vector2(51.2, 28.8)
 const DAY_TIME := 48.0
 const NIGHT_END_THRESHOLD := 30.0
+## On the field at once (what the browser has to draw and animate) and in one night's wave in all. A wave larger
+## than the field waits at the edge: spawning pauses while MAX_ENEMIES are alive.
 const MAX_ENEMIES := 170
+const MAX_WAVE := 260
 const MAX_PROJECTILES := 240
 const MAX_BUILDINGS := 520
 const MAX_LOOT := 180
@@ -100,6 +103,15 @@ const ENEMIES := {
 			"strike": {"duration": 1.05, "impact": 0.38, "damage": 1.0, "push": 0.75},
 			"swipe": {"duration": 2.2, "impact": 1.17, "damage": 1.35, "push": 1.2, "reach": 2.0},
 			"jump_attack": {"duration": 2.9, "takeoff": 0.55, "impact": 1.7, "damage": 1.6, "push": 1.5, "reach": 2.3, "min": 4.0, "max": 9.0, "cooldown": 8.0},
+		}},
+	# Mutant night's boss: the tank's model and clips, larger ("scale") and glowing green, faster and harder hitting.
+	# Its health is set per night and camp (NightContext.mutant_hp), "hp" is the base.
+	"mutant": {"model": "tank", "animation": "tank", "boss": true, "title": "Мутант", "scale": 1.25, "glow": Color(0.45, 1.0, 0.3), "hp": 900, "armor": 120, "hp_step": 0, "speed": 58, "speed_step": 0.6, "damage": 36, "radius": 36, "height": 3.05, "bar": 3.3, "bar_width": 1.2, "bar_bone": "Head", "bar_lift": 0.6, "score": 400, "loot": 1.0, "loot_rolls": 16, "building": 3.2, "attack": 1.9, "strike": 1.05, "impact": 0.38, "push": 0.95,
+		"swipe_chance": 0.5,
+		"moves": {
+			"strike": {"duration": 1.05, "impact": 0.38, "damage": 1.0, "push": 0.95},
+			"swipe": {"duration": 2.2, "impact": 1.17, "damage": 1.35, "push": 1.4, "reach": 2.5},
+			"jump_attack": {"duration": 2.9, "takeoff": 0.55, "impact": 1.7, "damage": 1.6, "push": 1.7, "reach": 2.8, "min": 4.0, "max": 11.0, "cooldown": 6.5},
 		}},
 }
 const BOSS_FIRST_NIGHT := 3

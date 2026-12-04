@@ -1,0 +1,155 @@
+[gd_resource type="Resource" script_class="NightCatalog" load_steps=11 format=3]
+
+[ext_resource type="Script" path="res://scripts/night/night_catalog.gd" id="1_catalog"]
+[ext_resource type="Script" path="res://scripts/night/night_definition.gd" id="2_night"]
+
+[sub_resource type="Resource" id="Normal"]
+script = ExtResource("2_night")
+id = "normal"
+title = "НОЧЬ"
+short = "Обычная"
+subtitle = "Обычная ночь. Держи оборону до рассвета."
+icon = "moon"
+color = Color(0.85, 0.78, 0.6, 1)
+weight = 30.0
+min_night = 1
+combinable = false
+difficulty = 0.0
+
+[sub_resource type="Resource" id="Blood"]
+script = ExtResource("2_night")
+id = "blood"
+title = "КРОВАВАЯ НОЧЬ"
+short = "Кровавая"
+subtitle = "Зомби стали значительно агрессивнее."
+icon = "drop"
+color = Color(0.88, 0.25, 0.17, 1)
+weight = 15.0
+min_night = 3
+difficulty = 1.0
+spawn_count = 1.2
+spawn_interval = 0.8
+enemy_speed = 1.25
+attack_rate = 1.3
+hero_focus = 1.8
+tint = Color(1, 0.23, 0.14, 1)
+tint_strength = 0.55
+ambient = 0.9
+sound_pitch = 0.7
+
+[sub_resource type="Resource" id="Fog"]
+script = ExtResource("2_night")
+id = "fog"
+title = "ТУМАННАЯ НОЧЬ"
+short = "Туман"
+subtitle = "Будь осторожен. Видимость ограничена."
+icon = "fog"
+color = Color(0.62, 0.7, 0.75, 1)
+weight = 15.0
+min_night = 2
+difficulty = 0.6
+hero_focus = 1.2
+fog_end = 15.0
+tint = Color(0.66, 0.71, 0.74, 1)
+tint_strength = 0.3
+ambient = 1.05
+sound_pitch = 0.85
+
+[sub_resource type="Resource" id="Wild"]
+script = ExtResource("2_night")
+id = "wild"
+title = "ДИКАЯ НОЧЬ"
+short = "Дикая"
+subtitle = "Стаи зомби-собак вышли на охоту."
+icon = "paw"
+color = Color(0.79, 0.54, 0.23, 1)
+weight = 10.0
+min_night = 2
+conflicts = PackedStringArray("siege")
+difficulty = 0.8
+spawn_interval = 1.1
+enemy_speed = 1.05
+dog_share = 0.6
+pack_size = 3
+sound_pitch = 1.25
+
+[sub_resource type="Resource" id="Black"]
+script = ExtResource("2_night")
+id = "black"
+title = "ЧЁРНАЯ НОЧЬ"
+short = "Чёрная"
+subtitle = "Костёр погас. Свети фонарём и слушай."
+icon = "dark"
+color = Color(0.42, 0.48, 0.72, 1)
+weight = 10.0
+min_night = 4
+conflicts = PackedStringArray("mutant")
+difficulty = 0.9
+tint = Color(0.23, 0.29, 0.54, 1)
+tint_strength = 0.3
+ambient = 0.5
+sun = 0.3
+fire = 0.0
+headlamp = 1.35
+sound_pitch = 0.6
+
+[sub_resource type="Resource" id="Siege"]
+script = ExtResource("2_night")
+id = "siege"
+title = "ОСАДА"
+short = "Осада"
+subtitle = "Защити свой лагерь любой ценой."
+icon = "castle"
+color = Color(0.85, 0.64, 0.25, 1)
+weight = 10.0
+min_night = 4
+conflicts = PackedStringArray("wild")
+difficulty = 0.8
+spawn_count = 1.15
+hero_focus = 0.6
+camp_focus = 3.0
+spawn_sides = 2
+sound_pitch = 0.8
+
+[sub_resource type="Resource" id="Mutant"]
+script = ExtResource("2_night")
+id = "mutant"
+title = "НОЧЬ МУТАНТА"
+short = "Мутант"
+subtitle = "Что-то огромное идёт к лагерю."
+icon = "skull"
+color = Color(0.5, 0.82, 0.29, 1)
+weight = 7.0
+min_night = 5
+conflicts = PackedStringArray("black")
+difficulty = 1.2
+mutants = 1
+dawn_bonus = 1.5
+tint = Color(0.45, 0.85, 0.35, 1)
+tint_strength = 0.2
+sound_pitch = 0.55
+
+[sub_resource type="Resource" id="Golden"]
+script = ExtResource("2_night")
+id = "golden"
+title = "ЗОЛОТАЯ НОЧЬ"
+short = "Золотая"
+subtitle = "Сегодня противники приносят больше наград."
+icon = "coin"
+color = Color(1, 0.79, 0.29, 1)
+weight = 3.0
+min_night = 2
+difficulty = 0.0
+spawn_count = 1.1
+golden_share = 0.1
+loot_chance = 1.3
+loot_amount = 2.0
+score = 1.5
+dawn_bonus = 2.0
+tint = Color(1, 0.79, 0.29, 1)
+tint_strength = 0.35
+sound_pitch = 1.3
+
+[resource]
+script = ExtResource("1_catalog")
+nights = Array[ExtResource("2_night")]([SubResource("Normal"), SubResource("Blood"), SubResource("Fog"), SubResource("Wild"), SubResource("Black"), SubResource("Siege"), SubResource("Mutant"), SubResource("Golden")])

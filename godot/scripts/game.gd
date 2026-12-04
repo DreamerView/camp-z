@@ -84,6 +84,7 @@ class Enemy:
 	var height := 1.73
 	var hold := 0.0
 	var step := 0.0
+	var golden := false                 # golden night's glowing zombie: tougher, pays much more
 
 class Corpse:
 	var node: Node3D
@@ -201,6 +202,17 @@ var sounds: Dictionary = {}
 var audio_players: Array[AudioStreamPlayer] = []
 var next_audio := 0
 var hud_delay := 0.0
+## Dynamic nights (scripts/night, docs/DYNAMIC_NIGHT_SYSTEM.md): the manager rolls tonight's kinds, the game
+## reads only the combined modifiers in `night_mods` (neutral by day).
+var nights := NightManager.new()
+var night_mods := NightContext.neutral()
+var run_seed := 0                       # 0: a random run; tests and replays set it
+var mutants_left := 0
+var mutant_at := 0
+var pack_left := 0                      # dogs still to come in the current pack
+var pack_from := Vector2.ZERO
+var spawn_sides: Array[int] = [0, 1, 2, 3]
+static var glow_materials := {}
 
 func _ready() -> void:
 	settings.load(SAVE_PATH)
@@ -329,13 +341,14 @@ func set_up_audio() -> void:
 		add_child(voice)
 		audio_players.append(voice)
 
-func play_sound(id: String, volume := 0.0) -> void:
+func play_sound(id: String, volume := 0.0, pitch := 1.0) -> void:
 	if not sound_on:
 		return
 	var voice := audio_players[next_audio]
 	next_audio = (next_audio + 1) % audio_players.size()
 	voice.stream = sounds[id]
 	voice.volume_db = volume
+	voice.pitch_scale = pitch
 	voice.play()
 
 func save_options() -> void:
@@ -394,6 +407,8 @@ func start_game() -> void:
 	camp_shake = 0
 	squad.reset()
 	night = 1
+	reset_nights()
+	nights.new_run(run_seed)
 	score = 0
 	kills = 0
 	built = 0
@@ -656,6 +671,9 @@ func _unhandled_input(event: InputEvent) -> void:
 				KEY_V: cycle_view()
 				KEY_R: start_reload()
 				KEY_N: start_night()
+				KEY_F6, KEY_F7, KEY_F8, KEY_F9, KEY_F10:
+					if OS.is_debug_build():
+						night_dev_key(event.physical_keycode)
 				KEY_1, KEY_2, KEY_3, KEY_4:
 					if build_mode:
 						choose_building(["wall", "turret", "medic", "gate"][event.physical_keycode - KEY_1])
@@ -811,12 +829,17 @@ func step_phase(delta: float) -> void:
 		if spawn_delay <= 0:
 			spawn_enemy()
 			remaining -= 1
-			spawn_delay = spawn_interval * randf_range(0.65, 1.22)
+			# a dog pack runs in together, a moment apart
+			spawn_delay = 0.14 if pack_left > 0 else spawn_interval * randf_range(0.65, 1.22)
 	if bosses_left > 0 and remaining <= boss_at and enemies.size() < Rules.MAX_ENEMIES:
 		spawn_enemy("tank")
 		bosses_left -= 1
 		boss_at = remaining / 3
-	if remaining == 0 and bosses_left == 0 and enemies.is_empty() and phase_time <= Rules.NIGHT_END_THRESHOLD:
+	if mutants_left > 0 and remaining <= mutant_at and enemies.size() < Rules.MAX_ENEMIES:
+		spawn_enemy("mutant")
+		mutants_left -= 1
+		mutant_at = remaining / 3
+	if remaining == 0 and bosses_left == 0 and mutants_left == 0 and enemies.is_empty() and phase_time <= Rules.NIGHT_END_THRESHOLD:
 		start_day()
 
 func start_night() -> void:
@@ -824,20 +847,39 @@ func start_night() -> void:
 		return
 	set_build_mode(false)
 	phase = "night"
+	# rolled once here; a second press can not reroll it (the manager keeps tonight until dawn)
+	var tonight := nights.begin(night)
+	night_mods = tonight.values
 	phase_time = maxf(Rules.NIGHT_END_THRESHOLD, 34 + night * 5)
-	remaining = mini(Rules.MAX_ENEMIES, floori(8 + night * 5 + pow(night, 1.25) * 2.2))
+	var wave_size := floori(8 + night * 5 + pow(night, 1.25) * 2.2)
+	remaining = mini(Rules.MAX_WAVE, roundi(mini(Rules.MAX_ENEMIES, wave_size) * float(night_mods.spawn_count)))
 	spawn_delay = 0.65
-	spawn_interval = maxf(0.24, 1.18 - night * 0.085)
+	spawn_interval = maxf(0.2, maxf(0.24, 1.18 - night * 0.085) * float(night_mods.spawn_interval))
 	bosses_left = Rules.bosses(night)
 	boss_at = remaining / 2
+	mutants_left = int(night_mods.mutants)
+	mutant_at = remaining * 2 / 3
+	pack_left = 0
+	spawn_sides = [0, 1, 2, 3]
+	if int(night_mods.spawn_sides) < 4:
+		# siege: the wave comes from fewer sides, the same ones all night (seeded)
+		spawn_sides.clear()
+		var sides := [0, 1, 2, 3]
+		while spawn_sides.size() < maxi(1, int(night_mods.spawn_sides)):
+			spawn_sides.append(sides.pop_at(tonight.rng.randi() % sides.size()))
 	var wave := "Волна приближается · %d заражённых" % remaining
 	if bosses_left > 0:
 		wave += " · Танк" if bosses_left == 1 else " · Танков: %d" % bosses_left
-	ui.announce("НОЧЬ  %02d" % night, wave)
-	play_sound("phase", -5.0)
+	if mutants_left > 0:
+		wave += " · Мутант"
+	world.set_night_mood(night_mods)
+	ui.show_night(tonight, wave)
+	play_sound("phase", -5.0, night_pitch(tonight))
 
 func start_day() -> void:
-	var bonus := 10 + mini(30, night * 3)
+	var reward := nights.context.reward if nights.context != null else 1.0
+	var bonus := roundi((10 + mini(30, night * 3)) * float(night_mods.dawn_bonus) * reward)
+	reset_nights()
 	gold += bonus
 	night += 1
 	phase = "day"
@@ -849,6 +891,94 @@ func start_day() -> void:
 	roll_quest()
 	ui.announce("РАССВЕТ", "Награда за ночь   +%d золота" % bonus)
 	play_sound("phase", -8.0)
+
+# ---------------------------------------------------------------- dynamic nights
+
+## Day, death or a new run: tonight's modifiers stop, the light eases back, the banner and chips go.
+func reset_nights() -> void:
+	nights.end()
+	night_mods = NightContext.neutral()
+	mutants_left = 0
+	pack_left = 0
+	spawn_sides = [0, 1, 2, 3]
+	world.set_night_mood(night_mods)
+	ui.clear_night()
+
+## Every enemy, body and coin off the field at once (tests and the developer tools).
+func clear_field() -> void:
+	if pinned_by != null:
+		release_pin(false)
+	for e in enemies:
+		if e.bar != null:
+			e.bar.queue_free()
+		e.node.queue_free()
+	for body in corpses:
+		body.node.queue_free()
+	for d in drops:
+		d.node.queue_free()
+	enemies.clear()
+	corpses.clear()
+	drops.clear()
+
+## Seeded per night when a night is on, so the same seed gives the same packs and golden zombies.
+func night_roll() -> float:
+	return nights.context.rng.randf() if nights.context != null else randf()
+
+## The next of the wave: the rest of a dog pack, a new pack (wild night), or the usual mix.
+func wave_kind() -> String:
+	if pack_left > 0 or (float(night_mods.dog_share) > 0.0 and night_roll() < float(night_mods.dog_share)):
+		pack_left = maxi(0, (pack_left if pack_left > 0 else int(night_mods.pack_size)) - 1)
+		return Rules.DOGS[randi() % Rules.DOGS.size()]
+	return Rules.enemy_type(night)
+
+## The night's sting: the existing horn, pitched by the night kinds (lower = more menacing).
+func night_pitch(tonight: NightContext) -> float:
+	var pitch := 1.0
+	for id in tonight.ids:
+		var d := nights.catalog.find(id)
+		if d != null:
+			pitch *= d.sound_pitch
+	return clampf(pitch, 0.45, 1.6)
+
+## A soft additive glow over a model (golden zombies, the mutant): one shared material per colour.
+func glow(node: Node3D, color: Color) -> void:
+	var key := color.to_html()
+	if not glow_materials.has(key):
+		var material := StandardMaterial3D.new()
+		material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		material.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		material.albedo_color = Color(color.r, color.g, color.b, 0.32)
+		glow_materials[key] = material
+	for mesh in node.find_children("*", "MeshInstance3D", true, false):
+		mesh.material_overlay = glow_materials[key]
+
+## Developer keys (debug builds only, never on the web release): F6 force the next night kind (cycles),
+## F7 force a random combo, F8 skip a night (by day), F9 night info overlay, F10 clear the forcing.
+func night_dev_key(key: int) -> void:
+	var ids := nights.catalog.ids()
+	match key:
+		KEY_F6:
+			var current := ids.find(nights.forced[0]) if nights.forced.size() == 1 else -1
+			nights.force(PackedStringArray([ids[(current + 1) % ids.size()]]))
+			ui.notice("DEV: следующая ночь — %s" % nights.forced[0])
+		KEY_F7:
+			var rng := RandomNumberGenerator.new()
+			rng.randomize()
+			var kinds := PackedStringArray()
+			while kinds.size() < 2:
+				kinds = NightSelector.pick(nights.catalog, 40, [], rng)
+			nights.force(kinds)
+			ui.notice("DEV: следующая ночь — %s" % " + ".join(kinds))
+		KEY_F8:
+			if phase == "day":
+				night += 1
+				ui.notice("DEV: ночь %d" % night)
+		KEY_F9:
+			ui.toggle_night_debug()
+		KEY_F10:
+			nights.clear_force()
+			ui.notice("DEV: случайные ночи")
 
 func roll_quest() -> void:
 	var choices: Array[Dictionary] = []
@@ -871,6 +1001,7 @@ func progress(action: String) -> void:
 
 func finish() -> void:
 	active = false
+	nights.end()
 	firing = false
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	ui.reset_touch()
@@ -1206,14 +1337,23 @@ func hurt_camp(amount: float) -> void:
 
 func spawn_enemy(kind := "") -> void:
 	var e := Enemy.new()
-	e.kind = kind if kind != "" else Rules.enemy_type(night)
+	var in_pack := kind == "" and pack_left > 0
+	e.kind = kind if kind != "" else wave_kind()
+	e.golden = kind == "" and float(night_mods.golden_share) > 0.0 and night_roll() < float(night_mods.golden_share)
 	var p: Dictionary = Rules.ENEMIES[e.kind]
-	var edge := randi_range(0, 3)
+	var edge: int = spawn_sides[randi() % spawn_sides.size()]
 	var bounds := Rules.BOUNDS - Vector2(0.6, 0.6)
 	e.at = Vector2(bounds.x * (1 if edge == 0 else -1), randf_range(-bounds.y, bounds.y)) if edge < 2 else Vector2(randf_range(-bounds.x, bounds.x), bounds.y * (1 if edge == 2 else -1))
+	if in_pack:
+		e.at = bound(pack_from + Vector2(randf_range(-1.6, 1.6), randf_range(-1.6, 1.6)), 0.6)
+	elif pack_left > 0:
+		pack_from = e.at
 	var index := night - 1
 	e.hp = roundf((float(p.hp) + index * float(p.hp_step)) * (1.0 + index * 0.06 + maxi(0, night - 5) * 0.035))
-	e.speed = (float(p.speed) + index * float(p.speed_step)) * (1 + minf(0.28, index * 0.018)) / 40.0
+	if e.kind == "mutant":
+		e.hp = roundf(NightContext.mutant_hp(float(p.hp), night, base_level, weapons.size()))
+	e.hp = roundf(e.hp * float(night_mods.enemy_hp) * (1.3 if e.golden else 1.0))
+	e.speed = (float(p.speed) + index * float(p.speed_step)) * (1 + minf(0.28, index * 0.018)) / 40.0 * float(night_mods.enemy_speed)
 	e.max_hp = e.hp
 	e.max_armor = float(p.get("armor", 0))
 	e.armor = e.max_armor
@@ -1226,6 +1366,8 @@ func spawn_enemy(kind := "") -> void:
 	e.height = float(p.get("height", 1.73))
 	e.node = place_model(p.get("model", e.kind), e.at)
 	e.node.rotation.y = facing(e.at.direction_to(Vector2.ZERO))
+	var size := float(p.get("scale", 1.0))
+	e.node.scale = Vector3.ONE * size
 	var clips: Array = ENEMY_ANIMATIONS[p.get("animation", "zombie")]
 	e.anim = CrowdAnimator.attach(e.node, library_at(clips[0]), AnimationProfile.named(clips[1]))
 	# Zombies already stand on a blob shadow; skipping the sun's shadow pass halves their cost in a crowd.
@@ -1233,9 +1375,11 @@ func spawn_enemy(kind := "") -> void:
 		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	if e.anim == null:
 		e.pose = ActorPose.new(e.node)
-	var shadow_size := e.radius * 2.65
+	if e.golden or p.has("glow"):
+		glow(e.node, Color(1.0, 0.76, 0.22) if e.golden else p.glow)
+	var shadow_size := e.radius * 2.65 / size
 	world.add_shadow(e.node, Vector2(shadow_size, shadow_size * 0.76))
-	e.bar = StatusBar.attach(e.node, float(p.get("bar", 2.0)), float(p.get("bar_width", 0.62)))
+	e.bar = StatusBar.attach(e.node, float(p.get("bar", 2.0)) / size, float(p.get("bar_width", 0.62)) / size)
 	if p.has("bar_bone"):
 		e.bar.follow(e.node, p.bar_bone, float(p.get("bar_lift", 0.4)))
 	show_enemy_bar(e)
@@ -1299,20 +1443,22 @@ func step_enemies(delta: float) -> void:
 
 func enemy_target(at: Vector2) -> Vector2:
 	var target := hero_at
-	var best := at.distance_squared_to(hero_at)
+	# blood night: the hero looks closer than he is; siege: the camp and its buildings do
+	var best := at.distance_squared_to(hero_at) / float(night_mods.hero_focus)
+	var camp_focus := float(night_mods.camp_focus)
 	for unit in squad.fighters:
 		if squad.active(unit) and at.distance_squared_to(unit.at) < best:
 			best = at.distance_squared_to(unit.at)
 			target = unit.at
-	var camp_distance := at.length_squared() * 0.46
-	if camp_hp > 0 and camp_distance < minf(best, 324.0):
+	var camp_distance := at.length_squared() * 0.46 / camp_focus
+	if camp_hp > 0 and camp_distance < minf(best, 324.0 * camp_focus):
 		best = camp_distance
 		target = Vector2.ZERO
 	for b in buildings:
 		if b.kind == "gate" or b.hp <= 0:
 			continue
-		var distance := at.distance_squared_to(b.at) * (0.72 if b.kind == "wall" else 0.5)
-		if distance < minf(best, 110.25):
+		var distance := at.distance_squared_to(b.at) * (0.72 if b.kind == "wall" else 0.5) / camp_focus
+		if distance < minf(best, 110.25 * camp_focus):
 			best = distance
 			target = b.at
 	return target
@@ -1345,7 +1491,7 @@ func start_enemy_strike(e: Enemy, kind: String, building: Building = null) -> vo
 	if e.attack > 0 or e.strike_time >= 0:
 		return
 	var p: Dictionary = Rules.ENEMIES[e.kind]
-	e.attack = float(p.attack)
+	e.attack = float(p.attack) / float(night_mods.attack_rate)
 	e.strike_time = 0
 	e.strike_kind = kind
 	e.strike_building = building
@@ -1655,15 +1801,21 @@ func kill_enemy(index: int, e: Enemy) -> void:
 		release_pin(false)
 	var p: Dictionary = Rules.ENEMIES[e.kind]
 	kills += 1
-	score += int(p.score)
+	var reward := nights.context.reward if nights.context != null else 1.0
+	score += roundi(int(p.score) * float(night_mods.score) * reward * (3.0 if e.golden else 1.0))
 	spark(e.at, 0.9, 0.27)
-	for roll in int(p.get("loot_rolls", 1)):
-		if randf() <= float(p.loot) and drops.size() < Rules.MAX_LOOT:
+	var chance := minf(1.0, float(p.loot) * float(night_mods.loot_chance) * (2.0 if e.golden else 1.0))
+	var pay := float(night_mods.loot_amount) * reward * (2.0 if e.golden else 1.0)
+	for roll in int(p.get("loot_rolls", 1)) + (3 if e.golden else 0):
+		if randf() <= chance and drops.size() < Rules.MAX_LOOT:
 			var drop := GoldDrop.new()
 			drop.at = bound(e.at + Vector2(randf_range(-0.45, 0.45), randf_range(-0.45, 0.45)), 0.0)
 			drop.amount = 1
 			if night >= 7 and randf() < 0.22:
 				drop.amount += 1
+			# night rewards: the fraction pays out as a chance of one more coin, so x1.3 is 30 % more on average
+			var amount := drop.amount * pay
+			drop.amount = maxi(1, floori(amount) + (1 if randf() < amount - floorf(amount) else 0))
 			drop.node = place_model("gold", drop.at)
 			drops.append(drop)
 	enemies.remove_at(index)

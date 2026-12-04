@@ -9,10 +9,10 @@ const VIEW_NAMES: Array[String] = ["Камера: близко", "Камера: 
 const PITCH_RANGE := Vector2(-22, 62)        # positive looks down
 const LOOK_SENSITIVITY := 0.004
 ## Touch look, per logical pixel of swipe (the UI canvas is ~420 px tall on any phone, so the feel does not
-## depend on the screen's density): a full-width swipe turns about 490 degrees, a third of the screen turns the
-## hero right around (a short flick of the thumb), like the top look speeds players pick in mobile shooters;
+## depend on the screen's density): a full-width swipe turns about 740 degrees, a quarter of the screen turns
+## the hero right around (a flick of the thumb), the very top of the look speeds mobile shooters offer;
 ## vertical is calmer. Applied 1:1 on the next frame, no easing.
-const TOUCH_LOOK := Vector2(0.011, 0.0065)
+const TOUCH_LOOK := Vector2(0.0165, 0.0085)
 
 var yaw := 0.0
 var pitch := deg_to_rad(15)
