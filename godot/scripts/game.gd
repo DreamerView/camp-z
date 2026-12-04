@@ -707,6 +707,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			world.camera.swipe(event.relative)       # viewport pixels: same feel on any screen density
 
 func _input(event: InputEvent) -> void:
+	if event is InputEventScreenTouch or event is InputEventScreenDrag:
+		fix_touch_motion(event)
 	if event is InputEventMouseButton and not event.pressed:
 		if event.button_index == MOUSE_BUTTON_LEFT:
 			firing = false
@@ -714,6 +716,27 @@ func _input(event: InputEvent) -> void:
 			shoulder_aim = false
 	elif event is InputEventScreenTouch and not event.pressed and event.index == look_finger:
 		look_finger = -1
+
+## Godot's web build gets a drag's `relative` wrong with two fingers down: it measures each move from the last
+## point of whichever finger came first in the browser's list of fingers that moved, not from this finger's
+## own last point. A thumb resting on the stick always twitches, so the camera finger's swipe was measured from
+## the stick, hundreds of pixels away, and the view spun (fine while standing: one finger). Here, before the
+## buttons, the stick or the camera see it, every drag is re-measured from its own finger's last point. The same
+## event object then goes to the GUI and to _unhandled_input.
+var touch_points := {}
+
+func fix_touch_motion(event: InputEvent) -> void:
+	if event is InputEventScreenTouch:
+		if event.pressed:
+			touch_points[event.index] = event.position
+		else:
+			touch_points.erase(event.index)
+		return
+	var drag := event as InputEventScreenDrag
+	var last: Vector2 = touch_points.get(drag.index, drag.position)
+	touch_points[drag.index] = drag.position
+	drag.relative = drag.position - last
+	drag.screen_relative = drag.relative
 
 func capture_mouse() -> void:
 	if not ui.has_touch and DisplayServer.get_name() != "headless":
@@ -892,7 +915,10 @@ func step_player(delta: float) -> void:
 	# Speed builds up in the camera's frame, not the world's: turning the view while running turns the run at
 	# once. Smoothed in the world, the velocity fell up to 60 degrees behind a quick swipe, the hero ran sideways
 	# to his body and the clips flipped to strafing.
-	move_local = move_local.move_toward(input * speed, delta * (24 if input.is_zero_approx() else 17))
+	# a thumb flicks the stick from ahead to back and expects the hero to turn about now (Free Fire): on touch the
+	# hero turns about in under 0.2 s instead of 0.6 s; the speed itself is the same
+	var grip := 3.5 if ui.has_touch else 1.0
+	move_local = move_local.move_toward(input * speed, delta * grip * (24 if input.is_zero_approx() else 17))
 	move_velocity = world.camera.right_on_ground() * move_local.x - world.camera.forward_on_ground() * move_local.y
 	if hero_height > 0 or jump_speed > 0:
 		jump_speed -= 14.8 * delta

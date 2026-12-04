@@ -171,6 +171,40 @@ func verify() -> void:
 		game.step_player(1.0 / 60)
 		assert(game.move_velocity.normalized().dot(cam.forward_on_ground()) > 0.99, "the run follows the swipe")
 		assert(game.hero_animator.gait == gait, "no clip flipping while turning: %s" % game.hero_animator.gait)
+	# flicking the stick from ahead to back turns the hero about within a fraction of a second
+	ui.touch_move = Vector2(0, 1)
+	for frame in 12:
+		game.step_player(1.0 / 60)
+	assert(game.move_velocity.dot(cam.forward_on_ground()) < -1.0, "backing up after 0.2 s: %s" % game.move_velocity)
 	ui.touch_move = Vector2.ZERO
-	print("PASS touch: big round controls without overlaps, floating stick, fire / aim / jump, smooth swipe look, context camp and building, build bar, shop, weapon chip, portrait lock, hurt flash, Free Fire facing")
+	# Godot's web build measures a drag from the last point of another finger when two are down (the stick thumb
+	# twitches, the camera thumb swipes): the game re-measures every drag from its own finger's last point
+	var stick_down := InputEventScreenTouch.new()
+	stick_down.index = 0
+	stick_down.pressed = true
+	stick_down.position = Vector2(110, 300)
+	game._input(stick_down)
+	var look_down := InputEventScreenTouch.new()
+	look_down.index = 1
+	look_down.pressed = true
+	look_down.position = Vector2(500, 200)
+	game._input(look_down)
+	var twitch := InputEventScreenDrag.new()
+	twitch.index = 0
+	twitch.position = Vector2(111, 300)
+	twitch.relative = Vector2(1, 0)
+	game._input(twitch)
+	var swipe := InputEventScreenDrag.new()
+	swipe.index = 1
+	swipe.position = Vector2(504, 200)
+	swipe.relative = swipe.position - twitch.position      # what the web build reports: from the stick finger
+	game._input(swipe)
+	assert(swipe.relative == Vector2(4, 0), "the camera finger moved 4 px, not %s" % swipe.relative)
+	var lift := InputEventScreenTouch.new()
+	lift.index = 1
+	game._input(lift)
+	lift.index = 0
+	game._input(lift)
+	assert(game.touch_points.is_empty())
+	print("PASS touch: big round controls without overlaps, floating stick, fire / aim / jump, smooth swipe look, context camp and building, build bar, shop, weapon chip, portrait lock, hurt flash, Free Fire facing, two-thumb drags, quick reversal")
 	quit()
