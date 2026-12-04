@@ -180,6 +180,9 @@ var magazines: Dictionary = {}
 var weapon := "pistol"
 var ammo := 14
 var reload_time := 0.0
+var hero_skeleton: Skeleton3D
+var hero_head_bone := -1
+const FIRST_PERSON_HIDDEN := 1 << 19     # render layer of the hero's own body in first person
 var fire_delay := 0.0
 var quest: Dictionary
 var quest_progress := 0
@@ -207,6 +210,7 @@ func _ready() -> void:
 	auto_aim = settings.get_value("options", "auto_aim", DisplayServer.is_touchscreen_available())
 	sound_on = settings.get_value("options", "sound", true)
 	add_child(world)
+	world.camera.set_view(int(settings.get_value("options", "view", 1)))
 	add_child(field)
 	camp_holder.name = "Camp"
 	add_child(camp_holder)
@@ -338,6 +342,7 @@ func save_options() -> void:
 	settings.set_value("options", "hero", hero_id)
 	settings.set_value("options", "auto_aim", auto_aim)
 	settings.set_value("options", "sound", sound_on)
+	settings.set_value("options", "view", world.camera.view)
 	settings.save(SAVE_PATH)
 
 func choose_hero(id: String) -> void:
@@ -433,6 +438,7 @@ func start_game() -> void:
 	squad.recruit(self)
 	update_weapon_model()
 	world.camera.reset()
+	apply_view()
 	update_camera(0, true)
 	world.light_for_night(false, 3)
 	roll_quest()
@@ -645,6 +651,7 @@ func _unhandled_input(event: InputEvent) -> void:
 						capture_mouse()
 					get_viewport().set_input_as_handled()
 				KEY_Q: toggle_aim()
+				KEY_V: cycle_view()
 				KEY_R: start_reload()
 				KEY_N: start_night()
 				KEY_1, KEY_2, KEY_3, KEY_4:
@@ -671,6 +678,8 @@ func _unhandled_input(event: InputEvent) -> void:
 				if not paused: contextual_action()
 			JOY_BUTTON_DPAD_UP:
 				if not paused: upgrade_base()
+			JOY_BUTTON_BACK:
+				if not paused: cycle_view()
 			JOY_BUTTON_A:
 				if not paused: jump()
 			JOY_BUTTON_B:
@@ -886,7 +895,7 @@ func step_player(delta: float) -> void:
 	update_camera(delta)
 	if move.length_squared() > 0.04:
 		direction = move.normalized()
-	if shoulder_aim or build_mode:
+	if shoulder_aim or build_mode or world.camera.first_person():
 		direction = world.camera.forward_on_ground()
 	if pinned_by != null:
 		direction = hero_at.direction_to(pinned_by.at) if hero_at.distance_squared_to(pinned_by.at) > 0.0001 else direction
@@ -937,9 +946,42 @@ func jump() -> void:
 
 func update_camera(delta: float, immediate := false) -> void:
 	var at := World.to_3d(hero_at, hero_height)
-	world.camera.track(at, shoulder_aim, delta, clip_camera, immediate)
+	var head := hero_head() if world.camera.first_person() else Vector3.INF
+	world.camera.track(at, shoulder_aim, delta, clip_camera, immediate, head)
 	world.aim_headlamp(at)
 	aiming_point = world.camera.reticle_ground(hero_at, BUILD_REACH)
+
+## The hero's eyes for first person: the head bone as the clip moves it, else a fixed height.
+func hero_head() -> Vector3:
+	if not is_instance_valid(hero_model):
+		return Vector3.INF
+	if hero_skeleton == null or not is_instance_valid(hero_skeleton) or not hero_model.is_ancestor_of(hero_skeleton):
+		var rigs := hero_model.find_children("*", "Skeleton3D", true, false)
+		hero_skeleton = rigs[0] as Skeleton3D if not rigs.is_empty() else null
+		hero_head_bone = hero_skeleton.find_bone("Head") if hero_skeleton != null else -1
+	if hero_head_bone < 0:
+		return World.to_3d(hero_at, hero_height + 1.6)
+	return hero_skeleton.global_transform * hero_skeleton.get_bone_global_pose(hero_head_bone).origin
+
+## V: close, normal, far behind the shoulder, then first person (as in GTA).
+func cycle_view() -> void:
+	ui.notice(world.camera.cycle_view())
+	apply_view()
+	save_options()
+
+## First person hides the hero's own body and gun from the camera (render layer FIRST_PERSON_HIDDEN); they
+## still cast their shadow, and the blob shadow under the feet stays.
+func apply_view() -> void:
+	var first := world.camera.first_person()
+	var all_layers := (1 << 20) - 1
+	world.camera.cull_mask = all_layers & ~FIRST_PERSON_HIDDEN if first else all_layers
+	if not is_instance_valid(hero_model):
+		return
+	for node in hero_model.find_children("*", "GeometryInstance3D", true, false):
+		var mesh := node as GeometryInstance3D
+		if mesh.get_parent() == hero_model and mesh is MeshInstance3D and (mesh as MeshInstance3D).mesh == world.shadow_plane:
+			continue
+		mesh.layers = FIRST_PERSON_HIDDEN if first else 1
 
 func clip_camera(start: Vector3, end: Vector3) -> float:
 	return minf(1.0, obstacle_hit(start, end, null, 0.14))
@@ -967,6 +1009,7 @@ func update_weapon_model() -> void:
 	animate_hero(String(spec.get("animation", "pistol")))
 	weapon_model = world.instance_model(weapon)
 	world.hold_weapon(hero_model, weapon_model, bool(spec.get("two_handed", false)))
+	apply_view()
 
 ## Gives the hero the clip pack of his weapon (pistol pack, rifle pack ...); keeps the animator when it already
 ## plays that pack. Without the library the procedural pose stays.

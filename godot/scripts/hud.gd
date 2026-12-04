@@ -338,6 +338,7 @@ var menu_toggle: RoundButton
 var gold_chip: Label
 var weapon_chip: TapButton
 var night_pill: TapButton
+var view_toggle: RoundButton
 var context_button: TapButton
 var build_bar: PanelContainer
 var build_cards: Dictionary = {}
@@ -494,6 +495,8 @@ func make_touch() -> void:
 			close_shop()
 		else:
 			open_shop())
+	view_toggle = round_button("eye", "", false, 23)
+	view_toggle.pressed.connect(game.cycle_view)
 	menu_toggle = round_button("pause", "", false, 27)
 	menu_toggle.pressed.connect(func(): game.set_pause(true))
 	gold_chip = label("0", 19, EMBER, touch_layer, false, true)
@@ -525,7 +528,7 @@ func make_touch() -> void:
 	build_bar.hide()
 	# as in mobile shooters, a thumb that lands on a button and slides turns the camera: there is little bare
 	# screen on the right, and the thumb rests on these buttons while walking
-	for widget in [fire_button, jump_button, reload_button, scope_button, weapon_chip, night_pill, context_button]:
+	for widget in [fire_button, jump_button, reload_button, scope_button, weapon_chip, night_pill, context_button, view_toggle]:
 		widget.dragged.connect(func(relative: Vector2): game.world.camera.swipe(relative))
 	make_shop()
 
@@ -749,7 +752,7 @@ func show_menu(mode: String) -> void:
 		var best := int(game.settings.get_value("records", "nights", 0))
 		var points := int(game.settings.get_value("records", "score", 0))
 		label("Рекорд   %d ночей  ·  %d очков" % [best, points], 13, EMBER, content, false, true)
-		var controls := "Левый палец — ходьба (до упора — бег) · правый — обзор · кнопки справа — огонь, прыжок, перезарядка, прицел" if has_touch else "WASD — движение  ·  Мышь — обзор  ·  Shift — бег  ·  Пробел — прыжок\nЛКМ — огонь  ·  ПКМ — прицел  ·  E — ремонт  ·  F — лагерь  ·  B — стройка  ·  N — ночь"
+		var controls := "Левый палец — ходьба (до упора — бег) · правый — обзор · кнопки справа — огонь, прыжок, перезарядка, прицел · глаз — камера и вид от первого лица" if has_touch else "WASD — движение  ·  Shift — бег  ·  Пробел — прыжок\nМышь — обзор  ·  V — вид  ·  ЛКМ — огонь  ·  ПКМ — прицел\nE — ремонт  ·  F — лагерь  ·  B — стройка  ·  N — ночь"
 		label(controls, 13, MUTED, content).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 
 ## Game version from project.godot (application/config/version), bumped by tools/bump_version.py.
@@ -906,6 +909,7 @@ func layout_touch() -> void:
 	set_offsets(gold_chip, Vector4(-edge - 312, 14, -edge - 188, 56))
 	weapon_chip.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	set_offsets(weapon_chip, Vector4(-edge - 190, 66, -edge, 104))
+	place_round(view_toggle, edge + 224, 85, true)     # camera views: left of the weapon chip
 	# the thumb's arc around the fire button: jump below-left, reload left, aim above
 	place_round(fire_button, edge + 84, 96)
 	place_round(jump_button, edge + 222, 62)

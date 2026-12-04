@@ -51,6 +51,16 @@ static func draw(item: CanvasItem, kind: String, c: Vector2, s: float, color: Co
 				var r := s * (0.52 + 0.4 * pow(maxf(0.0, -sin(t)), 3.0))
 				flame.append(c + Vector2(cos(t) * s * 0.52 * (1.0 - 0.45 * maxf(0.0, -sin(t))), sin(t) * r * 1.1) + Vector2(0, s * 0.15))
 			item.draw_colored_polygon(flame, color)
+		"eye":
+			var lid := PackedVector2Array()
+			for k in 17:
+				var t := float(k) / 16.0 * PI
+				lid.append(c + Vector2(-cos(t) * s * 0.95, -sin(t) * s * 0.55))
+			for k in 17:
+				var t := float(k) / 16.0 * PI
+				lid.append(c + Vector2(cos(t) * s * 0.95, sin(t) * s * 0.55))
+			item.draw_polyline(lid, color, w, true)
+			item.draw_circle(c, s * 0.3, color)
 		"phone":
 			item.draw_rect(Rect2(c - Vector2(0.45, 0.8) * s, Vector2(0.9, 1.6) * s), color, false, w)
 			item.draw_circle(c + Vector2(0, 0.6) * s, w * 0.6, color)
