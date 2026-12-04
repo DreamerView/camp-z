@@ -13,6 +13,7 @@ var pitch := deg_to_rad(15)
 var focus := Vector3.ZERO
 var arm := NORMAL_ARM
 var look_pending := Vector2.ZERO      # swipe still to be applied, in radians
+var recoil := 0.0                      # radians the view is kicked up by the last shots, settling back
 
 func _ready() -> void:
 	fov = 64.0
@@ -68,6 +69,14 @@ func track(at: Vector3, aiming: bool, delta: float, clip: Callable, immediate :=
 	var eye := focus + boom * arm
 	eye.y = maxf(0.16, eye.y)
 	look_at_from_position(eye, focus)
+	# recoil: the view jumps up with a shot and settles in a fraction of a second; the aim follows the view
+	recoil *= exp(-11.0 * delta) if not immediate else 0.0
+	if recoil > 0.0001:
+		rotate_object_local(Vector3.RIGHT, recoil)
+
+## A shot's kick, in radians (Rules.WEAPONS "kick"); a few quick shots add up, to a limit.
+func kick(amount: float) -> void:
+	recoil = minf(recoil + amount, 0.09)
 
 func reticle_ray() -> Vector3:
 	return -global_basis.z

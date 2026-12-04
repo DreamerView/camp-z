@@ -33,14 +33,15 @@ const HEROES := {
 
 # Weapons of the player. "animation" picks the clip pack the hero plays while holding it (game.gd ANIMATION_SETS):
 # "pistol" = Pistol/Handgun Locomotion Pack, "rifle" = Pro Rifle Pack. "two_handed" aims the weapon from the
-# firing hand toward the support hand; "muzzle" = metres from the hero to the muzzle flash. Recruits keep the pistol.
+# firing hand toward the support hand; "muzzle" = metres from the hero to the barrel tip when the gun model is missing (shots leave the real barrel otherwise),
+# "kick" = recoil, radians the view jumps up per shot. Recruits keep the pistol.
 const WEAPONS := {
-	"pistol": {"title": "Пистолет", "cost": 0, "damage": 22, "cooldown": 0.18, "spread": 0.045, "pellets": 1, "speed": 19.0, "life": 0.78, "range": 13.5, "size": 14, "reload": 1.25, "animation": "pistol", "two_handed": false, "muzzle": 0.66},
-	"shotgun": {"title": "Дробовик", "cost": 130, "damage": 13, "cooldown": 0.78, "spread": 0.16, "pellets": 6, "speed": 17.0, "life": 0.46, "range": 7.5, "size": 6, "reload": 2.2, "animation": "rifle", "two_handed": true, "muzzle": 0.98},
+	"pistol": {"title": "Пистолет", "cost": 0, "damage": 22, "cooldown": 0.18, "spread": 0.045, "pellets": 1, "speed": 19.0, "life": 0.78, "range": 13.5, "size": 14, "reload": 1.25, "animation": "pistol", "two_handed": false, "muzzle": 0.66, "kick": 0.014},
+	"shotgun": {"title": "Дробовик", "cost": 130, "damage": 13, "cooldown": 0.78, "spread": 0.16, "pellets": 6, "speed": 17.0, "life": 0.46, "range": 7.5, "size": 6, "reload": 2.2, "animation": "rifle", "two_handed": true, "muzzle": 0.98, "kick": 0.04},
 	# Rifles on the Shooter Pack ("assault"): heroes buy them, followers carry one each (FIGHTERS "weapon").
-	"m4": {"title": "Автомат M4", "cost": 170, "damage": 17, "cooldown": 0.11, "spread": 0.035, "pellets": 1, "speed": 24.0, "life": 0.75, "range": 16.0, "size": 30, "reload": 2.1, "animation": "assault", "two_handed": true, "muzzle": 1.0},
-	"ak47": {"title": "АК-47", "cost": 200, "damage": 22, "cooldown": 0.13, "spread": 0.055, "pellets": 1, "speed": 23.0, "life": 0.75, "range": 16.0, "size": 30, "reload": 2.3, "animation": "assault", "two_handed": true, "muzzle": 1.02},
-	"m14": {"title": "Винтовка M14", "cost": 240, "damage": 58, "cooldown": 0.42, "spread": 0.012, "pellets": 1, "speed": 30.0, "life": 0.8, "range": 22.0, "size": 15, "reload": 2.6, "animation": "assault", "two_handed": true, "muzzle": 1.2},
+	"m4": {"title": "Автомат M4", "cost": 170, "damage": 17, "cooldown": 0.11, "spread": 0.035, "pellets": 1, "speed": 24.0, "life": 0.75, "range": 16.0, "size": 30, "reload": 2.1, "animation": "assault", "two_handed": true, "muzzle": 1.0, "kick": 0.008},
+	"ak47": {"title": "АК-47", "cost": 200, "damage": 22, "cooldown": 0.13, "spread": 0.055, "pellets": 1, "speed": 23.0, "life": 0.75, "range": 16.0, "size": 30, "reload": 2.3, "animation": "assault", "two_handed": true, "muzzle": 1.02, "kick": 0.011},
+	"m14": {"title": "Винтовка M14", "cost": 240, "damage": 58, "cooldown": 0.42, "spread": 0.012, "pellets": 1, "speed": 30.0, "life": 0.8, "range": 22.0, "size": 15, "reload": 2.6, "animation": "assault", "two_handed": true, "muzzle": 1.2, "kick": 0.03},
 }
 
 # Enemy kinds: "model" GLB + "animation" set (game.gd ENEMY_ANIMATIONS: clip library and profile).

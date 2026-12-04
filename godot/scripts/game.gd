@@ -97,6 +97,7 @@ class Projectile:
 	var damage: float
 	var node: MeshInstance3D
 	var source: Building
+	var travelled := 0.0          # metres flown: the streak never reaches back past the muzzle
 
 class GoldDrop:
 	var at: Vector2
@@ -127,6 +128,11 @@ var preview: MeshInstance3D
 var preview_material := StandardMaterial3D.new()
 var tracer := BoxMesh.new()
 var turret_tracer := BoxMesh.new()
+var muzzle_flash: MeshInstance3D
+var flash_time := 0.0
+var muzzle_tips := {}               # weapon id -> barrel tip in the weapon model's own space
+var tracer_pool: Array[MeshInstance3D] = []
+var effect_pool: Array[MeshInstance3D] = []
 var hero_id := "engineer"
 var auto_aim := false
 var sound_on := true
@@ -186,6 +192,7 @@ var zombie_library: AnimationLibrary
 var projectiles: Array[Projectile] = []
 var drops: Array[GoldDrop] = []
 var impact_mesh := SphereMesh.new()
+var blood_mesh := SphereMesh.new()
 var effects: Array[MeshInstance3D] = []
 var sounds: Dictionary = {}
 var audio_players: Array[AudioStreamPlayer] = []
@@ -231,34 +238,74 @@ func show_menu_hero() -> void:
 	CharacterAnimator.attach(model, animation_library, AnimationProfile.mixamo_shooter())
 	world.hold_weapon(model, world.instance_model("pistol"))
 
-# Everything a run can show, drawn once behind the menu (see World.warm_up) so nothing stalls mid-game.
+## Streaming, as open-world games do it: the menu needs only the camp, the hero and his pistol, so those load
+## at once and the menu shows; everything else a run can show (zombies, weapons, buildings, the squad and their
+## clips) loads a few milliseconds per frame while the player looks at the menu, and is drawn once under the
+## ground (World.begin_warm_up) so no shader compiles mid-game. start_game() finishes whatever is left.
+const STREAM_BUDGET_MS := 6
+var stream_queue: Array[String] = []     # "lib:<path>", "zombies" or a model id, in load order
+
 func warm_up() -> void:
-	var ids := [hero_id, "gold", "turret", "medic_post"]
+	if ResourceLoader.exists(ANIMATION_LIBRARY):
+		animation_library = load(ANIMATION_LIBRARY) as AnimationLibrary
+	stream_queue.clear()
+	stream_queue.append("zombies")
+	for set_id in ENEMY_ANIMATIONS:
+		stream_queue.append("lib:" + ENEMY_ANIMATIONS[set_id][0])
+	for set_id in ANIMATION_SETS:
+		stream_queue.append("lib:" + ANIMATION_SETS[set_id][0])
+	var ids := ["gold", "turret", "medic_post"]
 	for kind in Rules.ENEMIES:
-		ids.append(Rules.ENEMIES[kind].model)
+		if not ids.has(Rules.ENEMIES[kind].model):
+			ids.append(Rules.ENEMIES[kind].model)
 	ids.append_array(Rules.WEAPONS.keys())
 	for level in range(1, 4):
 		ids.append_array(["wall_%d" % level, "gate_%d" % level])
 	for fighter in Rules.FIGHTERS:
 		ids.append(fighter.model)
-	if ResourceLoader.exists(ZOMBIE_LIBRARY):
-		zombie_library = load(ZOMBIE_LIBRARY) as AnimationLibrary
-	if ResourceLoader.exists(ANIMATION_LIBRARY):
-		animation_library = load(ANIMATION_LIBRARY) as AnimationLibrary
-	for set_id in ANIMATION_SETS:
-		library_at(ANIMATION_SETS[set_id][0])
-	for set_id in ENEMY_ANIMATIONS:
-		library_at(ENEMY_ANIMATIONS[set_id][0])
-	world.warm_up(ids, [tracer, turret_tracer, impact_mesh, preview_material, StatusBar.quad()])
+	stream_queue.append_array(ids)
+	world.begin_warm_up([hero_id, "pistol"], [tracer, turret_tracer, impact_mesh, blood_mesh, muzzle_flash.mesh, preview_material, StatusBar.quad()])
+
+## Loads from the queue for up to `budget_ms`; when it runs dry the warm-up stage is drawn and cleared.
+func stream(budget_ms: int) -> void:
+	var until := Time.get_ticks_msec() + budget_ms
+	while not stream_queue.is_empty() and Time.get_ticks_msec() < until:
+		var item: String = stream_queue.pop_front()
+		if item == "zombies":
+			if ResourceLoader.exists(ZOMBIE_LIBRARY):
+				zombie_library = load(ZOMBIE_LIBRARY) as AnimationLibrary
+		elif item.begins_with("lib:"):
+			library_at(item.substr(4))
+		else:
+			world.stage_model(item)
+	if stream_queue.is_empty() and world.staging():
+		world.end_warm_up()
+
+func streamed() -> bool:
+	return stream_queue.is_empty()
 
 func set_up_visuals() -> void:
-	tracer.size = Vector3(0.044, 0.047, 0.36)
-	tracer.material = glowing(Color("#ffe4a0"))
+	# A tracer is a thin bright streak, one metre long at full length (scaled to the distance flown).
+	tracer.size = Vector3(0.022, 0.022, 1.0)
+	tracer.material = glowing(Color(1.0, 0.86, 0.5), true)
 	turret_tracer.size = tracer.size
-	turret_tracer.material = glowing(Color("#9ce9ff"))
+	turret_tracer.material = glowing(Color(0.55, 0.9, 1.0), true)
 	impact_mesh.radial_segments = 8
 	impact_mesh.rings = 3
 	impact_mesh.material = glowing(Color("#fbc789"))
+	blood_mesh.radial_segments = 8
+	blood_mesh.rings = 3
+	blood_mesh.material = glowing(Color(0.42, 0.04, 0.03))
+	muzzle_flash = MeshInstance3D.new()
+	var flash_quad := QuadMesh.new()
+	flash_quad.size = Vector2(0.34, 0.34)
+	var flash_material := ShaderMaterial.new()
+	flash_material.shader = MUZZLE_FLASH
+	flash_quad.material = flash_material
+	muzzle_flash.mesh = flash_quad
+	muzzle_flash.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	muzzle_flash.hide()
+	add_child(muzzle_flash)
 	preview = MeshInstance3D.new()
 	var floor_mark := BoxMesh.new()
 	floor_mark.size = Vector3(1.32, 0.025, 1.32)
@@ -316,6 +363,7 @@ func toggle_sound() -> void:
 	save_options()
 
 func start_game() -> void:
+	stream(1 << 30)                 # a quick start does not wait a frame per model: load the rest now
 	for child in field.get_children():
 		field.remove_child(child)
 		child.queue_free()
@@ -325,6 +373,8 @@ func start_game() -> void:
 	projectiles.clear()
 	drops.clear()
 	effects.clear()
+	tracer_pool.clear()            # their nodes lived in `field`, freed above
+	effect_pool.clear()
 	var hero: Dictionary = Rules.HEROES[hero_id]
 	hero_hp = hero.hp
 	hero_max_hp = hero.hp
@@ -660,6 +710,7 @@ func capture_mouse() -> void:
 
 ## Longest frame the game catches up on (longer ones slow the game down instead of freezing it) and the
 ## longest single step it is cut into.
+const MUZZLE_FLASH := preload("res://shaders/muzzle_flash.gdshader")
 const MAX_FRAME := 0.1
 const MAX_STEP := 1.0 / 30.0
 
@@ -667,6 +718,8 @@ const MAX_STEP := 1.0 / 30.0
 ## own rate (60, 90 or 120 Hz on phones) instead of a fixed 60 Hz tick that judders against it. A long frame
 ## is cut into short steps. set_physics_process(false) still freezes the game: captures and checks rely on it.
 func _process(delta: float) -> void:
+	if not stream_queue.is_empty():
+		stream(STREAM_BUDGET_MS)
 	if not is_physics_processing():
 		return
 	var left := minf(delta, MAX_FRAME)
@@ -851,15 +904,13 @@ func step_player(delta: float) -> void:
 			var target := nearest_target(hero_at, float(Rules.WEAPONS[weapon].range), null, 0.15)
 			if target != null:
 				direction = hero_at.direction_to(target.at)
-				shoot((aim_height(target) - muzzle_height()) / maxf(0.3, hero_at.distance_to(target.at)))
+				shoot(0.0, World.to_3d(target.at, aim_height(target)))
 		elif not auto_aim and (firing or ui.touch_fire or joy_fire):
-			var ray := world.camera.reticle_ray()
-			var target := world.camera.global_position + ray * (world.camera.arm + 16.0)
-			var shot := target - World.to_3d(hero_at, muzzle_height())
-			var horizontal := Vector2(shot.x, shot.z)
+			var target := reticle_target(float(Rules.WEAPONS[weapon].range))
+			var horizontal := planar(target) - hero_at
 			if horizontal.length_squared() > 0.01:
 				direction = horizontal.normalized()
-				shoot(shot.y / horizontal.length())
+				shoot(0.0, target)
 	var travelled := previous.distance_to(hero_at)
 	stepping += travelled * 4.25
 	var stride := minf(1.0, travelled / maxf(delta * 4.0, 0.001))
@@ -973,13 +1024,68 @@ func start_reload() -> void:
 		if hero_animator != null:
 			hero_animator.play("reload", reload_time)
 
-func shoot(elevation := 0.0) -> void:
+## What the crosshair is on: the first wall, tree, building or enemy along the camera's centre ray (starting at
+## the hero's depth, so nothing between the camera and the hero counts), else the point at the weapon's range.
+func reticle_target(reach: float) -> Vector3:
+	var cam := world.camera
+	var ray := cam.reticle_ray()
+	var from := cam.global_position + ray * cam.arm
+	var to := from + ray * (reach + 1.5)
+	var best := obstacle_hit(from, to, null, 0.0)
+	for e in enemies:
+		best = minf(best, cylinder_hit(from, to, e.at, e.radius, e.height))
+	return from.lerp(to, minf(best, 1.0))
+
+## The tip of the barrel of the gun in the hero's hand, in the world. Weapon models have the barrel along +Z
+## (tools/import_weapon.py): the tip is the middle of the front-most vertices, found once per weapon.
+func muzzle_point() -> Vector3:
+	var chest := World.to_3d(hero_at, muzzle_height())
+	var estimate := chest + World.to_3d(direction) * float(Rules.WEAPONS[weapon].get("muzzle", 0.66))
+	if not is_instance_valid(weapon_model) or not weapon_model.is_inside_tree():
+		return estimate
+	if not muzzle_tips.has(weapon):
+		muzzle_tips[weapon] = barrel_tip(weapon_model)
+	var tip: Vector3 = weapon_model.global_transform * (muzzle_tips[weapon] as Vector3)
+	# the model lags a teleport by a frame (and does not follow at all in a frozen check): never fire from elsewhere
+	return tip if tip.distance_to(chest) < 1.6 else estimate
+
+static func barrel_tip(model: Node3D) -> Vector3:
+	var points := PackedVector3Array()
+	var to_model := model.global_transform.affine_inverse()
+	for item in model.find_children("*", "MeshInstance3D", true, false):
+		var into := to_model * (item as MeshInstance3D).global_transform
+		var mesh: Mesh = (item as MeshInstance3D).mesh
+		for s in mesh.get_surface_count():
+			for v in mesh.surface_get_arrays(s)[Mesh.ARRAY_VERTEX]:
+				points.append(into * v)
+	if points.is_empty():
+		return Vector3.ZERO
+	var front := -INF
+	for p in points:
+		front = maxf(front, p.z)
+	var sum := Vector3.ZERO
+	var count := 0
+	for p in points:
+		if p.z > front - 0.025:
+			sum += p
+			count += 1
+	return Vector3(sum.x / count, sum.y / count, front + 0.01)
+
+## Fires the current weapon toward `aim` (a world point; without one, along `direction` tilted by `elevation`).
+func shoot(elevation := 0.0, aim := Vector3.INF) -> void:
 	if build_mode or fire_delay > 0 or reload_time > 0:
 		return
 	if ammo == 0:
 		start_reload()
 		return
 	var spec: Dictionary = Rules.WEAPONS[weapon]
+	var muzzle := muzzle_point()
+	var chest := World.to_3d(hero_at, muzzle_height())
+	if not aim.is_finite():
+		aim = chest + World.to_3d(direction, elevation).normalized() * float(spec.range)
+	var ray := (aim - muzzle).normalized()
+	if ray.dot(World.to_3d(direction)) < 0.2:
+		ray = (aim - chest).normalized()        # the gun is not pointing there yet (turning): fire from the chest line
 	var fired := false
 	for i in int(spec.pellets):
 		if projectiles.size() >= Rules.MAX_PROJECTILES:
@@ -988,13 +1094,15 @@ func shoot(elevation := 0.0) -> void:
 		var angle := randf_range(-spread, spread)
 		if int(spec.pellets) > 1:
 			angle = lerpf(-spread, spread, float(i) / (int(spec.pellets) - 1)) + angle * 0.25
-		make_projectile(hero_at, direction.rotated(angle), spec.speed, spec.life, spec.damage, null, elevation)
+		var lift := randf_range(-spread, spread) * 0.35
+		fire_bullet(chest, muzzle, ray.rotated(Vector3.UP, angle).rotated(ray.cross(Vector3.UP).normalized(), lift), spec.speed, spec.life, spec.damage, null, tracer)
 		fired = true
 	if fired:
 		ammo -= 1
 		fire_delay = float(spec.cooldown)
 		play_sound(weapon, -7.0)
-		spark(hero_at + direction * float(spec.get("muzzle", 0.66)), muzzle_height(), 0.12)
+		flash(muzzle, ray, 1.0 if int(spec.pellets) == 1 else 1.4)
+		world.camera.kick(float(spec.get("kick", 0.012)))
 		if hero_animator != null:
 			hero_animator.play("fire")
 		if ammo == 0:
@@ -1721,24 +1829,61 @@ func make_projectile(at: Vector2, heading: Vector2, speed: float, life: float, d
 	var height := origin_height if origin_height >= 0 else (muzzle_height() if source == null else 0.88)
 	var center := World.to_3d(at, height)
 	var muzzle := center + ray * (0.38 if origin_height >= 0 else 0.64)
-	var obstruction := obstacle_hit(center, muzzle, source, 0.045)
+	fire_bullet(center, muzzle, ray, speed, life, damage, source, tracer if source == null and origin_height < 0 else turret_tracer)
+
+## Bullets fly BULLET_SPEED times faster than the balance numbers in Rules (life is cut to match, so the reach
+## is the same): a shot reads as a shot, a bright streak from the muzzle to where it lands in a few frames.
+const BULLET_SPEED := 3.0
+
+## One bullet from `muzzle` along `ray`. `from` is where the shooter stands (the chest): a muzzle poking through
+## a wall must not shoot through it.
+func fire_bullet(from: Vector3, muzzle: Vector3, ray: Vector3, speed: float, life: float, damage: float, source: Building, look: Mesh) -> void:
+	var obstruction := obstacle_hit(from, muzzle, source, 0.045)
 	if obstruction <= 1.0:
-		var hit := center.lerp(muzzle, obstruction)
+		var hit := from.lerp(muzzle, obstruction)
 		spark(planar(hit), hit.y, 0.085)
 		return
 	var p := Projectile.new()
 	p.at = muzzle
-	p.velocity = ray * speed
-	p.life = life
+	p.velocity = ray * speed * BULLET_SPEED
+	p.life = life / BULLET_SPEED
 	p.damage = damage
 	p.source = source
-	p.node = MeshInstance3D.new()
-	p.node.mesh = tracer if source == null and origin_height < 0 else turret_tracer
-	p.node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	field.add_child(p.node)
-	p.node.position = p.at
-	p.node.look_at(p.at + ray)
+	p.node = pooled(tracer_pool, look)
+	place_tracer(p)
 	projectiles.append(p)
+
+## The streak trails behind the bullet's head, as long as the distance flown (up to a metre).
+func place_tracer(p: Projectile) -> void:
+	var direction3 := p.velocity.normalized()
+	var length := minf(1.0, p.travelled + 0.15)
+	p.node.scale = Vector3(1.0, 1.0, length)
+	p.node.look_at_from_position(p.at - direction3 * length * 0.5, p.at + direction3 * 0.01, Vector3.UP if absf(direction3.y) < 0.99 else Vector3.RIGHT)
+	p.node.scale = Vector3(1.0, 1.0, length)
+
+## A node from the pool (or a new one) showing `mesh`; give it back with release().
+func pooled(pool: Array[MeshInstance3D], mesh: Mesh) -> MeshInstance3D:
+	var node: MeshInstance3D = pool.pop_back() if not pool.is_empty() else null
+	if node == null or not is_instance_valid(node):
+		node = MeshInstance3D.new()
+		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		field.add_child(node)
+	node.mesh = mesh
+	node.show()
+	return node
+
+func release(pool: Array[MeshInstance3D], node: MeshInstance3D) -> void:
+	if is_instance_valid(node):
+		node.hide()
+		pool.append(node)
+
+## Muzzle flash: a burst at the barrel tip for a few hundredths of a second, turned a little each shot.
+func flash(at: Vector3, ray: Vector3, size: float) -> void:
+	muzzle_flash.global_position = at + ray * 0.04
+	muzzle_flash.scale = Vector3.ONE * size * randf_range(0.85, 1.15)
+	muzzle_flash.set_instance_shader_parameter("spin", randf() * TAU)
+	muzzle_flash.show()
+	flash_time = 0.05
 
 func step_projectiles(delta: float) -> void:
 	for i in range(projectiles.size() - 1, -1, -1):
@@ -1754,16 +1899,19 @@ func step_projectiles(delta: float) -> void:
 				best = fraction
 				target = index
 		if best <= 1.0:
+			var hit := p.at.lerp(end, best)
 			if target >= 0:
 				damage_enemy(enemies[target], p.damage)
-			var hit := p.at.lerp(end, best)
-			spark(planar(hit), hit.y, 0.085)
+				spark(planar(hit), hit.y, 0.11, blood_mesh)
+			else:
+				spark(planar(hit), hit.y, 0.085)
 		if best <= 1.0 or p.life <= 0:
-			p.node.queue_free()
+			release(tracer_pool, p.node)
 			projectiles.remove_at(i)
 		else:
+			p.travelled += p.at.distance_to(end)
 			p.at = end
-			p.node.position = end
+			place_tracer(p)
 
 func solid_hit(a: Vector2, b: Vector2, ignore: Building, pad: float) -> float:
 	var height := muzzle_height() if ignore == null else 0.88
@@ -1878,33 +2026,38 @@ func place_model(id: String, at: Vector2) -> Node3D:
 	node.position = World.to_3d(at)
 	return node
 
-func spark(at: Vector2, height: float, size: float) -> void:
+func spark(at: Vector2, height: float, size: float, mesh: Mesh = null) -> void:
 	if effects.size() >= 90:
 		return
-	var fx := MeshInstance3D.new()
-	fx.mesh = impact_mesh
-	fx.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var fx := pooled(effect_pool, mesh if mesh != null else impact_mesh)
 	fx.position = World.to_3d(at, height)
 	fx.scale = Vector3.ONE * size
 	fx.set_meta("seconds", 0.15)
-	field.add_child(fx)
 	effects.append(fx)
 
 func step_effects(delta: float) -> void:
+	if flash_time > 0:
+		flash_time -= delta
+		if flash_time <= 0:
+			muzzle_flash.hide()
 	for i in range(effects.size() - 1, -1, -1):
 		var fx := effects[i]
 		var seconds := float(fx.get_meta("seconds")) - delta
 		if seconds <= 0:
-			fx.queue_free()
+			release(effect_pool, fx)
 			effects.remove_at(i)
 		else:
 			fx.scale *= maxf(0.0, 1.0 - delta * 2.0)
 			fx.set_meta("seconds", seconds)
 
-static func glowing(color: Color) -> StandardMaterial3D:
+static func glowing(color: Color, additive := false) -> StandardMaterial3D:
 	var material := StandardMaterial3D.new()
 	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	material.albedo_color = color
+	if additive:
+		material.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		material.no_depth_test = false
+		material.disable_fog = true
 	return material
 
 static func facing(heading: Vector2) -> float:

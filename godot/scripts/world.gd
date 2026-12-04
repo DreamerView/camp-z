@@ -237,6 +237,56 @@ func warm_up(ids: Array, meshes: Array) -> void:
 	headlamp.light_energy = lamp_energy
 	stage.queue_free()
 
+## The streaming version of warm_up, spread over frames (Game.stream): begin with what is needed now, stage the
+## rest one model at a time, end when the queue is empty (drawn for three frames, then freed).
+var stream_stage: Node3D
+var stream_slot := 0
+var lamp_state := []
+
+func begin_warm_up(ids: Array, meshes: Array) -> void:
+	stream_stage = Node3D.new()
+	stream_stage.name = "StreamWarmUp"
+	add_child(stream_stage)
+	stream_slot = 0
+	for id in ids:
+		stage_model(id)
+	for mesh in meshes:
+		var item := MeshInstance3D.new()
+		if mesh is Material:
+			item.mesh = BoxMesh.new()
+			item.material_override = mesh
+		else:
+			item.mesh = mesh
+		stage(item)
+	add_shadow(stream_stage, Vector2.ONE)
+	lamp_state = [headlamp.visible, headlamp.light_energy]
+	headlamp.visible = true
+	headlamp.light_energy = 0.001
+	headlamp.look_at_from_position(Vector3(0.0, 1.5, 6.0), Vector3(0.0, -4.0, 2.0))
+
+func stage_model(id: String) -> void:
+	if stream_stage == null or not ResourceLoader.exists(ModelSet.models() + "%s.glb" % id):
+		return
+	stage(instance_model(id))
+
+func stage(node: Node3D) -> void:
+	stream_stage.add_child(node)
+	node.position = Vector3(-2.4 + (stream_slot % 7) * 0.8, -4.0, 1.0 + (stream_slot / 7) * 0.8)
+	stream_slot += 1
+
+func staging() -> bool:
+	return stream_stage != null
+
+func end_warm_up() -> void:
+	var done := stream_stage
+	stream_stage = null
+	for frame in 3:
+		await get_tree().process_frame
+	if not lamp_state.is_empty():
+		headlamp.visible = lamp_state[0]
+		headlamp.light_energy = lamp_state[1]
+	done.queue_free()
+
 func instance_model(id: String) -> Node3D:
 	var pack := model_cache.get(id) as PackedScene
 	if pack == null:

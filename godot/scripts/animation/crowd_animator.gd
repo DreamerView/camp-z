@@ -19,6 +19,8 @@ const LIBRARY := &"shared"
 ## Beyond this camera distance animation updates at `far_rate` instead of every frame.
 static var detail_distance := 18.0
 static var far_rate := 12.0
+## Off screen the pose updates this many times a second.
+static var hidden_rate := 4.0
 
 var profile: AnimationProfile
 var library: AnimationLibrary
@@ -161,8 +163,14 @@ func locomotion_for(speed: float) -> int:
 func advance(delta: float) -> void:
 	pending += delta
 	var camera := get_viewport().get_camera_3d() if is_inside_tree() else null
-	var far := camera != null and camera.global_position.distance_squared_to((get_parent() as Node3D).global_position) > detail_distance * detail_distance
-	if far and pending < 1.0 / far_rate:
-		return
+	if camera != null:
+		var at := (get_parent() as Node3D).global_position
+		# off screen (with a body-sized margin) the pose is not seen at all: update rarely, just to keep the
+		# clip's time running; far away a dozen poses a second read as smooth (open-world crowd LOD)
+		var seen := camera.is_position_in_frustum(at + Vector3(0, 0.9, 0)) or camera.global_position.distance_squared_to(at) < 9.0
+		if not seen and pending < 1.0 / hidden_rate:
+			return
+		if seen and camera.global_position.distance_squared_to(at) > detail_distance * detail_distance and pending < 1.0 / far_rate:
+			return
 	player.advance(pending)
 	pending = 0.0
