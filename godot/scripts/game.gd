@@ -18,8 +18,9 @@ const ZOMBIE_LIBRARY := "res://assets/animations/zombie_library.res"
 const RIFLE_LIBRARY := "res://assets/animations/rifle_library.res"
 const ASSAULT_LIBRARY := "res://assets/animations/assault_library.res"
 const TANK_LIBRARY := "res://assets/animations/tank_library.res"
+const DOG_LIBRARY := "res://assets/animations/dog_library.res"
 ## Rules.ENEMIES "animation" -> [clip library, AnimationProfile name].
-const ENEMY_ANIMATIONS := {"zombie": [ZOMBIE_LIBRARY, "zombie"], "tank": [TANK_LIBRARY, "tank"]}
+const ENEMY_ANIMATIONS := {"zombie": [ZOMBIE_LIBRARY, "zombie"], "tank": [TANK_LIBRARY, "tank"], "dog": [DOG_LIBRARY, "dog"]}
 ## Longest roar a boss stands still for when it arrives (the clip is slowed down or cut to this).
 const BOSS_ROAR := 2.2
 ## Rules.WEAPONS[...].animation -> [library, AnimationProfile name]: the clip pack the hero plays with that weapon.
@@ -809,7 +810,7 @@ func step_player(delta: float) -> void:
 			var target := nearest_target(hero_at, float(Rules.WEAPONS[weapon].range), null, 0.15)
 			if target != null:
 				direction = hero_at.direction_to(target.at)
-				shoot((1.02 - muzzle_height()) / maxf(0.3, hero_at.distance_to(target.at)))
+				shoot((aim_height(target) - muzzle_height()) / maxf(0.3, hero_at.distance_to(target.at)))
 		elif not auto_aim and (firing or ui.touch_fire or joy_fire):
 			var ray := world.camera.reticle_ray()
 			var target := world.camera.global_position + ray * (world.camera.arm + 16.0)
@@ -848,6 +849,10 @@ func update_camera(delta: float, immediate := false) -> void:
 
 func clip_camera(start: Vector3, end: Vector3) -> float:
 	return minf(1.0, obstacle_hit(start, end, null, 0.14))
+
+## Height a shot is aimed at: chest height, lower for short enemies (a zombie dog) so bullets do not fly over.
+static func aim_height(e: Enemy, chest := 1.02) -> float:
+	return minf(chest, e.height * 0.6)
 
 func muzzle_height() -> float:
 	return 1.22 + hero_height
@@ -1386,7 +1391,9 @@ func step_buildings(delta: float) -> void:
 			var heading := b.at.direction_to(target.at)
 			b.model.rotation.y = facing(heading)
 			b.cooldown = maxf(0.52, 1.18 - b.level * 0.13)
-			make_projectile(b.at, heading, (520 + b.level * 45) / 40.0, 1.05, 10 + b.level * 8, b)
+			# Turrets fire level at 0.88 m; at an enemy lower than that they tilt down onto it.
+			var tilt := minf(0.0, (aim_height(target, 0.88) - 0.88) / maxf(0.4, b.at.distance_to(target.at)))
+			make_projectile(b.at, heading, (520 + b.level * 45) / 40.0, 1.05, 10 + b.level * 8, b, tilt)
 			if b.at.distance_squared_to(hero_at) < 225:
 				play_sound("turret", -15.0)
 

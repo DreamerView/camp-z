@@ -204,7 +204,7 @@ func handle_target(game, unit: Fighter, home: Vector2, delta: float) -> void:
 		if game.projectiles.size() >= Rules.MAX_PROJECTILES:
 			break
 		var spread := float(i - 1) * 0.075 if unit.spec.pellets > 1 else randf_range(-0.02, 0.02)
-		var elevation := (1.05 - muzzle) / maxf(0.4, unit.at.distance_to(enemy.at))
+		var elevation: float = (game.aim_height(enemy, 1.05) - muzzle) / maxf(0.4, unit.at.distance_to(enemy.at))
 		game.make_projectile(unit.at, unit.heading.rotated(spread), 25.0, 0.58, unit.spec.damage, null, elevation, muzzle)
 	unit.recoil = 0.16
 	if unit.anim != null:

@@ -59,6 +59,9 @@ const ENEMIES := {
 	"zombie_chiness": {"model": "zombie_chiness", "animation": "zombie", "hp": 42, "armor": 0, "hp_step": 7, "speed": 68, "speed_step": 1.8, "damage": 7, "radius": 18, "score": 10, "loot": 0.38, "building": 0.68, "attack": 1.02},
 	"zombie_chiness_woman": {"model": "zombie_chiness_woman", "animation": "zombie", "hp": 36, "armor": 0, "hp_step": 6, "speed": 74, "speed_step": 1.8, "damage": 6, "radius": 17, "score": 10, "loot": 0.38, "building": 0.6, "attack": 0.95},
 	"zombie_dal": {"model": "zombie_dal", "animation": "zombie", "hp": 42, "armor": 0, "hp_step": 7, "speed": 68, "speed_step": 1.8, "damage": 7, "radius": 18, "score": 10, "loot": 0.38, "building": 0.68, "attack": 1.02},
+	# Zombie dog: the Labrador asset's rig and clips on the zombie dog model (tools/import_quadruped.py). Low,
+	# fast and fragile; bites (Bite clip, its snap lands 40 % in). Shots aim lower at it (game.aim_height).
+	"zombie_dog": {"model": "zombie_dog", "animation": "dog", "title": "Зомби-собака", "hp": 24, "armor": 0, "hp_step": 4, "speed": 118, "speed_step": 2.0, "damage": 5, "radius": 15, "height": 0.78, "bar": 1.05, "bar_width": 0.5, "score": 12, "loot": 0.3, "building": 0.45, "attack": 0.9, "strike": 1.1, "impact": 0.44, "push": 0.2},
 	# Brute: a tougher common enemy on the tank's Creature Pack clips (punch and swipe, no leap, no roar).
 	"gromila": {"model": "gromila", "animation": "tank", "title": "Громила", "hp": 170, "armor": 40, "hp_step": 18, "speed": 56, "speed_step": 1.2, "damage": 15, "radius": 24, "height": 2.05, "bar": 2.3, "bar_width": 0.8, "score": 35, "loot": 1.0, "loot_rolls": 3, "building": 1.5, "attack": 1.8, "push": 0.45,
 		"swipe_chance": 0.3,
@@ -100,11 +103,18 @@ const QUESTS := [
 ## Common zombies: each comes out equally often.
 const COMMON_ZOMBIES := ["zombie", "zombie_woman", "zombie_kas", "zombie_afr", "zombie_afr_woman", "zombie_chiness", "zombie_chiness_woman", "zombie_dal"]
 
-## Common wave mix: a brute now and then from night 2 (4 % growing to 18 %), the rest common zombies.
+## Common wave mix: a brute now and then from night 2 (4 % growing to 18 %), zombie dogs from night 2, the rest
+## common zombies.
 static func enemy_type(night: int) -> String:
 	if night >= 2 and randf() < brute_chance(night):
 		return "gromila"
+	if night >= 2 and randf() < dog_chance(night):
+		return "zombie_dog"
 	return COMMON_ZOMBIES[randi() % COMMON_ZOMBIES.size()]
+
+## Zombie dogs from night 2: 8 % of the rest of the wave, growing to 22 %.
+static func dog_chance(night: int) -> float:
+	return 0.0 if night < 2 else minf(0.22, 0.08 + (night - 2) * 0.02)
 
 static func brute_chance(night: int) -> float:
 	return 0.0 if night < 2 else minf(0.18, 0.04 + (night - 2) * 0.02)

@@ -64,5 +64,32 @@ func verify() -> void:
 	var drops: int = game.drops.size()
 	game.damage_enemy(brute, 99999.0)
 	assert(game.drops.size() - drops == 3)
-	print("PASS enemies: zombie + zombie woman mix, brute from night 2, tank clips on the brute, swipe, no leap, loot")
+	# zombie dog: from night 2, its own rig and the Labrador clips, low hit cylinder, shots aimed low, bite lands
+	assert(not counts.has("zombie_dog") or Rules.dog_chance(1) == 0.0)
+	assert(counts.zombie_dog > 150 and counts.zombie_dog < 450, str(counts))
+	game.spawn_enemy("zombie_dog")
+	var dog = game.enemies[-1]
+	assert(dog.anim != null and dog.anim.profile == AnimationProfile.named("dog"), "dog profile")
+	for role in ["idle", "walk", "run", "strike", "dead"]:
+		assert(dog.anim.has_role(role), "dog " + role)
+	var rig: Skeleton3D = dog.node.find_children("*", "Skeleton3D", true, false)[0]
+	assert(rig.find_bone("tail08") >= 0 and rig.find_bone("frontpaw.L") >= 0)
+	assert(dog.height < 0.8 and game.aim_height(dog) < 0.5 and game.aim_height(brute) == 1.02)
+	dog.at = Vector2(-12, 8)
+	game.hero_at = Vector2(20, 20)
+	for i in 30:
+		game.step_enemies(1.0 / 30.0)
+	assert(dog.anim.current in ["walk", "run"] and dog.speed > 2.5, dog.anim.current)
+	game.hero_at = dog.at + Vector2(0, 0.6)
+	dog.strike_time = -1.0
+	dog.attack = 0.0
+	game.start_enemy_strike(dog, "hero")
+	assert(dog.anim.is_playing("strike"))
+	game.invincible = 0.0
+	hp = game.hero_hp
+	game.advance_enemy_strike(dog, 0.3)
+	assert(game.hero_hp == hp)
+	game.advance_enemy_strike(dog, 0.2)
+	assert(game.hero_hp < hp, "the bite lands at 0.44 s")
+	print("PASS enemies: zombie + zombie woman mix, brute from night 2, tank clips on the brute, swipe, no leap, loot, zombie dog")
 	quit()

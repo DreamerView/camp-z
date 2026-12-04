@@ -1,6 +1,8 @@
 ## Collects the retargeted clip GLBs into one shared AnimationLibrary resource.
 ##
-## godot --headless --path . --script res://tools/build_animation_library.gd -- [source_dir] [library_path] [profile]
+## godot --headless --path . --script res://tools/build_animation_library.gd -- [source_dir|model.glb] [library_path] [profile]
+##   source: a folder of one-clip GLBs (Mixamo packs), or one GLB that carries all its clips (the zombie dog:
+##   tools/import_quadruped.py exports the model with every clip; track paths then match that model)
 ##   defaults: res://assets/animations/source  res://assets/animations/mixamo_library.res  shooter
 ##   profile: a built-in AnimationProfile name (shooter, zombie) used for loop modes and the role report
 ##
@@ -21,7 +23,14 @@ func _initialize() -> void:
 		quit(1)
 		return
 	var library := AnimationLibrary.new()
-	var files := DirAccess.get_files_at(source)
+	var files := DirAccess.get_files_at(source) if not source.ends_with(".glb") else PackedStringArray()
+	if source.ends_with(".glb"):
+		var model := (load(source) as PackedScene).instantiate()
+		for player in model.find_children("*", "AnimationPlayer", true, false):
+			for name in (player as AnimationPlayer).get_animation_list():
+				if name != &"RESET":
+					library.add_animation(name, (player as AnimationPlayer).get_animation(name).duplicate(true))
+		model.free()
 	for file in files:
 		if not file.ends_with(".glb"):
 			continue

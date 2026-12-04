@@ -68,6 +68,8 @@ static func named(id: String) -> AnimationProfile:
 			profile = make_zombie()
 		"tank":
 			profile = make_tank()
+		"dog":
+			profile = make_dog()
 		_:
 			return null
 	built_in[id] = profile
@@ -155,6 +157,33 @@ static func make_assault() -> AnimationProfile:
 	profile.looping = ["aim"]
 	profile.default_speed = {"idle": 0.0, "walk": 1.4, "run": 3.9, "walk_back": 1.2, "run_back": 3.3,
 		"walk_left": 1.6, "walk_right": 1.6}
+	return profile
+
+## Four-legged dog on the Labrador asset's clips (its own 47-bone rig, not the humanoid skeleton): idle,
+## trot and gallop as the ground states, bites and the lunge as attacks, bark, two deaths. Speeds are the
+## clips' in-place ground speeds at the zombie dog's size (tools/import_quadruped.py prints them).
+static func make_dog() -> AnimationProfile:
+	var profile := AnimationProfile.new()
+	profile.clips = {
+		"idle": ["Idle"],
+		"walk": ["Trot"],
+		"run": ["Gallop"],
+		"strike": ["Bite"],
+		"bite": ["Bite_Up"],
+		"lunge": ["Attack"],
+		"scream": ["Bark"],
+		"sniff": ["Sniff"],
+		"air": ["Jump_Running"],
+		"dead": ["Death_Fast"],
+		"dying": ["Death_Slow"],
+	}
+	profile.full_actions = ["strike", "bite", "lunge", "scream"]
+	profile.looping = ["sniff"]
+	profile.default_speed = {"idle": 0.0, "walk": 1.85, "run": 2.2}
+	profile.min_time_scale = 0.5
+	profile.max_time_scale = 2.0
+	profile.state_blend = 0.2
+	profile.root_bone = "root"
 	return profile
 
 ## Scary Zombie Pack (Mixamo): zombie idle/walk/run, attack and bites, scream, death, crawls.
