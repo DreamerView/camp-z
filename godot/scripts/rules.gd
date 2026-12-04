@@ -1,0 +1,116 @@
+extends RefCounted
+
+const GRID := 1.4
+const BOUNDS := Vector2(51.2, 28.8)
+const DAY_TIME := 48.0
+const NIGHT_END_THRESHOLD := 30.0
+const MAX_ENEMIES := 170
+const MAX_PROJECTILES := 240
+const MAX_BUILDINGS := 520
+const MAX_LOOT := 180
+
+# Camp levels (cost, health, model) live in assets/camp/camp_levels.tres (CampConfig).
+
+# The hero's followers: at most SQUAD_MAX, one per role, each with a model of its own (follower_N.glb) and a
+# rifle of its own ("weapon": the model, the sound and the clip pack of Rules.WEAPONS); the role's numbers
+# below are its tactics and damage, not the rifle's.
+# hp / armor: like the hero, armour soaks damage first. A downed fighter rejoins after RESPAWN seconds.
+const SQUAD_MAX := 3
+const FIGHTERS := [
+	{"name": "Следопыт", "model": "follower_1", "weapon": "m4", "hp": 80, "armor": 25, "speed": 5.15, "sight": 13.2, "range": 6.1, "damage": 22.0, "interval": 0.74, "pellets": 1},
+	{"name": "Штурмовик", "model": "follower_2", "weapon": "ak47", "hp": 95, "armor": 50, "speed": 4.65, "sight": 12.0, "range": 3.9, "damage": 15.0, "interval": 1.05, "pellets": 3},
+	{"name": "Защитник", "model": "follower_3", "weapon": "m14", "hp": 120, "armor": 75, "speed": 5.05, "sight": 10.6, "range": 2.6, "damage": 40.0, "interval": 0.95, "pellets": 1},
+]
+const FIGHTER_RESPAWN := 15.0
+
+# Playable heroes: each is a Mixamo character GLB of the same id in assets/models, retargeted to GeneralSkeleton,
+# so every hero plays the same weapon packs. Others come back as their Mixamo models arrive.
+const HEROES := {
+	"engineer": {"title": "Инженер", "hp": 95, "speed": 6.25, "gold": 95},
+	"ranger": {"title": "Лесник", "hp": 110, "speed": 6.0, "gold": 85},
+	"doctor": {"title": "Доктор", "hp": 85, "speed": 6.4, "gold": 105},
+}
+
+# Weapons of the player. "animation" picks the clip pack the hero plays while holding it (game.gd ANIMATION_SETS):
+# "pistol" = Pistol/Handgun Locomotion Pack, "rifle" = Pro Rifle Pack. "two_handed" aims the weapon from the
+# firing hand toward the support hand; "muzzle" = metres from the hero to the muzzle flash. Recruits keep the pistol.
+const WEAPONS := {
+	"pistol": {"title": "Пистолет", "cost": 0, "damage": 22, "cooldown": 0.18, "spread": 0.045, "pellets": 1, "speed": 19.0, "life": 0.78, "range": 13.5, "size": 14, "reload": 1.25, "animation": "pistol", "two_handed": false, "muzzle": 0.66},
+	"shotgun": {"title": "Дробовик", "cost": 130, "damage": 13, "cooldown": 0.78, "spread": 0.16, "pellets": 6, "speed": 17.0, "life": 0.46, "range": 7.5, "size": 6, "reload": 2.2, "animation": "rifle", "two_handed": true, "muzzle": 0.98},
+	# Rifles on the Shooter Pack ("assault"): heroes buy them, followers carry one each (FIGHTERS "weapon").
+	"m4": {"title": "Автомат M4", "cost": 170, "damage": 17, "cooldown": 0.11, "spread": 0.035, "pellets": 1, "speed": 24.0, "life": 0.75, "range": 16.0, "size": 30, "reload": 2.1, "animation": "assault", "two_handed": true, "muzzle": 1.0},
+	"ak47": {"title": "АК-47", "cost": 200, "damage": 22, "cooldown": 0.13, "spread": 0.055, "pellets": 1, "speed": 23.0, "life": 0.75, "range": 16.0, "size": 30, "reload": 2.3, "animation": "assault", "two_handed": true, "muzzle": 1.02},
+	"m14": {"title": "Винтовка M14", "cost": 240, "damage": 58, "cooldown": 0.42, "spread": 0.012, "pellets": 1, "speed": 30.0, "life": 0.8, "range": 22.0, "size": 15, "reload": 2.6, "animation": "assault", "two_handed": true, "muzzle": 1.2},
+}
+
+# Enemy kinds: "model" GLB + "animation" set (game.gd ENEMY_ANIMATIONS: clip library and profile).
+# "armor" soaks damage before health (blue bar over the head); 0 = an empty armour bar.
+# Optional: "height" (hit cylinder, m), "bar" / "bar_width" (status bar; "bar_bone" + "bar_lift" make it ride
+# that many metres above a bone instead), "strike" / "impact" (seconds of the
+# blow and the moment it lands), "push" (m the hero is knocked back), "loot_rolls", "boss" (spawned by bosses()).
+const ENEMIES := {
+	"zombie": {"model": "zombie", "animation": "zombie", "hp": 42, "armor": 0, "hp_step": 7, "speed": 68, "speed_step": 1.8, "damage": 7, "radius": 18, "score": 10, "loot": 0.38, "building": 0.68, "attack": 1.02},
+	# Common zombie too, same Scary Zombie Pack: a little lighter and quicker.
+	"zombie_woman": {"model": "zombie_woman", "animation": "zombie", "hp": 36, "armor": 0, "hp_step": 6, "speed": 74, "speed_step": 1.8, "damage": 6, "radius": 17, "score": 10, "loot": 0.38, "building": 0.6, "attack": 0.95},
+	# More common zombies on the same pack: men with the zombie's stats, women with the zombie woman's.
+	"zombie_kas": {"model": "zombie_kas", "animation": "zombie", "hp": 42, "armor": 0, "hp_step": 7, "speed": 68, "speed_step": 1.8, "damage": 7, "radius": 18, "score": 10, "loot": 0.38, "building": 0.68, "attack": 1.02},
+	"zombie_afr": {"model": "zombie_afr", "animation": "zombie", "hp": 42, "armor": 0, "hp_step": 7, "speed": 68, "speed_step": 1.8, "damage": 7, "radius": 18, "score": 10, "loot": 0.38, "building": 0.68, "attack": 1.02},
+	"zombie_afr_woman": {"model": "zombie_afr_woman", "animation": "zombie", "hp": 36, "armor": 0, "hp_step": 6, "speed": 74, "speed_step": 1.8, "damage": 6, "radius": 17, "score": 10, "loot": 0.38, "building": 0.6, "attack": 0.95},
+	"zombie_chiness": {"model": "zombie_chiness", "animation": "zombie", "hp": 42, "armor": 0, "hp_step": 7, "speed": 68, "speed_step": 1.8, "damage": 7, "radius": 18, "score": 10, "loot": 0.38, "building": 0.68, "attack": 1.02},
+	"zombie_chiness_woman": {"model": "zombie_chiness_woman", "animation": "zombie", "hp": 36, "armor": 0, "hp_step": 6, "speed": 74, "speed_step": 1.8, "damage": 6, "radius": 17, "score": 10, "loot": 0.38, "building": 0.6, "attack": 0.95},
+	"zombie_dal": {"model": "zombie_dal", "animation": "zombie", "hp": 42, "armor": 0, "hp_step": 7, "speed": 68, "speed_step": 1.8, "damage": 7, "radius": 18, "score": 10, "loot": 0.38, "building": 0.68, "attack": 1.02},
+	# Brute: a tougher common enemy on the tank's Creature Pack clips (punch and swipe, no leap, no roar).
+	"gromila": {"model": "gromila", "animation": "tank", "title": "Громила", "hp": 170, "armor": 40, "hp_step": 18, "speed": 56, "speed_step": 1.2, "damage": 15, "radius": 24, "height": 2.05, "bar": 2.3, "bar_width": 0.8, "score": 35, "loot": 1.0, "loot_rolls": 3, "building": 1.5, "attack": 1.8, "push": 0.45,
+		"swipe_chance": 0.3,
+		"moves": {
+			"strike": {"duration": 0.9, "impact": 0.33, "damage": 1.0, "push": 0.45},
+			"swipe": {"duration": 2.0, "impact": 1.06, "damage": 1.3, "push": 0.8, "reach": 1.6},
+		}},
+	# Boss: Mixamo mutant (tank.fbx) on the Creature Pack. Slow, armoured, hits hard and knocks the hero back.
+	"tank": {"model": "tank", "animation": "tank", "boss": true, "title": "Танк", "hp": 760, "armor": 160, "hp_step": 70, "speed": 46, "speed_step": 0.9, "damage": 30, "radius": 30, "height": 2.45, "bar": 2.65, "bar_width": 1.0, "bar_bone": "Head", "bar_lift": 0.5, "score": 150, "loot": 1.0, "loot_rolls": 12, "building": 2.6, "attack": 2.4, "strike": 1.05, "impact": 0.38, "push": 0.75,
+		# Attacks on Creature Pack clips; impact times are where the blow lands in each clip (build/probe-tank-clips.gd).
+		# strike = punch at one target. swipe = two-armed sweep: everyone within "reach" in front of the tank.
+		# jump_attack = leap at a hero or fighter "min".."max" m away (over walls too), lands at "impact" and hits
+		# everything within "reach"; a hero in the air dodges it.
+		"swipe_chance": 0.4,
+		"moves": {
+			"strike": {"duration": 1.05, "impact": 0.38, "damage": 1.0, "push": 0.75},
+			"swipe": {"duration": 2.2, "impact": 1.17, "damage": 1.35, "push": 1.2, "reach": 2.0},
+			"jump_attack": {"duration": 2.9, "takeoff": 0.55, "impact": 1.7, "damage": 1.6, "push": 1.5, "reach": 2.3, "min": 4.0, "max": 9.0, "cooldown": 8.0},
+		}},
+}
+const BOSS_FIRST_NIGHT := 3
+
+const BUILDINGS := {
+	"wall": {"title": "Стена", "cost": 12, "hp": 135, "level_cap": 3, "upgrade": 18, "upgrade_step": 14, "hp_step": 45},
+	"gate": {"title": "Калитка", "cost": 10, "hp": 90, "level_cap": 3, "upgrade": 12, "upgrade_step": 10, "hp_step": 26},
+	"turret": {"title": "Турель", "cost": 45, "hp": 105, "level_cap": 5, "upgrade": 40, "upgrade_step": 28, "hp_step": 24},
+	"medic": {"title": "Медпост", "cost": 35, "hp": 125, "level_cap": 5, "upgrade": 32, "upgrade_step": 22, "hp_step": 28},
+}
+
+const QUESTS := [
+	{"title": "Построй 3 стены", "action": "wall", "count": 3, "reward": 26},
+	{"title": "Построй 2 любые постройки", "action": "build", "count": 2, "reward": 24},
+	{"title": "Почини 1 постройку", "action": "repair", "count": 1, "reward": 22},
+	{"title": "Улучши 1 постройку", "action": "upgrade", "count": 1, "reward": 30},
+	{"title": "Купи броню", "action": "armor", "count": 1, "reward": 24},
+	{"title": "Купи дробовик", "action": "weapon", "count": 1, "reward": 30},
+]
+
+## Common zombies: each comes out equally often.
+const COMMON_ZOMBIES := ["zombie", "zombie_woman", "zombie_kas", "zombie_afr", "zombie_afr_woman", "zombie_chiness", "zombie_chiness_woman", "zombie_dal"]
+
+## Common wave mix: a brute now and then from night 2 (4 % growing to 18 %), the rest common zombies.
+static func enemy_type(night: int) -> String:
+	if night >= 2 and randf() < brute_chance(night):
+		return "gromila"
+	return COMMON_ZOMBIES[randi() % COMMON_ZOMBIES.size()]
+
+static func brute_chance(night: int) -> float:
+	return 0.0 if night < 2 else minf(0.18, 0.04 + (night - 2) * 0.02)
+
+## Tanks in a night's wave: one every third night from BOSS_FIRST_NIGHT, two from night 9, three from 18.
+static func bosses(night: int) -> int:
+	if night < BOSS_FIRST_NIGHT or night % BOSS_FIRST_NIGHT != 0:
+		return 0
+	return 1 + night / 9

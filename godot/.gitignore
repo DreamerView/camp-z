@@ -1,0 +1,34 @@
+# Godot: import cache, editor state, export credentials
+/.godot/
+/export_credentials.cfg
+*.translation
+
+# build/: exports, toolchains, npm cache, QA screenshots and logs stay local.
+# Only its scripts (checks, captures, probes) and the import guard are kept.
+/build/*
+!/build/.gdignore
+!/build/*.gd
+!/build/*.py
+
+# Raw source art: third-party FBX/GLB downloads (Mixamo characters, camp levels, weapons) and their backups.
+# They are large (~700 MB) and not ours to redistribute in a public repository. The game-ready assets made
+# from them live in assets/ and are committed. Keep the originals locally (see README, "Исходники").
+/tools/characters/
+/tools/camps/
+/tools/weapons/
+/tools/backup/
+/tools/ranger_character/
+/tools/*.blend1
+
+# Python
+__pycache__/
+*.py[cod]
+
+# OS and editors
+.DS_Store
+Thumbs.db
+desktop.ini
+*.tmp
+*.log
+.vscode/
+.idea/

@@ -1,0 +1,321 @@
+extends RefCounted
+
+const Rules = preload("res://scripts/rules.gd")
+const World = preload("res://scripts/world.gd")
+const ActorPose = preload("res://scripts/actor_pose.gd")
+const RADIUS := 0.32
+const CELL := 0.82
+const STRIKE_TIME := 0.50
+const LEASH := 23.0
+
+class Fighter:
+	var spec: Dictionary
+	var at: Vector2
+	var model: Node3D
+	var pose: ActorPose          # fallback when the model has no humanoid rig or there is no library
+	var anim: CrowdAnimator
+	var bar: StatusBar
+	var hp := 100.0
+	var max_hp := 100.0
+	var armor := 0.0
+	var max_armor := 0.0
+	var down := 0.0              # seconds until a knocked-out fighter rejoins
+	var pace := 0.0              # current walking speed (m/s), eased so following the hero has no stop-go
+	var last_home := Vector2.INF # formation slot on the previous tick, to measure how fast it moves
+	var enemy
+	var returning := false
+	var search_delay := 0.0
+	var obscured := 0.0
+	var cooldown := 0.0
+	var phase := 0.0
+	var strike := -1.0
+	var recoil := 0.0
+	var heading := Vector2.UP
+	var path := PackedVector2Array()
+	var path_goal := Vector2.INF
+	var path_delay := 0.0
+
+var fighters: Array[Fighter] = []
+var navigation := AStarGrid2D.new()
+var navigation_dirty := true
+
+func recruit(game) -> String:
+	var unit := Fighter.new()
+	var slot := fighters.size()
+	unit.spec = Rules.FIGHTERS[slot % Rules.FIGHTERS.size()]
+	unit.heading = game.direction
+	unit.at = game.resolve_ground_actor(slot_position(game, slot), RADIUS, 0.0)
+	unit.max_hp = float(unit.spec.get("hp", 100))
+	unit.hp = unit.max_hp
+	unit.max_armor = float(unit.spec.get("armor", 0))
+	unit.armor = unit.max_armor
+	unit.model = game.place_model(unit.spec.model, unit.at)
+	unit.model.rotation.y = game.facing(unit.heading)
+	# The clip pack of the fighter's weapon (rifles: Shooter Pack), one clip at a time, exactly as authored.
+	var gun: Dictionary = Rules.WEAPONS[unit.spec.weapon]
+	var pack: Array = game.ANIMATION_SETS.get(String(gun.get("animation", "pistol")), game.ANIMATION_SETS["pistol"])
+	unit.anim = CrowdAnimator.attach(unit.model, game.library_at(pack[0]), AnimationProfile.named(pack[1]))
+	if unit.anim == null:
+		unit.pose = ActorPose.new(unit.model)
+	else:
+		for mesh in unit.model.find_children("*", "MeshInstance3D", true, false):
+			mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	game.world.add_shadow(unit.model, Vector2(0.84, 0.69))
+	game.world.hold_weapon(unit.model, game.world.instance_model(unit.spec.weapon), bool(gun.get("two_handed", false)))
+	unit.bar = StatusBar.attach(unit.model, 2.08)
+	unit.bar.show_values(1.0, unit.armor / maxf(unit.max_armor, 1.0) if unit.max_armor > 0 else 0.0)
+	fighters.append(unit)
+	return unit.spec.name
+
+func reset() -> void:
+	fighters.clear()
+	navigation_dirty = true
+
+func step(game, delta: float) -> void:
+	if navigation_dirty:
+		update_navigation(game)
+	for slot in fighters.size():
+		var unit := fighters[slot]
+		var home: Vector2 = game.resolve_ground_actor(slot_position(game, slot), RADIUS, 0.0)
+		if unit.down > 0:
+			unit.down -= delta
+			if unit.down <= 0:
+				rejoin(game, unit, home)
+			continue
+		unit.cooldown = maxf(0, unit.cooldown - delta)
+		unit.recoil = maxf(0, unit.recoil - delta)
+		unit.path_delay -= delta
+		var previous := unit.at
+		if unit.enemy != null:
+			handle_target(game, unit, home, delta)
+		else:
+			keep_formation(game, unit, home, delta)
+		var stride := unit.at.distance_to(previous)
+		unit.phase += stride * 4.05
+		unit.model.rotation.y = lerp_angle(unit.model.rotation.y, game.facing(unit.heading), minf(1, delta * 17))
+		if unit.anim != null:
+			unit.model.position = World.to_3d(unit.at)
+			unit.anim.move(stride / maxf(delta, 0.0001), delta)
+			continue
+		unit.model.position = World.to_3d(unit.at, absf(sin(unit.phase)) * minf(0.03, stride))
+		unit.model.rotation.x = minf(stride * 1.65, 0.12) - unit.recoil * 0.32
+		unit.pose.step(unit.phase, minf(0.53, stride / maxf(delta * 3.5, 0.002)))
+		if unit.strike >= 0:
+			unit.pose.strike(unit.strike / STRIKE_TIME)
+
+## Zombie damage: armour soaks it first, like the hero's. At 0 HP the fighter drops out and rejoins later.
+func hurt(game, unit: Fighter, amount: float) -> void:
+	if unit.down > 0:
+		return
+	var absorbed := minf(unit.armor, amount)
+	unit.armor -= absorbed
+	unit.hp = maxf(0.0, unit.hp - (amount - absorbed))
+	show_bar(unit)
+	if unit.hp > 0:
+		return
+	unit.down = Rules.FIGHTER_RESPAWN
+	unit.enemy = null
+	unit.strike = -1
+	unit.model.visible = false
+	game.spark(unit.at, 0.9, 0.2)
+	game.ui.notice("%s выбыл — вернётся через %d с" % [unit.spec.name, int(Rules.FIGHTER_RESPAWN)])
+
+func rejoin(game, unit: Fighter, home: Vector2) -> void:
+	unit.down = 0.0
+	unit.hp = unit.max_hp
+	unit.armor = unit.max_armor
+	unit.at = home
+	unit.returning = false
+	unit.path.clear()
+	unit.model.position = World.to_3d(home)
+	unit.model.visible = true
+	show_bar(unit)
+
+func show_bar(unit: Fighter) -> void:
+	if unit.bar != null:
+		unit.bar.show_values(unit.hp / unit.max_hp, unit.armor / unit.max_armor if unit.max_armor > 0 else 0.0)
+
+func active(unit: Fighter) -> bool:
+	return unit.down <= 0
+
+## Follows the formation slot. The slot moves with the hero, usually slower than the fighter runs, so the
+## fighter matches the slot's speed plus a catch-up term instead of sprinting, stopping and sprinting again.
+func keep_formation(game, unit: Fighter, home: Vector2, delta: float) -> void:
+	var home_speed := 0.0
+	if unit.last_home != Vector2.INF and delta > 0.0:
+		home_speed = unit.last_home.distance_to(home) / delta
+	unit.last_home = home
+	var gap := unit.at.distance_to(home)
+	var wanted := 0.0
+	if gap > 0.3 or (unit.pace > 0.0 and gap > 0.08):
+		wanted = minf(float(unit.spec.speed), home_speed + gap * 2.6)
+	unit.pace = move_toward(unit.pace, wanted, delta * 14.0)
+	if unit.pace > 0.05:
+		move_toward_goal(game, unit, home, delta, unit.pace)
+	else:
+		unit.returning = false
+	unit.search_delay -= delta
+	if unit.returning or unit.search_delay > 0 or game.enemies.is_empty():
+		return
+	unit.search_delay = 0.22
+	var radius := float(unit.spec.sight)
+	var nearest := radius * radius
+	for enemy in game.enemies:
+		var distance := unit.at.distance_squared_to(enemy.at)
+		if enemy.hp > 0 and distance < nearest and game.hero_at.distance_squared_to(enemy.at) < LEASH * LEASH and can_see(game, unit, enemy.at):
+			nearest = distance
+			unit.enemy = enemy
+
+func handle_target(game, unit: Fighter, home: Vector2, delta: float) -> void:
+	var enemy = unit.enemy
+	if enemy.hp <= 0 or game.hero_at.distance_squared_to(enemy.at) > LEASH * LEASH:
+		order_return(unit)
+		return
+	var visible := can_see(game, unit, enemy.at)
+	unit.obscured = 0.0 if visible else unit.obscured + delta
+	if unit.obscured > 2.35:
+		order_return(unit)
+		move_toward_goal(game, unit, home, delta)
+		return
+	var reach := float(unit.spec.range) + float(enemy.radius)
+	if unit.strike >= 0:
+		var before := unit.strike
+		unit.strike += delta
+		unit.heading = unit.at.direction_to(enemy.at)
+		if before < 0.24 and unit.strike >= 0.24 and visible and unit.at.distance_squared_to(enemy.at) <= pow(reach + 0.12, 2):
+			game.damage_enemy(enemy, unit.spec.damage)
+			game.spark(enemy.at, 0.99, 0.11)
+			game.play_sound("hit", -15.0)
+		if unit.strike >= STRIKE_TIME:
+			unit.strike = -1
+		return
+	if not visible or unit.at.distance_squared_to(enemy.at) > reach * reach:
+		move_toward_goal(game, unit, enemy.at, delta)
+		return
+	unit.heading = unit.at.direction_to(enemy.at)
+	if unit.cooldown > 0:
+		return
+	unit.cooldown = unit.spec.interval
+	if unit.spec.pellets == 0:
+		unit.strike = 0.0
+		return
+	var muzzle := 1.18
+	for i in int(unit.spec.pellets):
+		if game.projectiles.size() >= Rules.MAX_PROJECTILES:
+			break
+		var spread := float(i - 1) * 0.075 if unit.spec.pellets > 1 else randf_range(-0.02, 0.02)
+		var elevation := (1.05 - muzzle) / maxf(0.4, unit.at.distance_to(enemy.at))
+		game.make_projectile(unit.at, unit.heading.rotated(spread), 25.0, 0.58, unit.spec.damage, null, elevation, muzzle)
+	unit.recoil = 0.16
+	if unit.anim != null:
+		unit.anim.play("fire")                      # the pack's firing clip, when it has one
+	game.spark(unit.at + unit.heading * float(Rules.WEAPONS[unit.spec.weapon].get("muzzle", 0.70)), muzzle, 0.10)
+	game.play_sound(unit.spec.weapon, -19.0)
+
+func order_return(unit: Fighter) -> void:
+	unit.enemy = null
+	unit.returning = true
+	unit.obscured = 0
+	unit.strike = -1
+	unit.path.clear()
+	unit.path_delay = 0
+
+func move_toward_goal(game, unit: Fighter, goal: Vector2, delta: float, speed := -1.0) -> void:
+	var target := goal
+	if game.obstacle_hit(World.to_3d(unit.at, 0.31), World.to_3d(goal, 0.31), null, RADIUS * 0.72) <= 1.0:
+		if unit.path_delay <= 0 or unit.path_goal.distance_squared_to(goal) > 1.25:
+			unit.path_delay = 0.37
+			unit.path_goal = goal
+			unit.path = navigation.get_point_path(open_cell(unit.at), open_cell(goal), true)
+		while not unit.path.is_empty() and unit.at.distance_squared_to(unit.path[0]) < 0.15:
+			unit.path.remove_at(0)
+		if not unit.path.is_empty():
+			target = unit.path[0]
+	else:
+		unit.path.clear()
+	var heading := unit.at.direction_to(target)
+	if heading.is_zero_approx():
+		return
+	unit.heading = heading
+	var step_distance := minf((speed if speed >= 0.0 else float(unit.spec.speed)) * delta, unit.at.distance_to(target))
+	unit.at = game.resolve_ground_actor(unit.at + heading * step_distance, RADIUS, 0.0)
+
+static func can_see(game, unit: Fighter, target: Vector2) -> bool:
+	return game.obstacle_hit(World.to_3d(unit.at, 1.18), World.to_3d(target, 1.05), null, 0.065) > 1.0
+
+static func slot_position(game, slot: int) -> Vector2:
+	return game.hero_at + game.direction.rotated(2.02 + float(slot) * 2.39996) * (1.68 + float(slot) * 0.25)
+
+func update_navigation(game) -> void:
+	var edge := Vector2i((Rules.BOUNDS / CELL).floor())
+	navigation.region = Rect2i(-edge, edge * 2 + Vector2i.ONE)
+	navigation.cell_size = Vector2.ONE * CELL
+	navigation.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
+	navigation.update()
+	navigation.fill_solid_region(navigation.region, false)
+	var camp: CampLevel = game.camp_level()
+	if camp != null:
+		for index in camp.box_count():
+			mark_rect(camp.box_rect(index).grow(RADIUS))
+	for cell in game.world.terrain_cells.values():
+		for obstacle in cell:
+			mark_obstacle(obstacle.pos, float(obstacle.radius) + RADIUS, false)
+	for building in game.buildings:
+		if building.kind != "gate" and building.hp > 0:
+			mark_obstacle(building.at, 0.65 + RADIUS, building.kind == "wall")
+	for unit in fighters:
+		unit.path_delay = 0
+	navigation_dirty = false
+
+func mark_obstacle(at: Vector2, size: float, square: bool) -> void:
+	var span := Vector2.ONE * size
+	var start := Vector2i(((at - span) / CELL).floor())
+	var end := Vector2i(((at + span) / CELL).ceil())
+	for x in range(start.x, end.x + 1):
+		for y in range(start.y, end.y + 1):
+			var id := Vector2i(x, y)
+			if not navigation.region.has_point(id):
+				continue
+			var offset := (navigation.get_point_position(id) - at).abs()
+			if (square and maxf(offset.x, offset.y) < size) or (not square and offset.length_squared() < size * size):
+				navigation.set_point_solid(id)
+
+func mark_rect(rect: Rect2) -> void:
+	var start := Vector2i((rect.position / CELL).floor())
+	var end := Vector2i((rect.end / CELL).ceil())
+	for x in range(start.x, end.x + 1):
+		for y in range(start.y, end.y + 1):
+			var id := Vector2i(x, y)
+			if navigation.region.has_point(id) and rect.has_point(navigation.get_point_position(id)):
+				navigation.set_point_solid(id)
+
+## Put a fighter somewhere at once (camp upgrade): no path, no pace, standing.
+func place(game, unit: Fighter, at: Vector2) -> void:
+	unit.at = at
+	unit.path.clear()
+	unit.path_goal = Vector2.INF
+	unit.pace = 0.0
+	unit.last_home = Vector2.INF
+	unit.enemy = null
+	unit.returning = false
+	unit.model.position = World.to_3d(at)
+	if unit.anim != null:
+		unit.anim.move(0.0, 0.0)
+
+func open_cell(at: Vector2) -> Vector2i:
+	var lower := navigation.region.position
+	var upper := navigation.region.end - Vector2i.ONE
+	var id := Vector2i((at / CELL).round()).clamp(lower, upper)
+	if not navigation.is_point_solid(id):
+		return id
+	var nearest := INF
+	var result := id
+	for x in range(-3, 4):
+		for y in range(-3, 4):
+			var test := id + Vector2i(x, y)
+			if navigation.region.has_point(test) and not navigation.is_point_solid(test):
+				var distance := at.distance_squared_to(navigation.get_point_position(test))
+				if distance < nearest:
+					result = test
+					nearest = distance
+	return result

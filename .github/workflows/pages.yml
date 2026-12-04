@@ -1,0 +1,92 @@
+name: Camp Z on GitHub Pages
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'godot/**'
+      - '.github/workflows/pages.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: github-pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GODOT_RELEASE: 4.7.2-stable
+      GODOT_TEMPLATE_DIR: 4.7.2.stable
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Cache Godot and Web templates
+        id: godot-cache
+        uses: actions/cache@v5
+        with:
+          path: |
+            ${{ runner.temp }}/camp-z-godot
+            ~/.local/share/godot/export_templates/${{ env.GODOT_TEMPLATE_DIR }}
+          key: godot-linux-x64-web-${{ env.GODOT_RELEASE }}
+
+      - name: Install Godot and Web templates
+        if: steps.godot-cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          editor="Godot_v${GODOT_RELEASE}_linux.x86_64"
+          templates="Godot_v${GODOT_RELEASE}_export_templates.tpz"
+          release_url="https://github.com/godotengine/godot-builds/releases/download/$GODOT_RELEASE"
+          downloads="$(mktemp -d "$RUNNER_TEMP/camp-z-downloads.XXXXXX")"
+          trap 'rm -r -- "$downloads"' EXIT
+          cd "$downloads"
+          curl --fail --location --silent --show-error --retry 3 "$release_url/$editor.zip" --output "$editor.zip"
+          curl --fail --location --silent --show-error --retry 3 "$release_url/$templates" --output "$templates"
+          printf '%s  %s\n' \
+            cadd3204e728a35d3f13adb7fd0d7902636b79f6b95c40c265eb73b6c35329e4 "$editor.zip" \
+            f298490b8d44d934be425a5a65a51bf15f422428b229a06a6e11d9ffea248011 "$templates" | sha256sum --check
+          unzip -q "$editor.zip" "$editor"
+          install -Dm755 "$editor" "$RUNNER_TEMP/camp-z-godot/godot"
+          template_path="$HOME/.local/share/godot/export_templates/$GODOT_TEMPLATE_DIR"
+          mkdir -p "$template_path"
+          unzip -q -j "$templates" templates/web_nothreads_debug.zip templates/web_nothreads_release.zip -d "$template_path"
+
+      - name: Export and compress the game
+        shell: bash
+        run: |
+          godot="$RUNNER_TEMP/camp-z-godot/godot"
+          output="$RUNNER_TEMP/camp-z-pages"
+          mkdir -p "$output"
+          "$godot" --headless --path godot --editor --import
+          "$godot" --headless --path godot --export-release Web "$output/index.html"
+          python3 godot/tools/pack_web.py "$output/index.html"
+          test -s "$output/index.wasm.gz"
+          test -s "$output/index.pck"
+
+      - name: Upload GitHub Pages artifact
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: ${{ runner.temp }}/camp-z-pages
+
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Publish Camp Z
+        id: deployment
+        uses: actions/deploy-pages@v4

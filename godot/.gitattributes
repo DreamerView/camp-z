@@ -1,0 +1,17 @@
+# Godot text files keep LF; binary assets are never touched by line-ending conversion.
+*.gd text eol=lf
+*.tscn text eol=lf
+*.tres text eol=lf
+*.import text eol=lf
+*.gdshader text eol=lf
+*.godot text eol=lf
+*.cfg text eol=lf
+*.glb binary
+*.res binary
+*.scn binary
+*.jpg binary
+*.png binary
+*.webp binary
+*.wav binary
+*.blend binary
+*.zip binary
