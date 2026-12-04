@@ -209,7 +209,7 @@ func warm_up(ids: Array, meshes: Array) -> void:
 	add_child(stage)
 	var slot := 0
 	for id in ids:
-		if not ResourceLoader.exists("res://assets/models/%s.glb" % id):
+		if not ResourceLoader.exists(ModelSet.models() + "%s.glb" % id):
 			continue
 		var node := instance_model(id)
 		stage.add_child(node)
@@ -240,7 +240,7 @@ func warm_up(ids: Array, meshes: Array) -> void:
 func instance_model(id: String) -> Node3D:
 	var pack := model_cache.get(id) as PackedScene
 	if pack == null:
-		pack = load("res://assets/models/%s.glb" % id) as PackedScene
+		pack = load(ModelSet.models() + "%s.glb" % id) as PackedScene
 		model_cache[id] = pack
 	var node := pack.instantiate() as Node3D
 	if TEXTURED_MODELS.has(id):

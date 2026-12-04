@@ -2,7 +2,7 @@
 class_name CampConfig
 extends Resource
 
-const PATH := "res://assets/camp/camp_levels.tres"
+static var PATH: String = ModelSet.camp_config()
 
 @export var levels: Array[CampLevelSpec] = []
 

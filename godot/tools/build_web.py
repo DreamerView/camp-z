@@ -36,6 +36,17 @@ WEB.mkdir(parents=True, exist_ok=True)
 for old in WEB.glob("index.*"):
     old.unlink()
 run(godot, "--headless", "--path", ".", "--editor", "--import")
-run(godot, "--headless", "--path", ".", "--export-release", "Web", "build/web/index.html")
+# Only the model set the game loads goes into the pack (scripts/model_set.gd, ModelSet.OPTIMIZED).
+optimized = "const OPTIMIZED := true" in (PROJECT / "scripts" / "model_set.gd").read_text(encoding="utf-8")
+unused = "assets/models/*, assets/camp/*" if optimized else "assets/models-optimized/*, assets/camp-optimized/*"
+presets = PROJECT / "export_presets.cfg"
+original_presets = presets.read_bytes().decode("utf-8")
+web_start = original_presets.index('name="Web"')
+web_filter = original_presets.index('exclude_filter="', web_start) + len('exclude_filter="')
+presets.write_bytes((original_presets[:web_filter] + unused + ", " + original_presets[web_filter:]).encode("utf-8"))
+try:
+    run(godot, "--headless", "--path", ".", "--export-release", "Web", "build/web/index.html")
+finally:
+    presets.write_bytes(original_presets.encode("utf-8"))
 run(sys.executable, "tools/pack_web.py", "build/web/index.html", "--open-server",
     "--archive", "build/Camp-Z-Web.zip")
