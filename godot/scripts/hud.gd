@@ -752,7 +752,7 @@ func show_menu(mode: String) -> void:
 		var best := int(game.settings.get_value("records", "nights", 0))
 		var points := int(game.settings.get_value("records", "score", 0))
 		label("Рекорд   %d ночей  ·  %d очков" % [best, points], 13, EMBER, content, false, true)
-		var controls := "Левый палец — ходьба (до упора — бег) · правый — обзор · кнопки справа — огонь, прыжок, перезарядка, прицел · глаз — камера и вид от первого лица" if has_touch else "WASD — движение  ·  Shift — бег  ·  Пробел — прыжок\nМышь — обзор  ·  V — вид  ·  ЛКМ — огонь  ·  ПКМ — прицел\nE — ремонт  ·  F — лагерь  ·  B — стройка  ·  N — ночь"
+		var controls := "Левый палец — ходьба (до упора — бег) · правый — обзор · кнопки справа — огонь, прыжок, перезарядка, прицел · глаз — дальность камеры" if has_touch else "WASD — движение  ·  Shift — бег  ·  Пробел — прыжок\nМышь — обзор  ·  V — вид  ·  ЛКМ — огонь  ·  ПКМ — прицел\nE — ремонт  ·  F — лагерь  ·  B — стройка  ·  N — ночь"
 		label(controls, 13, MUTED, content).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 
 ## Game version from project.godot (application/config/version), bumped by tools/bump_version.py.

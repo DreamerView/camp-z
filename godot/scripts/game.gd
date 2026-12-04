@@ -159,6 +159,7 @@ var camp_shake := 0.0
 var camp_warning := 0.0
 var hero_at := Vector2(0, 2.85)
 var move_velocity := Vector2.ZERO
+var move_local := Vector2.ZERO          # the hero's velocity in the camera's frame (x right, y back)
 var hero_height := 0.0
 var jump_speed := 0.0
 var hero_hp := 100.0
@@ -180,10 +181,8 @@ var magazines: Dictionary = {}
 var weapon := "pistol"
 var ammo := 14
 var reload_time := 0.0
-var hero_skeleton: Skeleton3D
 var aim_facing := Vector2.UP           # where the last auto-aimed shot went
 var aim_hold := 0.0                    # seconds the hero keeps facing it
-var hero_head_bone := -1
 var fire_delay := 0.0
 var quest: Dictionary
 var quest_progress := 0
@@ -418,6 +417,7 @@ func start_game() -> void:
 	shoulder_aim = false
 	look_finger = -1
 	move_velocity = Vector2.ZERO
+	move_local = Vector2.ZERO
 	hero_height = 0
 	jump_speed = 0
 	weapons = {"pistol": true}
@@ -439,7 +439,6 @@ func start_game() -> void:
 	squad.recruit(self)
 	update_weapon_model()
 	world.camera.reset()
-	apply_view()
 	update_camera(0, true)
 	world.light_for_night(false, 3)
 	roll_quest()
@@ -535,6 +534,7 @@ func on_camp_upgrade_started(_event: Dictionary) -> void:
 	firing = false
 	shoulder_aim = false
 	move_velocity = Vector2.ZERO
+	move_local = Vector2.ZERO
 	set_build_mode(false)
 	ui.reset_touch()
 
@@ -585,6 +585,7 @@ func on_camp_transition_done(level: int, ok: bool) -> void:
 func place_hero(at: Vector2) -> void:
 	hero_at = at
 	move_velocity = Vector2.ZERO
+	move_local = Vector2.ZERO
 	jump_speed = 0.0
 	hero_height = 0.0
 	firing = false
@@ -860,6 +861,7 @@ func finish() -> void:
 	ui.show_menu("result")
 
 func step_player(delta: float) -> void:
+	world.camera.apply_swipe()      # this frame's swipe turns this frame's run
 	var input := Vector2(
 		float(Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_RIGHT)) - float(Input.is_physical_key_pressed(KEY_A) or Input.is_physical_key_pressed(KEY_LEFT)),
 		float(Input.is_physical_key_pressed(KEY_S) or Input.is_physical_key_pressed(KEY_DOWN)) - float(Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP))
@@ -887,7 +889,11 @@ func step_player(delta: float) -> void:
 		speed *= 0.67
 	if strafing() and input.y > 0.0:
 		speed *= lerpf(1.0, 0.72, minf(1.0, input.y))     # backing up is slower than running ahead
-	move_velocity = move_velocity.move_toward(move * speed, delta * (24 if input.is_zero_approx() else 17))
+	# Speed builds up in the camera's frame, not the world's: turning the view while running turns the run at
+	# once. Smoothed in the world, the velocity fell up to 60 degrees behind a quick swipe, the hero ran sideways
+	# to his body and the clips flipped to strafing.
+	move_local = move_local.move_toward(input * speed, delta * (24 if input.is_zero_approx() else 17))
+	move_velocity = world.camera.right_on_ground() * move_local.x - world.camera.forward_on_ground() * move_local.y
 	if hero_height > 0 or jump_speed > 0:
 		jump_speed -= 14.8 * delta
 		hero_height = maxf(0, hero_height + jump_speed * delta)
@@ -931,17 +937,15 @@ func step_player(delta: float) -> void:
 	var travelled := previous.distance_to(hero_at)
 	stepping += travelled * 4.25
 	var stride := minf(1.0, travelled / maxf(delta * 4.0, 0.001))
-	if world.camera.first_person() and aim_hold <= 0.0:
-		hero_model.rotation.y = facing(direction)     # the eye is in his head: the body turns with the view at once
-	else:
-		hero_model.rotation.y = lerp_angle(hero_model.rotation.y, facing(direction), minf(1, delta * 17))
+	hero_model.rotation.y = lerp_angle(hero_model.rotation.y, facing(direction), minf(1, delta * (32 if strafing() else 17)))
 	if hero_animator != null:
 		# Clips carry their own bob and lean; the tree matches the stride to the real ground speed.
 		hero_model.position = World.to_3d(hero_at, hero_height)
 		hero_animator.aim(shoulder_aim)
 		# Velocity in the hero's own frame: aiming keeps him facing the camera, so he backpedals and strafes.
 		var velocity := (hero_at - previous) / maxf(delta, 0.0001)
-		var yaw := hero_model.rotation.y
+		# strafing: measured against where he is turning to, so a body a few degrees behind a swipe keeps its clip
+		var yaw := facing(direction) if strafing() else hero_model.rotation.y
 		var local := Vector2(velocity.dot(Vector2(-cos(yaw), sin(yaw))), velocity.dot(Vector2(sin(yaw), cos(yaw))))
 		hero_animator.move_local(local, hero_height == 0 and jump_speed <= 0, delta)
 		return
@@ -957,39 +961,20 @@ func jump() -> void:
 
 func update_camera(delta: float, immediate := false) -> void:
 	var at := World.to_3d(hero_at, hero_height)
-	var head := hero_head() if world.camera.first_person() else Vector3.INF
-	world.camera.track(at, shoulder_aim, delta, clip_camera, immediate, head)
+	world.camera.track(at, shoulder_aim, delta, clip_camera, immediate)
 	world.aim_headlamp(at)
 	aiming_point = world.camera.reticle_ground(hero_at, BUILD_REACH)
 
 ## The hero faces the camera and moves in any direction under it (backs up, steps aside), as in mobile
-## shooters: always on touch screens, and with the mouse while aiming, building or in first person. Otherwise
+## shooters: always on touch screens, and with the mouse while aiming or building. Otherwise
 ## (keyboard, behind the shoulder) he turns to where he runs.
 func strafing() -> bool:
-	return ui.has_touch or shoulder_aim or build_mode or world.camera.first_person()
+	return ui.has_touch or shoulder_aim or build_mode
 
-## The hero's eyes for first person: the head bone as the clip moves it, else a fixed height.
-func hero_head() -> Vector3:
-	if not is_instance_valid(hero_model):
-		return Vector3.INF
-	if hero_skeleton == null or not is_instance_valid(hero_skeleton) or not hero_model.is_ancestor_of(hero_skeleton):
-		var rigs := hero_model.find_children("*", "Skeleton3D", true, false)
-		hero_skeleton = rigs[0] as Skeleton3D if not rigs.is_empty() else null
-		hero_head_bone = hero_skeleton.find_bone("Head") if hero_skeleton != null else -1
-	if hero_head_bone < 0:
-		return World.to_3d(hero_at, hero_height + 1.6)
-	return hero_skeleton.global_transform * hero_skeleton.get_bone_global_pose(hero_head_bone).origin
-
-## V: close, normal, far behind the shoulder, then first person (as in GTA).
+## V: close, normal, far behind the shoulder (as in GTA).
 func cycle_view() -> void:
 	ui.notice(world.camera.cycle_view())
-	apply_view()
 	save_options()
-
-## First person, as in GTA, only moves the camera into the head: the hero's body, arms and gun stay drawn and
-## the view looks down at them. Nothing to switch on the model; kept as the one hook for view changes.
-func apply_view() -> void:
-	world.camera.cull_mask = (1 << 20) - 1
 
 func clip_camera(start: Vector3, end: Vector3) -> float:
 	return minf(1.0, obstacle_hit(start, end, null, 0.14))
@@ -1017,7 +1002,6 @@ func update_weapon_model() -> void:
 	animate_hero(String(spec.get("animation", "pistol")))
 	weapon_model = world.instance_model(weapon)
 	world.hold_weapon(hero_model, weapon_model, bool(spec.get("two_handed", false)))
-	apply_view()
 
 ## Gives the hero the clip pack of his weapon (pistol pack, rifle pack ...); keeps the animator when it already
 ## plays that pack. Without the library the procedural pose stays.
@@ -1534,6 +1518,7 @@ func start_pin(e: Enemy, jump: Dictionary) -> void:
 	firing = false
 	shoulder_aim = false
 	move_velocity = Vector2.ZERO
+	move_local = Vector2.ZERO
 	jump_speed = 0.0
 	set_build_mode(false)
 	direction = hero_at.direction_to(e.at)

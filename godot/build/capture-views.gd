@@ -1,5 +1,5 @@
 extends SceneTree
-# The four camera views (V): build/qa/view-<n>.png, in the same spot and direction.
+# The three camera views (V): build/qa/view-<n>.png, in the same spot and direction.
 func _initialize() -> void:
 	capture.call_deferred()
 
@@ -11,9 +11,8 @@ func capture() -> void:
 	game.sound_on = false
 	game.auto_aim = false
 	var cam = game.world.camera
-	for index in 4:
+	for index in 3:
 		cam.set_view(index)
-		game.apply_view()
 		cam.yaw = 2.4
 		cam.pitch = deg_to_rad(12)
 		for i in 50:
