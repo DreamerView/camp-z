@@ -95,7 +95,7 @@ python tools/pack_web.py build/web/index.html --open-server --archive build/Camp
 
 ### Облегчённые модели
 
-Игра грузит модели из `assets/models-optimized/` и `assets/camp-optimized/`: в каждом GLB не больше 5000 треугольников (всего было ~617 тыс., стало ~220 тыс.; герои 50 000 → 5000, Танк 25 000 → 5000, уровни лагеря ~49 000 → 5000). Копии делает `tools/optimize_models.gd`:
+Игра грузит исходные модели (`assets/models`, `assets/camp`): облегчение почти не ускорило загрузку и кадр (их держат текстуры, см. «Текстуры»), а лагерь и герои заметно теряли в виде. Облегчённый набор лежит рядом на случай слабых устройств: `assets/models-optimized/` и `assets/camp-optimized/`, в каждом GLB не больше 5000 треугольников (всего было ~617 тыс., стало ~220 тыс.; герои 50 000 → 5000, Танк 25 000 → 5000, уровни лагеря ~49 000 → 5000). Копии делает `tools/optimize_models.gd`:
 
 ```
 godot --headless --path . --script res://tools/optimize_models.gd          # бюджет 5000
