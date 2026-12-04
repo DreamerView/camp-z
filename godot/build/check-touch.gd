@@ -141,5 +141,26 @@ func verify() -> void:
 	cam.apply_swipe()
 	assert(is_equal_approx(cam.pitch, deg_to_rad(62)), "pitch stays clamped")
 	cam.reset()
-	print("PASS touch: big round controls without overlaps, floating stick, fire / aim / jump, smooth swipe look, context camp and building, build bar, shop, weapon chip, portrait lock, hurt flash")
+	# Free Fire style: the stick back backs the hero up facing away from the camera, sideways steps aside;
+	# turning the camera turns him with it
+	game.shoulder_aim = false
+	game.auto_aim = false
+	game.hero_at = Vector2(-7.0, 4.2)
+	game.update_camera(0, true)
+	var forward: Vector2 = cam.forward_on_ground()
+	var start: Vector2 = game.hero_at
+	ui.touch_move = Vector2(0, 1)
+	for frame in 30:
+		game.step_player(1.0 / 60)
+	assert(game.direction.dot(forward) > 0.99, "backing up still faces ahead")
+	assert((game.hero_at - start).dot(forward) < -0.3, "and moves back")
+	ui.touch_move = Vector2(1, 0)
+	for frame in 10:
+		game.step_player(1.0 / 60)
+	assert(game.direction.dot(forward) > 0.99, "stepping aside still faces ahead")
+	cam.swipe(Vector2(300, 0))
+	game.step_player(1.0 / 60)
+	assert(game.direction.dot(cam.forward_on_ground()) > 0.99, "the hero turns with the camera")
+	ui.touch_move = Vector2.ZERO
+	print("PASS touch: big round controls without overlaps, floating stick, fire / aim / jump, smooth swipe look, context camp and building, build bar, shop, weapon chip, portrait lock, hurt flash, Free Fire facing")
 	quit()

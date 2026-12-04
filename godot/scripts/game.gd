@@ -181,6 +181,8 @@ var weapon := "pistol"
 var ammo := 14
 var reload_time := 0.0
 var hero_skeleton: Skeleton3D
+var aim_facing := Vector2.UP           # where the last auto-aimed shot went
+var aim_hold := 0.0                    # seconds the hero keeps facing it
 var hero_head_bone := -1
 const FIRST_PERSON_HIDDEN := 1 << 19     # render layer of the hero's own body in first person
 var fire_delay := 0.0
@@ -884,6 +886,8 @@ func step_player(delta: float) -> void:
 	var speed := hero_speed * (1.03 if running else 0.62)
 	if shoulder_aim:
 		speed *= 0.67
+	if strafing() and input.y > 0.0:
+		speed *= lerpf(1.0, 0.72, minf(1.0, input.y))     # backing up is slower than running ahead
 	move_velocity = move_velocity.move_toward(move * speed, delta * (24 if input.is_zero_approx() else 17))
 	if hero_height > 0 or jump_speed > 0:
 		jump_speed -= 14.8 * delta
@@ -895,8 +899,11 @@ func step_player(delta: float) -> void:
 	update_camera(delta)
 	if move.length_squared() > 0.04:
 		direction = move.normalized()
-	if shoulder_aim or build_mode or world.camera.first_person():
+	if strafing():
 		direction = world.camera.forward_on_ground()
+	aim_hold = maxf(0.0, aim_hold - delta)
+	if aim_hold > 0.0 and not build_mode:
+		direction = aim_facing        # auto aim keeps facing the zombie between shots
 	if pinned_by != null:
 		direction = hero_at.direction_to(pinned_by.at) if hero_at.distance_squared_to(pinned_by.at) > 0.0001 else direction
 	invincible = maxf(0, invincible - delta)
@@ -913,6 +920,8 @@ func step_player(delta: float) -> void:
 			var target := nearest_target(hero_at, float(Rules.WEAPONS[weapon].range), null, 0.15)
 			if target != null:
 				direction = hero_at.direction_to(target.at)
+				aim_facing = direction
+				aim_hold = 0.5
 				shoot(0.0, World.to_3d(target.at, aim_height(target)))
 		elif not auto_aim and (firing or ui.touch_fire or joy_fire):
 			var target := reticle_target(float(Rules.WEAPONS[weapon].range))
@@ -950,6 +959,12 @@ func update_camera(delta: float, immediate := false) -> void:
 	world.camera.track(at, shoulder_aim, delta, clip_camera, immediate, head)
 	world.aim_headlamp(at)
 	aiming_point = world.camera.reticle_ground(hero_at, BUILD_REACH)
+
+## The hero faces the camera and moves in any direction under it (backs up, steps aside), as in mobile
+## shooters: always on touch screens, and with the mouse while aiming, building or in first person. Otherwise
+## (keyboard, behind the shoulder) he turns to where he runs.
+func strafing() -> bool:
+	return ui.has_touch or shoulder_aim or build_mode or world.camera.first_person()
 
 ## The hero's eyes for first person: the head bone as the clip moves it, else a fixed height.
 func hero_head() -> Vector3:
