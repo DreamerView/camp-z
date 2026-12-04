@@ -1,0 +1,1712 @@
+extends Node3D
+
+const Rules = preload("res://scripts/rules.gd")
+const World = preload("res://scripts/world.gd")
+const Hud = preload("res://scripts/hud.gd")
+const ActorPose = preload("res://scripts/actor_pose.gd")
+const Squad = preload("res://scripts/squad.gd")
+const PLAYER_RADIUS := 0.425
+const BASE_REACH := 3.8
+const STRIKE_DURATION := 0.58
+const STRIKE_IMPACT := 0.27
+const ARMOR_CAP := 100.0
+const NO_HIT := 2.0
+const SAVE_PATH := "user://camp_z.cfg"
+# Shared clips for every Mixamo character (tools/build_animations.py). Without it heroes use ActorPose.
+const ANIMATION_LIBRARY := "res://assets/animations/mixamo_library.res"
+const ZOMBIE_LIBRARY := "res://assets/animations/zombie_library.res"
+const RIFLE_LIBRARY := "res://assets/animations/rifle_library.res"
+const ASSAULT_LIBRARY := "res://assets/animations/assault_library.res"
+const TANK_LIBRARY := "res://assets/animations/tank_library.res"
+## Rules.ENEMIES "animation" -> [clip library, AnimationProfile name].
+const ENEMY_ANIMATIONS := {"zombie": [ZOMBIE_LIBRARY, "zombie"], "tank": [TANK_LIBRARY, "tank"]}
+## Longest roar a boss stands still for when it arrives (the clip is slowed down or cut to this).
+const BOSS_ROAR := 2.2
+## Rules.WEAPONS[...].animation -> [library, AnimationProfile name]: the clip pack the hero plays with that weapon.
+const ANIMATION_SETS := {
+	"pistol": [ANIMATION_LIBRARY, "shooter"],
+	"rifle": [RIFLE_LIBRARY, "rifle"],
+	"assault": [ASSAULT_LIBRARY, "assault"],
+}
+const CORPSE_TIME := 2.6
+const BUILD_REACH := 7.0
+
+class Building:
+	var kind: String
+	var at: Vector2
+	var node: Node3D
+	var model: Node3D
+	var level := 1
+	var hp: float
+	var max_hp: float
+	var cooldown := 0.0
+	var shake := 0.0
+
+class Enemy:
+	var kind: String
+	var at: Vector2
+	var node: Node3D
+	var pose: ActorPose
+	var anim: CrowdAnimator
+	var bar: StatusBar
+	var hp: float
+	var max_hp: float
+	var armor := 0.0
+	var max_armor := 0.0
+	var radius: float
+	var damage: float
+	var speed: float
+	var attack := 0.0
+	var strike_time := -1.0
+	var strike_kind := ""
+	var strike_building: Building
+	var strike_fighter
+	var strike_duration := STRIKE_DURATION
+	var strike_impact := STRIKE_IMPACT
+	var strike_move := "strike"
+	var jump_from := Vector2.ZERO
+	var jump_to := Vector2.ZERO
+	var jump_cooldown := 0.0
+	var height := 1.73
+	var hold := 0.0
+	var step := 0.0
+
+class Corpse:
+	var node: Node3D
+	var anim: CrowdAnimator
+	var life := CORPSE_TIME
+
+class Projectile:
+	var at: Vector3
+	var velocity: Vector3
+	var life: float
+	var damage: float
+	var node: MeshInstance3D
+	var source: Building
+
+class GoldDrop:
+	var at: Vector2
+	var amount: int
+	var life := 19.0
+	var node: Node3D
+
+var world := World.new()
+var ui := Hud.new()
+var squad := Squad.new()
+var field := Node3D.new()
+var settings := ConfigFile.new()
+var camp_model: Node3D                # the current CampLevel (camp_site.current)
+var camp_config: CampConfig
+var camp_authority: CampAuthority     # host-side camp state (see scripts/camp/camp_authority.gd)
+var camp_site := CampSite.new()       # client side: level in the world, preload, transition
+var camp_holder := Node3D.new()
+## Name of the fighter the last camp upgrade recruited ("" = none: the squad is full).
+var camp_recruit := ""
+var controls_locked := false          # true while the camp upgrade transition plays
+var hero_model: Node3D
+var hero_pose: ActorPose
+var hero_animator: CharacterAnimator
+var animation_library: AnimationLibrary
+var animation_libraries := {}       # library path -> AnimationLibrary (loaded once, shared)
+var weapon_model: Node3D
+var preview: MeshInstance3D
+var preview_material := StandardMaterial3D.new()
+var tracer := BoxMesh.new()
+var turret_tracer := BoxMesh.new()
+var hero_id := "engineer"
+var auto_aim := false
+var sound_on := true
+var active := false
+var paused := false
+var phase := "day"
+var phase_time := Rules.DAY_TIME
+var night := 1
+var remaining := 0
+var spawn_delay := 0.0
+var spawn_interval := 0.0
+var bosses_left := 0
+var boss_at := 0
+var score := 0
+var kills := 0
+var built := 0
+var repaired := 0
+var upgraded := 0
+var gold := 0
+var base_level := 1
+var camp_max_hp := 380.0
+var camp_hp := camp_max_hp
+var camp_shake := 0.0
+var camp_warning := 0.0
+var hero_at := Vector2(0, 2.85)
+var move_velocity := Vector2.ZERO
+var hero_height := 0.0
+var jump_speed := 0.0
+var hero_hp := 100.0
+var hero_speed := 6.625
+var hero_max_hp := 100.0
+var armor := 0.0
+var invincible := 0.0
+var direction := Vector2.UP
+var aiming_point := Vector2.UP
+var firing := false
+var shoulder_aim := false
+var look_finger := -1
+var stepping := 0.0
+var weapons: Dictionary = {}
+var magazines: Dictionary = {}
+var weapon := "pistol"
+var ammo := 14
+var reload_time := 0.0
+var fire_delay := 0.0
+var quest: Dictionary
+var quest_progress := 0
+var build_mode := false
+var build_kind := "wall"
+var buildings: Array[Building] = []
+var enemies: Array[Enemy] = []
+var corpses: Array[Corpse] = []
+var zombie_library: AnimationLibrary
+var projectiles: Array[Projectile] = []
+var drops: Array[GoldDrop] = []
+var impact_mesh := SphereMesh.new()
+var effects: Array[MeshInstance3D] = []
+var sounds: Dictionary = {}
+var audio_players: Array[AudioStreamPlayer] = []
+var next_audio := 0
+var hud_delay := 0.0
+
+func _ready() -> void:
+	settings.load(SAVE_PATH)
+	hero_id = settings.get_value("options", "hero", "engineer")
+	if not Rules.HEROES.has(hero_id):
+		hero_id = Rules.HEROES.keys()[0]
+	auto_aim = settings.get_value("options", "auto_aim", DisplayServer.is_touchscreen_available())
+	sound_on = settings.get_value("options", "sound", true)
+	add_child(world)
+	add_child(field)
+	camp_holder.name = "Camp"
+	add_child(camp_holder)
+	set_up_camp()
+	set_up_visuals()
+	set_up_audio()
+	add_child(ui)
+	ui.bind(self)
+	make_starting_camp()
+	ui.show_menu("start")
+	warm_up()
+	show_menu_hero()
+
+# The chosen hero stands beside the start menu in his idle pose with his pistol. He lives in `field`,
+# so start_game clears him with the rest of the menu scene.
+## The pistol idle is a bladed stance (back foot turned out): seen at three quarters it reads as a stance, not a twisted leg.
+const MENU_HERO_TURN := 0.75
+
+func show_menu_hero() -> void:
+	var cam: Camera3D = world.camera
+	var view := -cam.global_transform.basis.z
+	var side := cam.global_transform.basis.x
+	var spot := cam.global_position + Vector3(view.x, 0.0, view.z).normalized() * 4.6 + Vector3(side.x, 0.0, side.z).normalized() * 0.95
+	var model := place_model(hero_id, Vector2(spot.x, spot.z))
+	model.set_meta("menu_hero", true)
+	model.rotation.y = facing(Vector2(cam.global_position.x - spot.x, cam.global_position.z - spot.z)) + MENU_HERO_TURN
+	world.add_shadow(model, Vector2(0.93, 0.78))
+	CharacterAnimator.attach(model, animation_library, AnimationProfile.mixamo_shooter())
+	world.hold_weapon(model, world.instance_model("pistol"))
+
+# Everything a run can show, drawn once behind the menu (see World.warm_up) so nothing stalls mid-game.
+func warm_up() -> void:
+	var ids := [hero_id, "gold", "turret", "medic_post"]
+	for kind in Rules.ENEMIES:
+		ids.append(Rules.ENEMIES[kind].model)
+	ids.append_array(Rules.WEAPONS.keys())
+	for level in range(1, 4):
+		ids.append_array(["wall_%d" % level, "gate_%d" % level])
+	for fighter in Rules.FIGHTERS:
+		ids.append(fighter.model)
+	if ResourceLoader.exists(ZOMBIE_LIBRARY):
+		zombie_library = load(ZOMBIE_LIBRARY) as AnimationLibrary
+	if ResourceLoader.exists(ANIMATION_LIBRARY):
+		animation_library = load(ANIMATION_LIBRARY) as AnimationLibrary
+	for set_id in ANIMATION_SETS:
+		library_at(ANIMATION_SETS[set_id][0])
+	for set_id in ENEMY_ANIMATIONS:
+		library_at(ENEMY_ANIMATIONS[set_id][0])
+	world.warm_up(ids, [tracer, turret_tracer, impact_mesh, preview_material, StatusBar.quad()])
+
+func set_up_visuals() -> void:
+	tracer.size = Vector3(0.044, 0.047, 0.36)
+	tracer.material = glowing(Color("#ffe4a0"))
+	turret_tracer.size = tracer.size
+	turret_tracer.material = glowing(Color("#9ce9ff"))
+	impact_mesh.radial_segments = 8
+	impact_mesh.rings = 3
+	impact_mesh.material = glowing(Color("#fbc789"))
+	preview = MeshInstance3D.new()
+	var floor_mark := BoxMesh.new()
+	floor_mark.size = Vector3(1.32, 0.025, 1.32)
+	preview.mesh = floor_mark
+	preview_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	preview_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	preview.material_override = preview_material
+	preview.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	preview.hide()
+	add_child(preview)
+
+func set_up_audio() -> void:
+	for id in Rules.WEAPONS.keys() + ["turret", "hit", "gold", "phase", "build"]:
+		sounds[id] = load("res://assets/audio/%s.wav" % id)
+	for i in 8:
+		var voice := AudioStreamPlayer.new()
+		add_child(voice)
+		audio_players.append(voice)
+
+func play_sound(id: String, volume := 0.0) -> void:
+	if not sound_on:
+		return
+	var voice := audio_players[next_audio]
+	next_audio = (next_audio + 1) % audio_players.size()
+	voice.stream = sounds[id]
+	voice.volume_db = volume
+	voice.play()
+
+func save_options() -> void:
+	settings.set_value("options", "hero", hero_id)
+	settings.set_value("options", "auto_aim", auto_aim)
+	settings.set_value("options", "sound", sound_on)
+	settings.save(SAVE_PATH)
+
+func choose_hero(id: String) -> void:
+	hero_id = id
+	world.warm_up([id], [])
+	if not active:
+		for child in field.get_children():
+			if child.get_meta("menu_hero", false):
+				child.queue_free()
+		show_menu_hero()
+	save_options()
+
+func toggle_aim() -> void:
+	auto_aim = not auto_aim
+	save_options()
+	ui.refresh()
+
+func toggle_sound() -> void:
+	sound_on = not sound_on
+	if not sound_on:
+		for voice in audio_players:
+			voice.stop()
+	save_options()
+
+func start_game() -> void:
+	for child in field.get_children():
+		field.remove_child(child)
+		child.queue_free()
+	buildings.clear()
+	enemies.clear()
+	corpses.clear()
+	projectiles.clear()
+	drops.clear()
+	effects.clear()
+	var hero: Dictionary = Rules.HEROES[hero_id]
+	hero_hp = hero.hp
+	hero_max_hp = hero.hp
+	hero_speed = hero.speed
+	gold = hero.gold
+	armor = 0
+	base_level = 1
+	camp_authority.reset()
+	camp_max_hp = float(camp_config.spec(1).max_hp)
+	camp_hp = camp_max_hp
+	controls_locked = false
+	camp_shake = 0
+	squad.reset()
+	night = 1
+	score = 0
+	kills = 0
+	built = 0
+	repaired = 0
+	upgraded = 0
+	remaining = 0
+	bosses_left = 0
+	phase = "day"
+	phase_time = Rules.DAY_TIME
+	camp_warning = 0
+	fire_delay = 0
+	invincible = 1.2
+	stepping = 0
+	active = true
+	paused = false
+	build_mode = false
+	build_kind = "wall"
+	firing = false
+	shoulder_aim = false
+	look_finger = -1
+	move_velocity = Vector2.ZERO
+	hero_height = 0
+	jump_speed = 0
+	weapons = {"pistol": true}
+	magazines.clear()
+	weapon_model = null
+	hero_model = null
+	set_weapon("pistol")
+	make_starting_camp()
+	var spots := camp_level().spawn_points()
+	hero_at = spots[0] if not spots.is_empty() else Vector2(0, 2.85)
+	direction = Vector2.UP
+	hero_model = place_model(hero_id, hero_at)
+	hero_model.rotation.y = facing(direction)
+	hero_pose = ActorPose.new(hero_model)
+	if animation_library == null and ResourceLoader.exists(ANIMATION_LIBRARY):
+		animation_library = load(ANIMATION_LIBRARY) as AnimationLibrary
+	hero_animator = null
+	world.add_shadow(hero_model, Vector2(0.93, 0.78))
+	squad.recruit(self)
+	update_weapon_model()
+	world.camera.reset()
+	update_camera(0, true)
+	world.light_for_night(false, 3)
+	roll_quest()
+	ui.hide_menu()
+	ui.announce("ДЕНЬ  01", "Подготовь оборону лагеря")
+	capture_mouse()
+
+func make_starting_camp() -> void:
+	update_camp_model()
+	# The first buildings stand just outside the camp's plate: a wall row to the north, a turret by the
+	# south side (clear of the gate), the medic post to the east.
+	var plate := camp_level().footprint
+	var north := floorf((plate.position.y - 0.9) / Rules.GRID) * Rules.GRID
+	var south := ceilf((plate.end.y + 0.9) / Rules.GRID) * Rules.GRID
+	var east := ceilf((plate.end.x + 0.9) / Rules.GRID) * Rules.GRID
+	for column in [-1, 0, 1]:
+		make_building("wall", Vector2(column * Rules.GRID, north))
+	make_building("turret", Vector2(2 * Rules.GRID, south))
+	make_building("medic", Vector2(east, 0))
+
+# --- camp levels ---------------------------------------------------------------------------------------
+# The camp is one upgradable object: CampConfig (assets/camp/camp_levels.tres) holds every level's scene,
+# cost and health; CampAuthority decides upgrades for the room; CampSite swaps the level under a fade.
+
+func set_up_camp() -> void:
+	camp_config = CampConfig.get_shared()
+	camp_authority = CampAuthority.new(camp_config, self)
+	camp_authority.upgrade_started.connect(on_camp_upgrade_started)
+	camp_site.name = "CampSite"
+	add_child(camp_site)
+	camp_site.setup(camp_config, camp_authority, camp_holder, self)
+	camp_site.swapped.connect(on_camp_swapped)
+	camp_site.confirmed.connect(on_camp_confirmed)
+	camp_site.transition_done.connect(on_camp_transition_done)
+
+func camp_level() -> CampLevel:
+	return camp_site.current
+
+## Show the camp of the current level at once (new game; a player joining a room would use the
+## authority's snapshot level here).
+func update_camp_model() -> void:
+	if not camp_site.show_level(base_level):
+		push_error("camp level %d cannot be loaded" % base_level)
+		return
+	camp_model = camp_site.current
+	world.set_fire(camp_level().fire_light())
+	squad.navigation_dirty = true
+
+# The room's bank for CampAuthority (shared resources; in this single-player build the hero's gold).
+func gold_amount() -> int:
+	return gold
+
+func spend(amount: int) -> void:
+	gold -= amount
+
+func refund(amount: int) -> void:
+	gold += amount
+
+## Everyone the upgrade moves: the hero (player 1) and the squad (1000 + slot); the knocked-out stay down.
+func camp_players() -> Array:
+	var players := [{"id": 1, "at": hero_at, "alive": hero_hp > 0}]
+	for slot in squad.fighters.size():
+		var unit = squad.fighters[slot]
+		players.append({"id": 1000 + slot, "at": unit.at, "alive": unit.down <= 0})
+	return players
+
+func base_upgrade_cost() -> int:
+	return camp_authority.next_cost()
+
+func upgrade_base() -> void:
+	if not active or paused or controls_locked:
+		return
+	var players := camp_players()
+	var spot := camp_level().interact_point()
+	var refusal := camp_authority.check(1, players, spot, BASE_REACH)
+	if refusal == "":
+		refusal = camp_authority.request_upgrade(1, players, spot, BASE_REACH, camp_site.next_spawn_points(), [camp_site.client_id])
+	match refusal:
+		"":
+			play_sound("build")
+		"max":
+			ui.notice("Лагерь достиг максимального уровня")
+		"far":
+			ui.notice("Подойди к костру в лагере")
+		"gold":
+			ui.notice("Для улучшения лагеря нужно %d золота" % base_upgrade_cost())
+
+func on_camp_upgrade_started(_event: Dictionary) -> void:
+	controls_locked = true
+	firing = false
+	shoulder_aim = false
+	move_velocity = Vector2.ZERO
+	set_build_mode(false)
+	ui.reset_touch()
+
+## Screen black, the new camp in place: everything that was on its plate moves out of the way, players go
+## to their spawn points, paths and collision are rebuilt.
+func on_camp_swapped(event: Dictionary) -> void:
+	camp_model = camp_site.current
+	world.set_fire(camp_level().fire_light())
+	squad.navigation_dirty = true
+	clear_camp_plate()
+	var spawns: Dictionary = event.spawns
+	if spawns.has(1):
+		place_hero(safe_spot(Vector2(spawns[1][0], spawns[1][1]), PLAYER_RADIUS))
+	for slot in squad.fighters.size():
+		if spawns.has(1000 + slot):
+			squad.place(self, squad.fighters[slot], safe_spot(Vector2(spawns[1000 + slot][0], spawns[1000 + slot][1]), Squad.RADIUS))
+
+## The room confirmed the upgrade (still dark): the camp's new health and the recruit of this level.
+func on_camp_confirmed(level: int) -> void:
+	var spec := camp_config.spec(level)
+	camp_hp += float(spec.max_hp) - camp_max_hp       # the damage taken so far stays
+	camp_max_hp = float(spec.max_hp)
+	base_level = level
+	camp_recruit = ""
+	if spec.recruits and squad.fighters.size() < Rules.SQUAD_MAX:
+		squad.recruit(self)
+		camp_recruit = squad.fighters[-1].spec.name
+		var spots := camp_level().spawn_points()
+		var slot := squad.fighters.size()             # spawn 0 is the hero's, then the squad in order
+		if slot < spots.size():
+			squad.place(self, squad.fighters[-1], safe_spot(spots[slot], Squad.RADIUS))
+	ui.refresh()
+
+func on_camp_transition_done(level: int, ok: bool) -> void:
+	controls_locked = false
+	camp_model = camp_site.current
+	world.set_fire(camp_level().fire_light())
+	if ok:
+		var joined := ""
+		if camp_recruit != "":
+			joined = " · %s вступает в отряд" % camp_recruit
+		ui.announce("Лагерь улучшен! Уровень %d" % level, camp_config.spec(level).title + joined)
+	else:
+		ui.notice("Улучшение не удалось: лагерь не загрузился, золото возвращено")
+		hero_at = resolve_hero(hero_at)
+	ui.refresh()
+
+func place_hero(at: Vector2) -> void:
+	hero_at = at
+	move_velocity = Vector2.ZERO
+	jump_speed = 0.0
+	hero_height = 0.0
+	firing = false
+	hero_model.position = World.to_3d(hero_at)
+	update_camera(0.0, true)
+
+## The spot itself if a body of `radius` fits there, else the nearest free spot on rings around it.
+func safe_spot(at: Vector2, radius: float) -> Vector2:
+	var level := camp_level()
+	if level == null or not level.blocked(at, radius + 0.05):
+		return at
+	for ring in range(1, 6):
+		for step in 12:
+			var test := at + Vector2(0.4 * ring, 0.0).rotated(step * TAU / 12.0)
+			if not level.blocked(test, radius + 0.05):
+				return test
+	return resolve_hero(at)
+
+## Buildings standing on the new plate are returned (their price refunded), enemies pushed off it,
+## shots in flight dropped.
+func clear_camp_plate() -> void:
+	var plate := camp_level().footprint.grow(0.7)
+	for i in range(buildings.size() - 1, -1, -1):
+		var b := buildings[i]
+		if plate.has_point(b.at):
+			gold += int(Rules.BUILDINGS[b.kind].cost)
+			b.node.queue_free()
+			buildings.remove_at(i)
+	for e in enemies:
+		if camp_level().plate_distance(e.at) < e.radius:
+			e.at = camp_level().push_off_plate(e.at, e.radius)
+			e.node.position = World.to_3d(e.at)
+	for shot in projectiles:
+		shot.node.queue_free()
+	projectiles.clear()
+
+## Fights are suspended for the whole room during an upgrade transition.
+func combat_paused() -> bool:
+	return camp_site.transitioning() or camp_authority.combat_paused()
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and active and not paused:
+		set_pause(true)
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo:
+		if not active or controls_locked:
+			return
+		if event.physical_keycode in [KEY_ESCAPE, KEY_P]:
+			if build_mode and event.physical_keycode == KEY_ESCAPE:
+				set_build_mode(false)
+			else:
+				set_pause(not paused)
+			get_viewport().set_input_as_handled()
+		elif not paused:
+			match event.physical_keycode:
+				KEY_E: interact_nearby()
+				KEY_F: upgrade_base()
+				KEY_B: set_build_mode(not build_mode)
+				KEY_SPACE: jump()
+				KEY_TAB:
+					if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+						Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+					else:
+						capture_mouse()
+					get_viewport().set_input_as_handled()
+				KEY_Q: toggle_aim()
+				KEY_R: start_reload()
+				KEY_N: start_night()
+				KEY_1, KEY_2, KEY_3, KEY_4:
+					if build_mode:
+						choose_building(["wall", "turret", "medic", "gate"][event.physical_keycode - KEY_1])
+					else:
+						switch_weapon(event.physical_keycode - KEY_1)
+				KEY_5:
+					if build_mode: buy_armor()
+					else: switch_weapon(4)
+				KEY_6, KEY_7, KEY_8, KEY_9, KEY_0:
+					# Build menu: buy or take a weapon, in Rules.WEAPONS order (6, 7, 8, 9, 0).
+					var index: int = 4 if event.physical_keycode == KEY_0 else event.physical_keycode - KEY_6
+					if build_mode and index < Rules.WEAPONS.size():
+						equip(Rules.WEAPONS.keys()[index])
+	elif controls_locked:
+		return
+	elif event is InputEventJoypadButton and event.pressed and active:
+		match event.button_index:
+			JOY_BUTTON_START: set_pause(not paused)
+			JOY_BUTTON_X:
+				if not paused: start_reload()
+			JOY_BUTTON_Y:
+				if not paused: contextual_action()
+			JOY_BUTTON_DPAD_UP:
+				if not paused: upgrade_base()
+			JOY_BUTTON_A:
+				if not paused: jump()
+			JOY_BUTTON_B:
+				if not paused and build_mode: try_build()
+	elif active and not paused:
+		if event is InputEventMouseMotion:
+			if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED or shoulder_aim:
+				world.camera.orbit(event.screen_relative)
+		elif event is InputEventMouseButton and event.pressed:
+			if event.button_index == MOUSE_BUTTON_LEFT:
+				if build_mode:
+					try_build()
+				elif Input.mouse_mode == Input.MOUSE_MODE_VISIBLE and not shoulder_aim and not ui.has_touch:
+					capture_mouse()
+				else:
+					firing = true
+			elif event.button_index == MOUSE_BUTTON_RIGHT:
+				shoulder_aim = true
+		elif event is InputEventScreenTouch and event.pressed:
+			if look_finger < 0:
+				look_finger = event.index
+		elif event is InputEventScreenDrag and event.index == look_finger:
+			world.camera.orbit(event.screen_relative * 1.35)
+
+func _input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and not event.pressed:
+		if event.button_index == MOUSE_BUTTON_LEFT:
+			firing = false
+		elif event.button_index == MOUSE_BUTTON_RIGHT:
+			shoulder_aim = false
+	elif event is InputEventScreenTouch and not event.pressed and event.index == look_finger:
+		look_finger = -1
+
+func capture_mouse() -> void:
+	if not ui.has_touch and DisplayServer.get_name() != "headless":
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+func _physics_process(delta: float) -> void:
+	if not active or paused:
+		return
+	camp_authority.step(delta)
+	step_player(delta)
+	if not combat_paused():
+		step_phase(delta)
+		step_buildings(delta)
+		step_projectiles(delta)
+		step_enemies(delta)
+		squad.step(self, delta)
+		step_loot(delta)
+	step_effects(delta)
+	world.light_for_night(phase == "night", delta)
+	update_preview()
+	if hero_hp <= 0 or camp_hp <= 0:
+		finish()
+		return
+	hud_delay -= delta
+	if hud_delay <= 0:
+		hud_delay = 0.10
+		ui.refresh()
+
+func set_pause(value: bool) -> void:
+	if not active:
+		return
+	paused = value
+	firing = false
+	shoulder_aim = false
+	look_finger = -1
+	ui.reset_touch()
+	if paused:
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		ui.show_menu("pause")
+	else:
+		ui.hide_menu()
+		capture_mouse()
+
+func step_phase(delta: float) -> void:
+	phase_time = maxf(0, phase_time - delta)
+	if phase == "day":
+		if phase_time <= 0:
+			start_night()
+		return
+	if remaining > 0 and enemies.size() < Rules.MAX_ENEMIES:
+		spawn_delay -= delta
+		if spawn_delay <= 0:
+			spawn_enemy()
+			remaining -= 1
+			spawn_delay = spawn_interval * randf_range(0.65, 1.22)
+	if bosses_left > 0 and remaining <= boss_at and enemies.size() < Rules.MAX_ENEMIES:
+		spawn_enemy("tank")
+		bosses_left -= 1
+		boss_at = remaining / 3
+	if remaining == 0 and bosses_left == 0 and enemies.is_empty() and phase_time <= Rules.NIGHT_END_THRESHOLD:
+		start_day()
+
+func start_night() -> void:
+	if not active or paused or phase != "day":
+		return
+	set_build_mode(false)
+	phase = "night"
+	phase_time = maxf(Rules.NIGHT_END_THRESHOLD, 34 + night * 5)
+	remaining = mini(Rules.MAX_ENEMIES, floori(8 + night * 5 + pow(night, 1.25) * 2.2))
+	spawn_delay = 0.65
+	spawn_interval = maxf(0.24, 1.18 - night * 0.085)
+	bosses_left = Rules.bosses(night)
+	boss_at = remaining / 2
+	var wave := "Волна приближается · %d заражённых" % remaining
+	if bosses_left > 0:
+		wave += " · Танк" if bosses_left == 1 else " · Танков: %d" % bosses_left
+	ui.announce("НОЧЬ  %02d" % night, wave)
+	play_sound("phase", -5.0)
+
+func start_day() -> void:
+	var bonus := 10 + mini(30, night * 3)
+	gold += bonus
+	night += 1
+	phase = "day"
+	phase_time = Rules.DAY_TIME
+	hero_hp = minf(hero_max_hp, hero_hp + 14)
+	camp_hp = minf(camp_max_hp, camp_hp + 18)
+	ammo = int(Rules.WEAPONS[weapon].size)
+	reload_time = 0
+	roll_quest()
+	ui.announce("РАССВЕТ", "Награда за ночь   +%d золота" % bonus)
+	play_sound("phase", -8.0)
+
+func roll_quest() -> void:
+	var choices: Array[Dictionary] = []
+	for entry in Rules.QUESTS:
+		if entry.action == "armor" and armor >= ARMOR_CAP:
+			continue
+		if entry.action == "weapon" and weapons.size() >= Rules.WEAPONS.size():
+			continue
+		choices.append(entry)
+	quest = choices.pick_random()
+	quest_progress = 0
+
+func progress(action: String) -> void:
+	if quest.is_empty() or quest.action != action or quest_progress >= int(quest.count):
+		return
+	quest_progress += 1
+	if quest_progress == int(quest.count):
+		gold += quest.reward
+		ui.notice("Задание выполнено   +%d золота" % quest.reward)
+
+func finish() -> void:
+	active = false
+	firing = false
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	ui.reset_touch()
+	var survived := night - 1
+	var best := int(settings.get_value("records", "nights", 0))
+	var best_score := int(settings.get_value("records", "score", 0))
+	if survived > best or (survived == best and score > best_score):
+		settings.set_value("records", "nights", survived)
+		settings.set_value("records", "score", score)
+		settings.save(SAVE_PATH)
+	ui.show_menu("result")
+
+func step_player(delta: float) -> void:
+	var input := Vector2(
+		float(Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_RIGHT)) - float(Input.is_physical_key_pressed(KEY_A) or Input.is_physical_key_pressed(KEY_LEFT)),
+		float(Input.is_physical_key_pressed(KEY_S) or Input.is_physical_key_pressed(KEY_DOWN)) - float(Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP))
+	)
+	var joy_fire := false
+	var running := Input.is_physical_key_pressed(KEY_SHIFT) or ui.touch_move.length_squared() > 0.98
+	var pads := Input.get_connected_joypads()
+	if not pads.is_empty():
+		var pad := pads[0]
+		var stick := Vector2(Input.get_joy_axis(pad, JOY_AXIS_LEFT_X), Input.get_joy_axis(pad, JOY_AXIS_LEFT_Y))
+		var look := Vector2(Input.get_joy_axis(pad, JOY_AXIS_RIGHT_X), Input.get_joy_axis(pad, JOY_AXIS_RIGHT_Y))
+		joy_fire = Input.get_joy_axis(pad, JOY_AXIS_TRIGGER_RIGHT) > 0.35
+		running = running or Input.is_joy_button_pressed(pad, JOY_BUTTON_LEFT_STICK)
+		if stick.length() > 0.2:
+			input += stick
+		if look.length() > 0.20:
+			world.camera.orbit(look * delta * 510)
+	input = (input + ui.touch_move).limit_length()
+	if controls_locked:
+		input = Vector2.ZERO
+		joy_fire = false
+	var move := world.camera.right_on_ground() * input.x - world.camera.forward_on_ground() * input.y
+	var speed := hero_speed * (1.03 if running else 0.62)
+	if shoulder_aim:
+		speed *= 0.67
+	move_velocity = move_velocity.move_toward(move * speed, delta * (24 if input.is_zero_approx() else 17))
+	if hero_height > 0 or jump_speed > 0:
+		jump_speed -= 14.8 * delta
+		hero_height = maxf(0, hero_height + jump_speed * delta)
+		if hero_height == 0:
+			jump_speed = 0
+	var previous := hero_at
+	hero_at = resolve_hero(hero_at + move_velocity * delta)
+	update_camera(delta)
+	if move.length_squared() > 0.04:
+		direction = move.normalized()
+	if shoulder_aim or build_mode:
+		direction = world.camera.forward_on_ground()
+	invincible = maxf(0, invincible - delta)
+	fire_delay = maxf(0, fire_delay - delta)
+	if reload_time > 0:
+		reload_time = maxf(0, reload_time - delta)
+		if reload_time == 0:
+			ammo = int(Rules.WEAPONS[weapon].size)
+	for b in buildings:
+		if b.kind == "medic" and b.at.distance_squared_to(hero_at) < pow(2.05 + b.level * 0.4, 2):
+			hero_hp = minf(hero_max_hp, hero_hp + (1.3 + b.level * 0.95) * delta)
+	if not build_mode and not controls_locked:
+		if auto_aim and fire_delay <= 0 and reload_time <= 0:
+			var target := nearest_target(hero_at, float(Rules.WEAPONS[weapon].range), null, 0.15)
+			if target != null:
+				direction = hero_at.direction_to(target.at)
+				shoot((1.02 - muzzle_height()) / maxf(0.3, hero_at.distance_to(target.at)))
+		elif not auto_aim and (firing or ui.touch_fire or joy_fire):
+			var ray := world.camera.reticle_ray()
+			var target := world.camera.global_position + ray * (world.camera.arm + 16.0)
+			var shot := target - World.to_3d(hero_at, muzzle_height())
+			var horizontal := Vector2(shot.x, shot.z)
+			if horizontal.length_squared() > 0.01:
+				direction = horizontal.normalized()
+				shoot(shot.y / horizontal.length())
+	var travelled := previous.distance_to(hero_at)
+	stepping += travelled * 4.25
+	var stride := minf(1.0, travelled / maxf(delta * 4.0, 0.001))
+	hero_model.rotation.y = lerp_angle(hero_model.rotation.y, facing(direction), minf(1, delta * 17))
+	if hero_animator != null:
+		# Clips carry their own bob and lean; the tree matches the stride to the real ground speed.
+		hero_model.position = World.to_3d(hero_at, hero_height)
+		hero_animator.aim(shoulder_aim)
+		# Velocity in the hero's own frame: aiming keeps him facing the camera, so he backpedals and strafes.
+		var velocity := (hero_at - previous) / maxf(delta, 0.0001)
+		var yaw := hero_model.rotation.y
+		var local := Vector2(velocity.dot(Vector2(-cos(yaw), sin(yaw))), velocity.dot(Vector2(sin(yaw), cos(yaw))))
+		hero_animator.move_local(local, hero_height == 0 and jump_speed <= 0, delta)
+		return
+	hero_model.position = World.to_3d(hero_at, hero_height + absf(sin(stepping)) * 0.038 * stride)
+	hero_model.rotation.x = stride * (0.15 if running else 0.046)
+	hero_pose.step(stepping, 0.55 * stride if hero_height == 0 else 0.13)
+
+func jump() -> void:
+	if active and not paused and not controls_locked and hero_height == 0 and jump_speed <= 0:
+		jump_speed = 4.7
+
+func update_camera(delta: float, immediate := false) -> void:
+	var at := World.to_3d(hero_at, hero_height)
+	world.camera.track(at, shoulder_aim, delta, clip_camera, immediate)
+	world.aim_headlamp(at)
+	aiming_point = world.camera.reticle_ground(hero_at, BUILD_REACH)
+
+func clip_camera(start: Vector3, end: Vector3) -> float:
+	return minf(1.0, obstacle_hit(start, end, null, 0.14))
+
+func muzzle_height() -> float:
+	return 1.22 + hero_height
+
+func set_weapon(id: String) -> void:
+	weapon = id
+	ammo = int(Rules.WEAPONS[id].size)
+	reload_time = 0
+	update_weapon_model()
+
+func update_weapon_model() -> void:
+	if not is_instance_valid(hero_model):
+		return
+	if is_instance_valid(weapon_model):
+		weapon_model.get_parent().remove_child(weapon_model)
+		weapon_model.queue_free()
+	var spec: Dictionary = Rules.WEAPONS[weapon]
+	animate_hero(String(spec.get("animation", "pistol")))
+	weapon_model = world.instance_model(weapon)
+	world.hold_weapon(hero_model, weapon_model, bool(spec.get("two_handed", false)))
+
+## Gives the hero the clip pack of his weapon (pistol pack, rifle pack ...); keeps the animator when it already
+## plays that pack. Without the library the procedural pose stays.
+func animate_hero(set_id: String) -> void:
+	var pack: Array = ANIMATION_SETS.get(set_id, ANIMATION_SETS["pistol"])
+	var library := library_at(pack[0])
+	var profile := AnimationProfile.named(pack[1])
+	if hero_animator != null and is_instance_valid(hero_animator) and hero_animator.library == library and hero_animator.profile == profile:
+		return
+	if hero_animator != null and is_instance_valid(hero_animator):
+		hero_animator.detach()
+	hero_animator = CharacterAnimator.attach(hero_model, library, profile)
+
+func library_at(path: String) -> AnimationLibrary:
+	if not animation_libraries.has(path):
+		animation_libraries[path] = load(path) as AnimationLibrary if ResourceLoader.exists(path) else null
+	return animation_libraries[path]
+
+func equip(id: String) -> void:
+	if not active or paused:
+		return
+	var spec: Dictionary = Rules.WEAPONS[id]
+	if id == weapon:
+		ui.notice("Уже выбрано · %s" % spec.title)
+		return
+	if weapons.has(id):
+		magazines[weapon] = ammo
+		set_weapon(id)
+		ammo = int(magazines.get(id, ammo))
+	else:
+		if gold < int(spec.cost):
+			ui.notice("Для покупки нужно %d золота" % spec.cost)
+			return
+		gold -= int(spec.cost)
+		weapons[id] = true
+		magazines[weapon] = ammo
+		set_weapon(id)
+	progress("weapon")
+	ui.notice("Выбрано оружие · %s" % spec.title)
+
+## Outside the build menu 1, 2 ... switch between weapons the hero already owns.
+func switch_weapon(index: int) -> void:
+	if index >= Rules.WEAPONS.size():
+		return
+	var id: String = Rules.WEAPONS.keys()[index]
+	if weapons.has(id):
+		equip(id)
+	else:
+		ui.notice("%s продаётся в меню стройки (B) · %d золота" % [Rules.WEAPONS[id].title, Rules.WEAPONS[id].cost])
+
+func start_reload() -> void:
+	var spec: Dictionary = Rules.WEAPONS[weapon]
+	if reload_time <= 0 and ammo < int(spec.size):
+		reload_time = float(spec.reload)
+		if hero_animator != null:
+			hero_animator.play("reload", reload_time)
+
+func shoot(elevation := 0.0) -> void:
+	if build_mode or fire_delay > 0 or reload_time > 0:
+		return
+	if ammo == 0:
+		start_reload()
+		return
+	var spec: Dictionary = Rules.WEAPONS[weapon]
+	var fired := false
+	for i in int(spec.pellets):
+		if projectiles.size() >= Rules.MAX_PROJECTILES:
+			break
+		var spread := float(spec.spread)
+		var angle := randf_range(-spread, spread)
+		if int(spec.pellets) > 1:
+			angle = lerpf(-spread, spread, float(i) / (int(spec.pellets) - 1)) + angle * 0.25
+		make_projectile(hero_at, direction.rotated(angle), spec.speed, spec.life, spec.damage, null, elevation)
+		fired = true
+	if fired:
+		ammo -= 1
+		fire_delay = float(spec.cooldown)
+		play_sound(weapon, -7.0)
+		spark(hero_at + direction * float(spec.get("muzzle", 0.66)), muzzle_height(), 0.12)
+		if hero_animator != null:
+			hero_animator.play("fire")
+		if ammo == 0:
+			start_reload()
+
+func buy_armor() -> void:
+	if not active or paused:
+		return
+	if armor >= ARMOR_CAP or gold < 55:
+		ui.notice("Броня уже полная" if armor >= ARMOR_CAP else "Для брони нужно 55 золота")
+		return
+	gold -= 55
+	armor = minf(ARMOR_CAP, armor + 45)
+	progress("armor")
+	play_sound("build", -9.0)
+
+func hurt_hero(amount: float, protection := 0.42) -> void:
+	if invincible > 0 or combat_paused():
+		return
+	var absorbed := minf(armor, amount)
+	armor -= absorbed
+	hero_hp = maxf(0, hero_hp - (amount - absorbed))
+	invincible = protection
+	play_sound("hit", -3.0)
+	if hero_animator != null:
+		if hero_hp <= 0:
+			hero_animator.die()
+		elif not hero_animator.is_playing("reload"):
+			hero_animator.play("hit")
+
+func hurt_camp(amount: float) -> void:
+	if combat_paused():
+		return
+	camp_hp = maxf(0, camp_hp - amount)
+	camp_shake = 0.18
+	if camp_warning <= 0 and camp_hp > 0:
+		ui.notice("Лагерь под атакой")
+		camp_warning = 3.2
+
+func spawn_enemy(kind := "") -> void:
+	var e := Enemy.new()
+	e.kind = kind if kind != "" else Rules.enemy_type(night)
+	var p: Dictionary = Rules.ENEMIES[e.kind]
+	var edge := randi_range(0, 3)
+	var bounds := Rules.BOUNDS - Vector2(0.6, 0.6)
+	e.at = Vector2(bounds.x * (1 if edge == 0 else -1), randf_range(-bounds.y, bounds.y)) if edge < 2 else Vector2(randf_range(-bounds.x, bounds.x), bounds.y * (1 if edge == 2 else -1))
+	var index := night - 1
+	e.hp = roundf((float(p.hp) + index * float(p.hp_step)) * (1.0 + index * 0.06 + maxi(0, night - 5) * 0.035))
+	e.speed = (float(p.speed) + index * float(p.speed_step)) * (1 + minf(0.28, index * 0.018)) / 40.0
+	e.max_hp = e.hp
+	e.max_armor = float(p.get("armor", 0))
+	e.armor = e.max_armor
+	e.damage = float(p.damage) * (1 + maxi(0, night - 3) * 0.045)
+	e.radius = float(p.radius) / 40.0
+	e.attack = randf_range(0, 0.45)
+	e.step = randf_range(0, TAU)
+	e.strike_duration = float(p.get("strike", STRIKE_DURATION))
+	e.strike_impact = float(p.get("impact", STRIKE_IMPACT))
+	e.height = float(p.get("height", 1.73))
+	e.node = place_model(p.get("model", e.kind), e.at)
+	e.node.rotation.y = facing(e.at.direction_to(Vector2.ZERO))
+	var clips: Array = ENEMY_ANIMATIONS[p.get("animation", "zombie")]
+	e.anim = CrowdAnimator.attach(e.node, library_at(clips[0]), AnimationProfile.named(clips[1]))
+	# Zombies already stand on a blob shadow; skipping the sun's shadow pass halves their cost in a crowd.
+	for mesh in e.node.find_children("*", "MeshInstance3D", true, false):
+		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	if e.anim == null:
+		e.pose = ActorPose.new(e.node)
+	var shadow_size := e.radius * 2.65
+	world.add_shadow(e.node, Vector2(shadow_size, shadow_size * 0.76))
+	e.bar = StatusBar.attach(e.node, float(p.get("bar", 2.0)), float(p.get("bar_width", 0.62)))
+	if p.has("bar_bone"):
+		e.bar.follow(e.node, p.bar_bone, float(p.get("bar_lift", 0.4)))
+	show_enemy_bar(e)
+	enemies.append(e)
+	if p.get("boss", false):
+		# A boss stops at the edge of the map and roars before it walks in.
+		if e.anim != null and e.anim.has_role("scream"):
+			e.hold = minf(BOSS_ROAR, e.anim.library.get_animation(e.anim.roles["scream"]).length)
+			e.anim.play("scream", e.hold)
+		e.jump_cooldown = e.hold + 2.0
+		ui.notice("%s вышел на лагерь" % p.get("title", "Босс"))
+
+func show_enemy_bar(e: Enemy) -> void:
+	if e.bar != null:
+		e.bar.show_values(e.hp / maxf(e.max_hp, 1.0), e.armor / e.max_armor if e.max_armor > 0 else 0.0)
+
+func step_enemies(delta: float) -> void:
+	camp_warning = maxf(0, camp_warning - delta)
+	for e in enemies:
+		e.attack = maxf(0, e.attack - delta)
+		e.jump_cooldown = maxf(0, e.jump_cooldown - delta)
+		if e.strike_time >= 0:
+			advance_enemy_strike(e, delta)
+			continue
+		if e.hold > 0:
+			e.hold -= delta
+			if e.anim != null:
+				e.anim.move(0.0, delta)
+			continue
+		var target := enemy_target(e.at)
+		if try_enemy_jump(e, target):
+			continue
+		var heading := e.at.direction_to(target)
+		var speed := e.speed * 1.12
+		var previous := e.at
+		e.at = bound(e.at + heading * speed * delta, e.radius)
+		resolve_enemy_hits(e)
+		var stride := previous.distance_to(e.at)
+		e.step += stride * 4.05
+		if e.anim != null:
+			e.node.position = World.to_3d(e.at)
+			e.node.rotation.y = lerp_angle(e.node.rotation.y, facing(heading), minf(1.0, delta * 8.0))
+			if e.strike_time < 0:
+				e.anim.move(stride / maxf(delta, 0.0001), delta)
+			continue
+		e.node.position = World.to_3d(e.at, absf(sin(e.step)) * 0.024)
+		e.node.rotation = Vector3(0.086, facing(heading), 0.047 * cos(e.step))
+		e.pose.step(e.step, minf(0.56, stride / maxf(delta * 3.8, 0.001)), -0.67 if e.at.distance_squared_to(target) < 2.7 else -0.14)
+	for i in range(corpses.size() - 1, -1, -1):
+		var body := corpses[i]
+		body.life -= delta
+		body.anim.move(0.0, delta)
+		if body.life <= 0:
+			body.node.queue_free()
+			corpses.remove_at(i)
+
+func enemy_target(at: Vector2) -> Vector2:
+	var target := hero_at
+	var best := at.distance_squared_to(hero_at)
+	for unit in squad.fighters:
+		if squad.active(unit) and at.distance_squared_to(unit.at) < best:
+			best = at.distance_squared_to(unit.at)
+			target = unit.at
+	var camp_distance := at.length_squared() * 0.46
+	if camp_hp > 0 and camp_distance < minf(best, 324.0):
+		best = camp_distance
+		target = Vector2.ZERO
+	for b in buildings:
+		if b.kind == "gate" or b.hp <= 0:
+			continue
+		var distance := at.distance_squared_to(b.at) * (0.72 if b.kind == "wall" else 0.5)
+		if distance < minf(best, 110.25):
+			best = distance
+			target = b.at
+	return target
+
+func resolve_enemy_hits(e: Enemy) -> void:
+	# The camp's plate is solid for enemies: touching it is attacking the camp.
+	if camp_hp > 0 and camp_level().plate_distance(e.at) < e.radius:
+		e.at = camp_level().push_off_plate(e.at, e.radius)
+		start_enemy_strike(e, "camp")
+	else:
+		for b in buildings:
+			var safe := push_building(e.at, e.radius, b)
+			if safe == e.at:
+				continue
+			e.at = safe
+			start_enemy_strike(e, "building", b)
+			break
+	if hero_height < 0.66 and e.at.distance_squared_to(hero_at) < pow(e.radius + PLAYER_RADIUS, 2):
+		start_enemy_strike(e, "hero")
+		return
+	for unit in squad.fighters:
+		if squad.active(unit) and e.at.distance_squared_to(unit.at) < pow(e.radius + Squad.RADIUS, 2):
+			e.at = push_circle(e.at, unit.at, e.radius + Squad.RADIUS)
+			start_enemy_strike(e, "fighter")
+			if e.strike_kind == "fighter":
+				e.strike_fighter = unit
+			break
+
+func start_enemy_strike(e: Enemy, kind: String, building: Building = null) -> void:
+	if e.attack > 0 or e.strike_time >= 0:
+		return
+	var p: Dictionary = Rules.ENEMIES[e.kind]
+	e.attack = float(p.attack)
+	e.strike_time = 0
+	e.strike_kind = kind
+	e.strike_building = building
+	e.strike_move = "strike"
+	var moves: Dictionary = p.get("moves", {})
+	if moves.has("swipe") and randf() < float(p.get("swipe_chance", 0.0)) and e.anim != null and e.anim.has_role("swipe"):
+		e.strike_move = "swipe"
+	if moves.has(e.strike_move):
+		e.strike_duration = float(moves[e.strike_move].duration)
+		e.strike_impact = float(moves[e.strike_move].impact)
+	if e.anim != null:
+		# The clip may run longer than the game's strike window; it never changes when damage lands.
+		var role := e.strike_move
+		var length := e.anim.library.get_animation(e.anim.roles[role]).length if e.anim.has_role(role) else 0.0
+		e.anim.play(role, maxf(e.strike_duration, length / e.anim.profile.max_time_scale) if role == "strike" else e.strike_duration)
+
+## Boss leap: at a hero or fighter between the move's min and max range, when its cooldown is over.
+func try_enemy_jump(e: Enemy, target: Vector2) -> bool:
+	var moves: Dictionary = Rules.ENEMIES[e.kind].get("moves", {})
+	if not moves.has("jump_attack") or e.jump_cooldown > 0 or e.anim == null or not e.anim.has_role("jump_attack"):
+		return false
+	var jump: Dictionary = moves.jump_attack
+	var is_living := target == hero_at
+	for unit in squad.fighters:
+		if squad.active(unit) and unit.at == target:
+			is_living = true
+	var distance := e.at.distance_to(target)
+	if not is_living or distance < float(jump.min) or distance > float(jump.max):
+		return false
+	e.jump_cooldown = float(jump.cooldown)
+	e.strike_time = 0
+	e.strike_kind = "jump"
+	e.strike_move = "jump_attack"
+	e.strike_duration = float(jump.duration)
+	e.strike_impact = float(jump.impact)
+	e.jump_from = e.at
+	# land just short of the target, so the blow lands around it and not inside it
+	e.jump_to = bound(target - e.at.direction_to(target) * (e.radius * 0.6), e.radius)
+	e.anim.play("jump_attack", e.strike_duration)
+	return true
+
+func advance_enemy_strike(e: Enemy, delta: float) -> void:
+	if e.strike_kind == "jump":
+		advance_enemy_jump(e, delta)
+		return
+	var target := Vector2.ZERO
+	if e.strike_kind == "hero":
+		target = hero_at
+	elif e.strike_kind == "fighter" and e.strike_fighter != null:
+		target = e.strike_fighter.at
+	elif e.strike_building != null:
+		target = e.strike_building.at
+	var heading := e.at.direction_to(target)
+	var before := e.strike_time
+	e.strike_time += delta
+	var phase_fraction := e.strike_time / e.strike_duration
+	var drive := smoothstep(0.24, 0.48, phase_fraction) * (1.0 - smoothstep(0.52, 0.95, phase_fraction))
+	if e.anim != null:
+		e.node.position = World.to_3d(e.at + heading * (0.1 * drive))
+		e.node.rotation.y = lerp_angle(e.node.rotation.y, facing(heading), minf(1.0, delta * 10.0))
+		e.anim.move(0.0, delta)
+	else:
+		e.node.position = World.to_3d(e.at + heading * (0.15 * drive), -0.05 * drive)
+		e.node.rotation = Vector3(0.06 + drive * 0.22, facing(heading), 0.0)
+		e.pose.strike(phase_fraction)
+	if before < e.strike_impact and e.strike_time >= e.strike_impact:
+		land_enemy_strike(e, target)
+	if e.strike_time >= e.strike_duration:
+		e.strike_time = -1.0
+		e.strike_building = null
+		e.strike_fighter = null
+
+func advance_enemy_jump(e: Enemy, delta: float) -> void:
+	var jump: Dictionary = Rules.ENEMIES[e.kind].moves.jump_attack
+	var before := e.strike_time
+	e.strike_time += delta
+	var flight := smoothstep(float(jump.takeoff), e.strike_impact, e.strike_time)
+	e.at = e.jump_from.lerp(e.jump_to, flight)
+	if e.anim != null:
+		e.node.position = World.to_3d(e.at)
+		e.node.rotation.y = lerp_angle(e.node.rotation.y, facing(e.jump_from.direction_to(e.jump_to)), minf(1.0, delta * 10.0))
+		e.anim.move(0.0, delta)
+	if before < e.strike_impact and e.strike_time >= e.strike_impact:
+		land_enemy_jump(e, jump)
+	if e.strike_time >= e.strike_duration:
+		e.strike_time = -1.0
+		e.attack = maxf(e.attack, 0.4)
+
+## Landing: everything within reach takes the blow; a hero in the air dodges it.
+func land_enemy_jump(e: Enemy, jump: Dictionary) -> void:
+	if camp_level().plate_distance(e.at) < e.radius:
+		e.at = camp_level().push_off_plate(e.at, e.radius)
+	for b in buildings:
+		e.at = push_building(e.at, e.radius, b)
+	e.node.position = World.to_3d(e.at)
+	var reach := float(jump.reach)
+	var damage := e.damage * float(jump.damage)
+	hit_around(e, reach, damage, float(jump.push), false)
+	var p: Dictionary = Rules.ENEMIES[e.kind]
+	for b in buildings:
+		if b.hp > 0 and push_building(e.at, reach, b) != e.at:
+			b.hp -= damage * float(p.building) * 0.5
+			b.shake = 0.24
+	if camp_hp > 0 and camp_level().plate_distance(e.at) < reach:
+		hurt_camp(damage * float(p.building) * 0.4)
+	spark(e.at, 0.15, 0.5)
+	if e.at.distance_squared_to(hero_at) < 196:
+		play_sound("hit", -8.0)
+
+## Hero and fighters within `reach` of a boss (in front of it only when `front_only`) take the blow.
+func hit_around(e: Enemy, reach: float, damage: float, push: float, front_only: bool) -> void:
+	var ahead := Vector2(sin(e.node.rotation.y), cos(e.node.rotation.y))
+	var hero_close := e.at.distance_squared_to(hero_at) <= pow(reach + PLAYER_RADIUS, 2)
+	if hero_close and hero_height < 0.66 and (not front_only or ahead.dot(e.at.direction_to(hero_at)) > -0.1):
+		hero_at = resolve_hero(hero_at + e.at.direction_to(hero_at) * push)
+		hurt_hero(damage)
+	for unit in squad.fighters:
+		if not squad.active(unit) or e.at.distance_squared_to(unit.at) > pow(reach + Squad.RADIUS, 2):
+			continue
+		if front_only and ahead.dot(e.at.direction_to(unit.at)) <= -0.1:
+			continue
+		squad.hurt(self, unit, damage)
+		spark(e.at.lerp(unit.at, 0.5), 1.0, 0.1)
+
+func land_enemy_strike(e: Enemy, target: Vector2) -> void:
+	var p: Dictionary = Rules.ENEMIES[e.kind]
+	var move: Dictionary = p.get("moves", {}).get(e.strike_move, {})
+	var damage_scale := float(move.get("damage", 1.0))
+	if e.strike_move == "swipe" and e.strike_kind in ["hero", "fighter"]:
+		hit_around(e, float(move.reach), e.damage * damage_scale, float(move.push), true)
+		return
+	if e.strike_kind == "hero":
+		if hero_height < 0.66 and e.at.distance_squared_to(hero_at) <= pow(e.radius + PLAYER_RADIUS + 0.22, 2):
+			hero_at = resolve_hero(hero_at + e.at.direction_to(hero_at) * float(move.get("push", p.get("push", 0.16))))
+			hurt_hero(e.damage * damage_scale)
+		return
+	if e.strike_kind == "fighter":
+		var unit = e.strike_fighter
+		if unit != null and squad.active(unit) and e.at.distance_squared_to(unit.at) <= pow(e.radius + Squad.RADIUS + 0.22, 2):
+			squad.hurt(self, unit, e.damage * damage_scale)
+			spark(e.at.lerp(unit.at, 0.5), 1.0, 0.1)
+		return
+	var damage := e.damage * damage_scale * float(p.building)
+	if e.strike_kind == "camp" and camp_hp > 0 and camp_level().plate_distance(e.at) <= e.radius + 0.22:
+		hurt_camp(damage * 0.82)
+	elif e.strike_building != null and push_building(e.at, e.radius + 0.22, e.strike_building) != e.at:
+		e.strike_building.hp -= damage
+		e.strike_building.shake = 0.18
+	else:
+		return
+	spark(e.at.lerp(target, 0.45), 0.68, 0.12)
+	if e.at.distance_squared_to(hero_at) < 144:
+		play_sound("hit", -18.0)
+
+func damage_enemy(e: Enemy, amount: float) -> void:
+	if e.hp <= 0:
+		return
+	var absorbed := minf(e.armor, amount)
+	e.armor -= absorbed
+	e.hp = maxf(0, e.hp - (amount - absorbed))
+	show_enemy_bar(e)
+	if e.hp == 0:
+		var index := enemies.find(e)
+		if index >= 0:
+			kill_enemy(index, e)
+
+func kill_enemy(index: int, e: Enemy) -> void:
+	var p: Dictionary = Rules.ENEMIES[e.kind]
+	kills += 1
+	score += int(p.score)
+	spark(e.at, 0.9, 0.27)
+	for roll in int(p.get("loot_rolls", 1)):
+		if randf() <= float(p.loot) and drops.size() < Rules.MAX_LOOT:
+			var drop := GoldDrop.new()
+			drop.at = bound(e.at + Vector2(randf_range(-0.45, 0.45), randf_range(-0.45, 0.45)), 0.0)
+			drop.amount = 1
+			if night >= 7 and randf() < 0.22:
+				drop.amount += 1
+			drop.node = place_model("gold", drop.at)
+			drops.append(drop)
+	enemies.remove_at(index)
+	if e.bar != null:
+		e.bar.queue_free()
+		e.bar = null
+	if e.anim != null and e.anim.has_role("dead"):
+		# The body plays its death clip and fades from the game logic at once: no hits, no collisions.
+		var body := Corpse.new()
+		body.node = e.node
+		body.anim = e.anim
+		body.life = maxf(CORPSE_TIME, e.anim.library.get_animation(e.anim.roles["dead"]).length + 0.5)
+		e.anim.die(["dead", "dying"].pick_random() if e.anim.has_role("dying") else "dead")
+		corpses.append(body)
+	else:
+		e.node.queue_free()
+
+func step_loot(delta: float) -> void:
+	for i in range(drops.size() - 1, -1, -1):
+		var d := drops[i]
+		d.life -= delta
+		var distance := d.at.distance_squared_to(hero_at)
+		if distance < 10.5625:
+			d.at = d.at.move_toward(hero_at, delta * (10.5 if distance < 1.32 else 4.625))
+		d.node.position = World.to_3d(d.at, sin(d.life * 5) * 0.1)
+		d.node.rotate_y(delta * 3.0)
+		var collected := distance < 0.68
+		if collected:
+			gold += d.amount
+			play_sound("gold", -11.0)
+		if collected or d.life <= 0:
+			d.node.queue_free()
+			drops.remove_at(i)
+
+func make_building(kind: String, at: Vector2) -> void:
+	var b := Building.new()
+	b.kind = kind
+	b.at = at
+	b.max_hp = float(Rules.BUILDINGS[kind].hp)
+	b.hp = b.max_hp
+	b.node = Node3D.new()
+	field.add_child(b.node)
+	b.node.position = World.to_3d(at)
+	world.add_shadow(b.node, Vector2(1.44, 0.98))
+	update_building_model(b)
+	buildings.append(b)
+	squad.navigation_dirty = true
+
+func update_building_model(b: Building) -> void:
+	if is_instance_valid(b.model):
+		b.model.queue_free()
+	var id := b.kind
+	if id in ["wall", "gate"]:
+		id += "_%d" % b.level
+	elif id == "medic":
+		id = "medic_post"
+	b.model = world.instance_model(id)
+	b.node.add_child(b.model)
+	if b.kind in ["medic", "turret"]:
+		b.model.scale *= 1.0 + (b.level - 1) * 0.055
+
+func step_buildings(delta: float) -> void:
+	camp_shake = maxf(0, camp_shake - delta)
+	if is_instance_valid(camp_model):
+		camp_model.rotation.z = sin(camp_shake * 78.0) * camp_shake * 0.03
+	for i in range(buildings.size() - 1, -1, -1):
+		var b := buildings[i]
+		if b.hp <= 0:
+			spark(b.at, 0.5, 0.37)
+			b.node.queue_free()
+			buildings.remove_at(i)
+			squad.navigation_dirty = true
+			continue
+		b.shake = maxf(0, b.shake - delta)
+		b.model.rotation.z = sin(b.shake * 78.0) * b.shake * 0.38
+		if b.kind != "turret":
+			continue
+		b.cooldown = maxf(0, b.cooldown - delta)
+		if b.cooldown <= 0 and projectiles.size() < Rules.MAX_PROJECTILES:
+			var target := nearest_target(b.at, (270 + b.level * 42) / 40.0, b, 0.22)
+			if target == null:
+				continue
+			var heading := b.at.direction_to(target.at)
+			b.model.rotation.y = facing(heading)
+			b.cooldown = maxf(0.52, 1.18 - b.level * 0.13)
+			make_projectile(b.at, heading, (520 + b.level * 45) / 40.0, 1.05, 10 + b.level * 8, b)
+			if b.at.distance_squared_to(hero_at) < 225:
+				play_sound("turret", -15.0)
+
+func contextual_action() -> void:
+	if not active or paused:
+		return
+	if build_mode:
+		set_build_mode(false)
+		return
+	var b := nearby_building()
+	if b != null:
+		interact(b)
+	else:
+		set_build_mode(true)
+
+func interact_nearby() -> void:
+	if not active or paused:
+		return
+	var b := nearby_building()
+	if b == null:
+		ui.notice("Подойди ближе к постройке")
+	else:
+		interact(b)
+
+func nearby_building() -> Building:
+	return building_near(hero_at, 2.65)
+
+func building_near(at: Vector2, radius: float) -> Building:
+	var best := radius * radius
+	var result: Building
+	for b in buildings:
+		var distance := at.distance_squared_to(b.at)
+		if b.hp > 0 and distance < best:
+			best = distance
+			result = b
+	return result
+
+func interact(b: Building) -> void:
+	var spec: Dictionary = Rules.BUILDINGS[b.kind]
+	var missing := b.max_hp - b.hp
+	var repair := missing > 0
+	if not repair and b.level >= int(spec.level_cap):
+		ui.notice("У постройки максимальный уровень")
+		return
+	var cost := maxi(1, ceili(missing / 44.0)) if repair else int(spec.upgrade) + b.level * int(spec.upgrade_step)
+	if gold < cost:
+		ui.notice("Нужно %d золота" % cost)
+		return
+	gold -= cost
+	if repair:
+		b.hp = minf(b.max_hp, b.hp + 34 + b.level * 11)
+		repaired += 1
+		progress("repair")
+		ui.notice("Постройка отремонтирована")
+	else:
+		b.level += 1
+		b.max_hp += float(spec.hp_step)
+		b.hp = b.max_hp
+		upgraded += 1
+		progress("upgrade")
+		update_building_model(b)
+		ui.notice("%s · уровень %d" % [spec.title, b.level])
+	play_sound("build", -8.0)
+
+func set_build_mode(value: bool) -> void:
+	build_mode = value
+	firing = false
+	update_preview()
+	ui.refresh()
+
+func choose_building(kind: String) -> void:
+	build_kind = kind
+	set_build_mode(true)
+
+func update_preview() -> void:
+	preview.visible = build_mode
+	if preview.visible:
+		var at := aiming_point.snapped(Vector2.ONE * Rules.GRID)
+		preview.position = World.to_3d(at, 0.015)
+		var valid := can_build(at) and gold >= int(Rules.BUILDINGS[build_kind].cost)
+		preview_material.albedo_color = Color(0.61, 0.80, 0.44, 0.64) if valid else Color(0.95, 0.32, 0.25, 0.64)
+
+func can_build(at: Vector2) -> bool:
+	if buildings.size() >= Rules.MAX_BUILDINGS or at.abs() != at.abs().min(Rules.BOUNDS - Vector2.ONE * 1.5):
+		return false
+	if at.distance_squared_to(hero_at) > pow(BUILD_REACH + Rules.GRID * 0.75, 2):
+		return false
+	var compact := build_kind in ["wall", "gate"]
+	if at.distance_squared_to(hero_at) < pow(0.875 if compact else 1.075, 2):
+		return false
+	if camp_level().footprint.grow(1.0 if compact else 1.2).has_point(at):
+		return false
+	for b in buildings:
+		if b.hp > 0:
+			var offset := (b.at - at).abs()
+			if maxf(offset.x, offset.y) < Rules.GRID * 0.75:
+				return false
+	for item in world.terrain_near(at, at, 1.7):
+		if at.distance_squared_to(item.pos) < pow(float(item.radius) + (0.75 if compact else 0.95), 2):
+			return false
+	return true
+
+func try_build() -> void:
+	if not active or paused or not build_mode:
+		return
+	var at := aiming_point.snapped(Vector2.ONE * Rules.GRID)
+	var cost := int(Rules.BUILDINGS[build_kind].cost)
+	if gold < cost:
+		ui.notice("Для постройки нужно %d золота" % cost)
+	elif not can_build(at):
+		ui.notice("Эта клетка недоступна для строительства")
+	else:
+		gold -= cost
+		make_building(build_kind, at)
+		built += 1
+		progress("build")
+		if build_kind == "wall":
+			progress("wall")
+		play_sound("build", -9.0)
+
+func nearest_target(at: Vector2, radius: float, source: Building, clearance: float) -> Enemy:
+	var best := radius * radius
+	var result: Enemy
+	for e in enemies:
+		var distance := at.distance_squared_to(e.at)
+		if distance < best and solid_hit(at, e.at, source, clearance) > 1.0:
+			best = distance
+			result = e
+	return result
+
+func make_projectile(at: Vector2, heading: Vector2, speed: float, life: float, damage: float, source: Building, elevation := 0.0, origin_height := -1.0) -> void:
+	var ray := World.to_3d(heading, elevation).normalized()
+	var height := origin_height if origin_height >= 0 else (muzzle_height() if source == null else 0.88)
+	var center := World.to_3d(at, height)
+	var muzzle := center + ray * (0.38 if origin_height >= 0 else 0.64)
+	var obstruction := obstacle_hit(center, muzzle, source, 0.045)
+	if obstruction <= 1.0:
+		var hit := center.lerp(muzzle, obstruction)
+		spark(planar(hit), hit.y, 0.085)
+		return
+	var p := Projectile.new()
+	p.at = muzzle
+	p.velocity = ray * speed
+	p.life = life
+	p.damage = damage
+	p.source = source
+	p.node = MeshInstance3D.new()
+	p.node.mesh = tracer if source == null and origin_height < 0 else turret_tracer
+	p.node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	field.add_child(p.node)
+	p.node.position = p.at
+	p.node.look_at(p.at + ray)
+	projectiles.append(p)
+
+func step_projectiles(delta: float) -> void:
+	for i in range(projectiles.size() - 1, -1, -1):
+		var p := projectiles[i]
+		p.life -= delta
+		var end := p.at + p.velocity * delta
+		var best := obstacle_hit(p.at, end, p.source, 0.045)
+		var target := -1
+		for index in enemies.size():
+			var e := enemies[index]
+			var fraction := cylinder_hit(p.at, end, e.at, e.radius + 0.046, e.height)
+			if fraction < best:
+				best = fraction
+				target = index
+		if best <= 1.0:
+			if target >= 0:
+				damage_enemy(enemies[target], p.damage)
+			var hit := p.at.lerp(end, best)
+			spark(planar(hit), hit.y, 0.085)
+		if best <= 1.0 or p.life <= 0:
+			p.node.queue_free()
+			projectiles.remove_at(i)
+		else:
+			p.at = end
+			p.node.position = end
+
+func solid_hit(a: Vector2, b: Vector2, ignore: Building, pad: float) -> float:
+	var height := muzzle_height() if ignore == null else 0.88
+	return obstacle_hit(World.to_3d(a, height), World.to_3d(b, 1.02), ignore, pad)
+
+func obstacle_hit(a: Vector3, b: Vector3, ignore: Building, pad: float) -> float:
+	var best := a.y / (a.y - b.y) if a.y > 0 and b.y < 0 else NO_HIT
+	if camp_level() != null:
+		best = minf(best, camp_level().segment_hit(a, b, pad, NO_HIT))
+	if best == 0:
+		return best
+	for item in buildings:
+		if item == ignore or item.hp <= 0 or item.kind == "gate":
+			continue
+		if item.kind == "wall":
+			best = minf(best, segment_box(a, b, item.at, 0.625 + pad, building_height(item)))
+		else:
+			best = minf(best, cylinder_hit(a, b, item.at, 0.65 + pad, building_height(item)))
+	for item in world.terrain_near(planar(a), planar(b), 2.30):
+		best = minf(best, cylinder_hit(a, b, item.pos, float(item.radius) + pad, item.height))
+	return best
+
+static func planar(at: Vector3) -> Vector2:
+	return Vector2(at.x, at.z)
+
+static func building_height(item: Building) -> float:
+	if item.kind == "wall":
+		return 1.52 if item.level >= 3 else 1.35
+	return (1.0 if item.kind == "turret" else 0.76) * (1.0 + (item.level - 1) * 0.055)
+
+static func cylinder_hit(a: Vector3, b: Vector3, center: Vector2, radius: float, height: float) -> float:
+	var rise := b.y - a.y
+	var first := 0.0
+	var last := 1.0
+	if absf(rise) < 0.00001:
+		if a.y < 0 or a.y > height:
+			return NO_HIT
+	else:
+		var bottom := -a.y / rise
+		var top := (height - a.y) / rise
+		first = maxf(0, minf(bottom, top))
+		last = minf(1, maxf(bottom, top))
+		if last < first:
+			return NO_HIT
+	var hit := circle_hit(planar(a.lerp(b, first)), planar(a.lerp(b, last)), center, radius)
+	return lerpf(first, last, hit) if hit <= 1 else NO_HIT
+
+static func circle_hit(a: Vector2, b: Vector2, center: Vector2, radius: float) -> float:
+	var offset := a - center
+	var c := offset.length_squared() - radius * radius
+	if c <= 0:
+		return 0.0
+	var line := b - a
+	var length := line.length_squared()
+	var along := offset.dot(line)
+	var discriminant := along * along - length * c
+	if length < 0.000001 or along >= 0 or discriminant < 0:
+		return NO_HIT
+	var t := (-along - sqrt(discriminant)) / length
+	return t if t <= 1.0 else NO_HIT
+
+static func segment_box(a: Vector3, b: Vector3, center: Vector2, half: float, height: float) -> float:
+	var rect := AABB(World.to_3d(center - Vector2.ONE * half), Vector3(half * 2, height, half * 2))
+	if rect.has_point(a):
+		return 0.0
+	var hit: Variant = rect.intersects_segment(a, b)
+	var length := a.distance_to(b)
+	return a.distance_to(hit) / length if hit is Vector3 and length > 0 else NO_HIT
+
+func resolve_hero(at: Vector2) -> Vector2:
+	return resolve_ground_actor(at, PLAYER_RADIUS, hero_height)
+
+func resolve_ground_actor(at: Vector2, radius: float, feet: float) -> Vector2:
+	if camp_level() != null:
+		at = camp_level().push_out(at, radius, feet)
+	for b in buildings:
+		if feet < building_height(b):
+			at = push_building(at, radius, b)
+	for item in world.terrain_near(at, at, 2.50):
+		if feet < float(item.height):
+			at = push_circle(at, item.pos, float(item.radius) + radius)
+	return bound(at, radius)
+
+static func push_building(at: Vector2, radius: float, b: Building) -> Vector2:
+	if b.hp <= 0 or b.kind == "gate":
+		return at
+	if b.kind != "wall":
+		return push_circle(at, b.at, radius + 0.65)
+	var offset := at - b.at
+	var extent := Vector2.ONE * 0.625
+	var nearest := offset.clamp(-extent, extent)
+	if offset != nearest:
+		return push_circle(at, b.at + nearest, radius)
+	if absf(offset.x) > absf(offset.y):
+		return b.at + Vector2((0.625 + radius) * (1 if offset.x >= 0 else -1), offset.y)
+	return b.at + Vector2(offset.x, (0.625 + radius) * (1 if offset.y >= 0 else -1))
+
+static func push_circle(at: Vector2, center: Vector2, radius: float) -> Vector2:
+	var offset := at - center
+	var distance := offset.length_squared()
+	if distance >= radius * radius:
+		return at
+	return center + (offset / sqrt(distance) if distance > 0.000001 else Vector2.DOWN) * (radius + 0.001)
+
+static func bound(at: Vector2, radius: float) -> Vector2:
+	var limit := Rules.BOUNDS - Vector2.ONE * (0.60 + radius)
+	return at.clamp(-limit, limit)
+
+func place_model(id: String, at: Vector2) -> Node3D:
+	var node := world.instance_model(id)
+	field.add_child(node)
+	node.position = World.to_3d(at)
+	return node
+
+func spark(at: Vector2, height: float, size: float) -> void:
+	if effects.size() >= 90:
+		return
+	var fx := MeshInstance3D.new()
+	fx.mesh = impact_mesh
+	fx.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	fx.position = World.to_3d(at, height)
+	fx.scale = Vector3.ONE * size
+	fx.set_meta("seconds", 0.15)
+	field.add_child(fx)
+	effects.append(fx)
+
+func step_effects(delta: float) -> void:
+	for i in range(effects.size() - 1, -1, -1):
+		var fx := effects[i]
+		var seconds := float(fx.get_meta("seconds")) - delta
+		if seconds <= 0:
+			fx.queue_free()
+			effects.remove_at(i)
+		else:
+			fx.scale *= maxf(0.0, 1.0 - delta * 2.0)
+			fx.set_meta("seconds", seconds)
+
+static func glowing(color: Color) -> StandardMaterial3D:
+	var material := StandardMaterial3D.new()
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	material.albedo_color = color
+	return material
+
+static func facing(heading: Vector2) -> float:
+	return atan2(heading.x, heading.y)

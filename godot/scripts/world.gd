@@ -1,0 +1,416 @@
+extends Node3D
+
+const Rules = preload("res://scripts/rules.gd")
+const OrbitCamera = preload("res://scripts/orbit_camera.gd")
+const GROUND = preload("res://shaders/ground.gdshader")
+const GROUND_MARKER = preload("res://shaders/ground_marker.gdshader")
+const INFECTED = preload("res://shaders/infected.gdshader")
+const SKY = preload("res://shaders/meadow_sky.gdshader")
+const PAINTED_BOARDS = preload("res://shaders/painted_boards.gdshader")
+const TRAIL_SURFACE = preload("res://assets/textures/forest_floor.jpg")
+const TURF_SURFACE = preload("res://assets/textures/meadow_turf.jpg")
+const DAY_AMBIENT := Color("#d6edfb")
+const NIGHT_AMBIENT := Color("#a6addd")
+const DAY_FOG := Color("#b2dce3")
+const NIGHT_FOG := Color("#474877")
+const DECORATIONS := ["grass", "flowers_cream", "flowers_coral", "brush"]
+# Models that keep the textured materials from their GLB instead of the shared vertex-colour paint.
+const TEXTURED_MODELS := ["ranger", "doctor", "tank", "gromila", "zombie_woman", "zombie_kas", "zombie_afr", "zombie_afr_woman", "zombie_chiness", "zombie_chiness_woman", "zombie_dal", "engineer", "zombie", "follower_1", "follower_2", "follower_3", "pistol", "shotgun", "m4", "ak47", "m14"]
+const CELL_SIZE := 4.0
+
+class TerrainObstacle:
+	var pos: Vector2
+	var radius: float
+	var height: float
+
+	func _init(at: Vector2, size: float, height_limit: float) -> void:
+		pos = at
+		radius = size
+		height = height_limit
+
+var model_cache: Dictionary = {}
+var terrain_cells: Dictionary = {}
+var camera := OrbitCamera.new()
+var sun := DirectionalLight3D.new()
+var fire := OmniLight3D.new()
+var embers: CPUParticles3D
+var headlamp := SpotLight3D.new()
+var environment := Environment.new()
+var paint := StandardMaterial3D.new()
+var grass_paint := StandardMaterial3D.new()
+var infected_paint := ShaderMaterial.new()
+var ground_paint := ShaderMaterial.new()
+var board_paint := ShaderMaterial.new()
+var shadow_plane := PlaneMesh.new()
+var horizon := ShaderMaterial.new()
+var night_light := 0.0
+
+func _ready() -> void:
+	paint.vertex_color_use_as_albedo = true
+	paint.roughness = 0.67
+	grass_paint.vertex_color_use_as_albedo = true
+	grass_paint.cull_mode = BaseMaterial3D.CULL_DISABLED
+	grass_paint.roughness = 0.94
+	infected_paint.shader = INFECTED
+	board_paint.shader = PAINTED_BOARDS
+	shadow_plane.size = Vector2.ONE
+	shadow_plane.material = make_marker_material(Color(0.13, 0.14, 0.23, 0.37), 0.02)
+	var world_environment := WorldEnvironment.new()
+	var sky := Sky.new()
+	horizon.shader = SKY
+	sky.radiance_size = Sky.RADIANCE_SIZE_32
+	sky.sky_material = horizon
+	environment.sky = sky
+	environment.background_mode = Environment.BG_SKY
+	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	environment.ambient_light_sky_contribution = 0.0
+	environment.ambient_light_color = DAY_AMBIENT
+	environment.ambient_light_energy = 0.72
+	environment.fog_enabled = true
+	environment.fog_mode = Environment.FOG_MODE_DEPTH
+	environment.fog_light_color = DAY_FOG
+	environment.fog_depth_begin = 14.0
+	environment.fog_depth_end = 68.0
+	environment.fog_depth_curve = 1.35
+	environment.fog_density = 0.76
+	environment.fog_sky_affect = 0.0
+	world_environment.environment = environment
+	add_child(world_environment)
+	sun.rotation_degrees = Vector3(-46, -34, 0)
+	sun.light_color = Color("#ffe2ab")
+	sun.light_energy = 1.14
+	sun.shadow_enabled = not DisplayServer.is_touchscreen_available() and not OS.has_feature("mobile")
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	sun.directional_shadow_max_distance = 34
+	add_child(sun)
+	fire.position = Vector3(0.0, 1.21, 0.0)
+	fire.light_color = Color("#ff9b53")
+	fire.light_energy = 0.75
+	fire.omni_range = 11.5
+	add_child(fire)
+	make_embers()
+	headlamp.light_color = Color("#f1e9cf")
+	headlamp.spot_range = 17
+	headlamp.spot_angle = 32
+	headlamp.spot_attenuation = 1.8
+	headlamp.hide()
+	add_child(headlamp)
+	add_child(camera)
+	camera.frame_camp()
+	make_ground()
+	make_forest()
+
+func light_for_night(is_night: bool, delta: float) -> void:
+	var previous := night_light
+	night_light = move_toward(night_light, float(is_night), delta * 0.62)
+	if night_light != previous:
+		horizon.set_shader_parameter("night", night_light)
+		infected_paint.set_shader_parameter("night", night_light)
+		ground_paint.set_shader_parameter("night", night_light)
+	var glow := 0.08 * sin(Time.get_ticks_msec() * 0.009)
+	environment.ambient_light_color = DAY_AMBIENT.lerp(NIGHT_AMBIENT, night_light)
+	environment.ambient_light_energy = lerpf(0.72, 0.59, night_light)
+	sun.light_color = Color("#ffe2ab").lerp(Color("#9faefa"), night_light)
+	sun.light_energy = lerpf(1.14, 0.46, night_light)
+	environment.fog_light_color = DAY_FOG.lerp(NIGHT_FOG, night_light)
+	environment.fog_depth_end = lerpf(68.0, 52.0, night_light)
+	environment.fog_density = lerpf(0.76, 0.92, night_light)
+	if is_instance_valid(fire):
+		fire.light_energy = lerpf(0.69, 2.5, night_light) + glow
+	headlamp.visible = night_light > 0.04
+	headlamp.light_energy = night_light * 1.95
+
+## The camp level brings its own fire light (CampLevel FireLight): the world drives that one from now on
+## and moves the embers over it.
+func set_fire(light: OmniLight3D) -> void:
+	if light == null or light == fire:
+		return
+	var energy := fire.light_energy if is_instance_valid(fire) else 0.75
+	if is_instance_valid(fire) and fire.get_parent() == self:
+		fire.queue_free()
+	fire = light
+	fire.light_energy = energy
+	if embers != null:
+		embers.position = light.position + light.get_parent().position + Vector3(0.0, 0.59 - 1.21, 0.0)
+
+func make_embers() -> void:
+	embers = CPUParticles3D.new()
+	embers.position = Vector3(0.0, 0.59, 0.0)
+	embers.amount = 18
+	embers.lifetime = 1.9
+	embers.preprocess = 1.9
+	embers.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+	embers.emission_sphere_radius = 0.27
+	embers.direction = Vector3.UP
+	embers.spread = 29.0
+	embers.gravity = Vector3(0.14, 0.38, 0.09)
+	embers.initial_velocity_min = 0.31
+	embers.initial_velocity_max = 0.85
+	embers.scale_amount_min = 0.45
+	embers.scale_amount_max = 1.0
+	embers.scale_amount_curve = Curve.new()
+	embers.scale_amount_curve.add_point(Vector2(0.0, 0.85))
+	embers.scale_amount_curve.add_point(Vector2(1.0, 0.0))
+	var mesh := SphereMesh.new()
+	mesh.radius = 0.032
+	mesh.height = 0.064
+	mesh.rings = 3
+	mesh.radial_segments = 5
+	var material := StandardMaterial3D.new()
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	material.albedo_color = Color("#ffb365")
+	mesh.material = material
+	embers.mesh = mesh
+	embers.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(embers)
+
+func aim_headlamp(at: Vector3) -> void:
+	if not headlamp.visible:
+		return
+	var view := camera.reticle_ray()
+	var from := at + Vector3(0, 1.45, 0) + view * 0.38
+	var ray := Vector3(view.x, clampf(view.y, -0.28, 0.10), view.z)
+	headlamp.look_at_from_position(from, from + ray)
+
+## Shader and asset warm-up. The Compatibility renderer (and WebGL far more slowly) compiles a material's
+## shader the first time it is drawn under a given light setup, and GLBs load on first use: both used to stall
+## whole frames when the hero, the first zombie, the first shot or nightfall's head lamp appeared.
+## This draws each model and mesh once, under the ground where nobody sees it, lit by the sun, the camp fire
+## and the head lamp, then frees them. Loaded models stay in model_cache.
+func warm_up(ids: Array, meshes: Array) -> void:
+	var stage := Node3D.new()
+	stage.name = "WarmUp"
+	add_child(stage)
+	var slot := 0
+	for id in ids:
+		if not ResourceLoader.exists("res://assets/models/%s.glb" % id):
+			continue
+		var node := instance_model(id)
+		stage.add_child(node)
+		node.position = Vector3(-2.4 + (slot % 7) * 0.8, -4.0, 1.0 + (slot / 7) * 0.8)
+		slot += 1
+	for mesh in meshes:
+		var item := MeshInstance3D.new()
+		if mesh is Material:
+			item.mesh = BoxMesh.new()
+			item.material_override = mesh
+		else:
+			item.mesh = mesh
+		stage.add_child(item)
+		item.position = Vector3(-2.4 + (slot % 7) * 0.8, -4.0, 1.0 + (slot / 7) * 0.8)
+		slot += 1
+	add_shadow(stage, Vector2.ONE)
+	var lamp_on := headlamp.visible
+	var lamp_energy := headlamp.light_energy
+	headlamp.visible = true
+	headlamp.light_energy = 0.001
+	headlamp.look_at_from_position(Vector3(0.0, 1.5, 6.0), Vector3(0.0, -4.0, 2.0))
+	for frame in 3:
+		await get_tree().process_frame
+	headlamp.visible = lamp_on
+	headlamp.light_energy = lamp_energy
+	stage.queue_free()
+
+func instance_model(id: String) -> Node3D:
+	var pack := model_cache.get(id) as PackedScene
+	if pack == null:
+		pack = load("res://assets/models/%s.glb" % id) as PackedScene
+		model_cache[id] = pack
+	var node := pack.instantiate() as Node3D
+	if TEXTURED_MODELS.has(id):
+		return node
+	var finish := model_material(id)
+	if node is MeshInstance3D:
+		node.material_override = finish
+	for mesh in node.find_children("*", "MeshInstance3D", true, false):
+		mesh.material_override = finish
+	return node
+
+# Procedural heroes are modelled with their hands on the grip, so the weapon sits at a fixed spot.
+# Mixamo characters (humanoid skeleton after retargeting) carry it in the right hand: the attachment follows
+# the hand bone, the barrel starts out along the model's forward axis and the grip sits in the palm.
+## Puts `weapon` in the right hand. Weapon models follow import_weapon.py: barrel along +Z (Godot), grip
+## down, origin where the firing hand closes. One-handed weapons are calibrated on the hand's own pose (the
+## barrel points straight ahead in the idle clip); two-handed ones point from the firing palm toward the
+## support palm, which is where the clip puts the left hand on the forend.
+func hold_weapon(model: Node3D, weapon: Node3D, two_handed := false) -> void:
+	var rigs := model.find_children("*", "Skeleton3D", true, false)
+	var skeleton := rigs[0] as Skeleton3D if not rigs.is_empty() else null
+	var hand := skeleton.find_bone("RightHand") if skeleton != null else -1
+	if hand < 0:
+		model.add_child(weapon)
+		weapon.position = Vector3(0.232, 1.205, 0.403)
+		return
+	var socket := skeleton.get_node_or_null(^"RightHandSocket") as BoneAttachment3D
+	if socket == null:
+		socket = BoneAttachment3D.new()
+		socket.name = "RightHandSocket"
+		socket.bone_name = "RightHand"
+		skeleton.add_child(socket)
+	socket.add_child(weapon)
+	# Calibrate on the pose the character holds the gun in: the idle clip when an animator (tree or player) is
+	# attached (its current frame is applied now), else the rest pose.
+	var animated := false
+	for mixer in model.find_children("*", "AnimationMixer", true, false):
+		var drives := mixer is AnimationTree or ((mixer as AnimationPlayer).current_animation != &"")
+		if (mixer as AnimationMixer).active and drives:
+			(mixer as AnimationMixer).advance(0.0)
+			animated = true
+	var pose := func(bone: int) -> Transform3D:
+		return skeleton.get_bone_global_pose(bone) if animated else skeleton.get_bone_global_rest(bone)
+	var grip: Transform3D = pose.call(hand)
+	var palm := palm_of(skeleton, hand, "RightIndexProximal", pose)
+	var basis := Basis.IDENTITY
+	var support := skeleton.find_bone("LeftHand")
+	if two_handed and support >= 0:
+		var forward := (palm_of(skeleton, support, "LeftIndexProximal", pose) - palm).normalized()
+		var side := Vector3.UP.cross(forward).normalized()
+		basis = Basis(side, forward.cross(side), forward)
+	weapon.transform = grip.affine_inverse() * Transform3D(basis, palm)
+
+## Where the palm closes: from the wrist toward the index knuckle.
+func palm_of(skeleton: Skeleton3D, hand: int, knuckle_bone: String, pose: Callable) -> Vector3:
+	var wrist: Vector3 = (pose.call(hand) as Transform3D).origin
+	var finger := skeleton.find_bone(knuckle_bone)
+	return wrist.lerp((pose.call(finger) as Transform3D).origin, 0.55) if finger >= 0 else wrist
+
+func model_material(id: String) -> Material:
+	if Rules.ENEMIES.has(id):
+		return infected_paint
+	if id == "shed" or id.begins_with("wall_") or id.begins_with("gate_"):
+		return board_paint
+	return paint
+
+func make_ground() -> void:
+	ground_paint.shader = GROUND
+	ground_paint.set_shader_parameter("trail_surface", TRAIL_SURFACE)
+	ground_paint.set_shader_parameter("turf_surface", TURF_SURFACE)
+	var plane := PlaneMesh.new()
+	plane.size = Vector2(200, 152)
+	plane.material = ground_paint
+	var ground := MeshInstance3D.new()
+	ground.mesh = plane
+	add_child(ground)
+
+## Half-size of the square kept free of grass and flowers: the camp levels' plates (about 9.2 m) and a margin.
+const CAMP_CLEAR := 5.3
+
+func make_forest() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 839971
+	var instances := {"pine": [], "maple": [], "rocks": [], "grass": [],
+		"flowers_cream": [], "flowers_coral": [], "brush": [], "shed": [], "wreck": []}
+	add_scenery(instances, "shed", Vector2(-7.7, -5.2), -0.31, 1.0, 2.0, 3.08)
+	add_scenery(instances, "wreck", Vector2(8.6, 1.0), 1.10, 1.0, 1.7, 1.38)
+	for index in 1150:
+		var at := Vector2(rng.randf_range(-62, 62), rng.randf_range(-40, 40))
+		var distance := at.length()
+		var road := absf(at.y - (sin(at.x * 0.12) * 1.7 + 3.4))
+		var id := "grass"
+		var size := rng.randf_range(0.62, 1.38)
+		var radius := 0.0
+		var height := 0.0
+		if index < 370:
+			if distance < 7.75 or road < 1.65:
+				continue
+			id = "maple" if index % 4 == 0 else "pine"
+			size = rng.randf_range(0.77, 1.44)
+			radius = 0.28
+			height = 5.4
+		elif index < 460:
+			if distance < 7.75 or road < 1.4:
+				continue
+			id = "rocks"
+			size = rng.randf_range(0.50, 1.15)
+			radius = 0.49
+			height = 0.58
+		elif (absf(at.x) < CAMP_CLEAR and absf(at.y) < CAMP_CLEAR) or road < 0.65:
+			continue
+		elif index % 10 == 0:
+			id = "flowers_cream"
+		elif index % 10 == 1:
+			id = "flowers_coral"
+		elif index % 13 == 0:
+			id = "brush"
+		if at.distance_squared_to(Vector2(-7.7, -5.2)) < 8.0 or at.distance_squared_to(Vector2(8.6, 1.0)) < 6.0:
+			continue
+		add_scenery(instances, id, at, rng.randf_range(0, TAU), size, radius, height)
+	for spot: Vector2 in [Vector2(-3.8, 2.0), Vector2(3.9, 2.13), Vector2(-2.8, -1.75), Vector2(2.7, -1.47),
+			Vector2(-5.3, 4.0), Vector2(4.4, 5.7), Vector2(-4.6, -3.7), Vector2(5.4, -2.7)]:
+		spot *= 1.75                              # around the camp's plate, not on it
+		add_scenery(instances, "flowers_cream", spot, rng.randf_range(0, TAU), 1.17, 0.0, 0.0)
+		add_scenery(instances, "flowers_coral", spot + Vector2(0.61, -0.19), rng.randf_range(0, TAU), 1.24, 0.0, 0.0)
+		add_scenery(instances, "brush", spot + Vector2(-0.70, -0.52), rng.randf_range(0, TAU), 0.74, 0.0, 0.0)
+	for id in instances:
+		batch_props(id, instances[id])
+
+func add_scenery(instances: Dictionary, id: String, at: Vector2, yaw: float, size: float, radius: float, height: float) -> void:
+	var transform := Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3.ONE * size), to_3d(at))
+	instances[id].append(transform)
+	if radius > 0:
+		var key := cell(at)
+		if not terrain_cells.has(key):
+			terrain_cells[key] = []
+		terrain_cells[key].append(TerrainObstacle.new(at, radius * size, height * size))
+
+func batch_props(id: String, transforms: Array) -> void:
+	if transforms.is_empty():
+		return
+	var source := instance_model(id)
+	var geometry := source as MeshInstance3D
+	if geometry == null:
+		geometry = source.find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D
+	var material := grass_paint if id == "grass" else model_material(id)
+	batch_mesh(id, geometry.mesh, transforms, geometry.transform, material, id not in DECORATIONS)
+	if id not in DECORATIONS:
+		var size := Vector3(1.78, 1.0, 1.20)
+		if id in ["shed", "wreck"]:
+			size = Vector3(4.3, 1.0, 3.4)
+		var shape := Transform3D(Basis.from_scale(size), Vector3(0.23, 0, 0.16))
+		batch_mesh(id + "_shadows", shadow_plane, transforms, shape, null)
+	source.free()
+
+func batch_mesh(id: String, geometry: Mesh, transforms: Array, local: Transform3D, material: Material, casts_shadow := false) -> void:
+	var mesh := MultiMesh.new()
+	mesh.transform_format = MultiMesh.TRANSFORM_3D
+	mesh.mesh = geometry
+	mesh.instance_count = transforms.size()
+	for i in transforms.size():
+		mesh.set_instance_transform(i, transforms[i] * local)
+	var batch := MultiMeshInstance3D.new()
+	batch.name = id
+	batch.multimesh = mesh
+	batch.material_override = material
+	batch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if casts_shadow else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(batch)
+
+func add_shadow(parent: Node3D, size: Vector2) -> void:
+	var shadow := MeshInstance3D.new()
+	shadow.mesh = shadow_plane
+	shadow.scale = Vector3(size.x, 1.0, size.y)
+	parent.add_child(shadow)
+
+static func make_marker_material(tint: Color, height: float, inner := 0.0) -> ShaderMaterial:
+	var material := ShaderMaterial.new()
+	material.shader = GROUND_MARKER
+	material.set_shader_parameter("tint", tint)
+	material.set_shader_parameter("ground_height", height)
+	material.set_shader_parameter("ring_inner", inner)
+	return material
+
+func cell(at: Vector2) -> Vector2i:
+	return Vector2i(floori(at.x / CELL_SIZE), floori(at.y / CELL_SIZE))
+
+func terrain_near(a: Vector2, b: Vector2, pad: float) -> Array:
+	var lower := cell(a.min(b) - Vector2.ONE * pad)
+	var upper := cell(a.max(b) + Vector2.ONE * pad)
+	var nearby: Array = []
+	for x in range(lower.x, upper.x + 1):
+		for z in range(lower.y, upper.y + 1):
+			var key := Vector2i(x, z)
+			if terrain_cells.has(key):
+				nearby.append_array(terrain_cells[key])
+	return nearby
+
+static func to_3d(at: Vector2, height := 0.0) -> Vector3:
+	return Vector3(at.x, height, at.y)

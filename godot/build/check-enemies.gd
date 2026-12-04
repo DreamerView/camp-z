@@ -1,0 +1,68 @@
+extends SceneTree
+# Common enemies: new zombie + zombie woman on the Scary Zombie Pack, brute (gromila) on the tank's Creature Pack.
+const Rules = preload("res://scripts/rules.gd")
+func _initialize() -> void:
+	verify.call_deferred()
+func verify() -> void:
+	var game = load("res://main.tscn").instantiate()
+	root.add_child(game)
+	game.hero_id = "engineer"
+	game.start_game()
+	game.set_physics_process(false)
+	game.sound_on = false
+	seed(7)
+	var counts := {}
+	for i in 2000:
+		var kind := Rules.enemy_type(1)
+		counts[kind] = counts.get(kind, 0) + 1
+	assert(not counts.has("gromila") and counts.size() == Rules.COMMON_ZOMBIES.size(), str(counts))
+	for kind in Rules.COMMON_ZOMBIES:
+		assert(counts[kind] > 180, str(counts))
+	counts = {}
+	for i in 2000:
+		var kind := Rules.enemy_type(9)
+		counts[kind] = counts.get(kind, 0) + 1
+	assert(counts.gromila > 250 and counts.gromila < 450, str(counts))
+	for kind in Rules.COMMON_ZOMBIES + ["gromila"]:
+		game.spawn_enemy(kind)
+		var e = game.enemies[-1]
+		var profile := "tank" if kind == "gromila" else "zombie"
+		assert(e.kind == kind and e.anim != null and e.anim.profile == AnimationProfile.named(profile), kind)
+		for role in ["idle", "walk", "strike", "dead"]:
+			assert(e.anim.has_role(role), "%s %s" % [kind, role])
+		var sk: Skeleton3D = e.node.find_children("*", "Skeleton3D", true, false)[0]
+		assert(sk.find_bone("LeftUpperArm") >= 0)
+		assert(e.hold == 0.0, "only the boss roars")
+	var brute = game.enemies[-1]
+	assert(brute.armor == 40 and brute.height > 2.0 and not brute.anim.has_role("") )
+	# walks on the mutant clip
+	game.hero_at = Vector2(30, 20)
+	for e in game.enemies:
+		e.at = Vector2(12, -6) + Vector2(game.enemies.find(e) * 2.0, 0)
+	for i in 40:
+		game.step_enemies(1.0 / 30.0)
+	assert(brute.anim.current in ["walk", "run"], brute.anim.current)
+	# brute swipe hits the hero in front; it never leaps
+	brute.node.rotation.y = 0.0
+	game.hero_at = brute.at + Vector2(0, 1.0)
+	game.hero_height = 0.0
+	game.armor = 0
+	brute.jump_cooldown = 0.0
+	assert(not game.try_enemy_jump(brute, brute.at + Vector2(6, 0)))
+	while true:
+		brute.strike_time = -1.0
+		brute.attack = 0.0
+		game.start_enemy_strike(brute, "hero")
+		if brute.strike_move == "swipe":
+			break
+	game.invincible = 0.0
+	var hp: float = game.hero_hp
+	game.advance_enemy_strike(brute, 1.0)
+	assert(game.hero_hp == hp)
+	game.advance_enemy_strike(brute, 0.1)
+	assert(game.hero_hp < hp, "brute swipe lands at 1.06 s")
+	var drops: int = game.drops.size()
+	game.damage_enemy(brute, 99999.0)
+	assert(game.drops.size() - drops == 3)
+	print("PASS enemies: zombie + zombie woman mix, brute from night 2, tank clips on the brute, swipe, no leap, loot")
+	quit()

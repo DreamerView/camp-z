@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="ru">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+	<title>$GODOT_PROJECT_NAME</title>
+	$GODOT_HEAD_INCLUDE
+	<style>
+		* { box-sizing: border-box; }
+		html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; }
+		body { background: #1c263f; color: #fff3dd; font: 16px system-ui, sans-serif; touch-action: none; }
+		canvas { display: block; outline: none; }
+		[hidden] { display: none !important; }
+		#status {
+			position: fixed; inset: 0; display: grid; place-items: center; padding: 24px;
+			background: radial-gradient(ellipse at 48% 35%, #375a71, #233553 65%, #131b31);
+		}
+		.load { width: min(100%, 355px); text-align: center; }
+		h1 {
+			font: 950 clamp(48px, 14vw, 90px)/0.94 system-ui, sans-serif; letter-spacing: -0.09em;
+			margin: 0 0 20px; color: #ffc977; text-shadow: 0 5px #703941, 0 9px #15213b;
+		}
+		progress {
+			display: block; width: 100%; height: 12px; appearance: none; border: 0;
+			border-radius: 8px; background: #1e2e49; overflow: hidden; accent-color: #a5d96c;
+		}
+		progress::-webkit-progress-bar { background: #1e2e49; }
+		progress::-webkit-progress-value { background: #a5d96c; border-radius: 8px; }
+		progress::-moz-progress-bar { background: #a5d96c; border-radius: 8px; }
+		#message { min-height: 3em; line-height: 1.45; color: #d7e5ed; }
+		#update {
+			position: fixed; left: 50%; bottom: max(16px, env(safe-area-inset-bottom)); transform: translateX(-50%);
+			display: flex; gap: 12px; align-items: center; padding: 10px 12px 10px 16px; border-radius: 10px;
+			background: #233553ee; box-shadow: 0 6px 20px #0008; z-index: 10; white-space: nowrap;
+		}
+		#update button { padding: 8px 14px; }
+		button {
+			background: #ffc977; color: #2d273c; border: 0; border-radius: 8px; padding: 12px 20px;
+			font: inherit; font-weight: 800; cursor: pointer;
+		}
+	</style>
+</head>
+<body>
+	<canvas id="canvas" aria-label="Camp Z"></canvas>
+	<div id="status">
+		<div class="load">
+			<h1>CAMP Z</h1>
+			<progress id="progress" aria-label="Загрузка игры"></progress>
+			<p id="message" role="status">Загружаем лагерь…</p>
+			<button id="retry" type="button" hidden>Попробовать снова</button>
+			<noscript>Включите JavaScript, чтобы запустить игру.</noscript>
+		</div>
+	</div>
+	<div id="update" hidden role="status">
+		<span>Вышла новая версия игры</span>
+		<button id="update-now" type="button">Обновить</button>
+	</div>
+	<script>
+		(async () => {
+			/* CAMP_Z_PACKED_LOADER */
+			// Files are requested as name?v=<hash> and cached for good; only this page and version.json
+			// are revalidated. If they disagree, the page itself is stale (or a new build went live).
+			const currentRevision = typeof buildRevision === 'string' ? buildRevision : null;
+			const latestRevision = async () => {
+				try {
+					const reply = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' });
+					return reply.ok ? (await reply.json()).revision : null;
+				} catch (error) {
+					return null;
+				}
+			};
+			if (currentRevision) {
+				const latest = await latestRevision();
+				const reloadKey = 'camp-z-reloaded-for';
+				if (latest && latest !== currentRevision && sessionStorage.getItem(reloadKey) !== latest) {
+					sessionStorage.setItem(reloadKey, latest);
+					location.reload();
+					return;
+				}
+			}
+			const watchForUpdates = () => {
+				if (!currentRevision) return;
+				const banner = document.getElementById('update');
+				document.getElementById('update-now').addEventListener('click', () => location.reload());
+				const check = async () => {
+					const latest = await latestRevision();
+					if (latest && latest !== currentRevision) banner.hidden = false;
+				};
+				setInterval(check, 5 * 60 * 1000);
+				document.addEventListener('visibilitychange', () => {
+					if (document.visibilityState === 'visible') check();
+				});
+			};
+			const status = document.getElementById('status');
+			const progress = document.getElementById('progress');
+			const message = document.getElementById('message');
+			const retry = document.getElementById('retry');
+			retry.addEventListener('click', () => location.reload());
+			const fail = (error) => {
+				console.error(error);
+				progress.hidden = true;
+				message.textContent = error instanceof Error ? error.message : String(error);
+				retry.hidden = false;
+			};
+			try {
+				await new Promise((resolve, reject) => {
+					const script = document.createElement('script');
+					const rev = typeof buildRevision === 'string' ? '?v=' + buildRevision : '';
+					script.src = '$GODOT_URL' + rev;
+					script.onload = resolve;
+					script.onerror = () => reject(new Error('Не удалось загрузить файлы игры.'));
+					document.head.append(script);
+				});
+				const missing = Engine.getMissingFeatures({ threads: $GODOT_THREADS_ENABLED });
+				if (missing.length) {
+					throw new Error('Для запуска нужен браузер с поддержкой WebGL 2 и WebAssembly.');
+				}
+				const handleRejection = (event) => fail(event.reason);
+				window.addEventListener('unhandledrejection', handleRejection);
+				await new Engine($GODOT_CONFIG).startGame({
+					onProgress(downloaded, total) {
+						if (total > 0) {
+							progress.max = total;
+							progress.value = downloaded;
+							if (downloaded >= total) {
+								message.textContent = 'Запускаем игру…';
+							}
+						}
+					},
+				});
+				window.removeEventListener('unhandledrejection', handleRejection);
+				status.remove();
+				performance.mark('camp-z-ready');
+				watchForUpdates();
+				if (typeof campZPruneCache === 'function') campZPruneCache().catch(() => {});
+			} catch (error) {
+				fail(error);
+			}
+		})();
+	</script>
+</body>
+</html>

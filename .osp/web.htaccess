@@ -1,0 +1,20 @@
+RewriteEngine On
+RewriteCond %{HTTPS} !=on
+RewriteRule ^ https://camp-z.local%{REQUEST_URI} [R=302,L,NE]
+
+AddType application/wasm .wasm
+
+# Caching for Camp Z builds (written by godot/tools/pack_web.py --open-server):
+# - files requested as name?v=<content hash> never change: cache them for a year;
+# - everything else (index.html, worklets, icons) is revalidated on every load via ETag/Last-Modified;
+# - version.json tells an open page that a newer build is live, so it is never stored.
+<IfModule mod_headers.c>
+	Header unset Expires
+	Header set Cache-Control "no-cache"
+	<If "%{QUERY_STRING} =~ /(^|&)v=[0-9a-f]{6,}/">
+		Header set Cache-Control "public, max-age=31536000, immutable"
+	</If>
+	<Files "version.json">
+		Header set Cache-Control "no-store"
+	</Files>
+</IfModule>

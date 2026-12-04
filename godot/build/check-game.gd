@@ -1,0 +1,93 @@
+extends SceneTree
+
+const Rules = preload("res://scripts/rules.gd")
+
+func _initialize() -> void:
+	verify.call_deferred()
+
+func verify() -> void:
+	var game = load("res://main.tscn").instantiate()
+	root.add_child(game)
+	game.hero_id = "engineer"
+	game.start_game()
+	game.set_physics_process(false)
+	game.sound_on = false
+	game.quest = {}
+	assert(game.phase == "day" and game.phase_time == 48)
+	assert(game.buildings.size() == 5 and game.camp_hp == 380 and game.gold == 95)
+	assert(game.weapon_model != null and game.ammo == 14)
+	var price_before: int = game.gold
+	game.choose_building("gate")
+	game.hero_at = Vector2(-7.0, 4.2)
+	game.aiming_point = Vector2(-8.4, 2.8)
+	game.try_build()
+	assert(game.buildings.size() == 6 and game.gold == price_before - 10)
+	assert(game.push_building(game.buildings[-1].at, 0.5, game.buildings[-1]) == game.buildings[-1].at)
+	var wall = game.buildings[0]
+	game.hero_at = wall.at + Vector2(0, -1.0)
+	wall.hp -= 20
+	game.interact(wall)
+	assert(game.repaired == 1 and wall.hp == wall.max_hp)
+	game.interact(wall)
+	assert(game.upgraded == 1 and wall.level == 2)
+	assert(game.segment_box(Vector3(-2, 0.5, 0), Vector3(2, 0.5, 0), Vector2.ZERO, 0.6, 1.0) < 1.0)
+	game.gold = 200
+	assert(Rules.WEAPONS.keys() == ["pistol", "shotgun", "m4", "ak47", "m14"] and Rules.HEROES.keys() == ["engineer", "ranger", "doctor"])
+	assert(game.hero_animator.profile == AnimationProfile.named("shooter"))
+	game.ammo = 3
+	game.equip("shotgun")
+	assert(game.weapon == "shotgun" and game.ammo == 6 and game.gold == 70)
+	assert(game.hero_animator.profile == AnimationProfile.named("rifle") and game.hero_animator.has_role("run_fl"))
+	assert(game.hero_model.find_children("*", "AnimationTree", true, false).size() == 1, "old pistol tree removed")
+	assert(game.hero_model.find_children("*", "BoneAttachment3D", true, false).size() == 1)
+	game.fire_delay = 0
+	game.reload_time = 0
+	game.set_build_mode(false)
+	var shots_before: int = game.projectiles.size()
+	game.shoot()
+	assert(game.projectiles.size() - shots_before == 6 and game.ammo == 5)
+	for shot in game.projectiles:
+		shot.node.queue_free()
+	game.projectiles.clear()
+	game.switch_weapon(0)
+	assert(game.weapon == "pistol" and game.ammo == 3 and game.hero_animator.profile == AnimationProfile.named("shooter"))
+	game.switch_weapon(1)
+	assert(game.weapon == "shotgun" and game.ammo == 5 and game.gold == 70)
+	game.equip("pistol")
+	game.gold = 200
+	game.buy_armor()
+	assert(game.armor == 45 and game.gold == 145)
+	game.start_night()
+	assert(game.remaining == 15 and game.phase_time == 39 and not game.build_mode)
+	game.step_phase(0.7)
+	assert(game.remaining == 14 and game.enemies.size() == 1)
+	var foe = game.enemies[0]
+	foe.at = Vector2(6, 3)
+	game.hero_at = Vector2(4, 3)
+	game.direction = Vector2.RIGHT
+	game.equip("pistol")
+	game.fire_delay = 0
+	game.shoot()
+	assert(game.projectiles.size() == 1)
+	var old_hp: float = foe.hp
+	game.step_projectiles(0.14)
+	assert(foe.hp < old_hp)
+	game.remaining = 0
+	game.phase_time = 0.0
+	game.step_phase(0.0)
+	assert(game.phase == "night")
+	game.kill_enemy(0, foe)
+	game.hero_hp = 50
+	game.camp_hp = 300
+	game.step_phase(0.0)
+	assert(game.phase == "day" and game.night == 2 and game.camp_hp == 318 and game.hero_hp == 64)
+	game.set_pause(true)
+	assert(game.paused and game.ui.overlay.visible)
+	game.set_pause(false)
+	assert(not game.paused and game.ui.status.visible)
+	game.camp_hp = 0
+	game.finish()
+	assert(not game.active and game.ui.menu_mode == "result")
+	print("PASS: start, building, gates, collision, repair, upgrade, weapon, armor, wave, damage, dawn, pause, result")
+	quit()
+

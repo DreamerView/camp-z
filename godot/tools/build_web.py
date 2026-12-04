@@ -1,0 +1,41 @@
+"""Build and publish the Web version for camp-z.local in one step.
+
+python tools/build_web.py            # import assets, export Web, pack, add Open Server caching rules
+
+The Godot binary is taken from the GODOT environment variable, then build/toolchain, then PATH.
+"""
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+
+PROJECT = Path(__file__).resolve().parents[1]
+WEB = PROJECT / "build" / "web"
+
+
+def godot_binary():
+    if os.environ.get("GODOT"):
+        return os.environ["GODOT"]
+    bundled = sorted((PROJECT / "build" / "toolchain").glob("Godot_v*_console.exe"))
+    if bundled:
+        return str(bundled[-1])
+    found = shutil.which("godot")
+    if not found:
+        sys.exit("Godot not found: set GODOT or put it on PATH.")
+    return found
+
+
+def run(*args):
+    print("+", " ".join(str(a) for a in args), flush=True)
+    subprocess.run([str(a) for a in args], check=True, cwd=PROJECT)
+
+
+godot = godot_binary()
+WEB.mkdir(parents=True, exist_ok=True)
+for old in WEB.glob("index.*"):
+    old.unlink()
+run(godot, "--headless", "--path", ".", "--editor", "--import")
+run(godot, "--headless", "--path", ".", "--export-release", "Web", "build/web/index.html")
+run(sys.executable, "tools/pack_web.py", "build/web/index.html", "--open-server",
+    "--archive", "build/Camp-Z-Web.zip")

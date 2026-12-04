@@ -52,6 +52,10 @@
       background: #102012;
     }
 
+    canvas.auto-aim {
+      cursor: default;
+    }
+
     .hud {
       position: fixed;
       z-index: 30;
@@ -298,6 +302,90 @@
       transform: translateY(0);
     }
 
+
+    .pause-title-layer {
+      position: fixed;
+      z-index: 93;
+      left: 50%;
+      top: 50%;
+      transform: translate(-50%, calc(-50% - 120px));
+      display: none;
+      color: #fff;
+      font-size: clamp(48px, 10vw, 104px);
+      font-weight: 1000;
+      line-height: .9;
+      letter-spacing: -.06em;
+      text-transform: uppercase;
+      text-align: center;
+      text-shadow:
+        0 0 26px rgba(255, 255, 255, .22),
+        0 18px 50px rgba(0, 0, 0, .62);
+      pointer-events: none;
+      user-select: none;
+    }
+
+    body.pause-menu .pause-title-layer {
+      display: block;
+    }
+
+    body.menu-blur canvas,
+    body.menu-blur .hud,
+    body.menu-blur .toast,
+    body.menu-blur .quest-card,
+    body.menu-blur .phase-banner,
+    body.menu-blur .buildbar,
+    body.menu-blur .fullscreen-btn,
+    body.menu-blur .auto-aim-btn,
+    body.menu-blur .mobile-controls {
+      filter: blur(18px) brightness(.28) saturate(.72);
+      transform: scale(1.025);
+      transform-origin: center;
+      pointer-events: none;
+      transition: filter .18s ease, transform .18s ease;
+    }
+
+    body.menu-blur .panel.show {
+      z-index: 92;
+      left: 50%;
+      bottom: 34px;
+      width: min(720px, calc(100vw - 28px));
+      transform: translateX(-50%);
+      padding: 18px;
+      border-color: rgba(255, 255, 255, .20);
+      background: rgba(8, 12, 18, .82);
+      backdrop-filter: blur(0);
+      box-shadow: 0 30px 90px rgba(0, 0, 0, .48);
+    }
+
+    body.menu-blur .panel-title {
+      margin-bottom: 12px;
+      text-align: center;
+      font-size: 16px;
+    }
+
+    body.menu-blur .controls {
+      gap: 9px 14px;
+      color: rgba(255, 255, 255, .80);
+      font-size: 13px;
+    }
+
+    body.start-menu .overlay {
+      background: rgba(0, 0, 0, .30);
+      backdrop-filter: blur(22px) brightness(.52);
+      place-items: start center;
+      padding-top: min(9vh, 72px);
+    }
+
+    body.start-menu .modal {
+      width: min(500px, calc(100vw - 28px));
+      padding: 22px 24px;
+      background: rgba(8, 12, 18, .72);
+    }
+
+    body.start-menu .modal p {
+      display: none;
+    }
+
     .panel-title {
       margin: 0 0 8px;
       color: rgba(255, 255, 255, .86);
@@ -336,6 +424,7 @@
       bottom: 16px;
       transform: translateX(-50%);
       display: none;
+      max-width: calc(100vw - 28px);
       gap: 10px;
       padding: 10px;
       border: 1px solid var(--border);
@@ -344,6 +433,8 @@
       backdrop-filter: blur(16px);
       box-shadow: 0 18px 44px rgba(0, 0, 0, .25);
       pointer-events: none;
+      overflow-x: auto;
+      scrollbar-width: thin;
     }
 
     .buildbar.show {
@@ -447,10 +538,10 @@
     }
 
 
-    .fullscreen-btn {
+    .fullscreen-btn,
+    .auto-aim-btn {
       position: fixed;
       z-index: 42;
-      top: 86px;
       right: 14px;
       display: inline-flex;
       align-items: center;
@@ -470,7 +561,23 @@
       user-select: none;
     }
 
-    .fullscreen-btn:active {
+    .fullscreen-btn {
+      top: 86px;
+    }
+
+    .auto-aim-btn {
+      top: 134px;
+      border-color: rgba(255, 216, 107, .24);
+    }
+
+    .auto-aim-btn.active {
+      color: #12130d;
+      background: linear-gradient(135deg, #ffe16d, #65df8d);
+      box-shadow: 0 16px 40px rgba(101, 223, 141, .20);
+    }
+
+    .fullscreen-btn:active,
+    .auto-aim-btn:active {
       transform: translateY(1px);
     }
 
@@ -533,6 +640,511 @@
       transform: translateY(1px);
     }
 
+
+    [hidden] {
+      display: none !important;
+    }
+
+    .game-menu-modal {
+      width: min(1180px, calc(100vw - 28px));
+      padding: 0;
+      overflow: hidden;
+      text-align: left;
+      border-color: rgba(255, 255, 255, .18);
+      background:
+        linear-gradient(135deg, rgba(255, 216, 107, .08), transparent 34%),
+        linear-gradient(225deg, rgba(119, 183, 255, .10), transparent 36%),
+        rgba(7, 10, 15, .88);
+      box-shadow:
+        0 36px 110px rgba(0, 0, 0, .60),
+        inset 0 1px 0 rgba(255, 255, 255, .08);
+    }
+
+    .menu-shell {
+      display: grid;
+      grid-template-columns: .92fr 1.08fr;
+      min-height: min(760px, calc(100vh - 44px));
+    }
+
+    .menu-hero {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 30px;
+      overflow: hidden;
+      background:
+        radial-gradient(circle at 24% 18%, rgba(255, 216, 107, .22), transparent 32%),
+        radial-gradient(circle at 82% 8%, rgba(101, 223, 141, .18), transparent 34%),
+        linear-gradient(180deg, rgba(20, 44, 27, .86), rgba(6, 9, 13, .74));
+      border-right: 1px solid rgba(255, 255, 255, .10);
+    }
+
+    .menu-hero::before {
+      content: '';
+      position: absolute;
+      inset: -80px -120px auto auto;
+      width: 330px;
+      height: 330px;
+      border-radius: 50%;
+      background: rgba(101, 223, 141, .12);
+      filter: blur(8px);
+    }
+
+    .menu-hero::after {
+      content: '';
+      position: absolute;
+      inset: auto -48px -54px auto;
+      width: 260px;
+      height: 260px;
+      border-radius: 44%;
+      background:
+        linear-gradient(135deg, rgba(255, 255, 255, .08), transparent 55%),
+        rgba(255, 255, 255, .04);
+      transform: rotate(14deg);
+    }
+
+    .menu-logo-row,
+    .menu-records,
+    .menu-version-row,
+    .menu-hero-content {
+      position: relative;
+      z-index: 1;
+    }
+
+    .menu-logo-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      margin-bottom: 40px;
+    }
+
+    .menu-logo {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      padding: 9px 12px;
+      border: 1px solid rgba(255, 255, 255, .14);
+      border-radius: 999px;
+      background: rgba(0, 0, 0, .22);
+      color: rgba(255, 255, 255, .88);
+      font-size: 12px;
+      font-weight: 950;
+      letter-spacing: .06em;
+      text-transform: uppercase;
+    }
+
+    .menu-live-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      color: rgba(255, 255, 255, .70);
+      font-size: 12px;
+      font-weight: 900;
+    }
+
+    .menu-live-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: #65df8d;
+      box-shadow: 0 0 0 6px rgba(101, 223, 141, .13);
+    }
+
+    .menu-hero-kicker {
+      display: inline-flex;
+      width: fit-content;
+      margin-bottom: 14px;
+      padding: 8px 12px;
+      border: 1px solid rgba(255, 216, 107, .24);
+      border-radius: 999px;
+      color: rgba(255, 216, 107, .94);
+      background: rgba(255, 216, 107, .08);
+      font-size: 11px;
+      font-weight: 950;
+      letter-spacing: .09em;
+      text-transform: uppercase;
+    }
+
+    .game-menu-modal h1 {
+      margin: 0 0 14px;
+      max-width: 520px;
+      font-size: clamp(44px, 7vw, 86px);
+      line-height: .86;
+      letter-spacing: -.075em;
+      text-align: left;
+    }
+
+    .menu-subtitle {
+      margin: 0;
+      max-width: 520px;
+      color: rgba(255, 255, 255, .72);
+      font-size: 15px;
+      font-weight: 750;
+      line-height: 1.55;
+    }
+
+    .menu-records {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+      margin-top: 28px;
+    }
+
+    .menu-record-card {
+      min-height: 76px;
+      padding: 14px;
+      border: 1px solid rgba(255, 255, 255, .12);
+      border-radius: 22px;
+      background: rgba(0, 0, 0, .24);
+      backdrop-filter: blur(12px);
+    }
+
+    .menu-record-card span {
+      display: block;
+      margin-bottom: 7px;
+      color: rgba(255, 255, 255, .56);
+      font-size: 10px;
+      font-weight: 950;
+      letter-spacing: .08em;
+      text-transform: uppercase;
+    }
+
+    .menu-record-card strong {
+      display: block;
+      color: #fff;
+      font-size: 22px;
+      font-weight: 1000;
+      line-height: 1;
+    }
+
+    .menu-version-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 26px;
+    }
+
+    .menu-chip {
+      display: inline-flex;
+      align-items: center;
+      min-height: 30px;
+      padding: 0 10px;
+      border: 1px solid rgba(255, 255, 255, .12);
+      border-radius: 999px;
+      color: rgba(255, 255, 255, .70);
+      background: rgba(255, 255, 255, .06);
+      font-size: 11px;
+      font-weight: 900;
+    }
+
+    .menu-side {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      padding: 22px;
+      background:
+        linear-gradient(180deg, rgba(255, 255, 255, .045), transparent),
+        rgba(6, 8, 12, .42);
+    }
+
+    .menu-panel {
+      padding: 16px;
+      border: 1px solid rgba(255, 255, 255, .12);
+      border-radius: 24px;
+      background: rgba(255, 255, 255, .055);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, .05);
+    }
+
+    .menu-panel-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 12px;
+    }
+
+    .menu-panel-head h2 {
+      margin: 0;
+      font-size: 15px;
+      font-weight: 1000;
+      letter-spacing: -.02em;
+    }
+
+    .menu-panel-head span {
+      color: rgba(255, 255, 255, .54);
+      font-size: 11px;
+      font-weight: 900;
+    }
+
+    .menu-actions {
+      display: grid;
+      grid-template-columns: 1.2fr .8fr;
+      gap: 10px;
+    }
+
+    .menu-actions .btn {
+      width: 100%;
+      min-height: 54px;
+      padding: 0 18px;
+      border: 1px solid rgba(255, 255, 255, .12);
+      border-radius: 18px;
+      font-size: 15px;
+      text-align: center;
+    }
+
+    .btn.secondary {
+      color: #fff;
+      background: rgba(255, 255, 255, .09);
+      box-shadow: none;
+    }
+
+    .btn.danger {
+      color: #fff;
+      background: rgba(255, 75, 97, .18);
+      border-color: rgba(255, 75, 97, .26);
+      box-shadow: none;
+    }
+
+    .character-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+    }
+
+    .character-card {
+      position: relative;
+      min-height: 112px;
+      padding: 13px;
+      border: 1px solid rgba(255, 255, 255, .12);
+      border-radius: 21px;
+      color: #fff;
+      background:
+        radial-gradient(circle at 80% 0%, rgba(255, 255, 255, .10), transparent 32%),
+        rgba(255, 255, 255, .055);
+      cursor: pointer;
+      text-align: left;
+      transition: transform .16s ease, border-color .16s ease, background .16s ease;
+    }
+
+    .character-card:hover {
+      transform: translateY(-2px);
+      border-color: rgba(255, 216, 107, .34);
+      background: rgba(255, 216, 107, .07);
+    }
+
+    .character-card.active {
+      border-color: rgba(101, 223, 141, .64);
+      background:
+        radial-gradient(circle at 84% 4%, rgba(101, 223, 141, .24), transparent 34%),
+        rgba(101, 223, 141, .09);
+      box-shadow: 0 0 0 3px rgba(101, 223, 141, .08);
+    }
+
+    .character-card strong {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 7px;
+      font-size: 14px;
+      font-weight: 1000;
+    }
+
+    .character-card p {
+      margin: 0 0 10px;
+      color: rgba(255, 255, 255, .64);
+      font-size: 11px;
+      font-weight: 800;
+      line-height: 1.35;
+    }
+
+    .character-stats {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .character-stats span {
+      padding: 5px 7px;
+      border-radius: 999px;
+      color: rgba(255, 255, 255, .76);
+      background: rgba(0, 0, 0, .22);
+      font-size: 10px;
+      font-weight: 950;
+    }
+
+    .settings-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+    }
+
+    .setting-pill {
+      min-height: 52px;
+      padding: 10px 12px;
+      border: 1px solid rgba(255, 255, 255, .12);
+      border-radius: 18px;
+      color: rgba(255, 255, 255, .86);
+      background: rgba(255, 255, 255, .055);
+      cursor: pointer;
+      font-size: 12px;
+      font-weight: 950;
+      text-align: left;
+    }
+
+    .setting-pill.active {
+      color: #12130d;
+      border-color: rgba(255, 216, 107, .55);
+      background: linear-gradient(135deg, #ffe16d, #65df8d);
+    }
+
+    .menu-tips {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 10px;
+    }
+
+    .menu-tip {
+      min-height: 78px;
+      padding: 12px;
+      border-radius: 18px;
+      background: rgba(0, 0, 0, .19);
+      color: rgba(255, 255, 255, .68);
+      font-size: 11px;
+      font-weight: 820;
+      line-height: 1.35;
+    }
+
+    .menu-tip strong {
+      display: block;
+      margin-bottom: 5px;
+      color: #fff;
+      font-size: 12px;
+      font-weight: 1000;
+    }
+
+    .result-panel {
+      color: rgba(255, 255, 255, .76);
+      font-size: 13px;
+      font-weight: 820;
+      line-height: 1.55;
+    }
+
+    .result-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+      margin-top: 12px;
+    }
+
+    .result-grid div {
+      padding: 10px;
+      border-radius: 16px;
+      background: rgba(0, 0, 0, .20);
+    }
+
+    .result-grid span {
+      display: block;
+      margin-bottom: 4px;
+      color: rgba(255, 255, 255, .48);
+      font-size: 10px;
+      font-weight: 950;
+      letter-spacing: .06em;
+      text-transform: uppercase;
+    }
+
+    .result-grid strong {
+      color: #fff;
+      font-size: 18px;
+      font-weight: 1000;
+    }
+
+    body.start-menu .overlay,
+    body.pause-menu .overlay,
+    body.result-menu .overlay {
+      background:
+        radial-gradient(circle at 18% 12%, rgba(255, 216, 107, .14), transparent 28%),
+        radial-gradient(circle at 82% 18%, rgba(101, 223, 141, .10), transparent 32%),
+        rgba(0, 0, 0, .48);
+      backdrop-filter: blur(22px) brightness(.48) saturate(.92);
+      place-items: center;
+      padding: 18px;
+    }
+
+    body.start-menu .modal,
+    body.pause-menu .modal,
+    body.result-menu .modal {
+      width: min(1180px, calc(100vw - 28px));
+      padding: 0;
+      background:
+        linear-gradient(135deg, rgba(255, 216, 107, .08), transparent 34%),
+        linear-gradient(225deg, rgba(119, 183, 255, .10), transparent 36%),
+        rgba(7, 10, 15, .88);
+    }
+
+    body.start-menu .modal p,
+    body.pause-menu .modal p,
+    body.result-menu .modal p {
+      display: block;
+    }
+
+    body.pause-menu .game-menu-modal {
+      border-color: rgba(119, 183, 255, .24);
+    }
+
+    body.pause-menu .pause-title-layer {
+      display: none;
+    }
+
+    body.result-menu .game-menu-modal {
+      border-color: rgba(255, 216, 107, .28);
+    }
+
+    body.pause-menu .menu-hero {
+      background:
+        radial-gradient(circle at 25% 20%, rgba(119, 183, 255, .20), transparent 34%),
+        radial-gradient(circle at 80% 10%, rgba(180, 109, 255, .15), transparent 34%),
+        linear-gradient(180deg, rgba(24, 42, 70, .86), rgba(6, 9, 13, .74));
+    }
+
+
+    @media (max-width: 860px) {
+      .game-menu-modal {
+        max-height: calc(100vh - 24px);
+        overflow-y: auto;
+      }
+
+      .menu-shell {
+        grid-template-columns: 1fr;
+        min-height: 0;
+      }
+
+      .menu-hero {
+        min-height: 320px;
+        padding: 22px;
+        border-right: 0;
+        border-bottom: 1px solid rgba(255, 255, 255, .10);
+      }
+
+      .game-menu-modal h1 {
+        font-size: clamp(42px, 15vw, 64px);
+      }
+
+      .menu-side {
+        padding: 14px;
+      }
+
+      .menu-actions,
+      .character-grid,
+      .settings-grid,
+      .menu-tips,
+      .menu-records,
+      .result-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
     @media (max-width: 980px) {
       .hud {
         top: 10px;
@@ -558,6 +1170,18 @@
         display: none;
       }
 
+      body.menu-blur .panel.show {
+        display: block;
+        bottom: 112px;
+        max-height: min(46vh, 360px);
+        overflow-y: auto;
+      }
+
+      body.menu-blur .controls {
+        grid-template-columns: 1fr;
+        font-size: 12px;
+      }
+
       .quest-card {
         top: auto;
         left: 14px;
@@ -565,13 +1189,21 @@
         width: min(360px, calc(100vw - 28px));
       }
 
-      .fullscreen-btn {
+      .fullscreen-btn,
+      .auto-aim-btn {
         top: auto;
         right: 14px;
-        bottom: 112px;
         min-width: 108px;
         height: 38px;
         font-size: 11px;
+      }
+
+      .fullscreen-btn {
+        bottom: 112px;
+      }
+
+      .auto-aim-btn {
+        bottom: 156px;
       }
 
       .buildbar {
@@ -614,13 +1246,1903 @@
         display: none;
       }
     }
-  </style>
+
+
+    /* ===== Responsive SPA game menu v2 ===== */
+    body.start-menu .overlay,
+    body.pause-menu .overlay,
+    body.result-menu .overlay {
+      overflow: hidden;
+      align-items: center;
+      justify-items: center;
+      padding: clamp(8px, 2.4vw, 22px);
+    }
+
+    .game-menu-modal {
+      width: min(1280px, calc(100dvw - clamp(16px, 4vw, 44px)));
+      max-height: min(860px, calc(100dvh - clamp(16px, 4vw, 44px)));
+      border-radius: clamp(22px, 3vw, 36px);
+      overflow: hidden;
+    }
+
+    .menu-shell {
+      display: grid;
+      grid-template-columns: minmax(300px, .82fr) minmax(0, 1.18fr);
+      min-height: min(760px, calc(100dvh - clamp(16px, 4vw, 44px)));
+      max-height: inherit;
+    }
+
+    .menu-hero,
+    .menu-spa {
+      min-height: 0;
+    }
+
+    .menu-hero {
+      gap: 22px;
+      padding: clamp(20px, 3vw, 34px);
+    }
+
+    .menu-hero-top,
+    .menu-hero-bottom {
+      position: relative;
+      z-index: 2;
+    }
+
+    .menu-loadout-card {
+      margin-bottom: 12px;
+      padding: 14px;
+      border: 1px solid rgba(255, 255, 255, .12);
+      border-radius: 22px;
+      background: rgba(0, 0, 0, .24);
+      backdrop-filter: blur(12px);
+    }
+
+    .menu-loadout-card span {
+      display: block;
+      margin-bottom: 7px;
+      color: rgba(255, 255, 255, .54);
+      font-size: 10px;
+      font-weight: 950;
+      letter-spacing: .08em;
+      text-transform: uppercase;
+    }
+
+    .menu-loadout-card strong {
+      display: block;
+      margin-bottom: 7px;
+      font-size: 22px;
+      font-weight: 1000;
+      line-height: 1;
+    }
+
+    .menu-loadout-card p {
+      margin: 0;
+      color: rgba(255, 255, 255, .62);
+      font-size: 12px;
+      font-weight: 800;
+      line-height: 1.35;
+    }
+
+    .menu-spa {
+      display: grid;
+      grid-template-rows: auto minmax(0, 1fr);
+      gap: 14px;
+      padding: clamp(14px, 2.2vw, 22px);
+      background:
+        linear-gradient(180deg, rgba(255, 255, 255, .045), transparent),
+        rgba(6, 8, 12, .42);
+      overflow: hidden;
+    }
+
+    .menu-side {
+      display: contents;
+    }
+
+    .menu-nav {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 8px;
+      padding: 7px;
+      border: 1px solid rgba(255, 255, 255, .12);
+      border-radius: 24px;
+      background: rgba(0, 0, 0, .20);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, .05);
+    }
+
+    .menu-nav-btn {
+      min-height: 46px;
+      padding: 0 12px;
+      border: 1px solid transparent;
+      border-radius: 18px;
+      color: rgba(255, 255, 255, .66);
+      background: transparent;
+      font-size: 12px;
+      font-weight: 950;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background .16s ease, color .16s ease, border-color .16s ease, transform .16s ease;
+    }
+
+    .menu-nav-btn:hover {
+      color: #fff;
+      background: rgba(255, 255, 255, .07);
+    }
+
+    .menu-nav-btn.active {
+      color: #12130d;
+      border-color: rgba(255, 216, 107, .62);
+      background: linear-gradient(135deg, #ffe16d, #65df8d);
+      box-shadow: 0 12px 30px rgba(101, 223, 141, .16);
+    }
+
+    .menu-screen-wrap {
+      min-height: 0;
+      overflow: hidden;
+    }
+
+    .menu-view {
+      display: none;
+      height: 100%;
+      min-height: 0;
+      overflow-y: auto;
+      padding-right: 4px;
+      scrollbar-width: thin;
+      animation: menuViewIn .18s ease both;
+    }
+
+    .menu-view.active {
+      display: grid;
+      align-content: start;
+      gap: 14px;
+    }
+
+    @keyframes menuViewIn {
+      from { opacity: 0; transform: translateY(8px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    .menu-action-panel {
+      background:
+        radial-gradient(circle at 100% 0%, rgba(255, 216, 107, .13), transparent 34%),
+        rgba(255, 255, 255, .065);
+    }
+
+    .menu-home-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 10px;
+    }
+
+    .menu-small-stat {
+      min-height: 120px;
+      padding: 14px;
+      border: 1px solid rgba(255, 255, 255, .11);
+      border-radius: 22px;
+      background: rgba(255, 255, 255, .055);
+    }
+
+    .menu-small-stat span {
+      display: block;
+      margin-bottom: 8px;
+      color: rgba(255, 255, 255, .48);
+      font-size: 10px;
+      font-weight: 950;
+      letter-spacing: .07em;
+      text-transform: uppercase;
+    }
+
+    .menu-small-stat strong {
+      display: block;
+      margin-bottom: 8px;
+      font-size: 20px;
+      font-weight: 1000;
+    }
+
+    .menu-small-stat p {
+      margin: 0;
+      color: rgba(255, 255, 255, .62);
+      font-size: 12px;
+      font-weight: 820;
+      line-height: 1.38;
+    }
+
+    .menu-actions {
+      grid-template-columns: minmax(0, 1fr) minmax(0, .85fr) minmax(0, .85fr);
+    }
+
+    .menu-actions .btn[hidden] {
+      display: none !important;
+    }
+
+    .menu-primary-action {
+      min-height: 62px !important;
+      font-size: 17px !important;
+    }
+
+    .guide-grid,
+    .menu-tips.two-cols {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .compact-panel {
+      padding: 12px;
+    }
+
+    @media (min-width: 1180px) and (max-height: 760px) {
+      .game-menu-modal h1 {
+        font-size: clamp(42px, 5vw, 66px);
+      }
+
+      .menu-record-card,
+      .menu-loadout-card,
+      .menu-panel,
+      .menu-small-stat {
+        border-radius: 18px;
+      }
+
+      .menu-panel,
+      .menu-small-stat {
+        padding: 12px;
+      }
+    }
+
+    @media (max-width: 1040px) {
+      .menu-shell {
+        grid-template-columns: minmax(260px, .72fr) minmax(0, 1.28fr);
+      }
+
+      .menu-home-grid,
+      .guide-grid,
+      .menu-tips.two-cols {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    @media (max-width: 860px) {
+      body.start-menu .overlay,
+      body.pause-menu .overlay,
+      body.result-menu .overlay {
+        overflow-y: auto;
+        align-items: start;
+      }
+
+      .game-menu-modal {
+        width: calc(100dvw - 16px);
+        max-height: none;
+        min-height: auto;
+        border-radius: 24px;
+        margin: 8px 0;
+        overflow: visible;
+      }
+
+      .menu-shell {
+        grid-template-columns: 1fr;
+        min-height: 0;
+        max-height: none;
+      }
+
+      .menu-hero {
+        min-height: 0;
+        padding: 18px;
+        gap: 16px;
+      }
+
+      .menu-logo-row {
+        margin-bottom: 18px;
+      }
+
+      .game-menu-modal h1 {
+        max-width: none;
+        font-size: clamp(38px, 11vw, 62px);
+        letter-spacing: -.06em;
+      }
+
+      .menu-subtitle {
+        max-width: none;
+        font-size: 14px;
+      }
+
+      .menu-records {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        margin-top: 12px;
+      }
+
+      .menu-version-row {
+        margin-top: 12px;
+      }
+
+      .menu-spa {
+        display: block;
+        padding: 10px;
+        overflow: visible;
+      }
+
+      .menu-nav {
+        position: sticky;
+        top: 8px;
+        z-index: 3;
+        display: flex;
+        overflow-x: auto;
+        margin-bottom: 10px;
+        border-radius: 20px;
+        -webkit-overflow-scrolling: touch;
+      }
+
+      .menu-nav-btn {
+        flex: 0 0 auto;
+        min-width: max-content;
+        min-height: 42px;
+      }
+
+      .menu-screen-wrap,
+      .menu-view {
+        overflow: visible;
+      }
+
+      .menu-view.active {
+        display: grid;
+      }
+
+      .menu-actions,
+      .character-grid,
+      .settings-grid,
+      .result-grid {
+        grid-template-columns: 1fr;
+      }
+
+      .menu-actions .btn {
+        min-height: 52px;
+      }
+    }
+
+    @media (max-width: 520px) {
+      body.start-menu .overlay,
+      body.pause-menu .overlay,
+      body.result-menu .overlay {
+        padding: 6px;
+      }
+
+      .game-menu-modal {
+        width: calc(100dvw - 12px);
+        margin: 6px 0;
+        border-radius: 20px;
+      }
+
+      .menu-hero {
+        padding: 14px;
+      }
+
+      .menu-logo-row {
+        align-items: flex-start;
+        flex-direction: column;
+        gap: 8px;
+      }
+
+      .game-menu-modal h1 {
+        font-size: clamp(34px, 13vw, 52px);
+      }
+
+      .menu-records,
+      .menu-home-grid,
+      .guide-grid,
+      .menu-tips.two-cols {
+        grid-template-columns: 1fr;
+      }
+
+      .menu-panel,
+      .menu-small-stat,
+      .character-card,
+      .setting-pill,
+      .menu-tip,
+      .menu-loadout-card,
+      .menu-record-card {
+        border-radius: 18px;
+      }
+
+      .menu-panel-head {
+        align-items: flex-start;
+        flex-direction: column;
+        gap: 4px;
+      }
+
+      .menu-panel-head h2 {
+        font-size: 14px;
+      }
+
+      .character-card {
+        min-height: 104px;
+      }
+
+      .menu-chip {
+        min-height: 28px;
+        font-size: 10px;
+      }
+    }
+
+  
+
+    /* ===== GTA SA inspired full-screen menu remake ===== */
+    body.start-menu .overlay,
+    body.pause-menu .overlay,
+    body.result-menu .overlay {
+      display: block;
+      padding: 0;
+      overflow: hidden;
+      background:
+        linear-gradient(90deg, rgba(0, 0, 0, .92) 0%, rgba(0, 0, 0, .74) 38%, rgba(0, 0, 0, .34) 100%),
+        radial-gradient(circle at 82% 24%, rgba(101, 223, 141, .16), transparent 34%),
+        radial-gradient(circle at 16% 82%, rgba(255, 216, 107, .10), transparent 36%),
+        rgba(0, 0, 0, .82);
+      backdrop-filter: blur(18px) saturate(.82) brightness(.54);
+    }
+
+    body.start-menu .overlay::before,
+    body.pause-menu .overlay::before,
+    body.result-menu .overlay::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      background:
+        repeating-linear-gradient(0deg, rgba(255,255,255,.035) 0, rgba(255,255,255,.035) 1px, transparent 1px, transparent 5px),
+        linear-gradient(110deg, transparent 0 54%, rgba(255,255,255,.04) 54% 55%, transparent 55% 100%);
+      opacity: .34;
+      mix-blend-mode: screen;
+    }
+
+    body.start-menu .overlay::after,
+    body.pause-menu .overlay::after,
+    body.result-menu .overlay::after {
+      content: '';
+      position: absolute;
+      left: -8vw;
+      bottom: -18vh;
+      width: 54vw;
+      height: 54vw;
+      border-radius: 50%;
+      pointer-events: none;
+      background: radial-gradient(circle, rgba(101, 223, 141, .14), transparent 60%);
+      filter: blur(2px);
+    }
+
+    .game-menu-modal,
+    body.start-menu .modal,
+    body.pause-menu .modal,
+    body.result-menu .modal {
+      position: relative;
+      z-index: 1;
+      width: 100vw;
+      height: 100dvh;
+      max-width: none;
+      margin: 0;
+      padding: 0;
+      border: 0;
+      border-radius: 0;
+      background: transparent;
+      box-shadow: none;
+      overflow: hidden;
+    }
+
+    .menu-shell {
+      min-height: 100dvh;
+      height: 100dvh;
+      display: grid;
+      grid-template-columns: minmax(330px, 39vw) minmax(0, 1fr);
+      background: transparent;
+    }
+
+    .menu-hero {
+      isolation: isolate;
+      padding: clamp(28px, 4vw, 64px) clamp(22px, 3.7vw, 58px);
+      border-right: 1px solid rgba(255, 255, 255, .10);
+      background:
+        linear-gradient(180deg, rgba(3, 5, 7, .72), rgba(3, 5, 7, .32)),
+        radial-gradient(circle at 28% 22%, rgba(255, 216, 107, .12), transparent 42%);
+    }
+
+    .menu-hero::before {
+      inset: 0;
+      width: auto;
+      height: auto;
+      border-radius: 0;
+      background:
+        linear-gradient(148deg, rgba(101, 223, 141, .11) 0 22%, transparent 22% 100%),
+        repeating-linear-gradient(135deg, rgba(255,255,255,.04) 0 1px, transparent 1px 16px);
+      opacity: .55;
+      filter: none;
+      z-index: -1;
+    }
+
+    .menu-hero::after {
+      inset: auto -19% -12% auto;
+      width: 72%;
+      height: 44%;
+      border-radius: 999px 0 0 0;
+      background: radial-gradient(circle at center, rgba(101, 223, 141, .16), transparent 70%);
+      transform: rotate(-8deg);
+      z-index: -1;
+    }
+
+    .menu-logo-row {
+      align-items: flex-start;
+      margin-bottom: clamp(28px, 7vh, 84px);
+    }
+
+    .menu-logo {
+      border-radius: 4px;
+      border-color: rgba(255, 255, 255, .24);
+      background: rgba(255, 255, 255, .08);
+      letter-spacing: .16em;
+      box-shadow: 0 18px 34px rgba(0,0,0,.22);
+    }
+
+    .menu-live-pill {
+      padding-top: 9px;
+      letter-spacing: .12em;
+      text-transform: uppercase;
+    }
+
+    .menu-hero-kicker {
+      padding: 0;
+      border: 0;
+      background: transparent;
+      color: rgba(101, 223, 141, .96);
+      font-size: clamp(13px, 1.6vw, 18px);
+      font-weight: 1000;
+      letter-spacing: .18em;
+      text-transform: uppercase;
+      text-shadow: 0 5px 18px rgba(0,0,0,.7);
+    }
+
+    .game-menu-modal h1 {
+      max-width: 760px;
+      margin-top: 10px;
+      font-family: Impact, Haettenschweiler, 'Arial Black', Inter, Arial, sans-serif;
+      font-size: clamp(56px, 8.5vw, 142px);
+      line-height: .76;
+      letter-spacing: -.055em;
+      text-transform: uppercase;
+      color: #f6f3e9;
+      text-shadow:
+        4px 5px 0 rgba(0, 0, 0, .75),
+        0 0 24px rgba(255,255,255,.11),
+        0 20px 52px rgba(0,0,0,.76);
+    }
+
+    .menu-subtitle {
+      max-width: 520px;
+      margin-top: 18px;
+      color: rgba(255,255,255,.78);
+      font-size: clamp(15px, 1.4vw, 19px);
+      line-height: 1.45;
+      text-shadow: 0 6px 24px rgba(0,0,0,.88);
+    }
+
+    .menu-hero-bottom {
+      display: grid;
+      gap: 16px;
+    }
+
+    .menu-loadout-card,
+    .menu-record-card,
+    .menu-chip {
+      border-radius: 4px;
+      border-color: rgba(255, 255, 255, .16);
+      background: rgba(0, 0, 0, .35);
+      box-shadow: inset 0 1px 0 rgba(255,255,255,.08), 0 14px 28px rgba(0,0,0,.20);
+    }
+
+    .menu-loadout-card strong,
+    .menu-record-card strong {
+      color: #f6f3e9;
+      text-shadow: 2px 2px 0 rgba(0,0,0,.65);
+    }
+
+    .menu-spa {
+      display: grid;
+      grid-template-columns: minmax(220px, 290px) minmax(0, 620px);
+      align-content: center;
+      justify-content: start;
+      gap: clamp(24px, 4vw, 68px);
+      padding: clamp(28px, 5vw, 74px);
+      overflow: hidden;
+    }
+
+    .menu-nav {
+      display: flex;
+      flex-direction: column;
+      align-items: stretch;
+      gap: 4px;
+      padding: 0;
+      border: 0;
+      background: transparent;
+      box-shadow: none;
+      overflow: visible;
+    }
+
+    .menu-nav-btn {
+      position: relative;
+      justify-content: flex-start;
+      width: 100%;
+      min-height: 0;
+      padding: 10px 16px 10px 34px;
+      border: 0;
+      border-radius: 3px;
+      color: rgba(255,255,255,.70);
+      background: transparent;
+      font-family: Impact, Haettenschweiler, 'Arial Black', Inter, Arial, sans-serif;
+      font-size: clamp(27px, 3vw, 48px);
+      line-height: .98;
+      font-weight: 900;
+      letter-spacing: -.02em;
+      text-transform: uppercase;
+      text-shadow: 3px 4px 0 rgba(0,0,0,.75), 0 18px 38px rgba(0,0,0,.42);
+      transform-origin: left center;
+      transition: transform .14s ease, color .14s ease, background .14s ease;
+    }
+
+    .menu-nav-btn::before {
+      content: '›';
+      position: absolute;
+      left: 0;
+      top: 50%;
+      transform: translateY(-52%) translateX(-8px);
+      opacity: 0;
+      color: #65df8d;
+      font-size: 1.2em;
+      text-shadow: 3px 4px 0 rgba(0,0,0,.75);
+      transition: opacity .14s ease, transform .14s ease;
+    }
+
+    .menu-nav-btn:hover,
+    .menu-nav-btn.active {
+      color: #fff8d7;
+      background: linear-gradient(90deg, rgba(101, 223, 141, .22), rgba(255, 216, 107, .08), transparent 82%);
+      transform: translateX(8px) scale(1.025);
+    }
+
+    .menu-nav-btn:hover::before,
+    .menu-nav-btn.active::before {
+      opacity: 1;
+      transform: translateY(-52%) translateX(0);
+    }
+
+    .menu-screen-wrap {
+      min-width: 0;
+      max-height: min(76dvh, 720px);
+      overflow: auto;
+      padding: 0 14px 0 0;
+      scrollbar-width: thin;
+    }
+
+    .menu-view {
+      animation: gtaMenuIn .16s ease both;
+    }
+
+    @keyframes gtaMenuIn {
+      from { opacity: 0; transform: translateX(14px); }
+      to { opacity: 1; transform: translateX(0); }
+    }
+
+    .menu-panel {
+      border-radius: 4px;
+      border: 1px solid rgba(255, 255, 255, .14);
+      background: rgba(0, 0, 0, .44);
+      box-shadow:
+        inset 0 1px 0 rgba(255,255,255,.07),
+        0 22px 50px rgba(0,0,0,.26);
+      backdrop-filter: blur(10px);
+    }
+
+    .menu-panel + .menu-panel,
+    .menu-home-grid,
+    .settings-grid,
+    .character-grid,
+    .menu-tips {
+      margin-top: 14px;
+    }
+
+    .menu-panel-head {
+      border-bottom: 1px solid rgba(255,255,255,.10);
+      padding-bottom: 12px;
+      margin-bottom: 14px;
+    }
+
+    .menu-panel-head h2 {
+      font-family: Impact, Haettenschweiler, 'Arial Black', Inter, Arial, sans-serif;
+      font-size: clamp(28px, 3vw, 46px);
+      line-height: .94;
+      letter-spacing: -.02em;
+      text-transform: uppercase;
+      color: #f6f3e9;
+      text-shadow: 3px 4px 0 rgba(0,0,0,.65);
+    }
+
+    .menu-panel-head span {
+      color: rgba(101, 223, 141, .88);
+      font-weight: 1000;
+      letter-spacing: .08em;
+      text-transform: uppercase;
+    }
+
+    .menu-actions {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 10px;
+    }
+
+    .btn,
+    .btn.secondary,
+    .btn.danger,
+    .menu-primary-action,
+    .setting-pill,
+    .character-card,
+    .menu-small-stat,
+    .menu-tip {
+      border-radius: 4px;
+    }
+
+    .btn,
+    .btn.secondary,
+    .btn.danger,
+    .menu-primary-action {
+      width: 100%;
+      justify-content: flex-start;
+      border: 1px solid rgba(255,255,255,.18);
+      padding: 16px 18px;
+      color: #f6f3e9;
+      background: rgba(255,255,255,.08);
+      box-shadow: inset 0 1px 0 rgba(255,255,255,.08), 0 16px 34px rgba(0,0,0,.22);
+      font-family: Impact, Haettenschweiler, 'Arial Black', Inter, Arial, sans-serif;
+      font-size: clamp(22px, 2.2vw, 34px);
+      line-height: 1;
+      letter-spacing: -.01em;
+      text-align: left;
+      text-transform: uppercase;
+      text-shadow: 3px 3px 0 rgba(0,0,0,.65);
+    }
+
+    .btn:hover,
+    .setting-pill:hover,
+    .character-card:hover {
+      border-color: rgba(101,223,141,.72);
+      background: linear-gradient(90deg, rgba(101, 223, 141, .25), rgba(255,255,255,.08));
+      transform: translateX(5px);
+    }
+
+    .btn.danger {
+      border-color: rgba(255, 75, 97, .32);
+      background: rgba(255, 75, 97, .10);
+    }
+
+    .character-grid {
+      grid-template-columns: 1fr;
+      gap: 10px;
+    }
+
+    .character-card {
+      min-height: 0;
+      padding: 14px 16px;
+      border-color: rgba(255,255,255,.14);
+      background: rgba(255,255,255,.055);
+    }
+
+    .character-card.active {
+      border-color: rgba(101, 223, 141, .82);
+      background: linear-gradient(90deg, rgba(101, 223, 141, .21), rgba(255,255,255,.055));
+      box-shadow: inset 5px 0 0 rgba(101, 223, 141, .95), 0 18px 38px rgba(0,0,0,.22);
+    }
+
+    .character-card strong,
+    .menu-small-stat strong,
+    .menu-tip strong {
+      color: #f6f3e9;
+      text-shadow: 2px 2px 0 rgba(0,0,0,.55);
+    }
+
+    .character-stats span,
+    .setting-pill.active {
+      color: #10150e;
+      background: linear-gradient(135deg, #fff3a8, #65df8d);
+      border-color: rgba(255,255,255,.34);
+    }
+
+    .settings-grid {
+      grid-template-columns: 1fr;
+      gap: 10px;
+    }
+
+    .setting-pill {
+      min-height: 56px;
+      justify-content: flex-start;
+      padding: 13px 16px;
+      color: #f6f3e9;
+      background: rgba(255,255,255,.06);
+      font-size: clamp(17px, 1.8vw, 23px);
+      text-align: left;
+      text-shadow: 2px 2px 0 rgba(0,0,0,.55);
+    }
+
+    .guide-grid,
+    .two-cols,
+    .menu-home-grid {
+      grid-template-columns: 1fr;
+      gap: 10px;
+    }
+
+    .menu-small-stat,
+    .menu-tip {
+      border-color: rgba(255,255,255,.13);
+      background: rgba(255,255,255,.055);
+    }
+
+    body.pause-menu .game-menu-modal h1,
+    body.result-menu .game-menu-modal h1 {
+      font-size: clamp(62px, 8vw, 128px);
+    }
+
+    body.pause-menu .menu-hero-kicker {
+      color: #ffd86b;
+    }
+
+    body.result-menu .menu-hero-kicker {
+      color: #ff8b99;
+    }
+
+    @media (max-width: 1120px) {
+      .menu-shell {
+        grid-template-columns: minmax(280px, 36vw) minmax(0, 1fr);
+      }
+
+      .menu-spa {
+        grid-template-columns: minmax(190px, 240px) minmax(0, 1fr);
+        gap: 26px;
+        padding: 36px;
+      }
+    }
+
+    @media (max-width: 880px) {
+      body.start-menu .overlay,
+      body.pause-menu .overlay,
+      body.result-menu .overlay {
+        overflow-y: auto;
+      }
+
+      .game-menu-modal,
+      body.start-menu .modal,
+      body.pause-menu .modal,
+      body.result-menu .modal {
+        height: auto;
+        min-height: 100dvh;
+        overflow: visible;
+      }
+
+      .menu-shell {
+        height: auto;
+        min-height: 100dvh;
+        grid-template-columns: 1fr;
+      }
+
+      .menu-hero {
+        min-height: auto;
+        padding: 24px 18px 16px;
+        border-right: 0;
+        border-bottom: 1px solid rgba(255,255,255,.10);
+      }
+
+      .menu-logo-row {
+        margin-bottom: 22px;
+      }
+
+      .game-menu-modal h1 {
+        font-size: clamp(48px, 18vw, 86px);
+        max-width: 96vw;
+      }
+
+      .menu-subtitle {
+        max-width: 100%;
+        font-size: 14px;
+      }
+
+      .menu-hero-bottom {
+        display: none;
+      }
+
+      .menu-spa {
+        grid-template-columns: 1fr;
+        align-content: start;
+        padding: 18px;
+        gap: 18px;
+        overflow: visible;
+      }
+
+      .menu-nav {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+      }
+
+      .menu-nav-btn {
+        padding: 12px 12px 12px 24px;
+        font-size: clamp(23px, 8vw, 36px);
+      }
+
+      .menu-screen-wrap {
+        max-height: none;
+        padding-right: 0;
+        overflow: visible;
+      }
+
+      .menu-panel {
+        padding: 14px;
+      }
+    }
+
+    @media (max-width: 520px) {
+      .menu-logo-row {
+        flex-direction: column;
+        gap: 8px;
+      }
+
+      .menu-live-pill {
+        padding-top: 0;
+      }
+
+      .menu-nav {
+        grid-template-columns: 1fr;
+      }
+
+      .menu-nav-btn {
+        font-size: 31px;
+      }
+
+      .menu-panel-head h2 {
+        font-size: 31px;
+      }
+
+      .btn,
+      .btn.secondary,
+      .btn.danger,
+      .menu-primary-action {
+        font-size: 26px;
+      }
+
+      .character-stats {
+        grid-template-columns: 1fr;
+      }
+    }
+
+
+    /* ===== GTA-style separate screens: main -> sub page -> back ===== */
+    .menu-shell {
+      grid-template-columns: minmax(310px, 36vw) minmax(360px, 1fr) !important;
+    }
+
+    .menu-spa {
+      display: flex !important;
+      align-items: center;
+      justify-content: flex-start;
+      padding: clamp(34px, 6vw, 86px) clamp(22px, 5vw, 76px) !important;
+      overflow: hidden !important;
+    }
+
+    .menu-screen-wrap {
+      width: min(620px, 100%);
+      max-height: min(84dvh, 760px) !important;
+      overflow-y: auto !important;
+      padding-right: 12px !important;
+      scrollbar-width: thin;
+    }
+
+    .menu-view {
+      display: none !important;
+      min-height: 0;
+      animation: gtaMenuIn .16s ease both;
+    }
+
+    .menu-view.active {
+      display: block !important;
+    }
+
+    .gta-screen-title {
+      margin-bottom: clamp(18px, 3vh, 34px);
+    }
+
+    .gta-screen-title span,
+    .menu-footer-hint,
+    .menu-info-note {
+      display: block;
+      color: rgba(101, 223, 141, .88);
+      font-size: clamp(12px, 1.25vw, 16px);
+      font-weight: 1000;
+      letter-spacing: .13em;
+      text-transform: uppercase;
+      text-shadow: 0 5px 18px rgba(0,0,0,.78);
+    }
+
+    .gta-screen-title h2 {
+      margin: 8px 0 0;
+      font-family: Impact, Haettenschweiler, 'Arial Black', Inter, Arial, sans-serif;
+      font-size: clamp(48px, 7vw, 98px);
+      line-height: .82;
+      letter-spacing: -.045em;
+      text-transform: uppercase;
+      color: #f6f3e9;
+      text-shadow: 4px 5px 0 rgba(0,0,0,.72), 0 22px 54px rgba(0,0,0,.64);
+    }
+
+    .gta-main-list {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 6px;
+      margin-top: 6px;
+    }
+
+    .gta-main-list .btn,
+    .menu-back-btn,
+    .setting-pill,
+    .character-card,
+    .menu-tip {
+      position: relative;
+      border-radius: 3px !important;
+    }
+
+    .gta-main-list .btn,
+    .menu-back-btn {
+      justify-content: flex-start;
+      width: 100%;
+      min-height: 0;
+      padding: clamp(9px, 1.7vh, 16px) 18px clamp(9px, 1.7vh, 16px) 34px;
+      border: 0;
+      color: rgba(255,255,255,.74);
+      background: transparent;
+      box-shadow: none;
+      font-family: Impact, Haettenschweiler, 'Arial Black', Inter, Arial, sans-serif;
+      font-size: clamp(32px, 4.2vw, 56px);
+      line-height: .92;
+      letter-spacing: -.025em;
+      text-align: left;
+      text-transform: uppercase;
+      text-shadow: 3px 4px 0 rgba(0,0,0,.74), 0 18px 38px rgba(0,0,0,.42);
+      cursor: pointer;
+      transition: transform .14s ease, color .14s ease, background .14s ease;
+    }
+
+    .gta-main-list .btn::before,
+    .menu-back-btn::before {
+      content: '›';
+      position: absolute;
+      left: 2px;
+      top: 50%;
+      transform: translateY(-52%) translateX(-9px);
+      opacity: 0;
+      color: #65df8d;
+      font-size: 1.13em;
+      text-shadow: 3px 4px 0 rgba(0,0,0,.76);
+      transition: opacity .14s ease, transform .14s ease;
+    }
+
+    .gta-main-list .btn:hover,
+    .gta-main-list .btn:focus-visible,
+    .menu-back-btn:hover,
+    .menu-back-btn:focus-visible {
+      color: #fff8d7;
+      outline: 0;
+      background: linear-gradient(90deg, rgba(101, 223, 141, .23), rgba(255, 216, 107, .08), transparent 82%);
+      transform: translateX(8px) scale(1.02);
+    }
+
+    .gta-main-list .btn:hover::before,
+    .gta-main-list .btn:focus-visible::before,
+    .menu-back-btn:hover::before,
+    .menu-back-btn:focus-visible::before {
+      opacity: 1;
+      transform: translateY(-52%) translateX(0);
+    }
+
+    .gta-main-list .btn[hidden] {
+      display: none !important;
+    }
+
+    .menu-back-btn {
+      width: auto;
+      margin: 0 0 clamp(18px, 3vh, 30px);
+      padding-left: 30px;
+      color: rgba(255, 216, 107, .86);
+      font-size: clamp(24px, 3vw, 38px);
+    }
+
+    .menu-footer-hint {
+      margin-top: clamp(20px, 4vh, 42px);
+      max-width: 430px;
+      color: rgba(255,255,255,.46);
+      font-size: 11px;
+      line-height: 1.45;
+      letter-spacing: .08em;
+    }
+
+    .menu-info-note {
+      margin-top: 16px;
+      padding: 14px 16px;
+      border-left: 4px solid rgba(101, 223, 141, .74);
+      background: rgba(0, 0, 0, .28);
+      color: rgba(255,255,255,.68);
+      font-size: 12px;
+      line-height: 1.48;
+      letter-spacing: .04em;
+      text-transform: none;
+    }
+
+    .character-grid,
+    .settings-grid,
+    .guide-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 10px;
+      margin-top: 0 !important;
+    }
+
+    .character-card,
+    .setting-pill,
+    .menu-tip,
+    .result-panel {
+      border: 1px solid rgba(255,255,255,.14) !important;
+      background: rgba(0,0,0,.42) !important;
+      box-shadow: inset 0 1px 0 rgba(255,255,255,.07), 0 16px 34px rgba(0,0,0,.22) !important;
+      backdrop-filter: blur(8px);
+    }
+
+    .character-card,
+    .setting-pill {
+      width: 100%;
+      text-align: left;
+    }
+
+    .character-card.active,
+    .setting-pill.active {
+      color: #f6f3e9 !important;
+      border-color: rgba(101, 223, 141, .82) !important;
+      background: linear-gradient(90deg, rgba(101, 223, 141, .22), rgba(0,0,0,.38)) !important;
+      box-shadow: inset 5px 0 0 rgba(101, 223, 141, .95), 0 18px 38px rgba(0,0,0,.22) !important;
+    }
+
+    .result-panel {
+      margin: 0 0 18px;
+      padding: 16px;
+      color: rgba(255,255,255,.78);
+      text-align: left;
+    }
+
+    .result-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+      margin-top: 14px;
+    }
+
+    .result-grid div {
+      padding: 10px;
+      border: 1px solid rgba(255,255,255,.10);
+      background: rgba(255,255,255,.055);
+    }
+
+    .result-grid span {
+      display: block;
+      color: rgba(255,255,255,.48);
+      font-size: 10px;
+      font-weight: 900;
+      letter-spacing: .08em;
+      text-transform: uppercase;
+    }
+
+    .result-grid strong {
+      display: block;
+      margin-top: 4px;
+      color: #f6f3e9;
+      font-size: 18px;
+    }
+
+    @media (max-width: 880px) {
+      .game-menu-modal,
+      body.start-menu .modal,
+      body.pause-menu .modal,
+      body.result-menu .modal {
+        min-height: 100dvh;
+        height: auto;
+        overflow: visible;
+      }
+
+      .menu-shell {
+        grid-template-columns: 1fr !important;
+        min-height: 100dvh;
+        height: auto;
+      }
+
+      .menu-hero {
+        padding: 22px 18px 14px !important;
+      }
+
+      .menu-hero-bottom {
+        display: none !important;
+      }
+
+      .menu-spa {
+        display: block !important;
+        padding: 16px 18px 30px !important;
+      }
+
+      .menu-screen-wrap {
+        width: 100%;
+        max-height: none !important;
+        overflow: visible !important;
+        padding-right: 0 !important;
+      }
+
+      .gta-screen-title h2 {
+        font-size: clamp(44px, 16vw, 76px);
+      }
+
+      .gta-main-list .btn {
+        font-size: clamp(30px, 11vw, 48px);
+      }
+    }
+
+    @media (max-width: 480px) {
+      .menu-logo-row {
+        margin-bottom: 16px !important;
+      }
+
+      .game-menu-modal h1 {
+        font-size: clamp(42px, 16vw, 66px) !important;
+      }
+
+      .menu-subtitle {
+        font-size: 13px !important;
+      }
+
+      .gta-main-list .btn,
+      .menu-back-btn {
+        padding-left: 28px;
+      }
+
+      .result-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+
+
+    /* ===== Modern survival menu: separate screens, no GTA styling ===== */
+    body.start-menu .overlay,
+    body.pause-menu .overlay,
+    body.result-menu .overlay {
+      display: grid !important;
+      place-items: center !important;
+      padding: clamp(10px, 2.4vw, 26px) !important;
+      overflow: auto !important;
+      background:
+        radial-gradient(circle at 18% 16%, rgba(101, 223, 141, .18), transparent 32%),
+        radial-gradient(circle at 88% 12%, rgba(255, 216, 107, .14), transparent 34%),
+        linear-gradient(135deg, rgba(3, 8, 6, .88), rgba(4, 8, 13, .80) 52%, rgba(8, 12, 18, .92));
+      backdrop-filter: blur(22px) brightness(.48) saturate(.92) !important;
+    }
+
+    body.start-menu .overlay::before,
+    body.pause-menu .overlay::before,
+    body.result-menu .overlay::before,
+    body.start-menu .overlay::after,
+    body.pause-menu .overlay::after,
+    body.result-menu .overlay::after {
+      content: none !important;
+      display: none !important;
+    }
+
+    .game-menu-modal,
+    body.start-menu .modal,
+    body.pause-menu .modal,
+    body.result-menu .modal {
+      position: relative !important;
+      width: min(1180px, calc(100dvw - clamp(20px, 4vw, 54px))) !important;
+      height: auto !important;
+      min-height: min(720px, calc(100dvh - clamp(20px, 4vw, 54px))) !important;
+      max-width: none !important;
+      max-height: calc(100dvh - clamp(20px, 4vw, 54px)) !important;
+      margin: 0 !important;
+      padding: 0 !important;
+      overflow: hidden !important;
+      border: 1px solid rgba(255, 255, 255, .16) !important;
+      border-radius: clamp(24px, 3vw, 38px) !important;
+      background:
+        linear-gradient(135deg, rgba(255, 255, 255, .08), transparent 36%),
+        linear-gradient(225deg, rgba(101, 223, 141, .10), transparent 42%),
+        rgba(7, 11, 16, .88) !important;
+      box-shadow:
+        0 34px 110px rgba(0, 0, 0, .58),
+        inset 0 1px 0 rgba(255, 255, 255, .08) !important;
+      text-align: left !important;
+    }
+
+    .menu-shell {
+      display: grid !important;
+      grid-template-columns: minmax(300px, .92fr) minmax(0, 1.08fr) !important;
+      min-height: inherit !important;
+      height: auto !important;
+      background: transparent !important;
+    }
+
+    .menu-hero {
+      position: relative !important;
+      min-height: inherit !important;
+      display: flex !important;
+      flex-direction: column !important;
+      justify-content: space-between !important;
+      gap: 28px !important;
+      padding: clamp(24px, 3.4vw, 42px) !important;
+      overflow: hidden !important;
+      border-right: 1px solid rgba(255, 255, 255, .11) !important;
+      border-bottom: 0 !important;
+      background:
+        radial-gradient(circle at 22% 18%, rgba(255, 216, 107, .20), transparent 34%),
+        radial-gradient(circle at 78% 16%, rgba(101, 223, 141, .18), transparent 32%),
+        linear-gradient(180deg, rgba(18, 48, 29, .76), rgba(7, 11, 16, .86)) !important;
+      isolation: isolate !important;
+    }
+
+    .menu-hero::before {
+      content: '' !important;
+      position: absolute !important;
+      inset: auto -80px -80px auto !important;
+      width: 280px !important;
+      height: 280px !important;
+      border-radius: 48% !important;
+      background: rgba(101, 223, 141, .14) !important;
+      filter: blur(10px) !important;
+      opacity: 1 !important;
+      z-index: -1 !important;
+    }
+
+    .menu-hero::after {
+      content: '' !important;
+      position: absolute !important;
+      inset: -90px auto auto -120px !important;
+      width: 330px !important;
+      height: 330px !important;
+      border-radius: 50% !important;
+      background: rgba(255, 216, 107, .10) !important;
+      filter: blur(8px) !important;
+      transform: none !important;
+      z-index: -1 !important;
+    }
+
+    .menu-logo-row {
+      align-items: center !important;
+      margin-bottom: clamp(22px, 5vh, 58px) !important;
+    }
+
+    .menu-logo,
+    .menu-live-pill,
+    .menu-chip,
+    .menu-hero-kicker,
+    .gta-screen-title span,
+    .menu-footer-hint,
+    .menu-info-note {
+      font-family: Inter, Arial, sans-serif !important;
+      text-shadow: none !important;
+    }
+
+    .menu-logo {
+      border-radius: 999px !important;
+      border-color: rgba(255, 255, 255, .15) !important;
+      background: rgba(0, 0, 0, .22) !important;
+      letter-spacing: .08em !important;
+      box-shadow: none !important;
+    }
+
+    .menu-live-pill {
+      padding-top: 0 !important;
+      color: rgba(255,255,255,.68) !important;
+      letter-spacing: 0 !important;
+      text-transform: none !important;
+    }
+
+    .menu-hero-kicker {
+      display: inline-flex !important;
+      width: fit-content !important;
+      margin-bottom: 14px !important;
+      padding: 8px 12px !important;
+      border: 1px solid rgba(255, 216, 107, .24) !important;
+      border-radius: 999px !important;
+      color: rgba(255, 216, 107, .94) !important;
+      background: rgba(255, 216, 107, .08) !important;
+      font-size: 11px !important;
+      font-weight: 950 !important;
+      letter-spacing: .09em !important;
+      text-transform: uppercase !important;
+    }
+
+    .game-menu-modal h1 {
+      max-width: 560px !important;
+      margin: 0 0 14px !important;
+      font-family: Inter, Arial, sans-serif !important;
+      font-size: clamp(42px, 6.3vw, 82px) !important;
+      line-height: .88 !important;
+      letter-spacing: -.075em !important;
+      text-transform: none !important;
+      color: #fff !important;
+      text-shadow:
+        0 0 24px rgba(101, 223, 141, .10),
+        0 18px 48px rgba(0, 0, 0, .48) !important;
+    }
+
+    .menu-subtitle {
+      max-width: 520px !important;
+      margin: 0 !important;
+      color: rgba(255, 255, 255, .72) !important;
+      font-size: 15px !important;
+      font-weight: 760 !important;
+      line-height: 1.55 !important;
+      text-shadow: none !important;
+    }
+
+    .menu-hero-bottom {
+      display: grid !important;
+      gap: 12px !important;
+    }
+
+    .menu-loadout-card,
+    .menu-record-card,
+    .menu-chip {
+      border-radius: 20px !important;
+      border-color: rgba(255, 255, 255, .12) !important;
+      background: rgba(0, 0, 0, .24) !important;
+      box-shadow: none !important;
+    }
+
+    .menu-loadout-card strong,
+    .menu-record-card strong {
+      color: #fff !important;
+      text-shadow: none !important;
+    }
+
+    .menu-spa {
+      display: flex !important;
+      align-items: center !important;
+      justify-content: center !important;
+      min-height: inherit !important;
+      padding: clamp(20px, 3.4vw, 42px) !important;
+      overflow: hidden !important;
+      background:
+        linear-gradient(180deg, rgba(255, 255, 255, .045), transparent),
+        rgba(6, 8, 12, .36) !important;
+    }
+
+    .menu-screen-wrap {
+      width: min(560px, 100%) !important;
+      max-height: calc(100dvh - clamp(70px, 10vw, 120px)) !important;
+      overflow-y: auto !important;
+      padding-right: 8px !important;
+      scrollbar-width: thin !important;
+    }
+
+    .menu-view {
+      display: none !important;
+      animation: modernMenuViewIn .18s ease both !important;
+    }
+
+    .menu-view.active {
+      display: block !important;
+    }
+
+    @keyframes modernMenuViewIn {
+      from { opacity: 0; transform: translateY(8px) scale(.99); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+
+    .gta-screen-title {
+      margin-bottom: 18px !important;
+    }
+
+    .gta-screen-title span,
+    .menu-footer-hint {
+      display: block !important;
+      color: rgba(101, 223, 141, .88) !important;
+      font-size: 11px !important;
+      font-weight: 950 !important;
+      letter-spacing: .08em !important;
+      line-height: 1.4 !important;
+      text-transform: uppercase !important;
+    }
+
+    .gta-screen-title h2 {
+      margin: 8px 0 0 !important;
+      font-family: Inter, Arial, sans-serif !important;
+      font-size: clamp(30px, 4vw, 48px) !important;
+      line-height: .96 !important;
+      letter-spacing: -.055em !important;
+      text-transform: none !important;
+      color: #fff !important;
+      text-shadow: none !important;
+    }
+
+    .gta-main-list,
+    .menu-actions,
+    .character-grid,
+    .settings-grid,
+    .guide-grid,
+    .menu-tips {
+      display: grid !important;
+      grid-template-columns: 1fr !important;
+      gap: 10px !important;
+      margin-top: 0 !important;
+    }
+
+    .gta-main-list .btn,
+    .menu-back-btn,
+    .btn,
+    .btn.secondary,
+    .btn.danger,
+    .menu-primary-action,
+    .setting-pill,
+    .character-card,
+    .menu-tip,
+    .menu-small-stat,
+    .result-panel {
+      border-radius: 20px !important;
+      font-family: Inter, Arial, sans-serif !important;
+      text-transform: none !important;
+      text-shadow: none !important;
+      letter-spacing: 0 !important;
+      transform: none !important;
+    }
+
+    .gta-main-list .btn,
+    .menu-back-btn,
+    .btn,
+    .btn.secondary,
+    .btn.danger,
+    .menu-primary-action {
+      position: relative !important;
+      width: 100% !important;
+      min-height: 58px !important;
+      display: flex !important;
+      align-items: center !important;
+      justify-content: space-between !important;
+      padding: 0 18px 0 20px !important;
+      border: 1px solid rgba(255, 255, 255, .12) !important;
+      color: #fff !important;
+      background: rgba(255, 255, 255, .075) !important;
+      box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, .06),
+        0 16px 36px rgba(0, 0, 0, .18) !important;
+      font-size: 15px !important;
+      font-weight: 950 !important;
+      line-height: 1.1 !important;
+      text-align: left !important;
+      cursor: pointer !important;
+      transition: transform .16s ease, border-color .16s ease, background .16s ease, box-shadow .16s ease !important;
+    }
+
+    .gta-main-list .btn::before,
+    .menu-back-btn::before {
+      content: none !important;
+      display: none !important;
+    }
+
+    .gta-main-list .btn::after,
+    .btn.secondary::after,
+    .btn.danger::after {
+      content: '›' !important;
+      color: rgba(255, 255, 255, .52) !important;
+      font-size: 24px !important;
+      line-height: 1 !important;
+    }
+
+    .menu-primary-action {
+      color: #10150e !important;
+      border-color: rgba(255, 216, 107, .50) !important;
+      background: linear-gradient(135deg, #ffe16d, #65df8d) !important;
+      box-shadow: 0 18px 42px rgba(101, 223, 141, .22) !important;
+      font-size: 16px !important;
+    }
+
+    .menu-primary-action::after {
+      content: '▶' !important;
+      color: rgba(16, 21, 14, .76) !important;
+      font-size: 14px !important;
+    }
+
+    .btn.danger {
+      border-color: rgba(255, 75, 97, .26) !important;
+      background: rgba(255, 75, 97, .13) !important;
+    }
+
+    .gta-main-list .btn:hover,
+    .gta-main-list .btn:focus-visible,
+    .menu-back-btn:hover,
+    .menu-back-btn:focus-visible,
+    .btn:hover,
+    .setting-pill:hover,
+    .character-card:hover {
+      outline: 0 !important;
+      border-color: rgba(101, 223, 141, .50) !important;
+      background: rgba(101, 223, 141, .105) !important;
+      transform: translateY(-2px) !important;
+      box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, .08),
+        0 22px 44px rgba(0, 0, 0, .24) !important;
+    }
+
+    .menu-primary-action:hover {
+      background: linear-gradient(135deg, #ffe884, #72ee9a) !important;
+    }
+
+    .gta-main-list .btn[hidden] {
+      display: none !important;
+    }
+
+    .menu-back-btn {
+      width: auto !important;
+      min-height: 46px !important;
+      margin: 0 0 16px !important;
+      padding: 0 16px !important;
+      justify-content: flex-start !important;
+      gap: 8px !important;
+      color: rgba(255, 216, 107, .92) !important;
+      background: rgba(255, 216, 107, .08) !important;
+      border-color: rgba(255, 216, 107, .22) !important;
+      font-size: 13px !important;
+      font-weight: 950 !important;
+    }
+
+    .menu-back-btn::after {
+      content: none !important;
+    }
+
+    .menu-footer-hint {
+      margin-top: 16px !important;
+      max-width: 430px !important;
+      color: rgba(255, 255, 255, .48) !important;
+      font-size: 11px !important;
+      letter-spacing: .04em !important;
+      text-transform: none !important;
+    }
+
+    .character-card,
+    .setting-pill,
+    .menu-tip,
+    .result-panel {
+      width: 100% !important;
+      padding: 14px !important;
+      border: 1px solid rgba(255, 255, 255, .12) !important;
+      color: rgba(255, 255, 255, .86) !important;
+      background: rgba(255, 255, 255, .065) !important;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, .05) !important;
+      backdrop-filter: blur(10px) !important;
+      text-align: left !important;
+    }
+
+    .character-card {
+      min-height: 112px !important;
+    }
+
+    .character-card.active,
+    .setting-pill.active {
+      color: #fff !important;
+      border-color: rgba(101, 223, 141, .62) !important;
+      background:
+        radial-gradient(circle at 90% 0%, rgba(101, 223, 141, .24), transparent 34%),
+        rgba(101, 223, 141, .10) !important;
+      box-shadow:
+        0 0 0 3px rgba(101, 223, 141, .08),
+        inset 0 1px 0 rgba(255, 255, 255, .06) !important;
+    }
+
+    .character-card strong,
+    .menu-tip strong,
+    .menu-small-stat strong {
+      color: #fff !important;
+      text-shadow: none !important;
+    }
+
+    .character-stats span {
+      color: rgba(255, 255, 255, .76) !important;
+      background: rgba(0, 0, 0, .24) !important;
+    }
+
+    .setting-pill {
+      min-height: 54px !important;
+      font-size: 13px !important;
+      font-weight: 950 !important;
+    }
+
+    .setting-pill.active {
+      color: #10150e !important;
+      background: linear-gradient(135deg, #ffe16d, #65df8d) !important;
+      border-color: rgba(255, 216, 107, .55) !important;
+    }
+
+    .menu-tip {
+      min-height: 88px !important;
+      color: rgba(255, 255, 255, .68) !important;
+      font-size: 12px !important;
+      font-weight: 820 !important;
+      line-height: 1.42 !important;
+    }
+
+    .menu-info-note {
+      margin-top: 12px !important;
+      padding: 13px 15px !important;
+      border: 1px solid rgba(255, 216, 107, .18) !important;
+      border-left: 4px solid rgba(255, 216, 107, .58) !important;
+      border-radius: 18px !important;
+      background: rgba(255, 216, 107, .07) !important;
+      color: rgba(255, 255, 255, .70) !important;
+      font-size: 12px !important;
+      font-weight: 760 !important;
+      line-height: 1.48 !important;
+      letter-spacing: 0 !important;
+      text-transform: none !important;
+    }
+
+    .result-panel {
+      margin: 0 0 12px !important;
+      color: rgba(255, 255, 255, .76) !important;
+      font-size: 13px !important;
+      font-weight: 820 !important;
+      line-height: 1.55 !important;
+    }
+
+    .result-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+      gap: 8px !important;
+    }
+
+    .result-grid div {
+      border-radius: 16px !important;
+      border: 1px solid rgba(255, 255, 255, .10) !important;
+      background: rgba(0, 0, 0, .18) !important;
+    }
+
+    body.pause-menu .game-menu-modal,
+    body.result-menu .game-menu-modal {
+      border-color: rgba(255, 255, 255, .16) !important;
+    }
+
+    body.pause-menu .pause-title-layer {
+      display: none !important;
+    }
+
+    body.pause-menu .menu-hero {
+      background:
+        radial-gradient(circle at 22% 18%, rgba(119, 183, 255, .22), transparent 34%),
+        radial-gradient(circle at 78% 16%, rgba(180, 109, 255, .14), transparent 32%),
+        linear-gradient(180deg, rgba(18, 35, 58, .78), rgba(7, 11, 16, .86)) !important;
+    }
+
+    body.result-menu .menu-hero {
+      background:
+        radial-gradient(circle at 22% 18%, rgba(255, 75, 97, .18), transparent 34%),
+        radial-gradient(circle at 78% 16%, rgba(255, 216, 107, .13), transparent 32%),
+        linear-gradient(180deg, rgba(54, 26, 28, .74), rgba(7, 11, 16, .86)) !important;
+    }
+
+    @media (max-width: 900px) {
+      .game-menu-modal,
+      body.start-menu .modal,
+      body.pause-menu .modal,
+      body.result-menu .modal {
+        width: calc(100dvw - 16px) !important;
+        min-height: auto !important;
+        max-height: none !important;
+        overflow: visible !important;
+        border-radius: 24px !important;
+        margin: 8px 0 !important;
+      }
+
+      .menu-shell {
+        grid-template-columns: 1fr !important;
+        min-height: 0 !important;
+      }
+
+      .menu-hero {
+        min-height: auto !important;
+        padding: 20px 18px !important;
+        border-right: 0 !important;
+        border-bottom: 1px solid rgba(255, 255, 255, .10) !important;
+      }
+
+      .menu-hero-bottom {
+        display: none !important;
+      }
+
+      .menu-logo-row {
+        margin-bottom: 20px !important;
+      }
+
+      .game-menu-modal h1 {
+        max-width: none !important;
+        font-size: clamp(38px, 11vw, 60px) !important;
+      }
+
+      .menu-subtitle {
+        max-width: none !important;
+        font-size: 14px !important;
+      }
+
+      .menu-spa {
+        display: block !important;
+        padding: 16px !important;
+        overflow: visible !important;
+      }
+
+      .menu-screen-wrap {
+        width: 100% !important;
+        max-height: none !important;
+        overflow: visible !important;
+        padding-right: 0 !important;
+      }
+
+      .gta-screen-title h2 {
+        font-size: clamp(30px, 9vw, 46px) !important;
+      }
+    }
+
+    @media (max-width: 520px) {
+      body.start-menu .overlay,
+      body.pause-menu .overlay,
+      body.result-menu .overlay {
+        padding: 6px !important;
+      }
+
+      .game-menu-modal,
+      body.start-menu .modal,
+      body.pause-menu .modal,
+      body.result-menu .modal {
+        width: calc(100dvw - 12px) !important;
+        border-radius: 20px !important;
+      }
+
+      .menu-logo-row {
+        align-items: flex-start !important;
+        flex-direction: column !important;
+        gap: 8px !important;
+      }
+
+      .menu-hero {
+        padding: 16px 14px !important;
+      }
+
+      .menu-spa {
+        padding: 12px !important;
+      }
+
+      .game-menu-modal h1 {
+        font-size: clamp(34px, 13vw, 50px) !important;
+      }
+
+      .gta-main-list .btn,
+      .btn,
+      .btn.secondary,
+      .btn.danger,
+      .menu-primary-action {
+        min-height: 54px !important;
+        padding: 0 15px !important;
+        font-size: 14px !important;
+      }
+
+      .result-grid {
+        grid-template-columns: 1fr !important;
+      }
+    }
+
+</style>
 </head>
 
 <body>
   <main class="game">
     <canvas id="gameCanvas"></canvas>
     <button id="fullscreenBtn" class="fullscreen-btn" type="button" aria-label="Полный экран">⛶ Fullscreen</button>
+    <button id="autoAimBtn" class="auto-aim-btn" type="button" aria-label="Режим стрельбы">🎯 Manual</button>
 
     <section class="hud">
       <div class="card">
@@ -685,15 +3207,17 @@
       </div>
     </div>
 
+    <div id="pauseTitleLayer" class="pause-title-layer">Пауза</div>
+
     <section id="pausePanel" class="panel">
       <h2 class="panel-title">Управление</h2>
       <div class="controls">
         <div><span class="kbd">WASD</span> / стрелки — движение</div>
-        <div><span class="kbd">ЛКМ</span> — стрелять / строить</div>
+        <div><span class="kbd">ЛКМ</span> — стрелять / строить · <span class="kbd">Q</span> Auto/Manual</div>
         <div><span class="kbd">E</span> — меню · при наведении ремонт/улучшение</div>
         <div>Цель — защищать лагерь. Если HP лагеря 0 — конец.</div>
-        <div><span class="kbd">1</span> стена · <span class="kbd">2</span> турель · <span class="kbd">3</span> медпост</div>
-        <div><span class="kbd">4</span> ночь · <span class="kbd">5</span> броня · <span class="kbd">6/7</span> оружие</div>
+        <div><span class="kbd">1</span> стена · <span class="kbd">2</span> турель · <span class="kbd">3</span> медпост · <span class="kbd">4</span> калитка</div>
+        <div><span class="kbd">N</span> ночь · <span class="kbd">5</span> броня · <span class="kbd">6/7</span> оружие</div>
         <div><span class="kbd">⛶</span> — Fullscreen · зомби: ⚡ 💪 🧪 📢 🏃</div>
         <div><span class="kbd">ПКМ</span> — чинить/улучшать · <span class="kbd">R</span> перезарядка</div>
       </div>
@@ -712,8 +3236,12 @@
         <strong>3 · ✚ Медпост</strong>
         <span>35 золота · слабое лечение, сильнее с Lv</span>
       </div>
+      <div id="slotGate" class="slot">
+        <strong>4 · 🚪 Калитка</strong>
+        <span>10 золота · проходная, без физики</span>
+      </div>
       <div id="slotStart" class="slot start">
-        <strong>4 · 🌙 Запустить ночь</strong>
+        <strong>N · 🌙 Запустить ночь</strong>
         <span>Без ожидания таймера</span>
       </div>
       <div id="slotArmor" class="slot shop">
@@ -752,14 +3280,159 @@
       </div>
     </section>
 
-    <section id="overlay" class="overlay">
-      <div class="modal">
-        <h1 id="overlayTitle">Camp Z: Last Night</h1>
-        <p id="overlayText">
-Открой меню клавишей E, выбери постройку цифрами 1/2/3 и строй ЛКМ.
-          Ночью приходят разные зомби: быстрые, толстые, кислотные, крикуны и рывковые.
-        </p>
-        <button id="startBtn" class="btn">Начать игру</button>
+    <section id="overlay" class="overlay" data-menu="start">
+      <div class="modal game-menu-modal" role="dialog" aria-modal="true" aria-labelledby="overlayTitle">
+        <div class="menu-shell">
+          <aside class="menu-hero" aria-label="Camp Z обложка">
+            <div class="menu-hero-top">
+              <div class="menu-logo-row">
+                <span class="menu-logo">🏕️ Camp Z</span>
+                <span class="menu-live-pill"><i class="menu-live-dot"></i> Last Night</span>
+              </div>
+
+              <div class="menu-hero-content">
+                <span id="menuModeLabel" class="menu-hero-kicker">Главное меню</span>
+                <h1 id="overlayTitle">Camp Z: Last Night</h1>
+                <p id="overlayText" class="menu-subtitle">
+                  Собери лагерь днём, переживи ночь и не дай зомби разрушить базу.
+                </p>
+              </div>
+            </div>
+
+            <div class="menu-hero-bottom">
+              <div class="menu-loadout-card">
+                <span>Выбранный герой</span>
+                <strong id="selectedCharacterText">🧢 Лесник</strong>
+                <p>Персонаж влияет на HP, скорость и стартовое золото.</p>
+              </div>
+
+              <div class="menu-records">
+                <div class="menu-record-card">
+                  <span>Рекорд ночей</span>
+                  <strong id="bestNightText">0</strong>
+                </div>
+                <div class="menu-record-card">
+                  <span>Лучший счёт</span>
+                  <strong id="bestScoreText">0</strong>
+                </div>
+              </div>
+
+              <div class="menu-version-row">
+                <span class="menu-chip">🌙 День / ночь</span>
+                <span class="menu-chip">🧱 Стройка</span>
+                <span class="menu-chip">🤖 Auto / Manual</span>
+                <span class="menu-chip">🪙 Только золото</span>
+              </div>
+            </div>
+          </aside>
+
+          <section class="menu-spa" aria-label="Игровое меню">
+            <div class="menu-screen-wrap">
+              <section class="menu-view active" data-menu-view="home">
+                <div class="gta-screen-title">
+                  <span id="menuActionHint">Esc / P — пауза</span>
+                  <h2 id="menuActionTitle">Главное меню</h2>
+                </div>
+
+                <div id="resultPanel" class="menu-panel result-panel" hidden></div>
+
+                <div class="menu-actions gta-main-list" aria-label="Главные действия">
+                  <button id="startBtn" class="btn menu-primary-action" type="button">Начать игру</button>
+                  <button id="continueBtn" class="btn secondary" type="button" hidden>Продолжить</button>
+                  <button id="restartBtn" class="btn danger" type="button" hidden>Новая попытка</button>
+                  <button class="btn secondary" type="button" data-menu-tab="characters">Персонаж</button>
+                  <button class="btn secondary" type="button" data-menu-tab="settings">Настройки</button>
+                  <button class="btn secondary" type="button" data-menu-tab="guide">Управление</button>
+                </div>
+
+                <div class="menu-footer-hint">Выбери пункт меню. Внутри каждого раздела есть кнопка «Назад».</div>
+              </section>
+
+              <section class="menu-view" data-menu-view="characters">
+                <button class="menu-back-btn" type="button" data-menu-back>← Назад</button>
+
+                <div class="gta-screen-title">
+                  <span>Класс персонажа</span>
+                  <h2>Персонаж</h2>
+                </div>
+
+                <div class="character-grid">
+                  <button class="character-card active" type="button" data-character="ranger">
+                    <strong>🧢 Лесник</strong>
+                    <p>Сбалансированный герой для первой версии игры.</p>
+                    <div class="character-stats"><span>HP 100</span><span>Скорость 265</span><span>Золото 70</span></div>
+                  </button>
+
+                  <button class="character-card" type="button" data-character="engineer">
+                    <strong>🔧 Инженер</strong>
+                    <p>Лучше стартует через постройки и защиту базы.</p>
+                    <div class="character-stats"><span>HP 95</span><span>Скорость 250</span><span>Золото 95</span></div>
+                  </button>
+
+                  <button class="character-card" type="button" data-character="medic">
+                    <strong>✚ Медик</strong>
+                    <p>Больше HP и стабильнее переживает ошибки.</p>
+                    <div class="character-stats"><span>HP 115</span><span>Скорость 245</span><span>Золото 75</span></div>
+                  </button>
+
+                  <button class="character-card" type="button" data-character="scout">
+                    <strong>⚡ Разведчик</strong>
+                    <p>Быстрый персонаж для активной игры от движения.</p>
+                    <div class="character-stats"><span>HP 85</span><span>Скорость 310</span><span>Золото 65</span></div>
+                  </button>
+                </div>
+              </section>
+
+              <section class="menu-view" data-menu-view="settings">
+                <button class="menu-back-btn" type="button" data-menu-back>← Назад</button>
+
+                <div class="gta-screen-title">
+                  <span>Сохраняется автоматически</span>
+                  <h2>Настройки</h2>
+                </div>
+
+                <div class="settings-grid">
+                  <button id="menuAimToggle" class="setting-pill" type="button">🎯 Старт: Manual</button>
+                  <button id="menuSoundToggle" class="setting-pill active" type="button">🔊 Звук: вкл</button>
+                  <button id="menuFullscreenToggle" class="setting-pill" type="button">⛶ Полный экран</button>
+                  <button id="menuNightHint" class="setting-pill" type="button">☀️ День: строй базу</button>
+                </div>
+
+                <div class="menu-info-note">
+                  <strong>Auto</strong> — герой сам стреляет по ближайшей цели с физикой. <strong>Manual</strong> — наведение мышкой или пальцем.
+                </div>
+              </section>
+
+              <section class="menu-view" data-menu-view="guide">
+                <button class="menu-back-btn" type="button" data-menu-back>← Назад</button>
+
+                <div class="gta-screen-title">
+                  <span>Быстрые правила</span>
+                  <h2>Управление</h2>
+                </div>
+
+                <div class="menu-tips guide-grid">
+                  <div class="menu-tip">
+                    <strong>☀️ День</strong>
+                    Открой меню <span class="kbd">E</span>, строй стены, турели, медпост и калитку.
+                  </div>
+                  <div class="menu-tip">
+                    <strong>🌙 Ночь</strong>
+                    Держи дистанцию, защищай лагерь и не подпускай быстрых зомби.
+                  </div>
+                  <div class="menu-tip">
+                    <strong>🎯 Стрельба</strong>
+                    <span class="kbd">Q</span> переключает Auto/Manual. <span class="kbd">R</span> перезаряжает оружие.
+                  </div>
+                  <div class="menu-tip">
+                    <strong>🧱 База</strong>
+                    <span class="kbd">ПКМ</span> чинит и улучшает постройки при наведении.
+                  </div>
+                </div>
+              </section>
+            </div>
+          </section>
+        </div>
       </div>
     </section>
   </main>
@@ -774,6 +3447,23 @@
     const overlayTitle = document.getElementById('overlayTitle')
     const overlayText = document.getElementById('overlayText')
     const startBtn = document.getElementById('startBtn')
+    const continueBtn = document.getElementById('continueBtn')
+    const restartBtn = document.getElementById('restartBtn')
+    const resultPanel = document.getElementById('resultPanel')
+    const menuModeLabel = document.getElementById('menuModeLabel')
+    const menuActionTitle = document.getElementById('menuActionTitle')
+    const menuActionHint = document.getElementById('menuActionHint')
+    const bestNightText = document.getElementById('bestNightText')
+    const bestScoreText = document.getElementById('bestScoreText')
+    const selectedCharacterText = document.getElementById('selectedCharacterText')
+    const menuAimToggle = document.getElementById('menuAimToggle')
+    const menuSoundToggle = document.getElementById('menuSoundToggle')
+    const menuFullscreenToggle = document.getElementById('menuFullscreenToggle')
+    const menuNightHint = document.getElementById('menuNightHint')
+    const characterCards = Array.from(document.querySelectorAll('[data-character]'))
+    const menuTabButtons = Array.from(document.querySelectorAll('[data-menu-tab]'))
+    const menuBackButtons = Array.from(document.querySelectorAll('[data-menu-back]'))
+    const menuViews = Array.from(document.querySelectorAll('[data-menu-view]'))
     const toastEl = document.getElementById('toast')
     const questCard = document.getElementById('questCard')
     const questTitle = document.getElementById('questTitle')
@@ -785,6 +3475,7 @@
     const phaseBannerText = document.getElementById('phaseBannerText')
     const phaseBannerTips = document.getElementById('phaseBannerTips')
     const fullscreenBtn = document.getElementById('fullscreenBtn')
+    const autoAimBtn = document.getElementById('autoAimBtn')
 
     const healthBar = document.getElementById('healthBar')
     const campBar = document.getElementById('campBar')
@@ -803,6 +3494,7 @@
     const slotWall = document.getElementById('slotWall')
     const slotTurret = document.getElementById('slotTurret')
     const slotMedic = document.getElementById('slotMedic')
+    const slotGate = document.getElementById('slotGate')
     const slotStart = document.getElementById('slotStart')
     const slotArmor = document.getElementById('slotArmor')
     const slotShotgun = document.getElementById('slotShotgun')
@@ -815,6 +3507,16 @@
     const WALL_HIT_SIZE = 50
     const WALL_VISUAL_SIZE = 54
     const WALL_VISUAL_RADIUS = 25
+    const GATE_VISUAL_SIZE = 54
+    const GATE_HIT_SIZE = 50
+    const GATE_VISUAL_RADIUS = 25
+
+    const BUILDING_PHYSICS = {
+      wall: true,
+      turret: true,
+      medic: true,
+      gate: false
+    }
 
     const MAX_ZOMBIES = 170
     const MAX_BULLETS = 240
@@ -829,7 +3531,8 @@
     const BUILD_COSTS = {
       wall: { gold: 12 },
       turret: { gold: 45 },
-      medic: { gold: 35 }
+      medic: { gold: 35 },
+      gate: { gold: 10 }
     }
 
     const SHOP_COSTS = {
@@ -838,7 +3541,52 @@
 
     const STORAGE_KEYS = {
       bestNights: 'camp_z_last_night_best_nights',
-      bestScore: 'camp_z_last_night_best_score'
+      bestScore: 'camp_z_last_night_best_score',
+      character: 'camp_z_last_night_character',
+      soundEnabled: 'camp_z_last_night_sound_enabled',
+      autoAimDefault: 'camp_z_last_night_auto_aim_default'
+    }
+
+    const CHARACTER_PRESETS = {
+      ranger: {
+        label: 'Лесник',
+        emoji: '🧢',
+        maxHp: 100,
+        speed: 265,
+        startGold: 70,
+        description: 'Сбалансированный герой для первой версии игры.'
+      },
+      engineer: {
+        label: 'Инженер',
+        emoji: '🔧',
+        maxHp: 95,
+        speed: 250,
+        startGold: 95,
+        description: 'Лучше стартует через постройки и защиту базы.'
+      },
+      medic: {
+        label: 'Медик',
+        emoji: '✚',
+        maxHp: 115,
+        speed: 245,
+        startGold: 75,
+        description: 'Больше HP и стабильнее переживает ошибки.'
+      },
+      scout: {
+        label: 'Разведчик',
+        emoji: '⚡',
+        maxHp: 85,
+        speed: 310,
+        startGold: 65,
+        description: 'Быстрый персонаж для активной игры от движения.'
+      }
+    }
+
+    const menuState = {
+      selectedCharacter: localStorage.getItem(STORAGE_KEYS.character) || 'ranger',
+      soundEnabled: localStorage.getItem(STORAGE_KEYS.soundEnabled) !== '0',
+      autoAimDefault: localStorage.getItem(STORAGE_KEYS.autoAimDefault) === '1',
+      activeTab: 'home'
     }
 
     const WEAPONS = {
@@ -852,6 +3600,7 @@
         bulletSpeed: 760,
         bulletLife: 0.78,
         bulletRadius: 3.8,
+        range: 540,
         maxAmmo: 14,
         reloadTime: 1.25,
         color: '#fff4b5'
@@ -866,6 +3615,7 @@
         bulletSpeed: 650,
         bulletLife: 0.44,
         bulletRadius: 4.2,
+        range: 360,
         maxAmmo: 6,
         reloadTime: 1.65,
         color: '#ffd18a'
@@ -880,6 +3630,7 @@
         bulletSpeed: 850,
         bulletLife: 0.74,
         bulletRadius: 3.3,
+        range: 660,
         maxAmmo: 26,
         reloadTime: 1.42,
         color: '#c9f2ff'
@@ -898,13 +3649,15 @@
     const BUILD_NAMES = {
       wall: 'Стена',
       turret: 'Турель',
-      medic: 'Медпост'
+      medic: 'Медпост',
+      gate: 'Калитка'
     }
 
     const BUILD_EMOJIS = {
       wall: '🧱',
       turret: '🔫',
-      medic: '✚'
+      medic: '✚',
+      gate: '🚪'
     }
 
 
@@ -1063,6 +3816,7 @@
       spawnInterval: 0.5,
       buildMode: false,
       buildType: 'wall',
+      aimMode: menuState.autoAimDefault ? 'auto' : 'manual',
       shake: 0,
       hudDirty: true,
       toastTimer: 0,
@@ -1157,8 +3911,279 @@
 
     const sprites = {}
 
+    // ===== SOUND CONFIG =====
+    // Меняй громкость и характер звуков здесь.
+    // volume: 0 = тихо/выкл, 1 = громко, можно ставить 1.2-1.5 если надо сильнее.
+    const SOUND_CONFIG = {
+      enabled: true,
+
+      // Общая громкость всех звуков.
+      master: 0.70,
+
+      gun: {
+        enabled: true,
+        volume: 5.00,
+        pistolVolume: 5.00,
+        shotgunVolume: 5.10,
+        rifleVolume: 5.82,
+        turretVolume: 5.62,
+        cooldownPistol: 0.08,
+        cooldownShotgun: 0.10,
+        cooldownRifle: 0.045,
+        cooldownTurret: 0.07
+      },
+
+      zombieHit: {
+        enabled: true,
+        volume: 1.00,
+        cooldown: 0.035
+      },
+
+      playerDamage: {
+        enabled: true,
+        volume: 0.85,
+        cooldown: 0.18
+      },
+
+      armorDamage: {
+        enabled: true,
+        volume: 0.78,
+        cooldown: 0.15
+      },
+
+      buildingDamage: {
+        enabled: true,
+        volume: 0.72,
+        cooldown: 0.22
+      },
+
+      campDamage: {
+        enabled: true,
+        volume: 0.82,
+        cooldown: 0.22
+      },
+
+      // Звук зомби выключен. Включишь true, если потом захочешь вернуть.
+      zombieVoice: {
+        enabled: false,
+        volume: 0.00,
+        cooldown: 1.45
+      }
+    }
+
+    SOUND_CONFIG.enabled = menuState.soundEnabled
+
     const audioSafe = {
-      muted: true
+      ctx: null,
+      master: null,
+      muted: false,
+      ready: false,
+      cooldowns: Object.create(null),
+      zombieCooldown: 0
+    }
+
+    function initAudio() {
+      if (audioSafe.ready || audioSafe.muted) return
+
+      const AudioContextClass = window.AudioContext || window.webkitAudioContext
+      if (!AudioContextClass) return
+
+      try {
+        const audioCtx = new AudioContextClass()
+        const master = audioCtx.createGain()
+        master.gain.value = SOUND_CONFIG.enabled ? SOUND_CONFIG.master : 0
+        master.connect(audioCtx.destination)
+
+        audioSafe.ctx = audioCtx
+        audioSafe.master = master
+        audioSafe.ready = true
+      } catch (error) {
+        audioSafe.muted = true
+      }
+    }
+
+    function resumeAudio() {
+      if (audioSafe.muted) return
+      initAudio()
+      if (audioSafe.ctx && audioSafe.ctx.state === 'suspended') {
+        audioSafe.ctx.resume().catch(() => {})
+      }
+    }
+
+    function audioTime() {
+      return audioSafe.ctx ? audioSafe.ctx.currentTime : performance.now() / 1000
+    }
+
+    function canPlayAudio(key, cooldown = 0.06) {
+      if (audioSafe.muted || !SOUND_CONFIG.enabled) return false
+      resumeAudio()
+      if (!audioSafe.ctx || !audioSafe.master) return false
+
+      const now = audioTime()
+      if ((audioSafe.cooldowns[key] || 0) > now) return false
+
+      audioSafe.cooldowns[key] = now + cooldown
+      return true
+    }
+
+    function volumeAt(x, y, base = 1, maxDistance = 980) {
+      if (!Number.isFinite(x) || !Number.isFinite(y)) return base
+      const distance = Math.hypot(x - player.x, y - player.y)
+      return base * clamp(1 - distance / maxDistance, 0, 1)
+    }
+
+    function playOsc(freq, duration, volume, type = 'sine', delay = 0, endFreq = null) {
+      const audioCtx = audioSafe.ctx
+      if (!audioCtx || !audioSafe.master || volume <= 0.001) return
+
+      const now = audioCtx.currentTime + delay
+      const osc = audioCtx.createOscillator()
+      const gain = audioCtx.createGain()
+
+      osc.type = type
+      osc.frequency.setValueAtTime(freq, now)
+      if (endFreq) osc.frequency.exponentialRampToValueAtTime(Math.max(1, endFreq), now + duration)
+
+      gain.gain.setValueAtTime(0.0001, now)
+      gain.gain.exponentialRampToValueAtTime(Math.max(0.0001, volume), now + 0.008)
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + duration)
+
+      osc.connect(gain)
+      gain.connect(audioSafe.master)
+      osc.start(now)
+      osc.stop(now + duration + 0.03)
+    }
+
+    function playNoise(duration, volume, filterFreq = 900, filterType = 'lowpass', delay = 0) {
+      const audioCtx = audioSafe.ctx
+      if (!audioCtx || !audioSafe.master || volume <= 0.001) return
+
+      const now = audioCtx.currentTime + delay
+      const sampleRate = audioCtx.sampleRate
+      const buffer = audioCtx.createBuffer(1, Math.max(1, Math.floor(sampleRate * duration)), sampleRate)
+      const data = buffer.getChannelData(0)
+
+      for (let i = 0; i < data.length; i++) {
+        const fade = 1 - i / data.length
+        data[i] = (Math.random() * 2 - 1) * fade
+      }
+
+      const source = audioCtx.createBufferSource()
+      const filter = audioCtx.createBiquadFilter()
+      const gain = audioCtx.createGain()
+
+      filter.type = filterType
+      filter.frequency.setValueAtTime(filterFreq, now)
+      gain.gain.setValueAtTime(Math.max(0.0001, volume), now)
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + duration)
+
+      source.buffer = buffer
+      source.connect(filter)
+      filter.connect(gain)
+      gain.connect(audioSafe.master)
+      source.start(now)
+      source.stop(now + duration + 0.03)
+    }
+
+    function playShotSound(weaponType = 'pistol', x = player.x, y = player.y, baseVolume = 1) {
+      const cfg = SOUND_CONFIG.gun
+      if (!cfg.enabled) return
+
+      const key = weaponType === 'turret' ? 'shot_turret' : 'shot_player'
+      const cooldown = weaponType === 'rifle'
+        ? cfg.cooldownRifle
+        : weaponType === 'shotgun'
+          ? cfg.cooldownShotgun
+          : weaponType === 'turret'
+            ? cfg.cooldownTurret
+            : cfg.cooldownPistol
+
+      if (!canPlayAudio(key, cooldown)) return
+
+      const weaponVolume = weaponType === 'shotgun'
+        ? cfg.shotgunVolume
+        : weaponType === 'rifle'
+          ? cfg.rifleVolume
+          : weaponType === 'turret'
+            ? cfg.turretVolume
+            : cfg.pistolVolume
+
+      const v = volumeAt(x, y, cfg.volume * weaponVolume * baseVolume, weaponType === 'turret' ? 980 : 1500)
+      if (v <= 0.01) return
+
+      if (weaponType === 'shotgun') {
+        playNoise(0.13, v * 0.58, 620, 'lowpass')
+        playOsc(115, 0.13, v * 0.31, 'triangle', 0, 42)
+        playOsc(58, 0.18, v * 0.18, 'sine', 0.012, 28)
+      } else if (weaponType === 'rifle') {
+        playNoise(0.045, v * 0.42, 1250, 'bandpass')
+        playOsc(245, 0.055, v * 0.19, 'square', 0, 84)
+      } else if (weaponType === 'turret') {
+        playNoise(0.04, v * 0.30, 980, 'bandpass')
+        playOsc(210, 0.045, v * 0.15, 'square', 0, 76)
+      } else {
+        playNoise(0.06, v * 0.48, 920, 'bandpass')
+        playOsc(185, 0.08, v * 0.28, 'triangle', 0, 56)
+      }
+    }
+
+    function getDamageSoundConfig(kind) {
+      if (kind === 'armor') return SOUND_CONFIG.armorDamage
+      if (kind === 'camp') return SOUND_CONFIG.campDamage
+      if (kind === 'building') return SOUND_CONFIG.buildingDamage
+      return SOUND_CONFIG.playerDamage
+    }
+
+    function playDamageSound(kind = 'player', x = player.x, y = player.y, baseVolume = 1) {
+      const cfg = getDamageSoundConfig(kind)
+      if (!cfg.enabled) return
+      if (!canPlayAudio(`damage_${kind}`, cfg.cooldown)) return
+
+      const v = volumeAt(x, y, cfg.volume * baseVolume, kind === 'player' || kind === 'armor' ? 1400 : 1100)
+      if (v <= 0.01) return
+
+      if (kind === 'armor') {
+        playNoise(0.07, v * 0.34, 2200, 'highpass')
+        playOsc(420, 0.07, v * 0.16, 'square', 0, 160)
+      } else if (kind === 'player') {
+        playNoise(0.095, v * 0.40, 520, 'lowpass')
+        playOsc(145, 0.12, v * 0.24, 'sawtooth', 0, 52)
+      } else if (kind === 'camp') {
+        playNoise(0.16, v * 0.48, 360, 'lowpass')
+        playOsc(92, 0.18, v * 0.30, 'triangle', 0, 36)
+      } else {
+        playNoise(0.12, v * 0.38, 700, 'bandpass')
+        playOsc(128, 0.12, v * 0.22, 'triangle', 0, 48)
+      }
+    }
+
+    function playZombieHitSound(x = player.x, y = player.y, baseVolume = 1) {
+      const cfg = SOUND_CONFIG.zombieHit
+      if (!cfg.enabled) return
+      if (!canPlayAudio('zombie_hit', cfg.cooldown)) return
+
+      const v = volumeAt(x, y, cfg.volume * baseVolume, 1200)
+      if (v <= 0.01) return
+
+      playNoise(0.055, v * 0.34, 860, 'bandpass')
+      playOsc(96, 0.075, v * 0.18, 'triangle', 0, 44)
+    }
+
+    function playZombieSound(x = player.x, y = player.y, baseVolume = 1) {
+      const cfg = SOUND_CONFIG.zombieVoice
+      if (!cfg.enabled) return
+      if (!canPlayAudio('zombie_voice', cfg.cooldown)) return
+
+      const v = volumeAt(x, y, cfg.volume * baseVolume, 900)
+      if (v <= 0.01) return
+
+      playNoise(0.18, v * 0.22, 240, 'lowpass')
+      playOsc(78, 0.22, v * 0.12, 'sawtooth', 0, 38)
+    }
+
+    function maybePlayZombieSound(z) {
+      if (!SOUND_CONFIG.zombieVoice.enabled) return
+      if (Math.random() < 0.0025) playZombieSound(z.x, z.y, 1)
     }
 
     const ZOMBIE_ASSET_PATHS = [
@@ -1224,6 +4249,7 @@
 
       sprites.turret = makeEmojiSprite('🔫', 34)
       sprites.medic = makeEmojiSprite('✚', 34)
+      sprites.gate = makeEmojiSprite('🚪', 34)
     }
 
     function makeImageSprite(filename, fallbackEmoji, size, assetPaths = ZOMBIE_ASSET_PATHS, assetLabel = 'Image') {
@@ -1469,21 +4495,28 @@
 
         if (dist < safeRadius) continue
 
+        const treeR = random(18, 42)
+        const treeTrunk = random(8, 15)
         forest.trees.push({
           x,
           y,
-          r: random(18, 42),
-          trunk: random(8, 15),
+          r: treeR,
+          trunk: treeTrunk,
+          hitX: x,
+          hitY: y + treeR * 0.34,
+          hitR: clamp(treeTrunk * 1.15 + treeR * 0.24, 14, 28),
           tone: Math.random() > 0.5 ? 1 : 0,
           shadow: random(0.14, 0.28)
         })
       }
 
       for (let i = 0; i < 110; i++) {
+        const rockR = random(10, 28)
         forest.rocks.push({
           x: random(80, WORLD_W - 80),
           y: random(80, WORLD_H - 80),
-          r: random(10, 28),
+          r: rockR,
+          hitR: Math.max(8, rockR * 0.88),
           a: random(0, Math.PI * 2)
         })
       }
@@ -1600,6 +4633,8 @@
       game.toastTimer = 0
       game.phaseBannerTimer = 0
       game.ambientTick = 0
+      audioSafe.cooldowns = Object.create(null)
+      audioSafe.zombieCooldown = 0
       game.dayQuest = null
       game.questProgress = 0
       game.questCompleted = false
@@ -1607,6 +4642,9 @@
       game.hudDirty = true
 
       resetStats()
+      applyCharacterPreset()
+
+      game.aimMode = menuState.autoAimDefault ? 'auto' : 'manual'
 
       player.x = WORLD_W / 2
       player.y = WORLD_H / 2
@@ -1636,7 +4674,7 @@
       camp.flash = 0
       camp.warningCooldown = 0
 
-      resources.gold = 70
+      resources.gold = getSelectedCharacterPreset().startGold
 
       clearActiveArrays()
 
@@ -1646,11 +4684,13 @@
       pointer.y = camera.h / 2
 
       addStartingCamp()
+      updateAimModeButton()
       updateSlots()
       startDailyQuest()
       updateCamera()
       updateHud(true)
       overlay.classList.add('hidden')
+      syncPauseUI()
       showPhaseBanner('day')
       showToast('День: нажми E для меню стройки или 4/N, чтобы начать ночь.', 3.5)
       startLoop()
@@ -1787,12 +4827,18 @@
         }
       }
 
+      const oldX = player.x
+      const oldY = player.y
+
       player.x += dx * player.speed * dt
       player.y += dy * player.speed * dt
 
       player.x = clamp(player.x, player.r + 26, WORLD_W - player.r - 26)
       player.y = clamp(player.y, player.r + 26, WORLD_H - player.r - 26)
-      player.angle = Math.atan2(pointer.worldY - player.y, pointer.worldX - player.x)
+      resolvePlayerWorldPhysics(oldX, oldY)
+      if (game.aimMode === 'manual' || game.buildMode) {
+        player.angle = Math.atan2(pointer.worldY - player.y, pointer.worldX - player.x)
+      }
 
       player.shootCooldown = Math.max(0, player.shootCooldown - dt)
       player.invincible = Math.max(0, player.invincible - dt)
@@ -1819,7 +4865,11 @@
         }
       }
 
-      if (pointer.down && !game.buildMode) shoot()
+      if (game.aimMode === 'auto' && !game.buildMode) {
+        autoAimAndShoot()
+      } else if (pointer.down && !game.buildMode) {
+        shoot()
+      }
     }
 
     function updateDayNight(dt) {
@@ -1925,11 +4975,18 @@
       let best = range * range
 
       for (const z of zombies) {
+        if (!z.active || z.hp <= 0) continue
+
         const d2 = distSq(turret.x, turret.y, z.x, z.y)
-        if (d2 < best) {
-          best = d2
-          target = z
-        }
+        if (d2 >= best) continue
+
+        if (!hasClearShot(turret.x, turret.y, z.x, z.y, 6, {
+          ignoreBuilding: turret,
+          ignoreGate: true
+        })) continue
+
+        best = d2
+        target = z
       }
 
       if (!target) return
@@ -1947,10 +5004,12 @@
       bullet.damage = 10 + turret.level * 8
       bullet.life = 1.05
       bullet.owner = 'turret'
+      bullet.ignore = turret
       bullet.color = '#9ee8ff'
 
       turret.cooldown = Math.max(0.52, 1.18 - turret.level * 0.13)
       turret.angle = angle
+      playShotSound('turret', turret.x, turret.y, 0.46)
     }
 
     function updateBullets(dt) {
@@ -1965,12 +5024,19 @@
           continue
         }
 
+        if (bulletHitsWorldPhysics(b)) {
+          makeParticles(b.x, b.y, 5, b.color || '#ffffff', 92)
+          releaseAt(bullets, i, pools.bullet)
+          continue
+        }
+
         let hit = false
         for (let zi = zombies.length - 1; zi >= 0; zi--) {
           const z = zombies[zi]
           if (distSq(b.x, b.y, z.x, z.y) < (b.r + z.r) * (b.r + z.r)) {
             z.hp -= b.damage
             z.hit = 0.08
+            playZombieHitSound(b.x, b.y, b.owner === 'turret' ? 0.78 : 1)
             makeParticles(b.x, b.y, 8, b.owner === 'turret' ? '#9ee8ff' : '#ffe16d', 130)
 
             if (z.hp <= 0) killZombie(zi, z)
@@ -2022,8 +5088,9 @@
         z.walkTime += dt * walkRate * (z.dashTimer > 0 ? 1.65 : 1) + moved * 0.035
         z.walkPower = clamp(z.walkPower + ((moved > 0.06 ? 1 : 0.35) - z.walkPower) * Math.min(1, dt * 10), 0, 1)
 
-        handleZombieBuildingCollision(z, oldX, oldY)
+        handleZombieWorldCollision(z, oldX, oldY)
         handleZombiePlayerCollision(z)
+        maybePlayZombieSound(z)
       }
     }
 
@@ -2046,6 +5113,7 @@
 
       if (buffed > 0) {
         makeParticles(z.x, z.y, 7, '#c47dff', 95)
+        playZombieSound('screamer', z.x, z.y, 0.72)
       }
     }
 
@@ -2057,6 +5125,7 @@
       z.dashTimer = 0.28
       z.specialCooldown = random(2.4, 3.4)
       makeParticles(z.x, z.y, 5, '#77b7ff', 100)
+      playZombieSound('dash', z.x, z.y, 0.52)
     }
 
     function findZombieTarget(z) {
@@ -2073,6 +5142,7 @@
 
       for (const b of buildings) {
         if (b.hp <= 0) continue
+        if (!buildingHasPhysics(b)) continue
         const radiusBias = b.type === 'wall' ? 0.72 : 0.5
         const d2 = distSq(z.x, z.y, b.x, b.y) * radiusBias
         if (d2 < best && d2 < 420 * 420) {
@@ -2084,7 +5154,7 @@
       return target
     }
 
-    function handleZombieBuildingCollision(z, oldX, oldY) {
+    function handleZombieWorldCollision(z, oldX, oldY) {
       if (camp.hp > 0) {
         const campHitRadius = z.r + camp.r
         if (distSq(z.x, z.y, camp.x, camp.y) < campHitRadius * campHitRadius) {
@@ -2098,6 +5168,7 @@
 
       for (const b of buildings) {
         if (b.hp <= 0) continue
+        if (!buildingHasPhysics(b)) continue
 
         if (b.type === 'wall') {
           if (circleRectCollision(z.x, z.y, z.r, b.x - b.w / 2, b.y - b.h / 2, b.w, b.h)) {
@@ -2118,6 +5189,9 @@
           }
         }
       }
+
+      // Зомби намеренно игнорируют физику леса/камней, чтобы не застревать в деревьях.
+      // Физика деревьев остаётся для игрока, пуль и Auto line-of-sight.
     }
 
     function pushZombieFromRect(z, b) {
@@ -2142,6 +5216,7 @@
       b.hp -= z.damage * profile.buildingDamage
       b.flash = 0.12
       makeParticles(b.x, b.y, z.type === 'acid' ? 7 : 5, z.type === 'acid' ? '#7eff5b' : '#d8c28d', 90)
+      playDamageSound('building', b.x, b.y, 0.74)
 
       if (b.hp <= 0) {
         b.hp = 0
@@ -2163,6 +5238,7 @@
       game.hudDirty = true
 
       makeParticles(camp.x, camp.y, z.type === 'acid' ? 8 : 5, z.type === 'acid' ? '#7eff5b' : '#ffd86b', 95)
+      playDamageSound('camp', camp.x, camp.y, 0.9)
 
       if (camp.warningCooldown <= 0 && camp.hp > 0) {
         showToast('Лагерь атакован! Защищай центр базы.', 1.7)
@@ -2218,6 +5294,7 @@
         makeParticles(player.x, player.y, 16, particleColor, 145)
       }
 
+      playDamageSound(damageLeft > 0 ? 'player' : 'armor', player.x, player.y, damageLeft > 0 ? 1 : 0.72)
       player.invincible = invincibility
       game.shake = Math.max(game.shake, damageLeft > 0 ? 8 : 4)
       game.hudDirty = true
@@ -2286,6 +5363,37 @@
       }
     }
 
+    function autoAimAndShoot() {
+      const weapon = getCurrentWeapon()
+      const target = findAutoAimTarget(weapon.range || 540, weapon.bulletRadius || 4)
+      if (!target) return
+
+      player.angle = Math.atan2(target.y - player.y, target.x - player.x)
+      shoot()
+    }
+
+    function findAutoAimTarget(range, shotRadius = 4) {
+      const rangeSq = range * range
+      let best = rangeSq
+      let target = null
+
+      for (const z of zombies) {
+        if (!z.active || z.hp <= 0) continue
+
+        const d2 = distSq(player.x, player.y, z.x, z.y)
+        if (d2 >= best) continue
+
+        if (!hasClearShot(player.x, player.y, z.x, z.y, shotRadius, {
+          ignoreGate: true
+        })) continue
+
+        best = d2
+        target = z
+      }
+
+      return target
+    }
+
     function shoot() {
       if (player.reload > 0) return
       if (player.shootCooldown > 0) return
@@ -2316,6 +5424,7 @@
         bullet.damage = weapon.damage
         bullet.life = weapon.bulletLife
         bullet.owner = 'player'
+        bullet.ignore = null
         bullet.color = weapon.color
         fired += 1
       }
@@ -2335,6 +5444,7 @@
         weapon.color,
         weapon.pellets > 1 ? 230 : 180
       )
+      playShotSound(player.weapon, player.x, player.y, 1)
 
       if (player.ammo <= 0) reload()
     }
@@ -2464,6 +5574,7 @@
         camp.flash = 0.2
         game.hudDirty = true
         addFloatingText(camp.x, camp.y - 38, '-кислота', '#7eff5b')
+        playDamageSound('camp', camp.x, camp.y, 0.72)
       }
 
       if (distSq(x, y, player.x, player.y) <= 82 * 82 && player.invincible <= 0) {
@@ -2536,8 +5647,14 @@
         if (Math.abs(b.x - x) < GRID * 0.75 && Math.abs(b.y - y) < GRID * 0.75) return false
       }
 
-      const playerClearance = type === 'wall' ? player.r + 18 : player.r + 26
+      const playerClearance = type === 'wall' || type === 'gate' ? player.r + 18 : player.r + 26
       if (distSq(player.x, player.y, x, y) < playerClearance * playerClearance) return false
+
+      const campClearance = camp.r + (type === 'wall' || type === 'gate' ? 26 : 34)
+      if (camp.hp > 0 && distSq(camp.x, camp.y, x, y) < campClearance * campClearance) return false
+
+      const terrainClearance = type === 'wall' || type === 'gate' ? 30 : 38
+      if (terrainBlocksCircle(x, y, terrainClearance)) return false
 
       return true
     }
@@ -2547,15 +5664,16 @@
       if (!b) return null
 
       const isWall = type === 'wall'
+      const isGate = type === 'gate'
       b.active = true
       b.type = type
       b.x = x
       b.y = y
       b.level = 1
-      b.w = isWall ? WALL_HIT_SIZE : 44
-      b.h = isWall ? WALL_HIT_SIZE : 44
-      b.r = isWall ? WALL_VISUAL_RADIUS : 26
-      b.maxHp = type === 'wall' ? 135 : type === 'turret' ? 105 : 125
+      b.w = isWall || isGate ? WALL_HIT_SIZE : 44
+      b.h = isWall || isGate ? WALL_HIT_SIZE : 44
+      b.r = isWall ? WALL_VISUAL_RADIUS : isGate ? GATE_VISUAL_RADIUS : 26
+      b.maxHp = type === 'wall' ? 135 : type === 'turret' ? 105 : type === 'gate' ? 90 : 125
       b.hp = b.maxHp
       b.cooldown = random(0, 0.3)
       b.flash = 0
@@ -2638,7 +5756,7 @@
     }
 
     function upgradeBuilding(b) {
-      const maxLevel = b.type === 'wall' ? 3 : 5
+      const maxLevel = b.type === 'wall' || b.type === 'gate' ? 3 : 5
 
       if (b.level >= maxLevel) {
         showToast('Эта постройка уже максимального уровня.', 1.8)
@@ -2648,9 +5766,11 @@
       const cost = {
         gold: b.type === 'wall'
           ? 18 + b.level * 14
-          : b.type === 'turret'
-            ? 40 + b.level * 28
-            : 32 + b.level * 22
+          : b.type === 'gate'
+            ? 12 + b.level * 10
+            : b.type === 'turret'
+              ? 40 + b.level * 28
+              : 32 + b.level * 22
       }
 
       if (!canAfford(cost)) {
@@ -2660,7 +5780,7 @@
 
       spend(cost)
       b.level += 1
-      b.maxHp += b.type === 'wall' ? 45 : b.type === 'turret' ? 24 : 28
+      b.maxHp += b.type === 'wall' ? 45 : b.type === 'gate' ? 26 : b.type === 'turret' ? 24 : 28
       b.hp = b.maxHp
       b.flash = 0.22
       stats.buildingsUpgraded += 1
@@ -2944,6 +6064,10 @@
           const wallOverPlayer = circleRectCollision(player.x, player.y, player.r + 4, b.x - b.w / 2, b.y - b.h / 2, b.w, b.h)
           if (wallOverPlayer) ctx.globalAlpha *= 0.44
           drawWallBlockVisual(b.level, hpRatio)
+        } else if (b.type === 'gate') {
+          const gateOverPlayer = circleRectCollision(player.x, player.y, player.r + 4, b.x - b.w / 2, b.y - b.h / 2, b.w, b.h)
+          if (gateOverPlayer) ctx.globalAlpha *= 0.62
+          drawGateVisual(b.level, hpRatio)
         } else {
           if (b.type === 'turret') {
             drawTurretVisual(b.level, b.angle, hpRatio)
@@ -2991,7 +6115,7 @@
     }
 
     function shouldShowBuildingInfo(b) {
-      if (b.type !== 'wall') return true
+      if (b.type !== 'wall' && b.type !== 'gate') return true
       if (b.level > 1) return true
       if (b.hp < b.maxHp) return true
 
@@ -3187,6 +6311,77 @@
       }
     }
 
+
+    function drawGateVisual(level, hpRatio = 1) {
+      const size = GATE_VISUAL_SIZE
+      const half = size / 2
+      const damageShade = 1 - (1 - hpRatio) * 0.18
+      const wood = level >= 3 ? '#8e5b2d' : level === 2 ? '#9b6434' : '#a86d3a'
+      const darkWood = level >= 3 ? '#5f3922' : level === 2 ? '#6a4126' : '#724729'
+      const metal = level >= 3 ? '#d7dee7' : level === 2 ? '#b5bec8' : '#939ba4'
+
+      ctx.save()
+      ctx.scale(damageShade, damageShade)
+
+      ctx.fillStyle = 'rgba(0,0,0,.18)'
+      ctx.beginPath()
+      ctx.ellipse(0, half - 1, half * 0.92, 8, 0, 0, Math.PI * 2)
+      ctx.fill()
+
+      ctx.fillStyle = 'rgba(255, 216, 107, .10)'
+      roundRect(ctx, -half, -half + 4, size, size - 8, 10)
+      ctx.fill()
+
+      ctx.fillStyle = darkWood
+      roundRect(ctx, -half + 5, -half + 7, size - 10, size - 14, 8)
+      ctx.fill()
+
+      ctx.fillStyle = wood
+      for (let i = 0; i < 3; i++) {
+        const x = -half + 9 + i * 16
+        roundRect(ctx, x, -half + 10, 11, size - 20, 5)
+        ctx.fill()
+      }
+
+      ctx.fillStyle = metal
+      roundRect(ctx, -half + 7, -6, size - 14, 8, 4)
+      ctx.fill()
+      roundRect(ctx, -half + 9, -half + 14, 8, size - 28, 4)
+      ctx.fill()
+      roundRect(ctx, half - 17, -half + 14, 8, size - 28, 4)
+      ctx.fill()
+
+      ctx.fillStyle = '#ffd86b'
+      ctx.beginPath()
+      ctx.arc(half - 17, 2, 3.6, 0, Math.PI * 2)
+      ctx.fill()
+
+      if (level >= 2) {
+        ctx.strokeStyle = 'rgba(255,255,255,.24)'
+        ctx.lineWidth = 2
+        ctx.beginPath()
+        ctx.moveTo(-half + 12, half - 12)
+        ctx.lineTo(half - 12, -half + 12)
+        ctx.stroke()
+      }
+
+      if (level >= 3) {
+        ctx.fillStyle = 'rgba(255,255,255,.20)'
+        for (let i = -1; i <= 1; i++) {
+          ctx.beginPath()
+          ctx.arc(i * 13, -half + 16, 2.4, 0, Math.PI * 2)
+          ctx.fill()
+        }
+      }
+
+      ctx.fillStyle = 'rgba(255,255,255,.82)'
+      ctx.font = '900 10px Arial'
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      ctx.fillText('ПРОХОД', 0, half + 14)
+
+      ctx.restore()
+    }
 
     function drawTurretVisual(level, angle = 0, hpRatio = 1) {
       const styleLevel = Math.min(3, level)
@@ -3631,14 +6826,16 @@
 
       ctx.restore()
 
-      ctx.save()
-      ctx.strokeStyle = game.phase === 'night' ? 'rgba(255,255,255,.13)' : 'rgba(255,255,255,.18)'
-      ctx.setLineDash([7, 8])
-      ctx.beginPath()
-      ctx.moveTo(sx, sy)
-      ctx.lineTo(pointer.x, pointer.y)
-      ctx.stroke()
-      ctx.restore()
+      if (game.aimMode === 'manual' && !game.buildMode) {
+        ctx.save()
+        ctx.strokeStyle = game.phase === 'night' ? 'rgba(255,255,255,.13)' : 'rgba(255,255,255,.18)'
+        ctx.setLineDash([7, 8])
+        ctx.beginPath()
+        ctx.moveTo(sx, sy)
+        ctx.lineTo(pointer.x, pointer.y)
+        ctx.stroke()
+        ctx.restore()
+      }
     }
 
     function drawPlayerFallback() {
@@ -3754,12 +6951,14 @@
       ctx.lineWidth = 3
       ctx.setLineDash([7, 7])
 
-      if (game.buildType === 'wall') {
-        roundRect(ctx, -WALL_VISUAL_SIZE / 2, -WALL_VISUAL_SIZE / 2, WALL_VISUAL_SIZE, WALL_VISUAL_SIZE, 9)
+      if (game.buildType === 'wall' || game.buildType === 'gate') {
+        const previewSize = game.buildType === 'gate' ? GATE_VISUAL_SIZE : WALL_VISUAL_SIZE
+        roundRect(ctx, -previewSize / 2, -previewSize / 2, previewSize, previewSize, 9)
         ctx.fill()
         ctx.stroke()
         ctx.globalAlpha = 0.86
-        drawWallBlockVisual(1, 1)
+        if (game.buildType === 'gate') drawGateVisual(1, 1)
+        else drawWallBlockVisual(1, 1)
       } else {
         ctx.beginPath()
         ctx.arc(0, 0, 28, 0, Math.PI * 2)
@@ -3880,11 +7079,6 @@
       ctx.save()
       ctx.fillStyle = 'rgba(0,0,0,.45)'
       ctx.fillRect(0, 0, camera.w, camera.h)
-      ctx.fillStyle = '#fff'
-      ctx.font = '950 46px Arial'
-      ctx.textAlign = 'center'
-      ctx.textBaseline = 'middle'
-      ctx.fillText('Пауза', camera.w / 2, camera.h / 2)
       ctx.restore()
     }
 
@@ -3949,6 +7143,8 @@
       slotWall.classList.toggle('active', game.buildType === 'wall')
       slotTurret.classList.toggle('active', game.buildType === 'turret')
       slotMedic.classList.toggle('active', game.buildType === 'medic')
+      slotGate.classList.toggle('active', game.buildType === 'gate')
+      slotGate.classList.toggle('disabled', resources.gold < BUILD_COSTS.gate.gold)
       slotStart.classList.toggle('disabled', game.phase !== 'day')
       slotArmor.classList.toggle('disabled', player.armor >= player.maxArmor || resources.gold < SHOP_COSTS.armor.gold)
       slotShotgun.classList.toggle('active', player.weapon === 'shotgun')
@@ -3987,7 +7183,7 @@
       game.buildMode = true
       pointer.down = false
       game.hudDirty = true
-      showToast('E меню: стройка, броня, оружие. Наведи на постройку и нажми E для ремонта.', 2.4)
+      showToast('E меню: 1-4 стройка, 5 броня, 6/7 оружие. Калитка проходная без физики.', 2.4)
     }
 
     function closeBuildMenu() {
@@ -4067,6 +7263,160 @@
       return { ...current, isNew: false }
     }
 
+    function getSelectedCharacterPreset() {
+      return CHARACTER_PRESETS[menuState.selectedCharacter] || CHARACTER_PRESETS.ranger
+    }
+
+    function applyCharacterPreset() {
+      const preset = getSelectedCharacterPreset()
+      player.maxHp = preset.maxHp
+      player.hp = preset.maxHp
+      player.speed = preset.speed
+      player.r = 17
+    }
+
+    function updateMenuRecords() {
+      const record = loadRecord()
+      if (bestNightText) bestNightText.textContent = String(record.nights)
+      if (bestScoreText) bestScoreText.textContent = String(record.score)
+    }
+
+    function updateCharacterCards() {
+      const preset = getSelectedCharacterPreset()
+      if (selectedCharacterText) {
+        selectedCharacterText.textContent = `${preset.emoji} ${preset.label}`
+      }
+
+      for (const card of characterCards) {
+        card.classList.toggle('active', card.dataset.character === menuState.selectedCharacter)
+      }
+    }
+
+    function updateMenuSettingsUI() {
+      if (menuAimToggle) {
+        menuAimToggle.textContent = menuState.autoAimDefault ? '🤖 Старт: Auto' : '🎯 Старт: Manual'
+        menuAimToggle.classList.toggle('active', menuState.autoAimDefault)
+      }
+
+      if (menuSoundToggle) {
+        menuSoundToggle.textContent = menuState.soundEnabled ? '🔊 Звук: вкл' : '🔇 Звук: выкл'
+        menuSoundToggle.classList.toggle('active', menuState.soundEnabled)
+      }
+
+      if (menuFullscreenToggle) {
+        menuFullscreenToggle.textContent = document.fullscreenElement ? '⤢ Выйти из Fullscreen' : '⛶ Полный экран'
+      }
+
+      if (menuNightHint) {
+        menuNightHint.textContent = game.running && game.phase === 'night'
+          ? '🌙 Ночь: держи оборону'
+          : '☀️ День: строй базу'
+      }
+    }
+
+    function showMenuTab(tab, save = true) {
+      const safeTab = menuViews.some((view) => view.dataset.menuView === tab) ? tab : 'home'
+
+      if (save) menuState.activeTab = safeTab
+
+      for (const button of menuTabButtons) {
+        const active = button.dataset.menuTab === safeTab
+        button.classList.toggle('active', active)
+        button.setAttribute('aria-selected', active ? 'true' : 'false')
+      }
+
+      for (const view of menuViews) {
+        view.classList.toggle('active', view.dataset.menuView === safeTab)
+      }
+    }
+
+    function renderMenu() {
+      const mode = overlay.dataset.menu || 'start'
+      const preset = getSelectedCharacterPreset()
+
+      if (mode === 'result') {
+        showMenuTab('home', false)
+      } else {
+        showMenuTab(menuState.activeTab || 'home', false)
+      }
+
+      updateMenuRecords()
+      updateCharacterCards()
+      updateMenuSettingsUI()
+
+      document.body.classList.toggle('result-menu', mode === 'result')
+
+      if (resultPanel && mode !== 'result') {
+        resultPanel.hidden = true
+      }
+
+      if (mode === 'pause') {
+        if (menuModeLabel) menuModeLabel.textContent = 'Пауза'
+        if (overlayTitle) overlayTitle.textContent = 'Пауза'
+        if (overlayText) {
+          overlayText.textContent = `Ночь ${game.night} · ${game.phase === 'day' ? 'день' : 'ночь'} · золото ${resources.gold} · оружие ${getCurrentWeapon().label}.`
+        }
+        if (menuActionTitle) menuActionTitle.textContent = 'Пауза'
+        if (menuActionHint) menuActionHint.textContent = 'Продолжить можно Esc / P'
+        if (startBtn) startBtn.hidden = true
+        if (continueBtn) continueBtn.hidden = false
+        if (restartBtn) restartBtn.hidden = false
+        return
+      }
+
+      if (mode === 'result') {
+        if (menuModeLabel) menuModeLabel.textContent = 'Итоги'
+        if (overlayTitle) overlayTitle.textContent = 'Итоги выживания'
+        if (overlayText) overlayText.textContent = 'Попробуй новый забег, смени персонажа или настройки перед стартом.'
+        if (menuActionTitle) menuActionTitle.textContent = 'Итоги забега'
+        if (menuActionHint) menuActionHint.textContent = 'Рекорд сохранён'
+        if (startBtn) {
+          startBtn.hidden = false
+          startBtn.textContent = 'Играть снова'
+        }
+        if (continueBtn) continueBtn.hidden = true
+        if (restartBtn) restartBtn.hidden = true
+        return
+      }
+
+      if (menuModeLabel) menuModeLabel.textContent = 'Главное меню'
+      if (overlayTitle) overlayTitle.textContent = 'Camp Z: Last Night'
+      if (overlayText) {
+        overlayText.textContent = `Выбран: ${preset.emoji} ${preset.label}. ${preset.description} Днём строй базу, ночью защищай лагерь от волн зомби.`
+      }
+      if (menuActionTitle) menuActionTitle.textContent = 'Выбери действие'
+      if (menuActionHint) menuActionHint.textContent = 'Esc / P — пауза'
+      if (startBtn) {
+        startBtn.hidden = false
+        startBtn.textContent = 'Начать новую игру'
+      }
+      if (continueBtn) continueBtn.hidden = true
+      if (restartBtn) restartBtn.hidden = true
+    }
+
+    function openPauseMenu() {
+      if (!game.running || game.over) return
+      game.paused = true
+      pointer.down = false
+      pointer.rightDown = false
+      keys.clear()
+      game.hudDirty = true
+      menuState.activeTab = 'home'
+      overlay.dataset.menu = 'pause'
+      overlay.classList.remove('hidden')
+      renderMenu()
+      syncPauseUI()
+    }
+
+    function closePauseMenu() {
+      if (!game.running || game.over) return
+      overlay.classList.add('hidden')
+      game.paused = false
+      game.lastTime = performance.now()
+      game.hudDirty = true
+      syncPauseUI()
+    }
+
     function showToast(text, seconds = 2) {
       toastEl.textContent = text
       toastEl.classList.add('show')
@@ -4074,8 +7424,18 @@
     }
 
     function syncPauseUI() {
-      const shouldShowPanel = game.running && game.paused && !game.over && overlay.classList.contains('hidden')
-      pausePanel.classList.toggle('show', shouldShowPanel)
+      const overlayVisible = !overlay.classList.contains('hidden')
+      const startMenuVisible = overlayVisible && overlay.dataset.menu === 'start' && !game.running && !game.over
+      const pauseMenuVisible = overlayVisible && overlay.dataset.menu === 'pause' && game.running && game.paused && !game.over
+      const resultMenuVisible = overlayVisible && overlay.dataset.menu === 'result'
+      const menuActive = startMenuVisible || pauseMenuVisible || resultMenuVisible
+
+      pausePanel.classList.toggle('show', false)
+      document.body.classList.toggle('menu-blur', menuActive)
+      document.body.classList.toggle('start-menu', startMenuVisible)
+      document.body.classList.toggle('pause-menu', pauseMenuVisible)
+      document.body.classList.toggle('result-menu', resultMenuVisible)
+      renderMenu()
     }
 
     function showPhaseBanner(phase) {
@@ -4096,6 +7456,7 @@
       game.running = false
       stopLoop()
       pointer.down = false
+      pointer.rightDown = false
       keys.clear()
       updateHud(true)
 
@@ -4109,31 +7470,42 @@
         ? 'Лагерь разрушен. База не выдержала волну.'
         : 'Герой погиб. Выживание окончено.'
 
-      overlayTitle.textContent = 'Итоги выживания'
-      overlayText.innerHTML = `
-        <strong>${reasonText}</strong><br>
-        <strong>${recordLine}</strong><br><br>
-        Пережито ночей: <strong>${survivedNights}</strong><br>
-        Очки: <strong>${game.score}</strong><br>
-        Убито зомби: <strong>${stats.zombiesKilled}</strong><br>
-        Построено: <strong>${stats.buildingsBuilt}</strong><br>
-        Починено: <strong>${stats.buildingsRepaired}</strong><br>
-        Улучшено: <strong>${stats.buildingsUpgraded}</strong><br>
-        HP лагеря: <strong>${Math.ceil(camp.hp)} / ${camp.maxHp}</strong><br>
-        Потрачено золота: <strong>${stats.goldSpent}</strong><br>
-        Оружие: <strong>${getCurrentWeapon().label}</strong>
-      `
-      startBtn.textContent = 'Играть снова'
+      menuState.activeTab = 'home'
+      overlay.dataset.menu = 'result'
+
+      if (resultPanel) {
+        resultPanel.hidden = false
+        resultPanel.innerHTML = `
+          <strong>${reasonText}</strong><br>
+          <strong>${recordLine}</strong>
+          <div class="result-grid">
+            <div><span>Пережито ночей</span><strong>${survivedNights}</strong></div>
+            <div><span>Очки</span><strong>${game.score}</strong></div>
+            <div><span>Убито зомби</span><strong>${stats.zombiesKilled}</strong></div>
+            <div><span>Построено</span><strong>${stats.buildingsBuilt}</strong></div>
+            <div><span>Починено</span><strong>${stats.buildingsRepaired}</strong></div>
+            <div><span>Улучшено</span><strong>${stats.buildingsUpgraded}</strong></div>
+            <div><span>HP лагеря</span><strong>${Math.ceil(camp.hp)} / ${camp.maxHp}</strong></div>
+            <div><span>Оружие</span><strong>${getCurrentWeapon().label}</strong></div>
+          </div>
+        `
+      }
+
       overlay.classList.remove('hidden')
+      renderMenu()
       syncPauseUI()
     }
 
     function togglePause() {
       if (!game.running || game.over) return
-      game.paused = !game.paused
-      game.hudDirty = true
-      syncPauseUI()
-      if (game.paused) showToast('Пауза', 1)
+
+      if (game.paused) {
+        closePauseMenu()
+        return
+      }
+
+      openPauseMenu()
+      showToast('Пауза', 1)
     }
 
     function selectBuildType(type) {
@@ -4208,6 +7580,25 @@
 
 
 
+    function toggleAimMode() {
+      game.aimMode = game.aimMode === 'auto' ? 'manual' : 'auto'
+      pointer.down = false
+      updateAimModeButton()
+      showToast(game.aimMode === 'auto'
+        ? 'Auto: герой стреляет только по зомби с прямой линией огня.'
+        : 'Manual: стрельба и наведение снова через мышь/тач.', 2.2)
+    }
+
+    function updateAimModeButton() {
+      const auto = game.aimMode === 'auto'
+      autoAimBtn.textContent = auto ? '🤖 Auto' : '🎯 Manual'
+      autoAimBtn.classList.toggle('active', auto)
+      canvas.classList.toggle('auto-aim', auto)
+
+      const fireTouch = document.getElementById('fireTouch')
+      if (fireTouch) fireTouch.textContent = auto ? 'AUTO' : '●'
+    }
+
     async function toggleFullscreen() {
       try {
         if (!document.fullscreenElement) {
@@ -4228,6 +7619,7 @@
 
     function updateFullscreenButton() {
       fullscreenBtn.textContent = document.fullscreenElement ? '⤢ Выйти' : '⛶ Fullscreen'
+      updateMenuSettingsUI()
     }
 
     function formatTime(seconds) {
@@ -4260,6 +7652,242 @@
       return distSq(cx, cy, nearestX, nearestY) < cr * cr
     }
 
+    function buildingHasPhysics(b) {
+      return !!b && b.hp > 0 && BUILDING_PHYSICS[b.type] !== false
+    }
+
+    function hasClearShot(x1, y1, x2, y2, shotRadius = 4, options = {}) {
+      return !lineHitsWorldPhysics(x1, y1, x2, y2, shotRadius, options)
+    }
+
+    function lineHitsWorldPhysics(x1, y1, x2, y2, shotRadius = 4, options = {}) {
+      const pad = Math.max(2, shotRadius + 3)
+
+      if (camp.hp > 0 && !options.ignoreCamp) {
+        if (segmentIntersectsCircle(x1, y1, x2, y2, camp.x, camp.y, camp.r + pad)) return true
+      }
+
+      for (const building of buildings) {
+        if (!building || building.hp <= 0) continue
+        if (building === options.ignoreBuilding) continue
+        if (building.type === 'gate' && options.ignoreGate !== false) continue
+        if (!buildingHasPhysics(building)) continue
+
+        if (building.type === 'wall') {
+          const left = building.x - building.w / 2 - pad
+          const top = building.y - building.h / 2 - pad
+          const width = building.w + pad * 2
+          const height = building.h + pad * 2
+          if (segmentIntersectsRect(x1, y1, x2, y2, left, top, width, height)) return true
+        } else {
+          if (segmentIntersectsCircle(x1, y1, x2, y2, building.x, building.y, building.r + pad)) return true
+        }
+      }
+
+      if (!options.ignoreTerrain) {
+        for (const tree of forest.trees) {
+          const rr = (tree.hitR || 18) + pad
+          if (segmentIntersectsCircle(x1, y1, x2, y2, tree.hitX || tree.x, tree.hitY || tree.y, rr)) return true
+        }
+
+        for (const rock of forest.rocks) {
+          const rr = (rock.hitR || rock.r || 12) + pad
+          if (segmentIntersectsCircle(x1, y1, x2, y2, rock.x, rock.y, rr)) return true
+        }
+      }
+
+      return false
+    }
+
+    function segmentIntersectsCircle(x1, y1, x2, y2, cx, cy, radius) {
+      const dx = x2 - x1
+      const dy = y2 - y1
+      const lenSq = dx * dx + dy * dy
+
+      if (lenSq <= 0.0001) return distSq(x1, y1, cx, cy) <= radius * radius
+
+      let t = ((cx - x1) * dx + (cy - y1) * dy) / lenSq
+      t = clamp(t, 0, 1)
+
+      const px = x1 + dx * t
+      const py = y1 + dy * t
+      return distSq(px, py, cx, cy) <= radius * radius
+    }
+
+    function segmentIntersectsRect(x1, y1, x2, y2, rx, ry, rw, rh) {
+      const r = rx + rw
+      const b = ry + rh
+
+      if (x1 >= rx && x1 <= r && y1 >= ry && y1 <= b) return true
+      if (x2 >= rx && x2 <= r && y2 >= ry && y2 <= b) return true
+
+      return lineSegmentsIntersect(x1, y1, x2, y2, rx, ry, r, ry)
+        || lineSegmentsIntersect(x1, y1, x2, y2, r, ry, r, b)
+        || lineSegmentsIntersect(x1, y1, x2, y2, r, b, rx, b)
+        || lineSegmentsIntersect(x1, y1, x2, y2, rx, b, rx, ry)
+    }
+
+    function lineSegmentsIntersect(ax, ay, bx, by, cx, cy, dx, dy) {
+      const d1 = direction(cx, cy, dx, dy, ax, ay)
+      const d2 = direction(cx, cy, dx, dy, bx, by)
+      const d3 = direction(ax, ay, bx, by, cx, cy)
+      const d4 = direction(ax, ay, bx, by, dx, dy)
+
+      if (((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0))) return true
+      if (d1 === 0 && pointOnSegment(cx, cy, dx, dy, ax, ay)) return true
+      if (d2 === 0 && pointOnSegment(cx, cy, dx, dy, bx, by)) return true
+      if (d3 === 0 && pointOnSegment(ax, ay, bx, by, cx, cy)) return true
+      if (d4 === 0 && pointOnSegment(ax, ay, bx, by, dx, dy)) return true
+
+      return false
+    }
+
+    function direction(ax, ay, bx, by, px, py) {
+      return (px - ax) * (by - ay) - (py - ay) * (bx - ax)
+    }
+
+    function pointOnSegment(ax, ay, bx, by, px, py) {
+      return px >= Math.min(ax, bx) - 0.0001
+        && px <= Math.max(ax, bx) + 0.0001
+        && py >= Math.min(ay, by) - 0.0001
+        && py <= Math.max(ay, by) + 0.0001
+    }
+
+    function resolvePlayerWorldPhysics(oldX, oldY) {
+      if (camp.hp > 0) resolveCircleAgainstCircle(player, camp.x, camp.y, camp.r, 1)
+      resolveBuildingPhysics(player)
+      resolveTerrainPhysics(player)
+      player.x = clamp(player.x, player.r + 26, WORLD_W - player.r - 26)
+      player.y = clamp(player.y, player.r + 26, WORLD_H - player.r - 26)
+    }
+
+    function resolveBuildingPhysics(actor) {
+      for (const b of buildings) {
+        if (!buildingHasPhysics(b)) continue
+
+        if (b.type === 'wall') {
+          resolveCircleAgainstRect(actor, b.x - b.w / 2, b.y - b.h / 2, b.w, b.h)
+        } else {
+          resolveCircleAgainstCircle(actor, b.x, b.y, b.r, 1)
+        }
+      }
+    }
+
+    function resolveTerrainPhysics(actor) {
+      for (const tree of forest.trees) {
+        resolveCircleAgainstCircle(actor, tree.hitX || tree.x, tree.hitY || tree.y, tree.hitR || 18, 1)
+      }
+
+      for (const rock of forest.rocks) {
+        resolveCircleAgainstCircle(actor, rock.x, rock.y, rock.hitR || rock.r || 12, 1)
+      }
+    }
+
+    function terrainBlocksCircle(x, y, radius) {
+      for (const tree of forest.trees) {
+        const rr = radius + (tree.hitR || 18)
+        if (distSq(x, y, tree.hitX || tree.x, tree.hitY || tree.y) < rr * rr) return true
+      }
+
+      for (const rock of forest.rocks) {
+        const rr = radius + (rock.hitR || rock.r || 12)
+        if (distSq(x, y, rock.x, rock.y) < rr * rr) return true
+      }
+
+      return false
+    }
+
+    function bulletHitsWorldPhysics(bullet) {
+      if (camp.hp > 0) {
+        const rr = bullet.r + camp.r
+        if (distSq(bullet.x, bullet.y, camp.x, camp.y) < rr * rr) return true
+      }
+
+      for (const building of buildings) {
+        if (!buildingHasPhysics(building)) continue
+        if (building === bullet.ignore) continue
+
+        if (building.type === 'wall') {
+          if (circleRectCollision(bullet.x, bullet.y, bullet.r, building.x - building.w / 2, building.y - building.h / 2, building.w, building.h)) return true
+        } else {
+          const rr = bullet.r + building.r
+          if (distSq(bullet.x, bullet.y, building.x, building.y) < rr * rr) return true
+        }
+      }
+
+      for (const tree of forest.trees) {
+        const rr = bullet.r + (tree.hitR || 18)
+        if (distSq(bullet.x, bullet.y, tree.hitX || tree.x, tree.hitY || tree.y) < rr * rr) return true
+      }
+
+      for (const rock of forest.rocks) {
+        const rr = bullet.r + (rock.hitR || rock.r || 12)
+        if (distSq(bullet.x, bullet.y, rock.x, rock.y) < rr * rr) return true
+      }
+
+      return false
+    }
+
+    function resolveCircleAgainstCircle(actor, ox, oy, obstacleRadius, stiffness = 1) {
+      const rr = actor.r + obstacleRadius
+      const dx = actor.x - ox
+      const dy = actor.y - oy
+      const d2 = dx * dx + dy * dy
+
+      if (d2 >= rr * rr) return false
+
+      let d = Math.sqrt(d2)
+      let nx = dx
+      let ny = dy
+
+      if (d < 0.0001) {
+        nx = 1
+        ny = 0
+        d = 1
+      } else {
+        nx /= d
+        ny /= d
+      }
+
+      const push = (rr - d + 0.6) * stiffness
+      actor.x += nx * push
+      actor.y += ny * push
+      return true
+    }
+
+    function resolveCircleAgainstRect(actor, rx, ry, rw, rh) {
+      const nearestX = clamp(actor.x, rx, rx + rw)
+      const nearestY = clamp(actor.y, ry, ry + rh)
+      let dx = actor.x - nearestX
+      let dy = actor.y - nearestY
+      let d2 = dx * dx + dy * dy
+
+      if (d2 >= actor.r * actor.r) return false
+
+      if (d2 < 0.0001) {
+        const toLeft = Math.abs(actor.x - rx)
+        const toRight = Math.abs(rx + rw - actor.x)
+        const toTop = Math.abs(actor.y - ry)
+        const toBottom = Math.abs(ry + rh - actor.y)
+        const minSide = Math.min(toLeft, toRight, toTop, toBottom)
+
+        if (minSide === toLeft) actor.x = rx - actor.r - 0.6
+        else if (minSide === toRight) actor.x = rx + rw + actor.r + 0.6
+        else if (minSide === toTop) actor.y = ry - actor.r - 0.6
+        else actor.y = ry + rh + actor.r + 0.6
+
+        return true
+      }
+
+      const d = Math.sqrt(d2)
+      dx /= d
+      dy /= d
+      const push = actor.r - d + 0.6
+      actor.x += dx * push
+      actor.y += dy * push
+      return true
+    }
+
     function distSq(x1, y1, x2, y2) {
       const dx = x2 - x1
       const dy = y2 - y1
@@ -4285,11 +7913,19 @@
       return min + Math.random() * (max - min)
     }
 
+    window.addEventListener('pointerdown', resumeAudio, { passive: true })
+    window.addEventListener('touchstart', resumeAudio, { passive: true })
+    window.addEventListener('keydown', resumeAudio)
     window.addEventListener('resize', resizeCanvas)
 
     window.addEventListener('keydown', (event) => {
       if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(event.code)) {
         event.preventDefault()
+      }
+
+      if (game.paused) {
+        if (event.code === 'KeyP' || event.code === 'Escape') togglePause()
+        return
       }
 
       keys.add(event.code)
@@ -4299,12 +7935,13 @@
       if (game.buildMode && event.code === 'Digit1') selectBuildType('wall')
       if (game.buildMode && event.code === 'Digit2') selectBuildType('turret')
       if (game.buildMode && event.code === 'Digit3') selectBuildType('medic')
-      if (game.buildMode && event.code === 'Digit4') startSurvival()
+      if (game.buildMode && event.code === 'Digit4') selectBuildType('gate')
       if (game.buildMode && event.code === 'Digit5') buyArmor()
       if (game.buildMode && event.code === 'Digit6') buyOrEquipWeapon('shotgun')
       if (game.buildMode && event.code === 'Digit7') buyOrEquipWeapon('rifle')
 
       if (event.code === 'KeyN') startSurvival()
+      if (event.code === 'KeyQ') toggleAimMode()
       if (event.code === 'KeyR') reload()
 
       if (event.code === 'Escape' && game.buildMode) {
@@ -4422,6 +8059,11 @@
       selectBuildType('medic')
     })
 
+    slotGate.addEventListener('pointerdown', (event) => {
+      event.stopPropagation()
+      selectBuildType('gate')
+    })
+
     slotStart.addEventListener('pointerdown', (event) => {
       event.stopPropagation()
       startSurvival()
@@ -4443,28 +8085,99 @@
     })
 
     fullscreenBtn.addEventListener('click', toggleFullscreen)
+    autoAimBtn.addEventListener('click', toggleAimMode)
     document.addEventListener('fullscreenchange', updateFullscreenButton)
 
     document.addEventListener('visibilitychange', () => {
       if (document.hidden && game.running && !game.paused) {
-        game.paused = true
-        game.hudDirty = true
-        syncPauseUI()
+        openPauseMenu()
       }
     })
 
     startBtn.addEventListener('click', () => {
-      overlayTitle.textContent = 'Camp Z: Last Night'
-      overlayText.textContent = 'E открывает меню, а при наведении на постройку чинит или улучшает её. 1/2/3 строят, 5 покупает броню, 6/7 оружие.'
-      startBtn.textContent = 'Начать игру'
-      syncPauseUI()
+      resumeAudio()
+      overlay.dataset.menu = 'start'
+      if (resultPanel) {
+        resultPanel.hidden = true
+        resultPanel.innerHTML = ''
+      }
       resetGame()
+    })
+
+    continueBtn?.addEventListener('click', () => {
+      resumeAudio()
+      closePauseMenu()
+    })
+
+    restartBtn?.addEventListener('click', () => {
+      resumeAudio()
+      overlay.dataset.menu = 'start'
+      resetGame()
+    })
+
+    for (const button of menuTabButtons) {
+      button.addEventListener('click', () => showMenuTab(button.dataset.menuTab || 'home'))
+    }
+
+    for (const button of menuBackButtons) {
+      button.addEventListener('click', () => showMenuTab('home'))
+    }
+
+    for (const card of characterCards) {
+      card.addEventListener('click', () => {
+        const id = card.dataset.character
+        if (!CHARACTER_PRESETS[id]) return
+
+        menuState.selectedCharacter = id
+        localStorage.setItem(STORAGE_KEYS.character, id)
+        updateCharacterCards()
+        renderMenu()
+      })
+    }
+
+    menuAimToggle?.addEventListener('click', () => {
+      menuState.autoAimDefault = !menuState.autoAimDefault
+      localStorage.setItem(STORAGE_KEYS.autoAimDefault, menuState.autoAimDefault ? '1' : '0')
+
+      if (!game.running || game.over) {
+        game.aimMode = menuState.autoAimDefault ? 'auto' : 'manual'
+        updateAimModeButton()
+      }
+
+      updateMenuSettingsUI()
+    })
+
+    menuSoundToggle?.addEventListener('click', () => {
+      menuState.soundEnabled = !menuState.soundEnabled
+      localStorage.setItem(STORAGE_KEYS.soundEnabled, menuState.soundEnabled ? '1' : '0')
+      SOUND_CONFIG.enabled = menuState.soundEnabled
+
+      if (audioSafe.master) {
+        audioSafe.master.gain.value = SOUND_CONFIG.enabled ? SOUND_CONFIG.master : 0
+      }
+
+      if (menuState.soundEnabled) resumeAudio()
+      updateMenuSettingsUI()
+    })
+
+    menuFullscreenToggle?.addEventListener('click', () => {
+      toggleFullscreen()
+    })
+
+    menuNightHint?.addEventListener('click', () => {
+      if (game.running && !game.paused && game.phase === 'day') {
+        startSurvival()
+      } else {
+        showToast('Днём строй базу. Ночью держи оборону.', 2)
+      }
     })
 
     initSprites()
     initForest()
     resizeCanvas()
     updateHud(true)
+    updateAimModeButton()
+    syncPauseUI()
     draw()
   </script>
 </body>
