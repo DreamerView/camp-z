@@ -184,7 +184,6 @@ var hero_skeleton: Skeleton3D
 var aim_facing := Vector2.UP           # where the last auto-aimed shot went
 var aim_hold := 0.0                    # seconds the hero keeps facing it
 var hero_head_bone := -1
-const FIRST_PERSON_HIDDEN := 1 << 19     # render layer of the hero's own body in first person
 var fire_delay := 0.0
 var quest: Dictionary
 var quest_progress := 0
@@ -932,7 +931,10 @@ func step_player(delta: float) -> void:
 	var travelled := previous.distance_to(hero_at)
 	stepping += travelled * 4.25
 	var stride := minf(1.0, travelled / maxf(delta * 4.0, 0.001))
-	hero_model.rotation.y = lerp_angle(hero_model.rotation.y, facing(direction), minf(1, delta * 17))
+	if world.camera.first_person() and aim_hold <= 0.0:
+		hero_model.rotation.y = facing(direction)     # the eye is in his head: the body turns with the view at once
+	else:
+		hero_model.rotation.y = lerp_angle(hero_model.rotation.y, facing(direction), minf(1, delta * 17))
 	if hero_animator != null:
 		# Clips carry their own bob and lean; the tree matches the stride to the real ground speed.
 		hero_model.position = World.to_3d(hero_at, hero_height)
@@ -984,19 +986,10 @@ func cycle_view() -> void:
 	apply_view()
 	save_options()
 
-## First person hides the hero's own body and gun from the camera (render layer FIRST_PERSON_HIDDEN); they
-## still cast their shadow, and the blob shadow under the feet stays.
+## First person, as in GTA, only moves the camera into the head: the hero's body, arms and gun stay drawn and
+## the view looks down at them. Nothing to switch on the model; kept as the one hook for view changes.
 func apply_view() -> void:
-	var first := world.camera.first_person()
-	var all_layers := (1 << 20) - 1
-	world.camera.cull_mask = all_layers & ~FIRST_PERSON_HIDDEN if first else all_layers
-	if not is_instance_valid(hero_model):
-		return
-	for node in hero_model.find_children("*", "GeometryInstance3D", true, false):
-		var mesh := node as GeometryInstance3D
-		if mesh.get_parent() == hero_model and mesh is MeshInstance3D and (mesh as MeshInstance3D).mesh == world.shadow_plane:
-			continue
-		mesh.layers = FIRST_PERSON_HIDDEN if first else 1
+	world.camera.cull_mask = (1 << 20) - 1
 
 func clip_camera(start: Vector3, end: Vector3) -> float:
 	return minf(1.0, obstacle_hit(start, end, null, 0.14))
