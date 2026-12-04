@@ -2,40 +2,52 @@
 <html lang="ru">
 <head>
 	<meta charset="utf-8">
-	<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+	<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+	<meta name="theme-color" content="#1b140e">
+	<meta name="mobile-web-app-capable" content="yes">
+	<meta name="apple-mobile-web-app-capable" content="yes">
+	<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 	<title>$GODOT_PROJECT_NAME</title>
 	$GODOT_HEAD_INCLUDE
 	<style>
 		* { box-sizing: border-box; }
 		html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; }
-		body { background: #1c263f; color: #fff3dd; font: 16px system-ui, sans-serif; touch-action: none; }
+		body { background: #1b140e; color: #f6ecd6; font: 16px system-ui, sans-serif; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; overscroll-behavior: none; }
 		canvas { display: block; outline: none; }
 		[hidden] { display: none !important; }
 		#status {
 			position: fixed; inset: 0; display: grid; place-items: center; padding: 24px;
-			background: radial-gradient(ellipse at 48% 35%, #375a71, #233553 65%, #131b31);
+			background: radial-gradient(ellipse at 50% 62%, #5a3418 0%, #2a1d12 42%, #120d08 100%);
 		}
 		.load { width: min(100%, 355px); text-align: center; }
 		h1 {
-			font: 950 clamp(48px, 14vw, 90px)/0.94 system-ui, sans-serif; letter-spacing: -0.09em;
-			margin: 0 0 20px; color: #ffc977; text-shadow: 0 5px #703941, 0 9px #15213b;
+			font: 900 clamp(48px, 14vw, 88px)/0.94 system-ui, sans-serif; letter-spacing: 0.04em;
+			margin: 0 0 6px; color: #ff9b42; text-shadow: 0 4px #3a1d0c, 0 0 38px #ff6a1f66;
 		}
 		progress {
 			display: block; width: 100%; height: 12px; appearance: none; border: 0;
-			border-radius: 8px; background: #1e2e49; overflow: hidden; accent-color: #a5d96c;
+			border-radius: 4px; background: #0d0905; overflow: hidden; accent-color: #ff9b42;
+			box-shadow: inset 0 0 0 2px #7a5d3e;
 		}
-		progress::-webkit-progress-bar { background: #1e2e49; }
-		progress::-webkit-progress-value { background: #a5d96c; border-radius: 8px; }
-		progress::-moz-progress-bar { background: #a5d96c; border-radius: 8px; }
-		#message { min-height: 3em; line-height: 1.45; color: #d7e5ed; }
+		progress::-webkit-progress-bar { background: #0d0905; }
+		progress::-webkit-progress-value { background: linear-gradient(90deg, #d9692a, #ffb066); border-radius: 4px; }
+		progress::-moz-progress-bar { background: linear-gradient(90deg, #d9692a, #ffb066); border-radius: 4px; }
+		.version { margin: 4px 0 0; color: #7a5d3e; font-size: 12px; font-weight: 800; letter-spacing: 0.1em; }
+		.tagline { margin: 0 0 22px; color: #c9b88f; font-weight: 800; font-size: 13px; letter-spacing: 0.18em; text-transform: uppercase; }
+		#message { min-height: 3em; line-height: 1.45; color: #c9b88f; }
+		/* Landscape only on phones: while loading the screen says so; in the game Godot shows its own screen. */
+		.turn { display: none; }
+		@media (orientation: portrait) and (pointer: coarse) {
+			.turn { display: block; margin-top: 18px; padding: 12px 14px; border: 2px solid #7a5d3e; border-radius: 6px; background: #1b140ecc; color: #f6ecd6; font-weight: 700; }
+		}
 		#update {
 			position: fixed; left: 50%; bottom: max(16px, env(safe-area-inset-bottom)); transform: translateX(-50%);
 			display: flex; gap: 12px; align-items: center; padding: 10px 12px 10px 16px; border-radius: 10px;
-			background: #233553ee; box-shadow: 0 6px 20px #0008; z-index: 10; white-space: nowrap;
+			background: #1b140eee; border: 2px solid #7a5d3e; box-shadow: 0 6px 20px #0008; z-index: 10; white-space: nowrap;
 		}
 		#update button { padding: 8px 14px; }
 		button {
-			background: #ffc977; color: #2d273c; border: 0; border-radius: 8px; padding: 12px 20px;
+			background: #ff9b42; color: #2a1f15; border: 0; border-bottom: 4px solid #d9692a; border-radius: 6px; padding: 12px 20px;
 			font: inherit; font-weight: 800; cursor: pointer;
 		}
 	</style>
@@ -45,14 +57,17 @@
 	<div id="status">
 		<div class="load">
 			<h1>CAMP Z</h1>
+			<p class="tagline">Лесной лагерь · Последняя ночь</p>
 			<progress id="progress" aria-label="Загрузка игры"></progress>
 			<p id="message" role="status">Загружаем лагерь…</p>
+			<p id="version" class="version"></p>
 			<button id="retry" type="button" hidden>Попробовать снова</button>
+			<p class="turn">Поверните телефон горизонтально — игра только в альбомной ориентации</p>
 			<noscript>Включите JavaScript, чтобы запустить игру.</noscript>
 		</div>
 	</div>
 	<div id="update" hidden role="status">
-		<span>Вышла новая версия игры</span>
+		<span id="update-text">Вышла новая версия игры</span>
 		<button id="update-now" type="button">Обновить</button>
 	</div>
 	<script>
@@ -60,11 +75,15 @@
 			/* CAMP_Z_PACKED_LOADER */
 			// Files are requested as name?v=<hash> and cached for good; only this page and version.json
 			// are revalidated. If they disagree, the page itself is stale (or a new build went live).
+			let latestVersion = null;
 			const currentRevision = typeof buildRevision === 'string' ? buildRevision : null;
 			const latestRevision = async () => {
 				try {
 					const reply = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' });
-					return reply.ok ? (await reply.json()).revision : null;
+					if (!reply.ok) return null;
+					const info = await reply.json();
+					latestVersion = info.version || null;
+					return info.revision;
 				} catch (error) {
 					return null;
 				}
@@ -84,13 +103,31 @@
 				document.getElementById('update-now').addEventListener('click', () => location.reload());
 				const check = async () => {
 					const latest = await latestRevision();
-					if (latest && latest !== currentRevision) banner.hidden = false;
+					if (latest && latest !== currentRevision) {
+						if (latestVersion) document.getElementById('update-text').textContent = 'Вышла версия ' + latestVersion;
+						banner.hidden = false;
+					}
 				};
 				setInterval(check, 5 * 60 * 1000);
 				document.addEventListener('visibilitychange', () => {
 					if (document.visibilityState === 'visible') check();
 				});
 			};
+			// Phones: the first touch takes the game full screen and locks landscape where the browser allows it
+			// (Android Chrome); elsewhere the game shows a "turn the phone" screen in portrait.
+			const goNative = () => {
+				const page = document.documentElement;
+				const request = page.requestFullscreen || page.webkitRequestFullscreen;
+				if (!request || document.fullscreenElement || document.webkitFullscreenElement) return;
+				Promise.resolve(request.call(page, { navigationUI: 'hide' }))
+					.then(() => screen.orientation && screen.orientation.lock && screen.orientation.lock('landscape'))
+					.catch(() => {});
+			};
+			if (matchMedia('(pointer: coarse)').matches) {
+				document.addEventListener('touchend', goNative, { passive: true });
+			}
+			document.addEventListener('contextmenu', (event) => event.preventDefault());
+			if (typeof buildVersion === 'string') document.getElementById('version').textContent = 'Версия ' + buildVersion;
 			const status = document.getElementById('status');
 			const progress = document.getElementById('progress');
 			const message = document.getElementById('message');

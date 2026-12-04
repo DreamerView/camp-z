@@ -1001,6 +1001,7 @@ func hurt_hero(amount: float, protection := 0.42) -> void:
 	hero_hp = maxf(0, hero_hp - (amount - absorbed))
 	invincible = protection
 	play_sound("hit", -3.0)
+	ui.hurt_flash(amount - absorbed)
 	if hero_animator != null:
 		if hero_hp <= 0:
 			hero_animator.die()
@@ -1364,7 +1365,7 @@ func start_pin(e: Enemy, jump: Dictionary) -> void:
 		hero_animator.knock_down()
 	hurt_hero(e.damage * float(jump.damage), 0.0)
 	spark(hero_at, 0.3, 0.35)
-	ui.notice("Охотник повалил тебя! Жми F или пробел, чтобы вырваться")
+	ui.notice("Охотник повалил тебя! Жми «Прыжок», чтобы вырваться" if ui.has_touch else "Охотник повалил тебя! Жми F или пробел, чтобы вырваться")
 
 func advance_pin(e: Enemy, delta: float) -> void:
 	var jump: Dictionary = Rules.ENEMIES[e.kind].moves.jump_attack

@@ -4,6 +4,7 @@ import argparse
 import gzip
 import hashlib
 import json
+import re
 from pathlib import Path
 import shutil
 from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile
@@ -99,9 +100,12 @@ def pack(html, archive, open_server):
     # One revision for the whole build: the patched loader already carries the wasm and pck hashes.
     pack_rev = hashlib.sha256(js.read_bytes() + game_data).hexdigest()[:12]
     # Fetched with no-store by the page to notice a newer deployment (stale tab or stale cached HTML).
-    (html.parent / "version.json").write_text(json.dumps({"revision": pack_rev}) + "\n", encoding="utf-8")
+    # The game version (project.godot, tools/bump_version.py) goes along for the loader and the update banner.
+    found = re.search(r'^config/version="([^"]*)"$', (Path(__file__).resolve().parent.parent / "project.godot").read_text(encoding="utf-8"), re.M)
+    game_version = found.group(1) if found else "0.0.0"
+    (html.parent / "version.json").write_text(json.dumps({"revision": pack_rev, "version": game_version}) + "\n", encoding="utf-8")
     if SHELL_MARKER in shell:
-        shell = shell.replace(SHELL_MARKER, f'const buildRevision = "{pack_rev}";', 1)
+        shell = shell.replace(SHELL_MARKER, f'const buildRevision = "{pack_rev}"; const buildVersion = "{game_version}";', 1)
         html.write_text(shell, encoding="utf-8", newline="\n")
     if open_server:
         htaccess = Path(__file__).resolve().parents[2] / ".osp" / "web.htaccess"
