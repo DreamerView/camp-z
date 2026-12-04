@@ -127,6 +127,19 @@
 				document.addEventListener('touchend', goNative, { passive: true });
 			}
 			document.addEventListener('contextmenu', (event) => event.preventDefault());
+			// Phones report a pixel ratio of 2.5–3.5: rendering the 3D scene at full density costs 6–12 times the
+			// pixels of a desktop tab and makes the frame rate (and the camera) sluggish. Godot sizes its canvas by
+			// devicePixelRatio, so on touch screens it is capped to keep the long side near 1600 pixels: still sharp
+			// at arm's length, a fraction of the GPU work. Read live, so rotating the phone stays consistent.
+			if (matchMedia('(pointer: coarse)').matches) {
+				const native = Object.getOwnPropertyDescriptor(Window.prototype, 'devicePixelRatio')
+					|| Object.getOwnPropertyDescriptor(window, 'devicePixelRatio');
+				const realRatio = () => (native && native.get ? native.get.call(window) : 1) || 1;
+				Object.defineProperty(window, 'devicePixelRatio', {
+					configurable: true,
+					get: () => Math.max(1, Math.min(realRatio(), 1600 / Math.max(innerWidth, innerHeight, 1))),
+				});
+			}
 			if (typeof buildVersion === 'string') document.getElementById('version').textContent = 'Версия ' + buildVersion;
 			const status = document.getElementById('status');
 			const progress = document.getElementById('progress');

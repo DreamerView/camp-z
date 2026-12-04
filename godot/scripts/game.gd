@@ -212,6 +212,7 @@ func _ready() -> void:
 	ui.show_menu("start")
 	warm_up()
 	show_menu_hero()
+	set_physics_process(true)       # the switch _process looks at (see there)
 
 # The chosen hero stands beside the start menu in his idle pose with his pistol. He lives in `field`,
 # so start_game clears him with the rest of the menu scene.
@@ -657,7 +658,24 @@ func capture_mouse() -> void:
 	if not ui.has_touch and DisplayServer.get_name() != "headless":
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
-func _physics_process(delta: float) -> void:
+## Longest frame the game catches up on (longer ones slow the game down instead of freezing it) and the
+## longest single step it is cut into.
+const MAX_FRAME := 0.1
+const MAX_STEP := 1.0 / 30.0
+
+## The game steps once per rendered frame, so the camera, the hero and everything around move at the screen's
+## own rate (60, 90 or 120 Hz on phones) instead of a fixed 60 Hz tick that judders against it. A long frame
+## is cut into short steps. set_physics_process(false) still freezes the game: captures and checks rely on it.
+func _process(delta: float) -> void:
+	if not is_physics_processing():
+		return
+	var left := minf(delta, MAX_FRAME)
+	while left > 0.00001:
+		var step := minf(left, MAX_STEP)
+		tick(step)
+		left -= step
+
+func tick(delta: float) -> void:
 	if not active or paused:
 		return
 	camp_authority.step(delta)
