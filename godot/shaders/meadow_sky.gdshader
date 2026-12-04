@@ -19,17 +19,17 @@ float cloud_noise(vec2 p) {
 void sky() {
 	float height = max(0.0, EYEDIR.y);
 	float horizon_fade = pow(height, 0.46);
-	vec3 horizon = mix(vec3(0.73, 0.92, 0.94), vec3(0.24, 0.28, 0.48), night);
-	vec3 zenith = mix(vec3(0.24, 0.62, 0.87), vec3(0.064, 0.088, 0.22), night);
+	vec3 horizon = mix(vec3(0.76, 0.78, 0.72), vec3(0.17, 0.19, 0.29), night);
+	vec3 zenith = mix(vec3(0.44, 0.55, 0.64), vec3(0.04, 0.055, 0.12), night);
 	COLOR = mix(horizon, zenith, horizon_fade);
 	if (!AT_CUBEMAP_PASS && height > 0.015) {
 		vec2 layer = EYEDIR.xz / (0.21 + height) * vec2(1.55, 2.55);
 		float bank = 0.77 * cloud_noise(layer + vec2(6.51, 3.87))
 			+ 0.23 * cloud_noise(layer * 2.35);
-		float edge = smoothstep(0.53, 0.66, bank);
+		float edge = smoothstep(0.42, 0.66, bank);
 		float clouds = edge * smoothstep(0.015, 0.095, height) * (1.0 - smoothstep(0.52, 0.71, height));
-		vec3 cloud_lit = mix(vec3(1.0, 0.96, 0.84), vec3(0.38, 0.41, 0.58), night);
-		vec3 cloud_shade = mix(vec3(0.76, 0.87, 0.95), vec3(0.23, 0.28, 0.45), night);
+		vec3 cloud_lit = mix(vec3(0.92, 0.9, 0.84), vec3(0.26, 0.28, 0.4), night);
+		vec3 cloud_shade = mix(vec3(0.62, 0.66, 0.66), vec3(0.15, 0.18, 0.28), night);
 		COLOR = mix(COLOR, mix(cloud_shade, cloud_lit, smoothstep(0.59, 0.78, bank)), clouds);
 	}
 }

@@ -642,7 +642,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			if look_finger < 0:
 				look_finger = event.index
 		elif event is InputEventScreenDrag and event.index == look_finger:
-			world.camera.orbit(event.screen_relative * 1.35)
+			world.camera.swipe(event.relative)       # viewport pixels: same feel on any screen density
 
 func _input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and not event.pressed:

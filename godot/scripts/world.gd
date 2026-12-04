@@ -6,13 +6,17 @@ const GROUND = preload("res://shaders/ground.gdshader")
 const GROUND_MARKER = preload("res://shaders/ground_marker.gdshader")
 const INFECTED = preload("res://shaders/infected.gdshader")
 const SKY = preload("res://shaders/meadow_sky.gdshader")
-const PAINTED_BOARDS = preload("res://shaders/painted_boards.gdshader")
+const SCENERY = preload("res://shaders/scenery.gdshader")
 const TRAIL_SURFACE = preload("res://assets/textures/forest_floor.jpg")
 const TURF_SURFACE = preload("res://assets/textures/meadow_turf.jpg")
-const DAY_AMBIENT := Color("#d6edfb")
-const NIGHT_AMBIENT := Color("#a6addd")
-const DAY_FOG := Color("#b2dce3")
-const NIGHT_FOG := Color("#474877")
+# Muted, hazy forest light, in the key of the camp levels' PBR textures (see shaders/scenery.gdshader).
+const DAY_AMBIENT := Color("#c9cfc8")
+const NIGHT_AMBIENT := Color("#8a90b0")
+const DAY_FOG := Color("#a3ab9c")
+const NIGHT_FOG := Color("#2c3142")
+const DAY_SUN := Color("#ffdcae")
+const NIGHT_SUN := Color("#93a2e0")
+const FOLIAGE := ["pine", "maple", "brush", "grass", "flowers_cream", "flowers_coral"]
 const DECORATIONS := ["grass", "flowers_cream", "flowers_coral", "brush"]
 # Models that keep the textured materials from their GLB instead of the shared vertex-colour paint.
 const TEXTURED_MODELS := ["ranger", "doctor", "tank", "gromila", "zombie_woman", "zombie_kas", "zombie_afr", "zombie_afr_woman", "zombie_chiness", "zombie_chiness_woman", "zombie_dal", "zombie_dog", "zombie_dog_1", "zombie_dog_2", "zombie_dog_3", "zombie_hunter", "engineer", "zombie", "follower_1", "follower_2", "follower_3", "pistol", "shotgun", "m4", "ak47", "m14"]
@@ -36,8 +40,9 @@ var fire := OmniLight3D.new()
 var embers: CPUParticles3D
 var headlamp := SpotLight3D.new()
 var environment := Environment.new()
-var paint := StandardMaterial3D.new()
-var grass_paint := StandardMaterial3D.new()
+var paint := ShaderMaterial.new()
+var grass_paint := ShaderMaterial.new()
+var foliage_paint := ShaderMaterial.new()
 var infected_paint := ShaderMaterial.new()
 var ground_paint := ShaderMaterial.new()
 var board_paint := ShaderMaterial.new()
@@ -46,15 +51,31 @@ var horizon := ShaderMaterial.new()
 var night_light := 0.0
 
 func _ready() -> void:
-	paint.vertex_color_use_as_albedo = true
-	paint.roughness = 0.67
-	grass_paint.vertex_color_use_as_albedo = true
-	grass_paint.cull_mode = BaseMaterial3D.CULL_DISABLED
-	grass_paint.roughness = 0.94
+	paint.shader = SCENERY
+	paint.set_shader_parameter("ground_shade", 0.18)
+	paint.set_shader_parameter("saturation", 0.5)
+	paint.set_shader_parameter("roughness_base", 0.72)
+	foliage_paint.shader = SCENERY
+	foliage_paint.set_shader_parameter("saturation", 0.5)
+	foliage_paint.set_shader_parameter("value", 0.74)
+	foliage_paint.set_shader_parameter("mottle", 0.24)
+	foliage_paint.set_shader_parameter("ground_shade", 0.42)
+	foliage_paint.set_shader_parameter("sway", 0.09)
+	foliage_paint.set_shader_parameter("roughness_base", 0.95)
+	grass_paint.shader = SCENERY
+	grass_paint.set_shader_parameter("saturation", 0.45)
+	grass_paint.set_shader_parameter("value", 0.9)
+	grass_paint.set_shader_parameter("ground_shade", 0.3)
+	grass_paint.set_shader_parameter("sway", 0.22)
+	grass_paint.set_shader_parameter("roughness_base", 0.97)
 	infected_paint.shader = INFECTED
-	board_paint.shader = PAINTED_BOARDS
+	board_paint.shader = SCENERY
+	board_paint.set_shader_parameter("saturation", 0.42)
+	board_paint.set_shader_parameter("value", 0.78)
+	board_paint.set_shader_parameter("grain", 1.0)
+	board_paint.set_shader_parameter("ground_shade", 0.2)
 	shadow_plane.size = Vector2.ONE
-	shadow_plane.material = make_marker_material(Color(0.13, 0.14, 0.23, 0.37), 0.02)
+	shadow_plane.material = make_marker_material(Color(0.07, 0.06, 0.04, 0.4), 0.02)
 	var world_environment := WorldEnvironment.new()
 	var sky := Sky.new()
 	horizon.shader = SKY
@@ -65,20 +86,23 @@ func _ready() -> void:
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	environment.ambient_light_sky_contribution = 0.0
 	environment.ambient_light_color = DAY_AMBIENT
-	environment.ambient_light_energy = 0.72
+	environment.ambient_light_energy = 0.66
 	environment.fog_enabled = true
 	environment.fog_mode = Environment.FOG_MODE_DEPTH
 	environment.fog_light_color = DAY_FOG
-	environment.fog_depth_begin = 14.0
-	environment.fog_depth_end = 68.0
-	environment.fog_depth_curve = 1.35
-	environment.fog_density = 0.76
+	environment.fog_depth_begin = 9.0
+	environment.fog_depth_end = 58.0
+	environment.fog_depth_curve = 1.25
+	environment.fog_density = 0.84
+	environment.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	environment.tonemap_exposure = 0.98
+	environment.tonemap_white = 6.0
 	environment.fog_sky_affect = 0.0
 	world_environment.environment = environment
 	add_child(world_environment)
 	sun.rotation_degrees = Vector3(-46, -34, 0)
-	sun.light_color = Color("#ffe2ab")
-	sun.light_energy = 1.14
+	sun.light_color = DAY_SUN
+	sun.light_energy = 1.08
 	sun.shadow_enabled = not DisplayServer.is_touchscreen_available() and not OS.has_feature("mobile")
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	sun.directional_shadow_max_distance = 34
@@ -107,14 +131,16 @@ func light_for_night(is_night: bool, delta: float) -> void:
 		horizon.set_shader_parameter("night", night_light)
 		infected_paint.set_shader_parameter("night", night_light)
 		ground_paint.set_shader_parameter("night", night_light)
+		for material in [paint, foliage_paint, grass_paint, board_paint]:
+			material.set_shader_parameter("night", night_light)
 	var glow := 0.08 * sin(Time.get_ticks_msec() * 0.009)
 	environment.ambient_light_color = DAY_AMBIENT.lerp(NIGHT_AMBIENT, night_light)
-	environment.ambient_light_energy = lerpf(0.72, 0.59, night_light)
-	sun.light_color = Color("#ffe2ab").lerp(Color("#9faefa"), night_light)
-	sun.light_energy = lerpf(1.14, 0.46, night_light)
+	environment.ambient_light_energy = lerpf(0.66, 0.52, night_light)
+	sun.light_color = DAY_SUN.lerp(NIGHT_SUN, night_light)
+	sun.light_energy = lerpf(1.08, 0.42, night_light)
 	environment.fog_light_color = DAY_FOG.lerp(NIGHT_FOG, night_light)
-	environment.fog_depth_end = lerpf(68.0, 52.0, night_light)
-	environment.fog_density = lerpf(0.76, 0.92, night_light)
+	environment.fog_depth_end = lerpf(58.0, 46.0, night_light)
+	environment.fog_density = lerpf(0.84, 0.94, night_light)
 	if is_instance_valid(fire):
 		fire.light_energy = lerpf(0.69, 2.5, night_light) + glow
 	headlamp.visible = night_light > 0.04
@@ -279,6 +305,8 @@ func model_material(id: String) -> Material:
 		return infected_paint
 	if id == "shed" or id.begins_with("wall_") or id.begins_with("gate_"):
 		return board_paint
+	if id in FOLIAGE:
+		return foliage_paint
 	return paint
 
 func make_ground() -> void:

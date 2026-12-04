@@ -104,5 +104,20 @@ func verify() -> void:
 	assert(RegEx.create_from_string("^[0-9]+[.][0-9]+[.][0-9]+$").search(version) != null, version)
 	game.set_pause(true)
 	assert(ui.overlay.find_children("*", "Label", true, false).any(func(l): return l.text == "v" + version), "version in the menu")
-	print("PASS touch: big round controls without overlaps, floating stick, fire / aim / jump, context camp and building, build bar, shop, weapon chip, portrait lock, hurt flash")
+	# Swipe look: eased in over a few frames, the whole turn arrives, pitch stays clamped.
+	var cam = game.world.camera
+	cam.look_pending = Vector2.ZERO
+	var yaw0: float = cam.yaw
+	cam.swipe(Vector2(100, 0))
+	cam.apply_swipe(1.0 / 60.0)
+	var first: float = cam.yaw - yaw0
+	assert(first > 0.0 and first < 0.33 * 0.6, "a swipe is eased, not applied in one jump")
+	for i in 30:
+		cam.apply_swipe(1.0 / 60.0)
+	assert(absf(cam.yaw - yaw0 - 0.33) < 0.002, "the whole swipe arrives: %f" % (cam.yaw - yaw0))
+	cam.swipe(Vector2(0, 100000))
+	cam.apply_swipe(0.0)
+	assert(is_equal_approx(cam.pitch, deg_to_rad(62)), "pitch stays clamped")
+	cam.reset()
+	print("PASS touch: big round controls without overlaps, floating stick, fire / aim / jump, smooth swipe look, context camp and building, build bar, shop, weapon chip, portrait lock, hurt flash")
 	quit()

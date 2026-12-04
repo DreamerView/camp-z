@@ -164,6 +164,7 @@ class TouchStick:
 	extends Control
 	signal direction_changed(direction: Vector2)
 	const RADIUS := 64.0
+	const DEAD_ZONE := 0.12
 	var finger := -1
 	var origin := Vector2.ZERO
 	var direction := Vector2.ZERO
@@ -204,6 +205,9 @@ class TouchStick:
 			origin = at - offset.normalized() * RADIUS      # the base follows the thumb
 			offset = at - origin
 		direction = (offset / (RADIUS - 8)).limit_length()
+		# a resting thumb does not creep; past the dead zone the response starts from zero
+		var amount := direction.length()
+		direction = Vector2.ZERO if amount < DEAD_ZONE else direction * ((amount - DEAD_ZONE) / (1.0 - DEAD_ZONE) / amount)
 		direction_changed.emit(direction)
 		queue_redraw()
 
@@ -466,7 +470,7 @@ func make_touch() -> void:
 			begin_touch_fire()
 		else:
 			touch_fire = false)
-	fire_button.dragged.connect(func(relative: Vector2): game.world.camera.orbit(relative * 1.35))
+	fire_button.dragged.connect(func(relative: Vector2): game.world.camera.swipe(relative))
 	jump_button = round_button("jump", "", false, 38)
 	jump_button.pressed.connect(game.jump)
 	reload_button = round_button("reload", "", false, 33)
