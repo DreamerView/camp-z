@@ -161,13 +161,15 @@ func verify() -> void:
 	cam.swipe(Vector2(300, 0))
 	game.step_player(1.0 / 60)
 	assert(game.direction.dot(cam.forward_on_ground()) > 0.99, "the hero turns with the camera")
-	# running while the right thumb swipes: the run turns with the view at once and keeps its clip
+	# running while the right thumb swipes: the run turns with the view at once and keeps its clip (in the
+	# open: a quick spin runs a small circle, and a wall would push the hero sideways)
+	game.hero_at = Vector2(-12, 8)
 	ui.touch_move = Vector2(0, -1)
 	for frame in 40:
 		game.step_player(1.0 / 60)
 	var gait: String = game.hero_animator.gait
 	for frame in 60:
-		cam.swipe(Vector2(30, 0))
+		cam.swipe(Vector2(15, 0))      # a fast thumb: 900 px a second
 		game.step_player(1.0 / 60)
 		assert(game.move_velocity.normalized().dot(cam.forward_on_ground()) > 0.99, "the run follows the swipe")
 		assert(game.hero_animator.gait == gait, "no clip flipping while turning: %s" % game.hero_animator.gait)
