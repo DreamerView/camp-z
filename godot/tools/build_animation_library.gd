@@ -3,6 +3,8 @@
 ## godot --headless --path . --script res://tools/build_animation_library.gd -- [source_dir|model.glb] [library_path] [profile]
 ##   source: a folder of one-clip GLBs (Mixamo packs), or one GLB that carries all its clips (the zombie dog:
 ##   tools/import_quadruped.py exports the model with every clip; track paths then match that model)
+##   speeds (optional 4th argument, "walk=1.82,run=2.17"): in-place ground speeds (m/s) of those roles' clips,
+##   stored as their "ground_speed"; import_quadruped.py prints them for each model
 ##   defaults: res://assets/animations/source  res://assets/animations/mixamo_library.res  shooter
 ##   profile: a built-in AnimationProfile name (shooter, zombie) used for loop modes and the role report
 ##
@@ -57,6 +59,11 @@ func _initialize() -> void:
 		if profile.drop_finger_tracks:
 			drop_fingers(library.get_animation(name))
 	var roles := profile.resolve(library)
+	if args.size() > 3:
+		for pair in args[3].split(",", false):
+			var role := pair.get_slice("=", 0)
+			if roles.has(role):
+				library.get_animation(roles[role]).set_meta("ground_speed", float(pair.get_slice("=", 1)))
 	for role in roles:
 		var clip := library.get_animation(roles[role])
 		clip.loop_mode = Animation.LOOP_LINEAR if profile.loops(role) else Animation.LOOP_NONE

@@ -62,6 +62,25 @@ const ENEMIES := {
 	# Zombie dog: the Labrador asset's rig and clips on the zombie dog model (tools/import_quadruped.py). Low,
 	# fast and fragile; bites (Bite clip, its snap lands 40 % in). Shots aim lower at it (game.aim_height).
 	"zombie_dog": {"model": "zombie_dog", "animation": "dog", "title": "Зомби-собака", "hp": 24, "armor": 0, "hp_step": 4, "speed": 118, "speed_step": 2.0, "damage": 5, "radius": 15, "height": 0.78, "bar": 1.05, "bar_width": 0.5, "score": 12, "loot": 0.3, "building": 0.45, "attack": 0.9, "strike": 1.1, "impact": 0.44, "push": 0.2},
+	# Three more breeds on the same rig and clips, each with its own library (the rig is fitted to every model,
+	# so position keys are in that dog's scale): retriever, bull terrier, dalmatian.
+	"zombie_dog_1": {"model": "zombie_dog_1", "animation": "dog_1", "title": "Зомби-ретривер", "hp": 24, "armor": 0, "hp_step": 4, "speed": 118, "speed_step": 2.0, "damage": 5, "radius": 15, "height": 0.74, "bar": 1.0, "bar_width": 0.5, "score": 12, "loot": 0.3, "building": 0.45, "attack": 0.9, "strike": 1.1, "impact": 0.44, "push": 0.2},
+	"zombie_dog_2": {"model": "zombie_dog_2", "animation": "dog_2", "title": "Зомби-бультерьер", "hp": 28, "armor": 0, "hp_step": 4, "speed": 110, "speed_step": 2.0, "damage": 6, "radius": 14, "height": 0.66, "bar": 0.92, "bar_width": 0.5, "score": 12, "loot": 0.3, "building": 0.45, "attack": 0.9, "strike": 1.1, "impact": 0.44, "push": 0.2},
+	"zombie_dog_3": {"model": "zombie_dog_3", "animation": "dog_3", "title": "Зомби-далматинец", "hp": 22, "armor": 0, "hp_step": 4, "speed": 124, "speed_step": 2.0, "damage": 5, "radius": 15, "height": 0.74, "bar": 1.0, "bar_width": 0.5, "score": 12, "loot": 0.3, "building": 0.45, "attack": 0.9, "strike": 1.1, "impact": 0.44, "push": 0.2},
+	# Hunter: Mixamo zombie (zombie-hunter.fbx) on the Scary Zombie and Creature Pack clips. Hunts the living
+	# (hero, fighters) and ignores the camp while one is near. In "stalk" range it creeps in a running crawl,
+	# then screams ("windup" s, the shooter's warning) and pounces. A pounce that lands on the hero pins him
+	# down: he cannot move or shoot, takes damage every "tick" s for up to "pin" s, until the hunter dies or
+	# he breaks free (F / space / pad Y or A, each press takes "struggle" s off). On a fighter the landing hits.
+	# jump_attack times are the Creature Pack leap played in "duration" s: takeoff 0.55 s and landing 1.7 s of
+	# the clip's 3.23 s (build/probe-hunter-clips.gd).
+	"zombie_hunter": {"model": "zombie_hunter", "animation": "hunter", "title": "Охотник", "hp": 95, "armor": 0, "hp_step": 9, "speed": 86, "speed_step": 1.6, "damage": 9, "radius": 17, "height": 1.72, "bar": 1.95, "bar_width": 0.6, "score": 40, "loot": 1.0, "loot_rolls": 2, "building": 0.6, "attack": 1.1, "strike": 1.25, "impact": 0.47, "push": 0.25,
+		"hunts": 20.0,
+		"moves": {
+			"stalk": {"min": 2.6, "max": 13.0, "speed": 0.9},
+			"jump_attack": {"duration": 2.2, "takeoff": 0.37, "impact": 1.16, "damage": 1.2, "push": 0.6, "reach": 1.2, "min": 3.2, "max": 8.5, "cooldown": 6.5, "windup": 1.5,
+				"pin": 3.6, "tick": 0.5, "pin_damage": 0.75, "struggle": 0.42},
+		}},
 	# Brute: a tougher common enemy on the tank's Creature Pack clips (punch and swipe, no leap, no roar).
 	"gromila": {"model": "gromila", "animation": "tank", "title": "Громила", "hp": 170, "armor": 40, "hp_step": 18, "speed": 56, "speed_step": 1.2, "damage": 15, "radius": 24, "height": 2.05, "bar": 2.3, "bar_width": 0.8, "score": 35, "loot": 1.0, "loot_rolls": 3, "building": 1.5, "attack": 1.8, "push": 0.45,
 		"swipe_chance": 0.3,
@@ -101,20 +120,29 @@ const QUESTS := [
 ]
 
 ## Common zombies: each comes out equally often.
+## Zombie dogs: each breed comes out equally often.
+const DOGS := ["zombie_dog", "zombie_dog_1", "zombie_dog_2", "zombie_dog_3"]
 const COMMON_ZOMBIES := ["zombie", "zombie_woman", "zombie_kas", "zombie_afr", "zombie_afr_woman", "zombie_chiness", "zombie_chiness_woman", "zombie_dal"]
 
-## Common wave mix: a brute now and then from night 2 (4 % growing to 18 %), zombie dogs from night 2, the rest
-## common zombies.
+## Common wave mix: a brute now and then from night 2 (4 % growing to 18 %), zombie dogs from night 2,
+## hunters from night 3, the rest common zombies.
 static func enemy_type(night: int) -> String:
 	if night >= 2 and randf() < brute_chance(night):
 		return "gromila"
 	if night >= 2 and randf() < dog_chance(night):
-		return "zombie_dog"
+		return DOGS[randi() % DOGS.size()]
+	if night >= HUNTER_FIRST_NIGHT and randf() < hunter_chance(night):
+		return "zombie_hunter"
 	return COMMON_ZOMBIES[randi() % COMMON_ZOMBIES.size()]
 
 ## Zombie dogs from night 2: 8 % of the rest of the wave, growing to 22 %.
 static func dog_chance(night: int) -> float:
 	return 0.0 if night < 2 else minf(0.22, 0.08 + (night - 2) * 0.02)
+
+## Hunters from night 3: 3 % of the rest of the wave, growing to 10 %.
+const HUNTER_FIRST_NIGHT := 3
+static func hunter_chance(night: int) -> float:
+	return 0.0 if night < HUNTER_FIRST_NIGHT else minf(0.10, 0.03 + (night - HUNTER_FIRST_NIGHT) * 0.01)
 
 static func brute_chance(night: int) -> float:
 	return 0.0 if night < 2 else minf(0.18, 0.04 + (night - 2) * 0.02)

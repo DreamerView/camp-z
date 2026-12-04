@@ -20,7 +20,18 @@ const ASSAULT_LIBRARY := "res://assets/animations/assault_library.res"
 const TANK_LIBRARY := "res://assets/animations/tank_library.res"
 const DOG_LIBRARY := "res://assets/animations/dog_library.res"
 ## Rules.ENEMIES "animation" -> [clip library, AnimationProfile name].
-const ENEMY_ANIMATIONS := {"zombie": [ZOMBIE_LIBRARY, "zombie"], "tank": [TANK_LIBRARY, "tank"], "dog": [DOG_LIBRARY, "dog"]}
+const HUNTER_LIBRARY := "res://assets/animations/hunter_library.res"
+## Every zombie dog has its own library: the Labrador rig is fitted to each model, so its position keys are in
+## that dog's scale (tools/import_quadruped.py).
+const ENEMY_ANIMATIONS := {"zombie": [ZOMBIE_LIBRARY, "zombie"], "tank": [TANK_LIBRARY, "tank"], "dog": [DOG_LIBRARY, "dog"],
+	"dog_1": ["res://assets/animations/zombie_dog_1_library.res", "dog"],
+	"dog_2": ["res://assets/animations/zombie_dog_2_library.res", "dog"],
+	"dog_3": ["res://assets/animations/zombie_dog_3_library.res", "dog"],
+	"hunter": [HUNTER_LIBRARY, "hunter"]}
+## Hunter pin: the stretch of "zombie biting" where it gnaws at something on the ground (probe-hunter-clips.gd),
+## and the stretch after it where it gets up.
+const MAUL_FROM := 0.9
+const MAUL_RISE := 4.8
 ## Longest roar a boss stands still for when it arrives (the clip is slowed down or cut to this).
 const BOSS_ROAR := 2.2
 ## Rules.WEAPONS[...].animation -> [library, AnimationProfile name]: the clip pack the hero plays with that weapon.
@@ -68,6 +79,8 @@ class Enemy:
 	var jump_from := Vector2.ZERO
 	var jump_to := Vector2.ZERO
 	var jump_cooldown := 0.0
+	var windup := false                 # screamed: the next jump check pounces
+	var pinning := false                # holding the hero down (see start_pin)
 	var height := 1.73
 	var hold := 0.0
 	var step := 0.0
@@ -147,6 +160,9 @@ var hero_speed := 6.625
 var hero_max_hp := 100.0
 var armor := 0.0
 var invincible := 0.0
+var pinned_by: Enemy                  # the hunter holding the hero down, or null
+var pin_left := 0.0
+var pin_tick := 0.0
 var direction := Vector2.UP
 var aiming_point := Vector2.UP
 var firing := false
@@ -334,6 +350,8 @@ func start_game() -> void:
 	camp_warning = 0
 	fire_delay = 0
 	invincible = 1.2
+	pinned_by = null
+	pin_left = 0.0
 	stepping = 0
 	active = true
 	paused = false
@@ -434,6 +452,8 @@ func base_upgrade_cost() -> int:
 	return camp_authority.next_cost()
 
 func upgrade_base() -> void:
+	if struggle():
+		return
 	if not active or paused or controls_locked:
 		return
 	var players := camp_players()
@@ -452,6 +472,7 @@ func upgrade_base() -> void:
 			ui.notice("Для улучшения лагеря нужно %d золота" % base_upgrade_cost())
 
 func on_camp_upgrade_started(_event: Dictionary) -> void:
+	release_pin()
 	controls_locked = true
 	firing = false
 	shoulder_aim = false
@@ -776,7 +797,7 @@ func step_player(delta: float) -> void:
 		if look.length() > 0.20:
 			world.camera.orbit(look * delta * 510)
 	input = (input + ui.touch_move).limit_length()
-	if controls_locked:
+	if controls_locked or pinned_by != null:
 		input = Vector2.ZERO
 		joy_fire = false
 	var move := world.camera.right_on_ground() * input.x - world.camera.forward_on_ground() * input.y
@@ -796,6 +817,8 @@ func step_player(delta: float) -> void:
 		direction = move.normalized()
 	if shoulder_aim or build_mode:
 		direction = world.camera.forward_on_ground()
+	if pinned_by != null:
+		direction = hero_at.direction_to(pinned_by.at) if hero_at.distance_squared_to(pinned_by.at) > 0.0001 else direction
 	invincible = maxf(0, invincible - delta)
 	fire_delay = maxf(0, fire_delay - delta)
 	if reload_time > 0:
@@ -805,7 +828,7 @@ func step_player(delta: float) -> void:
 	for b in buildings:
 		if b.kind == "medic" and b.at.distance_squared_to(hero_at) < pow(2.05 + b.level * 0.4, 2):
 			hero_hp = minf(hero_max_hp, hero_hp + (1.3 + b.level * 0.95) * delta)
-	if not build_mode and not controls_locked:
+	if not build_mode and not controls_locked and pinned_by == null:
 		if auto_aim and fire_delay <= 0 and reload_time <= 0:
 			var target := nearest_target(hero_at, float(Rules.WEAPONS[weapon].range), null, 0.15)
 			if target != null:
@@ -838,6 +861,8 @@ func step_player(delta: float) -> void:
 	hero_pose.step(stepping, 0.55 * stride if hero_height == 0 else 0.13)
 
 func jump() -> void:
+	if struggle():
+		return
 	if active and not paused and not controls_locked and hero_height == 0 and jump_speed <= 0:
 		jump_speed = 4.7
 
@@ -1044,6 +1069,9 @@ func step_enemies(delta: float) -> void:
 	for e in enemies:
 		e.attack = maxf(0, e.attack - delta)
 		e.jump_cooldown = maxf(0, e.jump_cooldown - delta)
+		if e.pinning:
+			advance_pin(e, delta)
+			continue
 		if e.strike_time >= 0:
 			advance_enemy_strike(e, delta)
 			continue
@@ -1051,12 +1079,14 @@ func step_enemies(delta: float) -> void:
 			e.hold -= delta
 			if e.anim != null:
 				e.anim.move(0.0, delta)
+				if e.windup:
+					e.node.rotation.y = lerp_angle(e.node.rotation.y, facing(e.at.direction_to(hunt_target(e))), minf(1.0, delta * 8.0))
 			continue
-		var target := enemy_target(e.at)
+		var target := hunt_target(e)
 		if try_enemy_jump(e, target):
 			continue
 		var heading := e.at.direction_to(target)
-		var speed := e.speed * 1.12
+		var speed := e.speed * 1.12 * stalk(e, target)
 		var previous := e.at
 		e.at = bound(e.at + heading * speed * delta, e.radius)
 		resolve_enemy_hits(e)
@@ -1155,8 +1185,24 @@ func try_enemy_jump(e: Enemy, target: Vector2) -> bool:
 		if squad.active(unit) and unit.at == target:
 			is_living = true
 	var distance := e.at.distance_to(target)
-	if not is_living or distance < float(jump.min) or distance > float(jump.max):
+	if e.windup:
+		# the scream is over: pounce if the prey is still about in range, else give up and hunt on
+		e.windup = false
+		if not is_living or distance > float(jump.max) + 1.5:
+			e.jump_cooldown = 1.0
+			return false
+	elif not is_living or distance < float(jump.min) or distance > float(jump.max):
 		return false
+	elif jump.has("windup") and e.anim.has_role("scream"):
+		# the hunter's screech before it leaps: it stops, faces the prey, and the shooter has a moment
+		e.windup = true
+		e.hold = float(jump.windup)
+		e.anim.gait = ""
+		e.anim.play("scream", e.hold)
+		e.node.rotation.y = facing(e.at.direction_to(target))
+		if e.at.distance_squared_to(hero_at) < 400:
+			play_sound("phase", -14.0)
+		return true
 	e.jump_cooldown = float(jump.cooldown)
 	e.strike_time = 0
 	e.strike_kind = "jump"
@@ -1164,6 +1210,8 @@ func try_enemy_jump(e: Enemy, target: Vector2) -> bool:
 	e.strike_duration = float(jump.duration)
 	e.strike_impact = float(jump.impact)
 	e.jump_from = e.at
+	if e.anim.gait != "":
+		e.anim.gait = ""
 	# land just short of the target, so the blow lands around it and not inside it
 	e.jump_to = bound(target - e.at.direction_to(target) * (e.radius * 0.6), e.radius)
 	e.anim.play("jump_attack", e.strike_duration)
@@ -1218,6 +1266,9 @@ func advance_enemy_jump(e: Enemy, delta: float) -> void:
 
 ## Landing: everything within reach takes the blow; a hero in the air dodges it.
 func land_enemy_jump(e: Enemy, jump: Dictionary) -> void:
+	if jump.has("pin") and can_pin(e, float(jump.reach)):
+		start_pin(e, jump)
+		return
 	if camp_level().plate_distance(e.at) < e.radius:
 		e.at = camp_level().push_off_plate(e.at, e.radius)
 	for b in buildings:
@@ -1251,6 +1302,122 @@ func hit_around(e: Enemy, reach: float, damage: float, push: float, front_only: 
 			continue
 		squad.hurt(self, unit, damage)
 		spark(e.at.lerp(unit.at, 0.5), 1.0, 0.1)
+
+## Who a hunter goes after: the nearest living one (hero or fighter) within its "hunts" range, the camp and
+## buildings only when nobody is near. Other enemies take the usual target.
+func hunt_target(e: Enemy) -> Vector2:
+	var reach := float(Rules.ENEMIES[e.kind].get("hunts", 0.0))
+	if reach <= 0.0:
+		return enemy_target(e.at)
+	var target := enemy_target(e.at)
+	var best := reach * reach
+	if pinned_by == null and e.at.distance_squared_to(hero_at) < best:
+		best = e.at.distance_squared_to(hero_at)
+		target = hero_at
+	for unit in squad.fighters:
+		if squad.active(unit) and e.at.distance_squared_to(unit.at) < best:
+			best = e.at.distance_squared_to(unit.at)
+			target = unit.at
+	return target
+
+## Speed factor for this step, and the hunter's crawl: between the "stalk" range's min and max from its prey it
+## creeps in on the running-crawl clip, beyond and right next to it runs on its feet.
+func stalk(e: Enemy, target: Vector2) -> float:
+	var moves: Dictionary = Rules.ENEMIES[e.kind].get("moves", {})
+	if not moves.has("stalk") or e.anim == null:
+		return 1.0
+	var band: Dictionary = moves.stalk
+	var distance := e.at.distance_to(target)
+	var creeping := distance >= float(band.min) and distance <= float(band.max) and target != Vector2.ZERO
+	e.anim.gait = "crawl" if creeping and e.anim.has_role("crawl") else ""
+	return float(band.speed) if creeping else 1.0
+
+## A pounce pins the hero when it comes down within reach of him, on the ground, and nobody holds him already.
+func can_pin(e: Enemy, reach: float) -> bool:
+	return pinned_by == null and hero_hp > 0 and hero_height < 0.66 and not combat_paused() \
+		and e.at.distance_squared_to(hero_at) <= pow(reach + e.radius + PLAYER_RADIUS, 2)
+
+## The hunter knocks the hero down and gnaws at him: the hero lies on his death clip (kneels with the
+## pistol pack, which has none), the hunter crouches over
+## him on the ground stretch of "zombie biting". Damage ticks every "tick" s for up to "pin" s.
+func start_pin(e: Enemy, jump: Dictionary) -> void:
+	pinned_by = e
+	pin_left = float(jump.pin)
+	pin_tick = 0.25
+	e.pinning = true
+	e.strike_time = -1.0
+	e.windup = false
+	var from := hero_at.direction_to(e.jump_from) if hero_at.distance_squared_to(e.jump_from) > 0.01 else Vector2.UP
+	e.at = hero_at + from * (e.radius + 0.12)
+	e.node.position = World.to_3d(e.at)
+	e.node.rotation.y = facing(e.at.direction_to(hero_at))
+	if e.anim != null:
+		e.anim.play("maul", pin_left + 0.4, MAUL_FROM, 1.0)
+	firing = false
+	shoulder_aim = false
+	move_velocity = Vector2.ZERO
+	jump_speed = 0.0
+	set_build_mode(false)
+	direction = hero_at.direction_to(e.at)
+	hero_model.rotation.y = facing(direction)
+	if hero_animator != null:
+		hero_animator.knock_down()
+	hurt_hero(e.damage * float(jump.damage), 0.0)
+	spark(hero_at, 0.3, 0.35)
+	ui.notice("Охотник повалил тебя! Жми F или пробел, чтобы вырваться")
+
+func advance_pin(e: Enemy, delta: float) -> void:
+	var jump: Dictionary = Rules.ENEMIES[e.kind].moves.jump_attack
+	e.node.position = World.to_3d(e.at)
+	if e.anim != null:
+		e.anim.move(0.0, delta)
+	pin_left -= delta
+	pin_tick -= delta
+	if pin_tick <= 0.0:
+		pin_tick = float(jump.tick)
+		hurt_hero(e.damage * float(jump.pin_damage), 0.0)
+		spark(hero_at.lerp(e.at, 0.4), 0.35, 0.12)
+	if pin_left <= 0.0 or hero_hp <= 0:
+		release_pin()
+
+## Each press of the break-free keys while pinned takes "struggle" s off the pin. True when it was used up so.
+func struggle() -> bool:
+	if pinned_by == null or not active or paused:
+		return false
+	pin_left -= float(Rules.ENEMIES[pinned_by.kind].moves.jump_attack.struggle)
+	hero_model.rotation.y += randf_range(-0.12, 0.12)
+	if pin_left <= 0.0:
+		release_pin()
+	return true
+
+## Ends a pin (the hunter died, the time ran out, the hero broke free, the camp upgrade started). A living
+## hunter is thrown off and gets up on the end of its biting clip; the hero gets up, briefly untouchable.
+func release_pin(alive := true) -> void:
+	var e := pinned_by
+	if e == null:
+		return
+	pinned_by = null
+	pin_left = 0.0
+	e.pinning = false
+	if alive and e.hp > 0:
+		var jump: Dictionary = Rules.ENEMIES[e.kind].moves.jump_attack
+		var away := hero_at.direction_to(e.at) if hero_at.distance_squared_to(e.at) > 0.0001 else Vector2.UP
+		e.at = bound(e.at + away * 1.1, e.radius)
+		if camp_level().plate_distance(e.at) < e.radius:
+			e.at = camp_level().push_off_plate(e.at, e.radius)
+		for b in buildings:
+			e.at = push_building(e.at, e.radius, b)
+		e.node.position = World.to_3d(e.at)
+		e.jump_cooldown = float(jump.cooldown)
+		e.attack = maxf(e.attack, 1.0)
+		if e.anim != null and e.anim.has_role("maul"):
+			var length := e.anim.library.get_animation(e.anim.roles["maul"]).length
+			e.hold = maxf(0.0, length - MAUL_RISE)
+			e.anim.play("maul", e.hold, MAUL_RISE)
+	if hero_hp > 0:
+		invincible = maxf(invincible, 0.9)
+		if hero_animator != null:
+			hero_animator.revive()
 
 func land_enemy_strike(e: Enemy, target: Vector2) -> void:
 	var p: Dictionary = Rules.ENEMIES[e.kind]
@@ -1295,6 +1462,8 @@ func damage_enemy(e: Enemy, amount: float) -> void:
 			kill_enemy(index, e)
 
 func kill_enemy(index: int, e: Enemy) -> void:
+	if e == pinned_by:
+		release_pin(false)
 	var p: Dictionary = Rules.ENEMIES[e.kind]
 	kills += 1
 	score += int(p.score)
@@ -1398,6 +1567,8 @@ func step_buildings(delta: float) -> void:
 				play_sound("turret", -15.0)
 
 func contextual_action() -> void:
+	if struggle():
+		return
 	if not active or paused:
 		return
 	if build_mode:
@@ -1410,6 +1581,8 @@ func contextual_action() -> void:
 		set_build_mode(true)
 
 func interact_nearby() -> void:
+	if struggle():
+		return
 	if not active or paused:
 		return
 	var b := nearby_building()

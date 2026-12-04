@@ -70,6 +70,8 @@ static func named(id: String) -> AnimationProfile:
 			profile = make_tank()
 		"dog":
 			profile = make_dog()
+		"hunter":
+			profile = make_hunter()
 		_:
 			return null
 	built_in[id] = profile
@@ -230,6 +232,32 @@ static func make_tank() -> AnimationProfile:
 	profile.min_time_scale = 0.5
 	profile.max_time_scale = 1.8
 	profile.state_blend = 0.3
+	profile.drop_finger_tracks = true
+	return profile
+
+## The hunter: a fast leaping infected built from two packs already in the game, both on the humanoid
+## skeleton (tools/merge_animation_libraries.gd): Creature Pack for the hunched run, the leap and the death,
+## Scary Zombie Pack for the low running crawl it stalks in, its screech and the bites on a pinned victim.
+static func make_hunter() -> AnimationProfile:
+	var profile := AnimationProfile.new()
+	profile.clips = {
+		"idle": ["mutant idle", "mutant breathing idle"],
+		"walk": ["mutant walking"],
+		"run": ["mutant run"],
+		"crawl": ["running crawl"],
+		"scream": ["zombie scream"],
+		"jump_attack": ["mutant jump attack", "jump attack"],
+		"pin": ["zombie neck bite"],
+		"maul": ["zombie biting"],
+		"strike": ["zombie attack"],
+		"dead": ["mutant dying"],
+	}
+	profile.full_actions = ["scream", "jump_attack", "pin", "maul", "strike"]
+	profile.looping = ["crawl"]
+	profile.default_speed = {"idle": 0.0, "walk": 1.1, "run": 3.4, "crawl": 2.2}
+	profile.min_time_scale = 0.5
+	profile.max_time_scale = 1.9
+	profile.state_blend = 0.2
 	profile.drop_finger_tracks = true
 	return profile
 

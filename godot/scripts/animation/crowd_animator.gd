@@ -33,6 +33,8 @@ var dead := false
 var motion_scale := 1.0
 var pending := 0.0                      # time owed to the player while updating at the far rate
 var smooth_speed := 0.0                 # eased input speed: one jerky frame must not swap the clip
+## A looping role that replaces the ground clips while set (the hunter's running crawl); "" = idle/walk/run.
+var gait := ""
 ## Seconds over which the input speed is eased, and the idle thresholds (start moving / stop) in m/s.
 const SPEED_EASE := 0.12
 const MOVE_START := 0.35
@@ -87,7 +89,16 @@ func move(speed: float, delta: float) -> void:
 			action = ""
 	smooth_speed = lerpf(smooth_speed, speed, 1.0 - exp(-delta / SPEED_EASE)) if delta > 0.0 else speed
 	speed = smooth_speed
-	if action == "" and not dead:
+	if action == "" and not dead and gait != "" and roles.has(gait):
+		var own := float(library.get_animation(roles[gait]).get_meta("ground_speed", 0.0)) * motion_scale
+		if own <= 0.05:
+			own = float(profile.default_speed.get(gait, 1.0))
+		var gait_rate := clampf(speed / own, profile.min_time_scale, profile.max_time_scale) if speed > MOVE_STOP else profile.min_time_scale
+		if current != gait:
+			switch_to(gait, profile.state_blend, gait_rate)
+		else:
+			player.speed_scale = gait_rate
+	elif action == "" and not dead:
 		var pick := locomotion_for(speed)
 		var rate := 1.0
 		if speeds[pick] > 0.05:
@@ -99,13 +110,18 @@ func move(speed: float, delta: float) -> void:
 	advance(delta)
 
 ## Whole-body one-shot (strike, bite, scream ...). `duration` > 0 stretches the clip to that many seconds.
-func play(role: String, duration := -1.0) -> bool:
+## `from` starts the clip that far in (a stretch of it, e.g. the hunter's gnawing on the ground); `rate` > 0
+## plays it at that rate instead of fitting the rest of the clip into `duration`.
+func play(role: String, duration := -1.0, from := 0.0, rate := -1.0) -> bool:
 	if player == null or dead or not has_role(role):
 		return false
 	var length := library.get_animation(roles[role]).length
+	from = clampf(from, 0.0, length)
 	action = role
-	action_left = duration if duration > 0.0 else length
-	switch_to(role, profile.action_fade, length / action_left)
+	action_left = duration if duration > 0.0 else (length - from)
+	switch_to(role, profile.action_fade, rate if rate > 0.0 else (length - from) / maxf(action_left, 0.001))
+	if from > 0.0:
+		player.seek(from, true)
 	return true
 
 func is_playing(role: String) -> bool:

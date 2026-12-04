@@ -15,7 +15,7 @@
 ## Tree:  gait (one clip per locomotion role: idle plus walk / run / sprint in up to eight directions,
 ##        see AnimationProfile.GAIT_DIRECTIONS)
 ##        -> stride rate -> [aim pose, upper body, only with an aim clip] -> one-shots (only roles with clips)
-##        -> state cross-fade ground / air / dead -> output
+##        -> state cross-fade ground / air / dead / down (knocked down: death clip, else kneeling) -> output
 ## The library and the tree graph are shared by every character using the same library and profile;
 ## each character only owns its AnimationPlayer, AnimationTree and parameters (cheap on WASM).
 class_name CharacterAnimator
@@ -96,7 +96,7 @@ func move_local(velocity: Vector2, grounded: bool, delta: float) -> void:
 	if tree == null:
 		return
 	speed = velocity.length()
-	if state != "dead":
+	if state != "dead" and state != "down":
 		var wanted := "ground" if grounded or not has_role("air") else "air"
 		if wanted != state:
 			state = wanted
@@ -163,6 +163,14 @@ func die() -> void:
 		if has_role(role):
 			set_param("%s/request" % role, AnimationNodeOneShot.ONE_SHOT_REQUEST_ABORT)
 	set_param("state/transition_request", "dead" if has_role("dead") else "ground")
+
+## Knocked down and held there (the hunter's pin): lies on the death clip, or kneels where the pack has no
+## death (the pistol pack). revive() gets the character up again.
+func knock_down() -> void:
+	if tree == null or state == "dead":
+		return
+	state = "down"
+	set_param("state/transition_request", "down")
 
 func revive() -> void:
 	state = ""
@@ -252,9 +260,9 @@ func shared_graph() -> AnimationNodeBlendTree:
 		x += 220
 	var states := AnimationNodeTransition.new()
 	states.xfade_time = profile.state_blend
-	states.input_count = 3
-	for i in 3:
-		states.set_input_name(i, ["ground", "air", "dead"][i])
+	states.input_count = 4
+	for i in 4:
+		states.set_input_name(i, ["ground", "air", "dead", "down"][i])
 	states.allow_transition_to_self = false
 	graph.add_node(&"state", states, Vector2(x, 0))
 	graph.connect_node(&"state", 0, last)
@@ -262,6 +270,9 @@ func shared_graph() -> AnimationNodeBlendTree:
 	graph.connect_node(&"state", 1, &"air_clip")
 	graph.add_node(&"dead_clip", clip_node("dead" if has_role("dead") else "idle"), Vector2(x - 200, 360))
 	graph.connect_node(&"state", 2, &"dead_clip")
+	var down := "dead" if has_role("dead") else ("kneel" if has_role("kneel") else "idle")
+	graph.add_node(&"down_clip", clip_node(down), Vector2(x - 200, 520))
+	graph.connect_node(&"state", 3, &"down_clip")
 	graph.connect_node(&"output", 0, &"state")
 	graph_cache[key] = graph
 	return graph

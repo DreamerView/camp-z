@@ -65,8 +65,13 @@ func verify() -> void:
 	game.damage_enemy(brute, 99999.0)
 	assert(game.drops.size() - drops == 3)
 	# zombie dog: from night 2, its own rig and the Labrador clips, low hit cylinder, shots aimed low, bite lands
-	assert(not counts.has("zombie_dog") or Rules.dog_chance(1) == 0.0)
-	assert(counts.zombie_dog > 150 and counts.zombie_dog < 450, str(counts))
+	assert(Rules.dog_chance(1) == 0.0 and Rules.hunter_chance(2) == 0.0)
+	var dogs := 0
+	for kind in Rules.DOGS:
+		assert(counts.get(kind, 0) > 25, "every breed comes out: " + str(counts))
+		dogs += counts.get(kind, 0)
+	assert(dogs > 150 and dogs < 450, str(counts))
+	assert(counts.get("zombie_hunter", 0) > 40 and counts.zombie_hunter < 200, str(counts))
 	game.spawn_enemy("zombie_dog")
 	var dog = game.enemies[-1]
 	assert(dog.anim != null and dog.anim.profile == AnimationProfile.named("dog"), "dog profile")
@@ -91,5 +96,84 @@ func verify() -> void:
 	assert(game.hero_hp == hp)
 	game.advance_enemy_strike(dog, 0.2)
 	assert(game.hero_hp < hp, "the bite lands at 0.44 s")
-	print("PASS enemies: zombie + zombie woman mix, brute from night 2, tank clips on the brute, swipe, no leap, loot, zombie dog")
+	# the other three breeds: each on its own library (rig fitted to that model), low aim
+	for kind in ["zombie_dog_1", "zombie_dog_2", "zombie_dog_3"]:
+		game.spawn_enemy(kind)
+		var breed = game.enemies[-1]
+		var clips: Array = game.ENEMY_ANIMATIONS[Rules.ENEMIES[kind].animation]
+		assert(clips[0].ends_with(kind + "_library.res") and breed.anim.library == game.library_at(clips[0]), kind)
+		assert(breed.anim.profile == AnimationProfile.named("dog") and breed.anim.has_role("run") and breed.anim.has_role("dead"), kind)
+		var breed_rig: Skeleton3D = breed.node.find_children("*", "Skeleton3D", true, false)[0]
+		assert(breed_rig.find_bone("tail08") >= 0 and breed.height < 0.8 and game.aim_height(breed) < 0.5, kind)
+	# hunter: crawls in, screams, pounces, pins the hero down; he breaks free, or the hunter dies
+	for e in game.enemies:
+		e.node.queue_free()
+	game.enemies.clear()
+	game.spawn_enemy("zombie_hunter")
+	var hunter = game.enemies[-1]
+	assert(hunter.anim != null and hunter.anim.profile == AnimationProfile.named("hunter"), "hunter profile")
+	for role in ["idle", "walk", "run", "crawl", "scream", "jump_attack", "maul", "strike", "dead"]:
+		assert(hunter.anim.has_role(role), "hunter " + role)
+	game.hero_at = Vector2(30, 10)
+	hunter.at = Vector2(41, 10)
+	for i in 20:
+		game.step_enemies(1.0 / 30.0)
+	assert(hunter.anim.gait == "crawl" and hunter.anim.current == "crawl", "creeps in: " + hunter.anim.current)
+	hunter.at = Vector2(36, 10)
+	game.step_enemies(1.0 / 30.0)
+	assert(hunter.windup and hunter.hold > 1.0 and hunter.anim.is_playing("scream"), "screams before the pounce")
+	for i in 47:
+		game.step_enemies(1.0 / 30.0)
+	assert(hunter.strike_kind == "jump" and hunter.strike_time >= 0.0, "pounces after the scream")
+	game.invincible = 0.0
+	hp = game.hero_hp
+	for i in 40:
+		game.step_enemies(1.0 / 30.0)
+		if game.pinned_by != null:
+			break
+	assert(game.pinned_by == hunter and hunter.pinning and game.hero_hp < hp, "the pounce pins the hero")
+	assert(game.hero_animator.state == "down" and hunter.anim.is_playing("maul"))
+	assert(hunter.at.distance_to(game.hero_at) < 1.0)
+	hp = game.hero_hp
+	for i in 30:
+		game.step_enemies(1.0 / 30.0)
+	assert(game.hero_hp < hp, "gnaws while he lies")
+	var presses := 0
+	while game.pinned_by != null and presses < 20:
+		game.jump()
+		presses += 1
+	assert(game.pinned_by == null and presses >= 3 and presses <= 8, "breaks free by mashing: %d" % presses)
+	assert(not hunter.pinning and hunter.hold > 0.5 and hunter.jump_cooldown > 5.0 and hunter.at.distance_to(game.hero_at) > 1.2)
+	assert(game.hero_animator.state != "down" and game.invincible > 0.5 and game.hero_height == 0.0)
+	game.jump()
+	assert(game.jump_speed > 0.0, "jumps again once free")
+	game.jump_speed = 0.0
+	# pinned again; killing the hunter frees him at once
+	game.invincible = 0.0
+	hunter.hold = 0.0
+	hunter.jump_cooldown = 0.0
+	hunter.at = Vector2(35, 10)
+	for i in 160:
+		game.step_enemies(1.0 / 30.0)
+		if game.pinned_by != null:
+			break
+	assert(game.pinned_by == hunter, "pins again")
+	game.damage_enemy(hunter, 99999.0)
+	assert(game.pinned_by == null and game.enemies.is_empty() and game.hero_animator.state != "down")
+	# a pounce he steps out of hits nothing and pins nobody
+	game.spawn_enemy("zombie_hunter")
+	hunter = game.enemies[-1]
+	hunter.at = Vector2(36, 10)
+	for i in 60:
+		game.step_enemies(1.0 / 30.0)
+		if hunter.strike_kind == "jump" and hunter.strike_time >= 0.0:
+			break
+	assert(hunter.strike_kind == "jump")
+	game.hero_at = Vector2(30, 17)
+	game.invincible = 0.0
+	hp = game.hero_hp
+	for i in 60:
+		game.step_enemies(1.0 / 30.0)
+	assert(game.pinned_by == null and game.hero_hp == hp, "dodged")
+	print("PASS enemies: zombie + zombie woman mix, brute from night 2, tank clips on the brute, swipe, no leap, loot, four zombie dog breeds, hunter crawl / scream / pounce / pin / break free")
 	quit()
