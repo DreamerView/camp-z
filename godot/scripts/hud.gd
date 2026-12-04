@@ -69,7 +69,7 @@ class RoundButton:
 		Icons.draw(self, icon, c + Vector2(0, lift), r * 0.42, INK if lit else PAPER)
 		if caption != "":
 			var font := ThemeDB.fallback_font
-			var px := int(clampf(r * 0.3, 10, 15))
+			var px := int(clampf(r * 0.3, 11, 18))
 			var width := font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x
 			draw_string(font, Vector2(c.x - width / 2, c.y + r * 0.62), caption, HORIZONTAL_ALIGNMENT_LEFT, -1, px, INK if lit else PAPER)
 
@@ -163,27 +163,28 @@ class Radar:
 class TouchStick:
 	extends Control
 	signal direction_changed(direction: Vector2)
-	const RADIUS := 64.0
+	const RADIUS := 92.0      # thumb-sized, like mobile shooters: about 45% of the screen height across
+	const KNOB := 40.0
 	const DEAD_ZONE := 0.12
 	var finger := -1
 	var origin := Vector2.ZERO
 	var direction := Vector2.ZERO
 
 	func rest() -> Vector2:
-		return Vector2(RADIUS + 34, size.y - RADIUS - 26)
+		return Vector2(RADIUS + 30, size.y - RADIUS - 18)
 
 	func _draw() -> void:
 		var center := origin if finger >= 0 else rest()
 		var alpha := 1.0 if finger >= 0 else 0.45
 		draw_circle(center, RADIUS, Color(0.1, 0.075, 0.05, 0.42 * alpha))
-		draw_arc(center, RADIUS, 0, TAU, 48, Color(KHAKI, 0.7 * alpha), 2.0, true)
+		draw_arc(center, RADIUS, 0, TAU, 48, Color(KHAKI, 0.7 * alpha), 3.0, true)
 		for k in 4:
 			var axis := Vector2.RIGHT.rotated(k * PI / 2)
-			var tip := center + axis * (RADIUS - 9)
-			draw_colored_polygon(PackedVector2Array([tip + axis * 5, tip - axis * 2 + axis.orthogonal() * 5, tip - axis * 2 - axis.orthogonal() * 5]), Color(KHAKI, 0.55 * alpha))
+			var tip := center + axis * (RADIUS - 12)
+			draw_colored_polygon(PackedVector2Array([tip + axis * 8, tip - axis * 3 + axis.orthogonal() * 8, tip - axis * 3 - axis.orthogonal() * 8]), Color(KHAKI, 0.55 * alpha))
 		var running := direction.length_squared() > 0.98
-		draw_circle(center + direction * (RADIUS - 8), 28, Color(EMBER if running else CANVAS, 0.92 * alpha))
-		draw_arc(center + direction * (RADIUS - 8), 28, 0, TAU, 32, Color(INK, 0.5 * alpha), 2.0, true)
+		draw_circle(center + direction * (RADIUS - 8), KNOB, Color(EMBER if running else CANVAS, 0.92 * alpha))
+		draw_arc(center + direction * (RADIUS - 8), KNOB, 0, TAU, 32, Color(INK, 0.5 * alpha), 2.0, true)
 
 	func _gui_input(event: InputEvent) -> void:
 		if event is InputEventScreenTouch:
@@ -458,24 +459,24 @@ func make_touch() -> void:
 	touch_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	status.add_child(touch_layer)
 	# stick zone: the left part of the screen below the status panels
-	stick.anchor_right = 0.42
+	stick.anchor_right = 0.46
 	stick.anchor_bottom = 1.0
 	stick.offset_top = 120
 	stick.mouse_filter = Control.MOUSE_FILTER_STOP
 	stick.direction_changed.connect(func(value: Vector2): touch_move = value)
 	touch_layer.add_child(stick)
-	fire_button = round_button("fire", "", true, 58)
+	fire_button = round_button("fire", "", true, 76)
 	fire_button.held.connect(func(down: bool):
 		if down:
 			begin_touch_fire()
 		else:
 			touch_fire = false)
 	fire_button.dragged.connect(func(relative: Vector2): game.world.camera.swipe(relative))
-	jump_button = round_button("jump", "", false, 38)
+	jump_button = round_button("jump", "", false, 50)
 	jump_button.pressed.connect(game.jump)
-	reload_button = round_button("reload", "", false, 33)
+	reload_button = round_button("reload", "", false, 42)
 	reload_button.pressed.connect(game.start_reload)
-	scope_button = round_button("aim", "", false, 33)
+	scope_button = round_button("aim", "", false, 40)
 	scope_button.pressed.connect(func():
 		game.shoulder_aim = not game.shoulder_aim
 		refresh())
@@ -496,7 +497,7 @@ func make_touch() -> void:
 	gold_chip.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	gold_chip.add_theme_stylebox_override("normal", plate(CHAR, LINE, 8, 6))
 	weapon_chip = pill("Пистолет", touch_layer, cycle_weapon)
-	weapon_chip.add_theme_font_size_override("font_size", 14)
+	weapon_chip.add_theme_font_size_override("font_size", 13)
 	night_pill = pill("Начать ночь", touch_layer, game.start_night, true)
 	context_button = pill("", touch_layer, use_context, true)
 	context_button.add_theme_font_size_override("font_size", 17)
@@ -809,7 +810,8 @@ func refresh() -> void:
 func refresh_touch(is_day: bool, spec: Dictionary) -> void:
 	gold_chip.text = "%d  золота" % game.gold
 	var building: bool = game.build_mode
-	weapon_chip.text = "%s  %d/%d" % [spec.title, game.ammo, spec.size] if game.reload_time <= 0 else "%s  перезарядка" % spec.title
+	weapon_chip.text = "%s  ›" % spec.title       # tap to swap; the rounds are on the reload button
+	reload_button.caption = "%d" % game.ammo if game.reload_time <= 0 else ""
 	night_pill.visible = is_day and not building
 	fire_button.icon = "build" if building else "fire"
 	fire_button.caption = "Поставить" if building else ""
@@ -881,7 +883,10 @@ func layout_touch() -> void:
 		panel.hide()
 	base_button.hide()
 	var edge := 18.0     # notches and rounded corners
-	set_offsets(vital_panel, Vector4(edge, 8, edge + 176, 0))
+	set_offsets(vital_panel, Vector4(edge, 8, edge + 160, 0))
+	squad_value.hide()          # the fighters are right there on the field
+	for line in [armor_value, camp_value]:
+		line.add_theme_font_size_override("font_size", 11)
 	set_offsets(clock_panel, Vector4(-64, 8, 64, 0))
 	time_label.add_theme_font_size_override("font_size", 22)
 	night_pill.set_anchors_preset(Control.PRESET_CENTER_TOP)
@@ -892,16 +897,17 @@ func layout_touch() -> void:
 	gold_chip.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	set_offsets(gold_chip, Vector4(-edge - 312, 14, -edge - 188, 56))
 	weapon_chip.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	set_offsets(weapon_chip, Vector4(-edge - 236, 70, -edge, 114))
-	place_round(fire_button, edge + 72, 80)
-	place_round(jump_button, edge + 180, 46)
-	place_round(reload_button, edge + 172, 142)
-	place_round(scope_button, edge + 78, 192)
+	set_offsets(weapon_chip, Vector4(-edge - 190, 66, -edge, 104))
+	# the thumb's arc around the fire button: jump below-left, reload left, aim above
+	place_round(fire_button, edge + 84, 96)
+	place_round(jump_button, edge + 222, 62)
+	place_round(reload_button, edge + 210, 178)
+	place_round(scope_button, edge + 86, 236)
 	context_button.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	set_offsets(context_button, Vector4(-150, -70, 150, -14))
+	set_offsets(context_button, Vector4(-132, -70, 132, -14))
 	# right of the stick, left of the fire button (jump and reload hide while building)
 	build_bar.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	var bar_left := clampf(root.size.x - edge - 152 - 440, 150, 190)
+	var bar_left := clampf(root.size.x - edge - 180 - 440, 200, 240)
 	set_offsets(build_bar, Vector4(bar_left, -84, bar_left + 440, -12))
 	set_offsets(signal_panel, Vector4(-190, 150, 190, 0))
 	set_offsets(notice_panel, Vector4(-210, 146, 210, 0))
