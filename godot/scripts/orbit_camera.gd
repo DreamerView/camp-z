@@ -4,9 +4,9 @@ const NORMAL_ARM := 4.8
 const AIM_ARM := 3.1
 const LOOK_SENSITIVITY := 0.004
 ## Touch look, per logical pixel of swipe (the UI canvas is ~420 px tall on any phone, so the feel does not
-## depend on the screen's density): a full-width swipe turns about 190 degrees, as in mobile shooters;
-## vertical is calmer. Applied 1:1 on the next frame, no easing: the view stays under the finger.
-const TOUCH_LOOK := Vector2(0.0038, 0.0028)
+## depend on the screen's density): a full-width swipe turns about 250 degrees, a half-screen flick turns the
+## hero around, as quick as a mouse; vertical is calmer. Applied 1:1 on the next frame, no easing.
+const TOUCH_LOOK := Vector2(0.005, 0.0033)
 
 var yaw := 0.0
 var pitch := deg_to_rad(15)

@@ -163,19 +163,19 @@ class Radar:
 class TouchStick:
 	extends Control
 	signal direction_changed(direction: Vector2)
-	const RADIUS := 92.0      # thumb-sized, like mobile shooters: about 45% of the screen height across
-	const KNOB := 40.0
+	const RADIUS := 106.0     # thumb-sized, like mobile shooters: about half the screen height across
+	const KNOB := 46.0
 	const DEAD_ZONE := 0.12
 	var finger := -1
 	var origin := Vector2.ZERO
 	var direction := Vector2.ZERO
 
 	func rest() -> Vector2:
-		return Vector2(RADIUS + 30, size.y - RADIUS - 18)
+		return Vector2(RADIUS + 26, size.y - RADIUS - 14)
 
 	func _draw() -> void:
 		var center := origin if finger >= 0 else rest()
-		var alpha := 1.0 if finger >= 0 else 0.45
+		var alpha := 1.0 if finger >= 0 else 0.7
 		draw_circle(center, RADIUS, Color(0.1, 0.075, 0.05, 0.42 * alpha))
 		draw_arc(center, RADIUS, 0, TAU, 48, Color(KHAKI, 0.7 * alpha), 3.0, true)
 		for k in 4:
@@ -259,24 +259,29 @@ class TapButton:
 	extends Button
 	signal touch_pressed
 	signal touch_released
+	signal dragged(relative: Vector2)
 	var finger := -1
+	var slid := 0.0          # how far the finger travelled: a slide is a camera swipe, not a tap
 
 	func _gui_input(event: InputEvent) -> void:
 		if event is InputEventScreenTouch:
 			if event.pressed and finger == -1 and not disabled:
 				finger = event.index
+				slid = 0.0
 				touch_pressed.emit()
 				accept_event()
 			elif not event.pressed and event.index == finger:
 				finger = -1
 				touch_released.emit()
-				if not disabled and Rect2(Vector2.ZERO, size).has_point(event.position):
+				if not disabled and slid < 18.0 and Rect2(Vector2.ZERO, size).has_point(event.position):
 					if toggle_mode:
 						button_pressed = true
 					Input.vibrate_handheld(10)
 					pressed.emit()
 				accept_event()
 		elif event is InputEventScreenDrag and event.index == finger:
+			slid += event.relative.length()
+			dragged.emit(event.relative)
 			accept_event()
 
 var game
@@ -471,7 +476,6 @@ func make_touch() -> void:
 			begin_touch_fire()
 		else:
 			touch_fire = false)
-	fire_button.dragged.connect(func(relative: Vector2): game.world.camera.swipe(relative))
 	jump_button = round_button("jump", "", false, 50)
 	jump_button.pressed.connect(game.jump)
 	reload_button = round_button("reload", "", false, 42)
@@ -519,6 +523,10 @@ func make_touch() -> void:
 	var done := button("Готово", cards, func(): game.set_build_mode(false), true)
 	done.custom_minimum_size = Vector2(80, 56)
 	build_bar.hide()
+	# as in mobile shooters, a thumb that lands on a button and slides turns the camera: there is little bare
+	# screen on the right, and the thumb rests on these buttons while walking
+	for widget in [fire_button, jump_button, reload_button, scope_button, weapon_chip, night_pill, context_button]:
+		widget.dragged.connect(func(relative: Vector2): game.world.camera.swipe(relative))
 	make_shop()
 
 func round_button(kind: String, text: String, strong: bool, radius: float) -> RoundButton:

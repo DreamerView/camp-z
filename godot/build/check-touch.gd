@@ -58,6 +58,27 @@ func verify() -> void:
 	ui.jump_button.press()
 	assert(game.jump_speed > 0)
 	game.jump_speed = 0.0
+	# a thumb sliding off any right-hand button turns the camera; a slide over a pill is not a tap
+	var look_cam = game.world.camera
+	for widget in [ui.fire_button, ui.jump_button, ui.reload_button, ui.scope_button, ui.weapon_chip]:
+		var yaw_before: float = look_cam.yaw + look_cam.look_pending.x
+		var slide := InputEventScreenDrag.new()
+		slide.index = 3
+		slide.relative = Vector2(60, 0)
+		var touch := InputEventScreenTouch.new()
+		touch.index = 3
+		touch.pressed = true
+		touch.position = widget.size / 2
+		widget._gui_input(touch)
+		widget._gui_input(slide)
+		touch.pressed = false
+		widget._gui_input(touch)
+		if widget == ui.scope_button and game.shoulder_aim:
+			ui.scope_button.press()
+		assert(look_cam.yaw + look_cam.look_pending.x > yaw_before + 0.2, "%s drag turns the camera" % widget)
+	game.jump_speed = 0.0
+	assert(ui.weapon_chip.text.begins_with("Пистолет"), "a slide over the weapon chip does not switch weapons")
+	look_cam.look_pending = Vector2.ZERO
 	# context: the campfire offers the camp upgrade
 	game.hero_at = game.camp_level().interact_point()
 	ui.refresh()
