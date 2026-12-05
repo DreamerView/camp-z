@@ -124,6 +124,7 @@ var camp_config: CampConfig
 var camp_authority: CampAuthority     # host-side camp state (see scripts/camp/camp_authority.gd)
 var camp_site := CampSite.new()       # client side: level in the world, preload, transition
 var content := ContentPack.new()      # web: the second pack (everything a run needs past the menu), fetched behind the menu
+var loading_screen := LoadingScreen.new()   # dark screen between "Начать игру" and the first day
 var camp_holder := Node3D.new()
 ## Name of the fighter the last camp upgrade recruited ("" = none: the squad is full).
 var camp_recruit := ""
@@ -257,6 +258,8 @@ func _ready() -> void:
 	set_up_audio()
 	add_child(ui)
 	ui.bind(self)
+	loading_screen.name = "LoadingScreen"
+	add_child(loading_screen)
 	make_starting_camp()
 	ui.show_menu("start")
 	warm_up()
@@ -295,18 +298,18 @@ func show_menu_hero() -> void:
 	CharacterAnimator.attach(model, animation_library, AnimationProfile.mixamo_shooter())
 	world.hold_weapon(model, world.instance_model("pistol"))
 
-## Streaming, as open-world games do it: the menu needs only the camp, the hero and his pistol, so those load
-## at once and the menu shows; everything else a run can show (zombies, weapons, buildings, the squad and their
-## clips) loads a few milliseconds per frame while the player looks at the menu, and is drawn once under the
-## ground (World.begin_warm_up) so no shader compiles mid-game. start_game() finishes whatever is left.
-const STREAM_BUDGET_MS := 6
-## Once the player has pressed "Начать игру" and waits for the rest, loading takes a bigger share of each frame.
-const STREAM_WAITING_MS := 40
-## Share of the loading bar the content.pck download takes (the rest is loading and drawing it once).
-const DOWNLOAD_SHARE := 0.8
+## Loading, as on consoles: the menu needs only the camp, the hero and his pistol, so those load at once and the
+## menu shows and stays still (on the web content.pck downloads behind it, which costs the frame nothing).
+## "Начать игру" opens the dark LoadingScreen; behind it everything else a run can show (zombies, weapons,
+## buildings, the squad and their clips) loads a slice of each frame and is drawn once under the ground
+## (World.begin_warm_up) so no shader compiles mid-game; then the screen fades into the first day.
+const STREAM_LOADING_MS := 50
+## Share of the loading bar the content.pck download takes when it is still running at the start.
+const DOWNLOAD_SHARE := 0.6
 var stream_queue: Array[String] = []     # "lib:<path>", "zombies" or a model id, in load order
 var stream_total := 0                    # queue length when streaming began: the menu shows how much is loaded
 var start_waiting := false               # "Начать игру" was pressed before everything was in: start once it is
+var download_in_bar := false             # content.pck was still downloading at the start: the bar counts it
 
 func warm_up() -> void:
 	if ResourceLoader.exists(ANIMATION_LIBRARY):
@@ -374,22 +377,35 @@ func stream_progress() -> float:
 func loaded() -> bool:
 	return not content.pending and streamed()
 
-## The whole way to loaded(), 0..1: the content.pck download first (web), then streaming.
+## The whole way to loaded(), 0..1: the rest of the content.pck download (web), then streaming.
 func loading_progress() -> float:
 	if content.pending:
 		return content.progress() * DOWNLOAD_SHARE
-	var base := DOWNLOAD_SHARE if content.url != "" else 0.0
+	var base := DOWNLOAD_SHARE if download_in_bar else 0.0
 	return base + (1.0 - base) * stream_progress()
 
-## "Начать игру": at once if everything is in, otherwise the menu says how far loading has got and the run
-## starts by itself when it is done (no half-loaded first night).
+## What the loading screen says is going on.
+func loading_text() -> String:
+	if content.pending:
+		return "Скачиваем зомби, оружие и отряд…"
+	if stream_progress() < 0.45:
+		return "Будим зомби…"
+	return "Готовим лагерь к ночи…"
+
+## "Начать игру": at once if everything is in; otherwise the loading screen comes up, everything loads behind
+## it and the run starts by itself when it is done (no half-loaded first night).
 func request_start() -> void:
 	if loaded():
 		start_waiting = false
+		var was_loading := loading_screen.showing()
 		start_game()
-	else:
+		if was_loading:
+			loading_screen.close()
+	elif not start_waiting:
 		start_waiting = true
-		ui.show_loading()
+		download_in_bar = content.pending
+		loading_screen.open()
+		loading_screen.report(loading_progress(), loading_text())
 
 func set_up_visuals() -> void:
 	# A tracer is a thin bright streak, one metre long at full length (scaled to the distance flown).
@@ -882,10 +898,12 @@ const MAX_STEP := 1.0 / 30.0
 ## own rate (60, 90 or 120 Hz on phones) instead of a fixed 60 Hz tick that judders against it. A long frame
 ## is cut into short steps. set_physics_process(false) still freezes the game: captures and checks rely on it.
 func _process(delta: float) -> void:
-	if not stream_queue.is_empty():
-		stream(STREAM_WAITING_MS if start_waiting else STREAM_BUDGET_MS)
-	if start_waiting and loaded():
-		request_start()
+	if start_waiting:
+		if not stream_queue.is_empty():
+			stream(STREAM_LOADING_MS)
+		loading_screen.report(loading_progress(), loading_text())
+		if loaded():
+			request_start()
 	if not is_physics_processing():
 		return
 	var left := minf(delta, MAX_FRAME)

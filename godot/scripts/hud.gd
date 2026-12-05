@@ -352,7 +352,6 @@ var signal_time := 0.0
 var night_view: NightPresentation    # night banner, event chips, boss bar, dev overlay (scripts/night)
 var toast_time := 0.0
 var menu_mode := "start"
-var start_button: Button              # "Начать игру": shows the loading share until everything is streamed in
 var has_touch := false
 var portrait := false
 ## Tests turn the touch layout on without a touch screen.
@@ -743,9 +742,6 @@ func show_menu(mode: String) -> void:
 			hero.set_pressed_no_signal(game.hero_id == id)
 	var start := button("Новый забег" if running or result else "Начать игру", content, game.request_start, not running)
 	start.custom_minimum_size.y = 58 if big else 48
-	start.set_meta("label", start.text)
-	start_button = start
-	show_loading()
 	var options := HFlowContainer.new()
 	options.add_theme_constant_override("h_separation", 6)
 	options.add_theme_constant_override("v_separation", 6)
@@ -1002,23 +998,7 @@ func hurt_flash(amount: float) -> void:
 	if has_touch:
 		Input.vibrate_handheld(int(clampf(25 + amount * 3, 25, 90)))
 
-## Until everything a run needs is in (content.pck on the web, then streaming), the start button says how far
-## loading has got; pressed early, it waits and the run starts by itself once loading is done.
-func show_loading() -> void:
-	if not is_instance_valid(start_button):
-		return
-	var label: String = start_button.get_meta("label")
-	var share := int(game.loading_progress() * 100.0)
-	if game.loaded():
-		start_button.text = label
-	elif game.start_waiting:
-		start_button.text = "Запуск после загрузки  ·  %d%%" % share
-	else:
-		start_button.text = "%s  ·  загрузка %d%%" % [label, share]
-
 func _process(delta: float) -> void:
-	if is_instance_valid(start_button) and (not game.loaded() or start_button.text != start_button.get_meta("label")):
-		show_loading()
 	if signal_time > 0:
 		signal_time = maxf(0, signal_time - delta)
 		if signal_time == 0:
