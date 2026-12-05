@@ -41,6 +41,7 @@ PACKED_LOADER = """
 		if (typeof caches === 'undefined' || campZKeep.size === 0) {
 			return;
 		}
+		if (window.campZContent) campZKeep.add(window.campZContent.url);   // fetched by the page (web_shell.html)
 		const store = await caches.open(CAMP_Z_CACHE);
 		for (const request of await store.keys()) {
 			if (!campZKeep.has(request.url)) {

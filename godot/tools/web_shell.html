@@ -141,6 +141,57 @@
 				});
 			}
 			if (typeof buildVersion === 'string') document.getElementById('version').textContent = 'Версия ' + buildVersion;
+			// The game's second pack (content.pck: everything past the start menu, scripts/content_pack.gd). The page
+			// fetches it, because the browser streams it many times faster than Godot's HTTPRequest reads it, keeps it
+			// in Cache Storage under its hash (a repeat visit reads it from there) and copies it into the engine's
+			// file system; the game polls campZContentState, then mounts the file. Started by the game's menu.
+			function startContentLoader(engine) {
+				const info = window.campZContent;
+				const state = window.campZContentState = { loaded: 0, total: info ? info.size : 0, path: '', error: '' };
+				let started = false;
+				async function fetchContent() {
+					const store = typeof caches !== 'undefined' ? await caches.open('camp-z-files').catch(() => null) : null;
+					let reply = store ? await store.match(info.url).catch(() => null) : null;
+					if (!reply) {
+						reply = await fetch(info.url);
+						if (!reply.ok) throw new Error('HTTP ' + reply.status);
+						if (store) store.put(info.url, reply.clone()).catch(() => {});
+					}
+					const reader = reply.body.getReader();
+					let bytes = new Uint8Array(info.size);
+					let at = 0;
+					for (;;) {
+						const { done, value } = await reader.read();
+						if (done) break;
+						if (at + value.length > bytes.length) {
+							const grown = new Uint8Array(Math.max(bytes.length * 2, at + value.length));
+							grown.set(bytes.subarray(0, at));
+							bytes = grown;
+						}
+						bytes.set(value, at);
+						at += value.length;
+						state.loaded = at;
+					}
+					if (at !== info.size) {
+						if (store) await store.delete(info.url).catch(() => {});
+						throw new Error('content.pck: ' + at + ' of ' + info.size + ' bytes');
+					}
+					const path = '/tmp/camp-z-content-' + info.rev + '.pck';
+					engine.copyToFS(path, bytes);
+					state.path = path;
+				}
+				window.campZStartContent = function () {
+					if (started || !info) return;
+					started = true;
+					const attempt = (tries) => fetchContent().catch((error) => {
+						console.warn(error);
+						state.loaded = 0;
+						state.error = String(error);
+						setTimeout(() => attempt(tries + 1), 3000 * Math.min(tries, 5));
+					});
+					attempt(1);
+				};
+			}
 			const status = document.getElementById('status');
 			const progress = document.getElementById('progress');
 			const message = document.getElementById('message');
@@ -167,7 +218,9 @@
 				}
 				const handleRejection = (event) => fail(event.reason);
 				window.addEventListener('unhandledrejection', handleRejection);
-				await new Engine($GODOT_CONFIG).startGame({
+				const engine = new Engine($GODOT_CONFIG);
+				startContentLoader(engine);
+				await engine.startGame({
 					onProgress(downloaded, total) {
 						if (total > 0) {
 							progress.max = total;
