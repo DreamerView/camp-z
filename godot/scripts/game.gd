@@ -942,7 +942,8 @@ func start_day() -> void:
 	phase = "day"
 	phase_time = Rules.DAY_TIME
 	hero_hp = minf(hero_max_hp, hero_hp + 14)
-	camp_hp = minf(camp_max_hp, camp_hp + 18)
+	if camp_hp > 0:                 # a broken camp stands up only by repairs at the fire (or an upgrade)
+		camp_hp = minf(camp_max_hp, camp_hp + 18)
 	ammo = int(Rules.WEAPONS[weapon].size)
 	reload_time = 0
 	roll_quest()

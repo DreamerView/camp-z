@@ -89,6 +89,8 @@ func verify() -> void:
 	assert(game.active, "only the hero's death ends the run")
 	game.hurt_camp(50)
 	assert(game.camp_hp == 0)
+	game.start_day()
+	assert(game.camp_hp == 0, "dawn does not mend a broken camp")
 	game.ui.refresh()
 	assert(game.ui.camp_value.text.contains("РАЗРУШЕН"))
 	game.quest = {}                 # the day's random quest may pay out for a repair and skew the gold
