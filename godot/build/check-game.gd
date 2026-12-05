@@ -81,6 +81,31 @@ func verify() -> void:
 	game.camp_hp = 300
 	game.step_phase(0.0)
 	assert(game.phase == "day" and game.night == 2 and game.camp_hp == 318 and game.hero_hp == 64)
+	# a broken camp does not end the run; the hero mends it at the fire for gold
+	game.camp_hp = 5
+	game.hurt_camp(50)
+	assert(game.camp_hp == 0)
+	game.tick(0.01)
+	assert(game.active, "only the hero's death ends the run")
+	game.hurt_camp(50)
+	assert(game.camp_hp == 0)
+	game.ui.refresh()
+	assert(game.ui.camp_value.text.contains("РАЗРУШЕН"))
+	game.hero_at = game.camp_level().interact_point() + Vector2(1.0, 0)
+	assert(game.can_repair_camp())
+	game.gold = 3
+	game.interact_nearby()
+	assert(game.camp_hp == 0 and game.gold == 3, "not enough gold")
+	game.gold = 100
+	var fix: Vector2i = game.camp_repair()
+	assert(fix == Vector2i(60, 5))
+	game.interact_nearby()
+	assert(game.camp_hp == 60 and game.gold == 95)
+	assert(game.ui.context_action().get("do", "") == "camp_repair")
+	while game.camp_hp < game.camp_max_hp:
+		game.contextual_action()
+	assert(game.camp_hp == game.camp_max_hp and not game.can_repair_camp())
+	game.camp_hp = 318
 	game.set_pause(true)
 	assert(game.paused and game.ui.overlay.visible)
 	game.set_pause(false)

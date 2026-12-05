@@ -42,6 +42,12 @@ const ANIMATION_SETS := {
 }
 const CORPSE_TIME := 2.6
 const BUILD_REACH := 7.0
+## The camp can be broken (0 HP: the zombies leave it alone) but never ends the run: only the hero's death
+## does. At the fire the hero mends it for gold: up to CAMP_REPAIR_HP (+ per camp level) a press, one gold
+## per CAMP_REPAIR_PER_GOLD HP.
+const CAMP_REPAIR_HP := 60.0
+const CAMP_REPAIR_LEVEL_HP := 20.0
+const CAMP_REPAIR_PER_GOLD := 12.0
 
 class Building:
 	var kind: String
@@ -795,7 +801,7 @@ func tick(delta: float) -> void:
 	step_effects(delta)
 	world.light_for_night(phase == "night", delta)
 	update_preview()
-	if hero_hp <= 0 or camp_hp <= 0:
+	if hero_hp <= 0:
 		finish()
 		return
 	hud_delay -= delta
@@ -1329,9 +1335,14 @@ func hurt_hero(amount: float, protection := 0.42) -> void:
 func hurt_camp(amount: float) -> void:
 	if combat_paused():
 		return
+	if camp_hp <= 0:
+		return
 	camp_hp = maxf(0, camp_hp - amount)
 	camp_shake = 0.18
-	if camp_warning <= 0 and camp_hp > 0:
+	if camp_hp <= 0:
+		ui.notice("Лагерь разрушен! Почини его у костра за золото")
+		camp_warning = 3.2
+	elif camp_warning <= 0:
 		ui.notice("Лагерь под атакой")
 		camp_warning = 3.2
 
@@ -1915,6 +1926,9 @@ func contextual_action() -> void:
 	if build_mode:
 		set_build_mode(false)
 		return
+	if can_repair_camp():
+		repair_camp()
+		return
 	var b := nearby_building()
 	if b != null:
 		interact(b)
@@ -1926,11 +1940,36 @@ func interact_nearby() -> void:
 		return
 	if not active or paused:
 		return
+	if can_repair_camp():
+		repair_camp()
+		return
 	var b := nearby_building()
 	if b == null:
 		ui.notice("Подойди ближе к постройке")
 	else:
 		interact(b)
+
+## At the fire with the camp damaged (or broken): E, the gamepad's Y and the touch button mend it first.
+func can_repair_camp() -> bool:
+	return camp_hp < camp_max_hp and not controls_locked and camp_level() != null 		and hero_at.distance_to(camp_level().interact_point()) <= BASE_REACH
+
+## HP one press mends and what it costs.
+func camp_repair() -> Vector2i:
+	var amount := minf(camp_max_hp - camp_hp, CAMP_REPAIR_HP + CAMP_REPAIR_LEVEL_HP * (base_level - 1))
+	return Vector2i(ceili(amount), maxi(1, ceili(amount / CAMP_REPAIR_PER_GOLD)))
+
+func repair_camp() -> void:
+	var repair := camp_repair()
+	if gold < repair.y:
+		ui.notice("Для ремонта лагеря нужно %d золота" % repair.y)
+		return
+	var was_broken := camp_hp <= 0
+	gold -= repair.y
+	camp_hp = minf(camp_max_hp, camp_hp + repair.x)
+	repaired += 1
+	progress("repair")
+	ui.notice("Лагерь восстановлен" if was_broken else ("Лагерь отремонтирован" if camp_hp >= camp_max_hp else "Лагерь %d / %d" % [ceili(camp_hp), int(camp_max_hp)]))
+	play_sound("build", -8.0)
 
 func nearby_building() -> Building:
 	return building_near(hero_at, 2.65)

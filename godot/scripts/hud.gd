@@ -630,6 +630,8 @@ func cycle_weapon() -> void:
 func context_action() -> Dictionary:
 	if game.build_mode or not game.active:
 		return {}
+	if game.can_repair_camp():
+		return {"text": "%s лагерь · %d" % ["Восстановить" if game.camp_hp <= 0 else "Починить", game.camp_repair().y], "do": "camp_repair"}
 	var b = game.nearby_building()
 	if b != null:
 		var spec: Dictionary = Rules.BUILDINGS[b.kind]
@@ -647,7 +649,7 @@ func context_action() -> Dictionary:
 
 func use_context() -> void:
 	var action := context_action()
-	if action.get("do", "") == "building":
+	if action.get("do", "") in ["building", "camp_repair"]:
 		game.interact_nearby()
 	elif action.get("do", "") == "camp":
 		game.upgrade_base()
@@ -701,13 +703,13 @@ func show_menu(mode: String) -> void:
 	heading.add_theme_constant_override("shadow_offset_x", 0)
 	content.add_child(rule())
 	if result:
-		label("Лагерь разрушен" if game.camp_hp <= 0 else "Герой погиб", 19, EMBER, content, false, true)
+		label("Герой погиб", 19, EMBER, content, false, true)
 		var summary := "%d ночей  ·  %d очков  ·  %d убито" % [game.night - 1, game.score, game.kills]
 		label(summary, 17, PAPER, content)
 		label("Уровень лагеря %d  ·  Бойцов в отряде %d" % [game.base_level, game.squad.fighters.size()], 14, KHAKI, content)
 		label("Построено %d  ·  Починено %d  ·  Улучшено %d" % [game.built, game.repaired, game.upgraded], 14, KHAKI, content).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	elif running:
-		label("Ночь %02d  ·  Золото %d  ·  Лагерь %d HP" % [game.night, game.gold, ceili(game.camp_hp)], 16, KHAKI, content).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		label("Ночь %02d  ·  Золото %d  ·  %s" % [game.night, game.gold, "Лагерь разрушен" if game.camp_hp <= 0 else "Лагерь %d HP" % ceili(game.camp_hp)], 16, KHAKI, content).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		if not game.quest.is_empty():
 			var goal: Dictionary = game.quest
 			var line := "Задание: %s   %d/%d   +%d золота" % [goal.title, mini(game.quest_progress, int(goal.count)), goal.count, goal.reward]
@@ -790,7 +792,7 @@ func refresh() -> void:
 	aim_button.text = "Авто" if game.auto_aim else "Ручной"
 	night_button.disabled = not is_day
 	hero_value.text = "ГЕРОЙ   %d / %d" % [ceili(game.hero_hp), int(game.hero_max_hp)]
-	camp_value.text = "ЛАГЕРЬ %d   %d / %d" % [game.base_level, ceili(game.camp_hp), int(game.camp_max_hp)]
+	camp_value.text = "ЛАГЕРЬ %d   РАЗРУШЕН" % game.base_level if game.camp_hp <= 0 else "ЛАГЕРЬ %d   %d / %d" % [game.base_level, ceili(game.camp_hp), int(game.camp_max_hp)]
 	squad_value.text = "ОТРЯД   %d / %d" % [game.squad.fighters.size(), Rules.SQUAD_MAX]
 	var cost: int = game.base_upgrade_cost()
 	base_button.text = "F  Лагерь +1 · %d" % cost if cost > 0 else "Макс. уровень"
@@ -815,8 +817,11 @@ func refresh() -> void:
 		palette.visible = game.build_mode
 		quest_panel.visible = not (game.build_mode and root.size.x < 760)
 		var target = game.nearby_building() if not game.build_mode else null
-		building_info.visible = target != null
-		if target != null:
+		var camp_fix: bool = not game.build_mode and game.can_repair_camp()
+		building_info.visible = target != null or camp_fix
+		if camp_fix:
+			building_label.text = "Лагерь  ·  %s   /   E ремонт · %d" % ["разрушен" if game.camp_hp <= 0 else "%d / %d HP" % [ceili(game.camp_hp), int(game.camp_max_hp)], game.camp_repair().y]
+		elif target != null:
 			building_label.text = "%s  ·  ур. %d  ·  %d HP   /   %s" % [Rules.BUILDINGS[target.kind].title, target.level, ceili(target.hp), "E ремонт" if target.hp < target.max_hp else "E улучшить"]
 		radar.queue_redraw()
 	reticle.queue_redraw()
