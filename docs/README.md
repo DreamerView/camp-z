@@ -1,0 +1,28 @@
+# Документация CAMP-Z
+
+Открывать только то, что относится к задаче.
+
+| Документ | Когда читать |
+|---|---|
+| [PERFORMANCE_POLICY.md](PERFORMANCE_POLICY.md) | всегда перед изменением игры: обязательные правила производительности (единый источник) |
+| [PERFORMANCE_ARCHITECTURE.md](PERFORMANCE_ARCHITECTURE.md) | новая сущность, эффект, ресурс — к какой системе подключать |
+| [OPTIMIZATION_REGISTRY.md](OPTIMIZATION_REGISTRY.md) | статус конкретной технологии оптимизации; обновлять после изменений |
+| [PERFORMANCE_BENCHMARK.md](PERFORMANCE_BENCHMARK.md) | замеры до/после, условия, команды |
+| [PERFORMANCE_AUDIT.md](PERFORMANCE_AUDIT.md) | исходный аудит и найденные узкие места |
+| [OPTIMIZATION_PLAN.md](OPTIMIZATION_PLAN.md) | что сделано, что отклонено, что дальше |
+| [WEB_OPTIMIZATION.md](WEB_OPTIMIZATION.md) | экспорт, загрузка, кэш, ограничения WASM, телефоны |
+| [adr/](adr/) | принятые архитектурные решения |
+| [../godot/README.md](../godot/README.md) | устройство игры |
+| [../godot/CHANGELOG.md](../godot/CHANGELOG.md) | история версий |
+
+## ADR
+
+| № | Решение |
+|---|---|
+| [0001](adr/0001-central-quality-system.md) | центральная система качества графики |
+| [0002](adr/0002-no-scenery-chunking.md) | окружение без чанков (отклонено замером) |
+| [0003](adr/0003-texture-vram-compression-deferred.md) | сжатие текстур в видеопамяти — по решению владельца |
+| [0004](adr/0004-camp-preload-one-ahead.md) | уровень лагеря заранее, один вперёд |
+| [0005](adr/0005-nearest-first-target-search.md) | поиск цели «ближний сначала» |
+| [0006](adr/0006-shader-warm-up-stage.md) | сцена прогрева шейдеров |
+| [0007](adr/0007-bounded-arena-no-streaming.md) | одна арена без стриминга мира |

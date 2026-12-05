@@ -245,6 +245,9 @@ var sounds: Dictionary = {}
 var audio_players: Array[AudioStreamPlayer] = []
 var next_audio := 0
 var hud_delay := 0.0
+## Graphics level (scripts/perf/quality.gd) and the F3 performance overlay.
+var quality := Quality.new()
+var perf_overlay: PerfOverlay
 ## Dynamic nights (scripts/night, docs/DYNAMIC_NIGHT_SYSTEM.md): the manager rolls tonight's kinds, the game
 ## reads only the combined modifiers in `night_mods` (neutral by day).
 var nights := NightManager.new()
@@ -266,6 +269,13 @@ func _ready() -> void:
 	sound_on = settings.get_value("options", "sound", true)
 	add_child(world)
 	world.camera.set_view(int(settings.get_value("options", "view", 1)))
+	quality.name = "Quality"
+	add_child(quality)
+	quality.setup(get_viewport(), world, str(settings.get_value("options", "quality", "auto")))
+	perf_overlay = PerfOverlay.new(self)
+	add_child(perf_overlay)
+	if PerfOverlay.wanted_by_page():
+		perf_overlay.toggle()
 	add_child(field)
 	camp_holder.name = "Camp"
 	add_child(camp_holder)
@@ -497,6 +507,7 @@ func save_options() -> void:
 	settings.set_value("options", "auto_aim", auto_aim)
 	settings.set_value("options", "sound", sound_on)
 	settings.set_value("options", "view", world.camera.view)
+	settings.set_value("options", "quality", quality.choice)
 	settings.save(SAVE_PATH)
 
 func choose_hero(id: String) -> void:
@@ -508,6 +519,12 @@ func choose_hero(id: String) -> void:
 				child.queue_free()
 		show_menu_hero()
 	save_options()
+
+## The menu's "Графика" button: auto, high, medium, low, minimal, auto ...
+func cycle_quality() -> String:
+	quality.choose(quality.next_choice())
+	save_options()
+	return quality.title()
 
 func toggle_aim() -> void:
 	auto_aim = not auto_aim
@@ -805,6 +822,10 @@ func _notification(what: int) -> void:
 		set_pause(true)
 
 func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_F3:
+		perf_overlay.toggle()
+		get_viewport().set_input_as_handled()
+		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		if not active or controls_locked:
 			return
@@ -929,6 +950,7 @@ const MAX_STEP := 1.0 / 30.0
 ## own rate (60, 90 or 120 Hz on phones) instead of a fixed 60 Hz tick that judders against it. A long frame
 ## is cut into short steps. set_physics_process(false) still freezes the game: captures and checks rely on it.
 func _process(delta: float) -> void:
+	quality.observe(delta, active and not paused and not controls_locked and is_physics_processing())
 	if not stream_queue.is_empty() and (start_waiting or behind_menu):
 		stream(STREAM_LOADING_MS if start_waiting else STREAM_BEHIND_MENU_MS)
 	if start_waiting and loaded():

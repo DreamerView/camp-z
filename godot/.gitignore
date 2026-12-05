@@ -8,6 +8,7 @@
 /build/*
 !/build/.gdignore
 !/build/*.gd
+!/build/glb-manifest.txt
 !/build/*.py
 
 # Raw source art: third-party FBX/GLB downloads (Mixamo characters, camp levels, weapons) and their backups.

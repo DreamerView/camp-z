@@ -1,0 +1,332 @@
+# Реестр оптимизаций CAMP-Z
+
+Поддерживается всё время жизни проекта (`PERFORMANCE_POLICY.md`, раздел 14). Статусы: **PLANNED**, **IMPLEMENTED**, **VERIFIED** (эффект подтверждён замером), **PARTIAL**, **NOT_APPLICABLE**, **UNSUPPORTED**, **DEFERRED**, **REGRESSION** (внедрение ухудшило, откачено или не внедрено). WASM: «да» — работает в веб-сборке Godot 4.7 `nothreads` + WebGL 2; «нет» — не работает; «—» — не относится. P — приоритет (P0–P3). Пути — от `godot/`. Цифры замеров — `PERFORMANCE_BENCHMARK.md`.
+
+Арена одна и небольшая (102×58 м), Godot-физика не используется, транспорта и интерьеров нет — поэтому многие пункты помечены NOT_APPLICABLE с причиной; при появлении таких механик их нужно пересмотреть.
+
+## 1. Игровой мир
+
+| Технология | Назначение | Статус | WASM | P | Файлы | Замеры | Побочные эффекты |
+|---|---|---|---|---|---|---|---|
+| World Streaming | загрузка/выгрузка участков | NOT_APPLICABLE | да | P3 | — | вся арена ~70 МБ RAM | — |
+| Chunk-Based World | карта из чанков | REGRESSION | да | P3 | scripts/world.gd (откачено) | примитивы +20%, draw calls ×2 (ADR-0002) | больше вызовов, двойной проход теней |
+| Spatial Partitioning | быстрый поиск ближайших | IMPLEMENTED | да | P1 | world.gd `terrain_cells`, `cell()` | клетки 4 м для ландшафта | — |
+| Distance-Based Activation | активация по дистанции | PARTIAL | да | P2 | animation/crowd_animator.gd | анимации толпы по дистанции | — |
+| Simulation Radius | радиус полной симуляции | NOT_APPLICABLE | да | P3 | — | все зомби идут к лагерю, все важны | — |
+| Predictive Loading | загрузка по направлению движения | NOT_APPLICABLE | да | P3 | — | нет территории для подгрузки | — |
+| Background Resource Loading | загрузка без блокировки | VERIFIED | частично (без потоков) | P0 | game.gd `stream`, camp/camp_site.gd | старт веб 347 → 76 мс | в вебе загрузка синхронна — делается за меню/под затемнением |
+| Incremental Chunk Loading | создание по кадрам | IMPLEMENTED | да | P1 | game.gd `stream_queue` (6 мс/кадр за меню) | — | меню чуть дольше догружает |
+| Chunk Caching | кэш посещённых участков | NOT_APPLICABLE | — | P3 | — | — | — |
+| Chunk Hysteresis | разные дистанции загрузки/выгрузки | NOT_APPLICABLE | — | P3 | — | — | — |
+| Priority-Based Streaming | важное первым | IMPLEMENTED | да | P1 | tools/pack_web.py (index → menu → content), game.gd порядок `stream_queue` | меню видно до загрузки контента | — |
+| World State Serialization | состояние выгруженного | NOT_APPLICABLE | — | P3 | — | ничего не выгружается | — |
+| Deterministic World Generation | процедурное по seed | IMPLEMENTED | да | P2 | world.gd `make_forest` (seed 839971) | один и тот же лес | — |
+| Scene Activation Budget | лимит активаций за кадр | PARTIAL | да | P2 | game.gd `STREAM_BEHIND_MENU_MS` | бюджет загрузки 6 мс/кадр | — |
+
+## 2. Рендеринг
+
+| Технология | Назначение | Статус | WASM | P | Файлы | Замеры | Побочные эффекты |
+|---|---|---|---|---|---|---|---|
+| Frustum Culling | вне камеры не рисовать | IMPLEMENTED | да | P0 | движок | встроено | мультимеш отсекается целиком |
+| Occlusion Culling | скрытое препятствиями | UNSUPPORTED | нет | — | — | в Compatibility нет | — |
+| Distance Culling | далёкое не рисовать | IMPLEMENTED | да | P1 | world.gd `FAR` 85 м, туман | — | — |
+| Visibility Range Management | дальности видимости | REGRESSION | да | P2 | — | трава ~0,1 тыс. примитивов: выигрыша нет | — |
+| Screen-Space Culling | мелкое на экране | NOT_APPLICABLE | — | P3 | — | мелкий декор почти бесплатен | — |
+| MultiMesh Instancing | одинаковые модели одним вызовом | VERIFIED | да | P0 | world.gd `batch_mesh` | ~1150 объектов окружения в ~20 вызовах | — |
+| GPU Instancing | повторное использование геометрии | IMPLEMENTED | да | P0 | через MultiMesh | — | — |
+| Static Batching | слияние статики | NOT_APPLICABLE | да | P3 | — | окружение уже инстансировано | — |
+| Material Batching | группировка по материалу | IMPLEMENTED | да | P1 | world.gd общие `paint`, `foliage_paint`… | — | — |
+| Material Sharing | общие экземпляры материалов | IMPLEMENTED | да | P1 | world.gd `model_material` | — | — |
+| Mesh Resource Sharing | одна геометрия на объекты | IMPLEMENTED | да | P1 | world.gd `model_cache` | — | — |
+| Texture Sharing | без дублей текстур | IMPLEMENTED | да | P1 | ресурсы GLB, кэш загрузчика | — | — |
+| Texture Atlasing | атласы | DEFERRED | да | P3 | — | меняет UV моделей — запрещено без владельца | — |
+| Draw Call Optimization | меньше вызовов | VERIFIED | да | P1 | MultiMesh, quality.gd (тени) | low: 113 → 92 днём | — |
+| Render State Optimization | меньше переключений | PARTIAL | да | P2 | общие материалы | — | — |
+| Overdraw Reduction | меньше перерисовки | PARTIAL | да | P1 | world.gd `cut_out` (альфа-отсечение вместо смешивания) | деревья ~40% кадра | — |
+| Transparency Optimization | дешёвая прозрачность | IMPLEMENTED | да | P1 | world.gd `cut_out` | без сортировки листвы | края листьев жёстче |
+| Camera Far Plane Management | дальность камеры | IMPLEMENTED | да | P1 | world.gd `FAR`, туманная ночь сокращает far | — | — |
+| Render Layer Management | слои рендера | IMPLEMENTED | да | P2 | world.gd `WARM_LAYER` (прогрев) | — | — |
+| Dynamic Resolution Scaling | адаптивное 3D-разрешение | VERIFIED | да | P1 | perf/quality.gd (`scale`, `density_cap`) | 3D-масштаб 1,0/0,9/0,8/0,62 × ограничение DPR | мягче картинка на низких уровнях, HUD чёткий |
+| Post-Processing Optimization | без лишних постэффектов | IMPLEMENTED | да | P2 | world.gd (только тонмаппинг, туман) | glow/SSAO/SSR не используются | — |
+| Reflection Optimization | без дорогих отражений | IMPLEMENTED | да | P2 | — | отражений нет | — |
+
+## 3. Визуальные иллюзии
+
+| Технология | Назначение | Статус | WASM | P | Файлы | Замеры | Побочные эффекты |
+|---|---|---|---|---|---|---|---|
+| Distance Fog | маскировка границы | IMPLEMENTED | да | P1 | world.gd `environment.fog_*` | — | — |
+| Environmental Occlusion | лес ограничивает обзор | IMPLEMENTED | да | P2 | world.gd лес по краю арены | — | — |
+| Hidden Spawn System | появление вне взгляда | PARTIAL | да | P2 | game.gd `spawn_enemy` (край арены, лес, туман) | — | — |
+| Hidden Despawn System | исчезновение незаметно | PARTIAL | да | P2 | game.gd трупы (`CORPSE_TIME`) | — | — |
+| Visual State Persistence | состояние при повторном показе | NOT_APPLICABLE | — | P3 | — | ничего не выгружается | — |
+| Ambient World Simulation | ощущение живого мира | PLANNED | да | P3 | — | — | — |
+| Ambient Sound Illusion | далёкие звуки | PLANNED | да | P3 | — | — | — |
+| Fake Distant Events | имитация далёких событий | PLANNED | да | P3 | — | — | — |
+| Transition Masking | маскировка загрузки | VERIFIED | да | P0 | camp/camp_site.gd (затемнение), game.gd `preload_camp` | загрузка уровня лагеря только под чёрным экраном | затемнение на ~0,3 с дольше в вебе |
+| Camera-Aware Activation | учёт направления камеры | IMPLEMENTED | да | P1 | world.gd `stage_spot` (прогрев в кадре), crowd_animator.gd (видимость) | — | — |
+
+## 4. Освещение
+
+| Технология | Назначение | Статус | WASM | P | Файлы | Замеры | Побочные эффекты |
+|---|---|---|---|---|---|---|---|
+| Baked Lighting | запечённый свет | NOT_APPLICABLE | да | — | — | цикл дня и ночи с динамическим светом | — |
+| Lightmap Optimization | лайтмапы | NOT_APPLICABLE | да | — | — | — | — |
+| Blob Shadows | простые тени под персонажами | VERIFIED | да | P1 | world.gd `add_shadow`, `shadow_plane` | остаются при выключенных тенях солнца | — |
+| Shadow Distance Culling | тени только вблизи | VERIFIED | да | P1 | perf/quality.gd `shadow_distance` | high 34 м, medium 24 м | дальние тени исчезают раньше |
+| Shadow Resolution Scaling | разрешение карт теней | PARTIAL | да | P1 | perf/quality.gd (каскады 2 → 1 → выкл.) | тени = 55% примитивов | — |
+| Dynamic Light Budget | лимит источников | IMPLEMENTED | да | P2 | world.gd (солнце, костёр, фонарь — 3) | — | — |
+| Light Distance Culling | далёкий свет выкл. | IMPLEMENTED | да | P2 | `omni_range`/`spot_range` | — | — |
+| Light Influence Optimization | малый радиус света | IMPLEMENTED | да | P2 | world.gd костёр 11,5 м, фонарь 17 м | — | — |
+| Emissive Material Illusion | свечение без света | IMPLEMENTED | да | P2 | game.gd `glow` (золотые зомби, мутант), шейдер вспышки | — | — |
+| Reflection Probe Optimization | пробы отражений | NOT_APPLICABLE | — | — | — | проб нет | — |
+
+## 5. Физика
+
+Godot-физика не используется: столкновения и лучи — свои, в 2D (`game.gd`, `camp/camp_level.gd`).
+
+| Технология | Назначение | Статус | WASM | P | Файлы | Замеры | Побочные эффекты |
+|---|---|---|---|---|---|---|---|
+| Physics Sleeping | сон тел | NOT_APPLICABLE | — | — | — | тел нет | — |
+| Distance-Based Physics | физика по дистанции | NOT_APPLICABLE | — | — | — | — | — |
+| Simplified Collision Shapes | простые коллизии | IMPLEMENTED | да | P1 | круги, прямоугольники, коробки лагеря | — | — |
+| Collision Layer Filtering | фильтр слоёв | NOT_APPLICABLE | — | — | — | — | — |
+| Collision Mask Optimization | маски | NOT_APPLICABLE | — | — | — | — | — |
+| Static Body Optimization | статические тела | NOT_APPLICABLE | — | — | — | — | — |
+| Physics Broadphase Optimization | отсев пар | VERIFIED | да | P0 | game.gd `obstacle_hit`, `resolve_enemy_hits`; camp_level.gd `segment_hit`, `push_out` | отсев по габаритам, результат совпадает на 400 тыс. случаев | — |
+| Raycast Budgeting | лимит лучей | VERIFIED | да | P0 | game.gd `SEARCH_AGAIN`, `nearest_target` | игрок 1,66 → 0,34 мс/кадр | новый видимый враг замечается до 0,1 с позже, если до этого никого не было видно |
+| Hitscan Optimization | лучи вместо тел | IMPLEMENTED | да | P1 | game.gd шаг пули — луч | — | — |
+| Ragdoll Budget | лимит рэгдоллов | NOT_APPLICABLE | — | — | — | рэгдоллов нет (клип смерти) | — |
+| Corpse Freezing | заморозка трупов | IMPLEMENTED | да | P2 | game.gd `corpses` (только клип, без логики), исчезают по таймеру | — | — |
+| Physics Query Caching | повторное использование | IMPLEMENTED | да | P1 | camp_level.gd `cache_bounds`, game.gd `cache_targets` | — | — |
+| Physics Tick Management | частота шага | IMPLEMENTED | да | P1 | game.gd `MAX_STEP` 1/30, `MAX_FRAME` 0,1 | — | — |
+| Area Monitoring Optimization | Area3D | NOT_APPLICABLE | — | — | — | Area3D нет | — |
+| CCD Optimization | непрерывная проверка | IMPLEMENTED | да | P2 | пули проверяются отрезком пути | — | — |
+
+## 6. Искусственный интеллект
+
+| Технология | Назначение | Статус | WASM | P | Файлы | Замеры | Побочные эффекты |
+|---|---|---|---|---|---|---|---|
+| AI Sleeping | сон неактивных | NOT_APPLICABLE | — | — | — | все зомби активны и идут к цели | — |
+| AI Simulation LOD | сложность по дистанции | PLANNED | да | P2 | game.gd `step_enemies` | — | риск изменить поведение: только с проверками механик |
+| AI Tick Rate Scaling | реже решения дальних | PLANNED | да | P2 | — | — | — |
+| AI Time Slicing | ИИ по кадрам | PLANNED | да | P2 | — | — | — |
+| Staggered AI Updates | без одновременных обновлений | PARTIAL | да | P2 | squad.gd `search_delay`, `path_delay` | — | — |
+| AI Activation Radius | зона полного поведения | NOT_APPLICABLE | — | — | — | арена мала | — |
+| AI State Persistence | состояние неактивных | NOT_APPLICABLE | — | — | — | — | — |
+| Data-Oriented AI Simulation | данные вместо узлов | PARTIAL | да | P2 | game.gd `class Enemy` (данные), узел — только модель | — | — |
+| Event-Driven AI | по событиям | PARTIAL | да | P2 | удары/прыжки по таймерам | — | — |
+| Perception Budgeting | лимит проверок зрения | VERIFIED | да | P0 | game.gd `nearest_target`, `SEARCH_AGAIN`; squad.gd `search_delay` | турели 0,65 → 0,06 мс/кадр | см. Raycast Budgeting |
+| Target Search Optimization | поиск через индекс | VERIFIED | да | P0 | game.gd `in_range` (сортировка, ближний первым), `cache_targets` | зомби 3,18 → 2,32 мс/кадр | — |
+| Pathfinding Budget | лимит маршрутов | IMPLEMENTED | да | P2 | squad.gd `path_delay` 0,37 с | — | — |
+| Pathfinding Throttling | реже пересчёт | IMPLEMENTED | да | P2 | squad.gd | — | — |
+| Path Caching | повторное использование маршрута | IMPLEMENTED | да | P2 | squad.gd `path_goal` | — | — |
+| Shared Pathfinding | общий маршрут | NOT_APPLICABLE | — | — | — | зомби идут напрямую, маршрут только у 3 бойцов | — |
+| Navigation Region Streaming | регионы навигации | NOT_APPLICABLE | — | — | — | одна сетка `AStarGrid2D` | — |
+| Crowd Simulation Budget | групповое поведение | NOT_APPLICABLE | — | — | — | без избегания столкновений между зомби | — |
+| Spawn Director | управление появлением | IMPLEMENTED | да | P1 | game.gd, `Rules.MAX_ENEMIES` 170, ночи (`scripts/night`) | — | — |
+| Off-Screen Simulation | упрощённо вне кадра | PARTIAL | да | P2 | crowd_animator.gd (анимации вне кадра 2–4 раза/с) | — | — |
+
+## 7. Анимации
+
+| Технология | Назначение | Статус | WASM | P | Файлы | Замеры | Побочные эффекты |
+|---|---|---|---|---|---|---|---|
+| Animation Culling | невидимые реже | IMPLEMENTED | да | P1 | crowd_animator.gd `hidden_rate` | — | — |
+| Animation Tick Rate Scaling | дальние реже | VERIFIED | да | P1 | crowd_animator.gd `far_rate`, quality.gd | 12/10/8/6 поз/с по уровням | дальние движения чуть дискретнее |
+| Animation Simulation LOD | сложность по дистанции | IMPLEMENTED | да | P1 | CrowdAnimator (AnimationPlayer) вместо AnimationTree у зомби | — | — |
+| Skeleton Update Optimization | без лишних обновлений | IMPLEMENTED | да | P1 | ручной `advance` в CrowdAnimator | — | — |
+| Animation Sleeping | пауза неактивных | PARTIAL | да | P2 | трупы держат последний кадр | — | — |
+| Animation State Caching | состояние при отключении | IMPLEMENTED | да | P2 | `pending` в CrowdAnimator | — | — |
+| Animation Resource Sharing | общие ресурсы | IMPLEMENTED | да | P1 | общие AnimationLibrary (`library_at`, `zombie_library`) | — | — |
+| Animation Tree Optimization | без лишних ветвей | IMPLEMENTED | да | P2 | animation/character_animator.gd (общий граф) | — | — |
+| IK Optimization | без IK у дальних | NOT_APPLICABLE | — | — | — | IK нет | — |
+| Animation Preloading | загрузка заранее | IMPLEMENTED | да | P1 | game.gd `stream_queue` ("lib:") | — | — |
+| Animation Warmup | подготовка состояний | IMPLEMENTED | да | P1 | прогрев моделей со скелетами | — | — |
+| Animation Update Staggering | распределение по кадрам | IMPLEMENTED | да | P2 | случайная фаза и независимые `pending` у членов толпы | — | — |
+
+Игровые события (попадания, атаки, перезарядка) идут от игровых таймеров, а не от анимаций, поэтому LOD анимации их не теряет.
+
+## 8. Память
+
+| Технология | Назначение | Статус | WASM | P | Файлы | Замеры | Побочные эффекты |
+|---|---|---|---|---|---|---|---|
+| Object Pooling | повторное использование | IMPLEMENTED | да | P1 | game.gd `pooled/release` | — | — |
+| Enemy Pooling | пул врагов | DEFERRED | да | P3 | — | создание зомби не даёт фризов (прогрев) | — |
+| Projectile Pooling | пул снарядов | IMPLEMENTED | да | P1 | game.gd `tracer_pool` | — | — |
+| Particle Pooling | пул эффектов | IMPLEMENTED | да | P1 | game.gd `effect_pool` (≤ 90) | пул стабилен (62) за 7 ночей | — |
+| Audio Pooling | пул звука | IMPLEMENTED | да | P1 | game.gd `audio_players` (8) | — | — |
+| Decal Pooling | пул декалей | NOT_APPLICABLE | — | — | — | декалей нет | — |
+| Resource Caching | кэш ресурсов | IMPLEMENTED | да | P1 | world.gd `model_cache`, game.gd `camp_ahead` | — | — |
+| Resource Deduplication | без дублей | IMPLEMENTED | да | P1 | загрузчик Godot | — | — |
+| Lazy Loading | загрузка при необходимости | IMPLEMENTED | да | P1 | уровни лагеря 3–4 по мере улучшения | — | — |
+| Lazy Instantiation | создание при необходимости | IMPLEMENTED | да | P1 | панель F3 строится при первом показе | — | — |
+| Memory Budget Management | бюджет памяти | PARTIAL | да | P1 | tools/texture_budget.py (размеры текстур); один уровень лагеря вперёд | видеопамять ~300 МБ | — |
+| LRU Cache | вытеснение | NOT_APPLICABLE | — | — | — | набор ресурсов ограничен | — |
+| Allocation Reduction | меньше выделений | VERIFIED | да | P1 | game.gd `obstacle_hit` без массива `terrain_near` | — | — |
+| Node Count Optimization | меньше узлов | IMPLEMENTED | да | P1 | MultiMesh вместо узлов окружения | день: 202 узла | — |
+| Scene Lifecycle Management | жизненный цикл сцен | IMPLEMENTED | да | P1 | camp/camp_site.gd | — | — |
+| Memory Leak Detection | поиск утечек | VERIFIED | да | P1 | build/check-perf.gd | узлы колеблются, не растут | — |
+| Orphan Node Detection | потерянные узлы | VERIFIED | да | P1 | build/check-perf.gd (`get_orphan_node_ids`) | 16 постоянно | — |
+
+## 9. Процессор и стабильность кадров
+
+| Технология | Назначение | Статус | WASM | P | Файлы | Замеры | Побочные эффекты |
+|---|---|---|---|---|---|---|---|
+| Time Slicing | тяжёлое по кадрам | IMPLEMENTED | да | P1 | game.gd `stream` | — | — |
+| Frame Budgeting | лимит необязательного | IMPLEMENTED | да | P1 | `STREAM_BEHIND_MENU_MS` 6 мс | — | — |
+| Task Scheduling | планирование задач | PARTIAL | да | P2 | `stream_queue` | — | — |
+| Priority Task Queue | по важности | PARTIAL | да | P2 | порядок `stream_queue` | — | — |
+| Deferred Execution | перенос на потом | IMPLEMENTED | да | P2 | `call_deferred`, загрузка под затемнением | — | — |
+| Incremental Processing | частями | IMPLEMENTED | да | P1 | `stream`, прогрев по кадрам | — | — |
+| Event-Driven Architecture | события | PARTIAL | да | P2 | сигналы CampSite, CoopClient | — | — |
+| Process Culling | без лишних `_process` | IMPLEMENTED | да | P2 | панель F3 (`set_process` только видимой), CampSite | — | — |
+| Tick Rate Optimization | своя частота подсистем | IMPLEMENTED | да | P1 | HUD 10 Гц, сеть 15 Гц, поиск отряда 4,5 Гц | — | — |
+| Hot Path Optimization | горячие участки | VERIFIED | да | P0 | game.gd, squad.gd, camp_level.gd, crowd_animator.gd | бой 6,3 → 3,2 мс/кадр | — |
+| Computation Caching | кэш вычислений | VERIFIED | да | P1 | `cache_targets`, `cache_bounds`, `Enemy.moves/hunts` | — | — |
+| Data-Oriented Design | данные для массовой обработки | PARTIAL | да | P2 | `Enemy`, `Projectile` — классы данных | — | — |
+| Main Thread Load Reduction | разгрузка главного потока | VERIFIED | да | P0 | см. Hot Path | — | — |
+| Threaded Processing | фоновые потоки | UNSUPPORTED | нет (`nothreads`) | — | camp_site.gd использует потоки на десктопе | — | — |
+| Frame Spike Prevention | без скачков | VERIFIED | да | P0 | прогрев, `preload_camp` | худший кадр боя 41 → 23 мс | — |
+| Frame Pacing | равномерность | IMPLEMENTED | да | P1 | шаг игры раз в отрисованный кадр (`Game._process`) | — | — |
+| Fixed Timestep Simulation | стабильная симуляция | PARTIAL | да | P2 | шаги ≤ 1/30 с, ограничение 0,1 с | — | при < 10 FPS игра замедляется, а не прыгает |
+| Physics Interpolation | плавность между шагами | NOT_APPLICABLE | — | — | — | шаг идёт с каждым кадром | — |
+
+## 10. Частицы и эффекты
+
+| Технология | Назначение | Статус | WASM | P | Файлы | Замеры | Побочные эффекты |
+|---|---|---|---|---|---|---|---|
+| Particle Budget | лимит частиц | IMPLEMENTED | да | P1 | world.gd угли 18 шт.; game.gd эффекты ≤ 90 | — | — |
+| Particle Distance Culling | далёкие эффекты | NOT_APPLICABLE | — | — | — | частицы только у костра | — |
+| Particle Visibility Culling | невидимые эффекты | IMPLEMENTED | да | P2 | frustum culling | — | — |
+| Particle Lifetime Management | время жизни | IMPLEMENTED | да | P2 | game.gd `step_effects` | — | — |
+| Effect Priority System | приоритет эффектов | PARTIAL | да | P2 | лимит 90: новые не создаются сверх | — | — |
+| Decal Budget | лимит декалей | NOT_APPLICABLE | — | — | — | — | — |
+| Effect Update Throttling | реже обновлять | NOT_APPLICABLE | — | — | — | эффекты короткие | — |
+| Effect Warmup | прогрев эффектов | VERIFIED | да | P0 | game.gd `warm_up` (трассеры, вспышка, кровь, свечение) | компиляций в игре 0 | — |
+| Screen-Space Effect Optimization | полноэкранные эффекты | IMPLEMENTED | да | P2 | только затемнение при улучшении | — | — |
+| Effect Lifecycle Management | отключение завершённых | IMPLEMENTED | да | P2 | возврат в пул | — | — |
+
+## 11. Звук
+
+| Технология | Назначение | Статус | WASM | P | Файлы | Замеры | Побочные эффекты |
+|---|---|---|---|---|---|---|---|
+| Audio Voice Budget | лимит голосов | IMPLEMENTED | да | P1 | game.gd 8 голосов | — | при шквале старый звук обрывается |
+| Audio Distance Culling | неслышимое не играть | IMPLEMENTED | да | P2 | проверки дистанции у `play_sound` (турели, вой) | — | — |
+| Audio Priority System | приоритет звуков | PARTIAL | да | P2 | громкость по типу | — | — |
+| Audio Streaming | поток длинных файлов | NOT_APPLICABLE | — | — | — | длинных файлов нет | — |
+| Audio Resource Sharing | общие ресурсы | IMPLEMENTED | да | P2 | game.gd `sounds` | — | — |
+| Audio Preloading | загрузка заранее | VERIFIED | да | P0 | game.gd `set_up_audio`, `prime_sounds` | без задержки первого выстрела в браузере | — |
+| Audio Occlusion Optimization | препятствия звука | NOT_APPLICABLE | — | — | — | нет окклюзии | — |
+| Ambient Audio Zones | зоны фона | PLANNED | да | P3 | — | — | — |
+| Audio Update Throttling | реже параметры | NOT_APPLICABLE | — | — | — | 2D-звук | — |
+
+## 12. Интерфейс
+
+| Технология | Назначение | Статус | WASM | P | Файлы | Замеры | Побочные эффекты |
+|---|---|---|---|---|---|---|---|
+| Event-Driven HUD | обновление по изменению | PARTIAL | да | P2 | hud.gd `refresh` по событиям + раз в 0,1 с | шаг `hud` 0,03 мс/кадр | — |
+| UI Dirty Flag | только изменившееся | PLANNED | да | P3 | — | выигрыш мал | — |
+| UI Update Throttling | реже второстепенное | IMPLEMENTED | да | P2 | game.gd `hud_delay` 0,1 с | — | — |
+| UI Visibility Culling | скрытое не обновлять | IMPLEMENTED | да | P2 | меню строится при открытии | — | — |
+| UI Layout Optimization | без пересчёта раскладки | PARTIAL | да | P3 | — | — | — |
+| UI Resource Sharing | общие шрифты/иконки | IMPLEMENTED | да | P2 | ui_icons.gd, тема HUD | — | — |
+| Text Update Optimization | без лишнего форматирования | PLANNED | да | P3 | — | — | — |
+| Minimap Optimization | мини-карта | NOT_APPLICABLE | — | — | — | мини-карты нет | — |
+| UI Animation Optimization | без лишних анимаций | IMPLEMENTED | да | P3 | — | — | — |
+| Independent UI Resolution | чёткий интерфейс | VERIFIED | да | P1 | 3D-масштаб не трогает 2D (quality.gd) | HUD в полном разрешении на всех уровнях | — |
+
+## 13. Браузерная версия
+
+| Технология | Назначение | Статус | WASM | P | Файлы | Замеры | Побочные эффекты |
+|---|---|---|---|---|---|---|---|
+| Compatibility Renderer Optimization | настройки под WebGL 2 | IMPLEMENTED | да | P0 | project.godot `gl_compatibility` | — | — |
+| WASM Memory Management | память WASM | PARTIAL | да | P1 | один уровень лагеря вперёд, бюджет текстур | RAM 70–81 МБ (десктоп) | — |
+| WebAssembly Initialization Optimization | быстрый старт | IMPLEMENTED | да | P1 | tools/pack_web.py, web_shell.html (меню раньше контента) | — | — |
+| Asset Compression | сжатие ресурсов | IMPLEMENTED | да | P1 | lossy WebP текстуры, gzip-файлы | WASM 39,5 → 10,1 МБ | — |
+| Brotli Compression | Brotli | UNSUPPORTED | — | P3 | — | GitHub Pages не даёт заголовков | — |
+| Gzip Compression | gzip | IMPLEMENTED | да | P1 | tools/pack_web.py + `DecompressionStream` | — | — |
+| Browser Asset Caching | кэш браузера | IMPLEMENTED | да | P1 | имена с хешем `?v=` | — | — |
+| Service Worker Caching | кэш через SW | PARTIAL | да | P2 | Cache Storage из страницы (без SW), PWA выкл. | — | — |
+| Version-Based Cache Invalidation | обновление изменённого | IMPLEMENTED | да | P1 | `version.json` (no-store), хеши файлов | — | — |
+| Incremental Asset Download | поэтапная загрузка | VERIFIED | да | P1 | index → menu → content | меню до загрузки контента | — |
+| Resource Bundle Splitting | пакеты | IMPLEMENTED | да | P1 | 3 пакета | 0,8 / 16,8 / 29,3 МБ | — |
+| Critical Asset Prioritization | важное первым | IMPLEMENTED | да | P1 | `menu.pck` первым | — | — |
+| Network Request Optimization | без лишних запросов | IMPLEMENTED | да | P2 | Cache Storage | — | — |
+| CDN Asset Delivery | CDN | IMPLEMENTED | да | P3 | GitHub Pages (CDN Fastly) | — | — |
+| Device Pixel Ratio Management | без избыточного разрешения | VERIFIED | да | P1 | perf/quality.gd `density_cap` | холст = CSS × DPR (проверено), 3D ≤ 1,6 DPR | на телефоне 3D мягче нативного |
+| WebGL Context Recovery | потеря контекста | PLANNED | да | P2 | — | — | — |
+| Page Visibility Handling | пауза при сворачивании | IMPLEMENTED | да | P1 | game.gd `NOTIFICATION_APPLICATION_FOCUS_OUT` → пауза; rAF браузера останавливает кадры | — | — |
+| Background Tab Throttling | фоновые вкладки | IMPLEMENTED | да | P2 | шаг игры ограничен 0,1 с | — | — |
+| Web Thread Compatibility | один поток | IMPLEMENTED | да | P0 | экспорт `nothreads`, синхронная загрузка учтена | — | многопоточный вариант не собирается |
+| Mobile Thermal Management | нагрев телефонов | PARTIAL | да | P2 | авто-качество снижает уровень при долгих медленных кадрах | — | — |
+
+## 14. Предварительная подготовка
+
+| Технология | Назначение | Статус | WASM | P | Файлы | Замеры | Побочные эффекты |
+|---|---|---|---|---|---|---|---|
+| Shader Precompilation | компиляция заранее | UNSUPPORTED | нет | — | — | WebGL компилирует при использовании | — |
+| Shader Warmup | прогрев материалов | VERIFIED | да | P0 | world.gd `begin_warm_up/draw_stage` | компиляций в игре 0 | дольше загрузка за меню |
+| Material Warmup | основные материалы | VERIFIED | да | P0 | то же | — | — |
+| Scene Preloading | сцены заранее | VERIFIED | да | P0 | game.gd `preload_camp` | старт 347 → 76 мс | +1 уровень лагеря в памяти |
+| Texture Preloading | текстуры заранее | VERIFIED | да | P0 | модель 2-го уровня на сцене прогрева | — | — |
+| Object Pool Warmup | пулы заранее | PARTIAL | да | P2 | пулы растут по ходу | — | — |
+| Navigation Warmup | навигация заранее | IMPLEMENTED | да | P2 | squad.gd `update_navigation` при смене построек | — | — |
+| Physics Warmup | физика заранее | NOT_APPLICABLE | — | — | — | — | — |
+| First-Use Stall Prevention | без фризов первого действия | VERIFIED | да | P0 | прогрев, `prime_sounds`, `preload_camp` | старт, стройка, ночь, зомби, выстрел, перезарядка — 0 компиляций | — |
+| Loading Screen Task Scheduler | работа за экраном загрузки | IMPLEMENTED | да | P1 | game.gd `stream`, `stream_progress` (реальная доля) | — | — |
+
+## 15. Адаптивная производительность
+
+| Технология | Назначение | Статус | WASM | P | Файлы | Замеры | Побочные эффекты |
+|---|---|---|---|---|---|---|---|
+| Adaptive Quality System | авто-подстройка | VERIFIED | да | P1 | perf/quality.gd `observe/step` | check-perf: вниз, вверх, блокировка | смена уровня видна как смена резкости/теней |
+| Device Benchmark | оценка устройства | PARTIAL | да | P2 | авто по первым окнам кадров в игре | — | — |
+| Hardware Capability Detection | возможности устройства | IMPLEMENTED | да | P1 | quality.gd `start_level` (сенсор, mobile), `screen_density` | — | — |
+| Automatic Graphics Presets | автопрофиль | IMPLEMENTED | да | P1 | quality.gd | — | — |
+| Potato Mode | минимальный режим | VERIFIED | да | P1 | уровень «минимальная» | ночь GPU 3,20 → 1,89 мс | мягкая картинка |
+| Dynamic Frame Budget | бюджет по ситуации | PARTIAL | да | P2 | бюджет загрузки 6/50 мс (за меню / при ожидании) | — | — |
+| Adaptive View Distance | дальность видимости | DEFERRED | да | P3 | — | меняет вид (туман) — только по решению | — |
+| Adaptive Shadow Quality | качество теней | VERIFIED | да | P1 | quality.gd | тени = 55% примитивов | — |
+| Adaptive Effect Density | плотность эффектов | NOT_APPLICABLE | — | — | — | эффекты дешёвые | — |
+| Adaptive Simulation Frequency | частота вычислений | VERIFIED | да | P1 | частота анимаций толпы по уровню | — | игровая симуляция не меняется намеренно |
+| FPS Target Management | целевая частота | IMPLEMENTED | да | P1 | quality.gd `SLOW_MS` 22 (~45 FPS), `FAST_MS` 12,5 | — | — |
+| Quality Hysteresis | без метаний | VERIFIED | да | P1 | quality.gd `DROPS_TO_LOCK`, `ceiling` | check-perf | — |
+| Performance Recovery | возврат качества | VERIFIED | да | P1 | quality.gd `RAISE_AFTER` 30 с | check-perf | при vsync 60 Гц подъёма не бывает (кадр не < 12,5 мс) |
+| Persistent Graphics Settings | сохранение выбора | IMPLEMENTED | да | P1 | game.gd `save_options` (`options/quality`) | — | — |
+
+## 16. Профилирование и диагностика
+
+| Технология | Назначение | Статус | WASM | P | Файлы | Замеры | Побочные эффекты |
+|---|---|---|---|---|---|---|---|
+| CPU Profiling | процессор | IMPLEMENTED | да | P0 | build/profile-tick.gd, profile-bench.gd | — | — |
+| GPU Profiling | видеокарта | IMPLEMENTED | да | P1 | build/profile-stats.gd (`viewport_get_measured_render_time_gpu`) | — | — |
+| Memory Profiling | память | IMPLEMENTED | да | P1 | profile-stats.gd, панель F3 | — | — |
+| Frame Time Monitoring | время кадра | IMPLEMENTED | да | P0 | панель F3, profile-stats.gd | — | — |
+| Draw Call Monitoring | вызовы отрисовки | IMPLEMENTED | да | P1 | то же | — | — |
+| Triangle Count Monitoring | треугольники | IMPLEMENTED | да | P1 | то же (`RENDER_TOTAL_PRIMITIVES_IN_FRAME`) | — | — |
+| Node Count Monitoring | узлы | IMPLEMENTED | да | P1 | то же, check-perf.gd | — | — |
+| Physics Body Monitoring | физические тела | NOT_APPLICABLE | — | — | — | тел нет | — |
+| AI Performance Monitoring | ИИ | IMPLEMENTED | да | P1 | profile-tick.gd (шаги по отдельности) | — | — |
+| Animation Performance Monitoring | анимации | PARTIAL | да | P2 | profile-bench.gd (`anim.move`) | — | — |
+| Resource Loading Profiling | загрузка | IMPLEMENTED | да | P1 | profile-camp.gd, хук в браузере | — | — |
+| Long Frame Detection | длинные кадры | IMPLEMENTED | да | P0 | profile-freezes.gd | — | — |
+| Stutter Detection | фризы | IMPLEMENTED | да | P0 | profile-freezes.gd, rAF-монитор в браузере | — | — |
+| Performance Regression Testing | регрессии | IMPLEMENTED | да | P1 | build/check-perf.gd (бюджеты CPU) | — | пороги щедрые (×3) |
+| Stress Testing | нагрузка | IMPLEMENTED | да | P1 | profile-tick.gd (ночь 9, быстрые спавны) | — | — |
+| Performance Telemetry | сбор показателей | DEFERRED | да | P3 | — | нужен сервер и согласие игроков | — |
+| Percentile Frame Time Analysis | P95/P99 | IMPLEMENTED | да | P1 | profile-stats.gd, панель F3 | — | — |
+| 1% Low FPS Monitoring | 1% low | IMPLEMENTED | да | P1 | то же | — | — |
+| Browser Performance Testing | замер в браузере | IMPLEMENTED | да | P0 | `?perf=1`, хук WebGL/rAF (WEB_OPTIMIZATION.md) | — | — |
+| Performance Debug Overlay | панель | IMPLEMENTED | да | P1 | scripts/perf/perf_overlay.gd | — | — |
+
+## 17. Подготовка к мультиплееру
+
+| Технология | Назначение | Статус | WASM | P | Файлы | Замеры | Побочные эффекты |
+|---|---|---|---|---|---|---|---|
+| Simulation and Rendering Separation | логика отдельно от вида | PARTIAL | да | P2 | `Enemy`/`Projectile` — данные, узлы — вид; `CampAuthority` | — | — |
+| Interest Management | что актуально игроку | PLANNED | да | P3 | сервер | — | — |
+| Area of Interest | пространственный фильтр | PLANNED | да | P3 | сервер | — | — |
+| Authoritative State Separation | авторитетное состояние | PARTIAL | да | P2 | camp/camp_authority.gd | — | — |
+| Entity State Serialization | сериализация | PARTIAL | да | P2 | scripts/net/remote_players.gd (27 байт состояния) | — | — |
+| Snapshot Interpolation | плавность снимков | IMPLEMENTED | да | P2 | remote_players.gd (`FOLLOW`, `EXTRAPOLATE`) | — | — |
+| Client-Side Visual Optimization | графика каждого клиента своя | IMPLEMENTED | да | P1 | quality.gd не влияет на правила | check-perf | — |
+| Network-Ready Entity Lifecycle | жизненный цикл с учётом сети | PARTIAL | да | P2 | comnaты, `CampSite` по событиям авторитета | — | — |

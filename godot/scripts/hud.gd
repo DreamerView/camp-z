@@ -754,6 +754,9 @@ func show_menu(mode: String) -> void:
 	audio.pressed.connect(func():
 		game.toggle_sound()
 		audio.text = "Звук: %s" % ("вкл" if game.sound_on else "выкл"))
+	var graphics := button("Графика: %s" % game.quality.title(), options, func(): pass)
+	graphics.tooltip_text = "Авто подбирает качество под устройство. Правила игры от графики не зависят."
+	graphics.pressed.connect(func(): graphics.text = "Графика: %s" % game.cycle_quality())
 	button("Полный экран", options, func():
 		var window := get_window()
 		window.mode = Window.MODE_WINDOWED if window.mode == Window.MODE_FULLSCREEN else Window.MODE_FULLSCREEN)
