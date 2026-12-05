@@ -123,6 +123,7 @@ var camp_model: Node3D                # the current CampLevel (camp_site.current
 var camp_config: CampConfig
 var camp_authority: CampAuthority     # host-side camp state (see scripts/camp/camp_authority.gd)
 var camp_site := CampSite.new()       # client side: level in the world, preload, transition
+var content := ContentPack.new()      # web: the second pack (everything a run needs past the menu), fetched behind the menu
 var camp_holder := Node3D.new()
 ## Name of the fighter the last camp upgrade recruited ("" = none: the squad is full).
 var camp_recruit := ""
@@ -239,6 +240,8 @@ static var glow_materials := {}
 
 func _ready() -> void:
 	settings.load(SAVE_PATH)
+	content.name = "ContentPack"
+	add_child(content)
 	hero_id = settings.get_value("options", "hero", "engineer")
 	if not Rules.HEROES.has(hero_id):
 		hero_id = Rules.HEROES.keys()[0]
@@ -259,6 +262,21 @@ func _ready() -> void:
 	warm_up()
 	show_menu_hero()
 	set_physics_process(true)       # the switch _process looks at (see there)
+	if OS.get_cmdline_user_args().has("--probe-start"):     # build/probe-packs.py: press "Начать игру" at once
+		probe_start()
+
+func probe_start() -> void:
+	var began := Time.get_ticks_msec()
+	print("PROBE menu up, content pending: %s" % content.pending)
+	request_start()
+	while not active:
+		await get_tree().process_frame
+	print("PROBE run started after %d ms, streamed: %s, enemies' clips: %s" % [Time.get_ticks_msec() - began, streamed(), zombie_library != null])
+	spawn_enemy()
+	for i in 30:
+		await get_tree().process_frame
+	print("PROBE zombie on the field: %s, camp level 2: %s" % [not enemies.is_empty() and enemies[0].node != null, ResourceLoader.exists(camp_config.spec(2).scene)])
+	get_tree().quit()
 
 # The chosen hero stands beside the start menu in his idle pose with his pistol. He lives in `field`,
 # so start_game clears him with the rest of the menu scene.
@@ -282,12 +300,22 @@ func show_menu_hero() -> void:
 ## clips) loads a few milliseconds per frame while the player looks at the menu, and is drawn once under the
 ## ground (World.begin_warm_up) so no shader compiles mid-game. start_game() finishes whatever is left.
 const STREAM_BUDGET_MS := 6
+## Once the player has pressed "Начать игру" and waits for the rest, loading takes a bigger share of each frame.
+const STREAM_WAITING_MS := 40
+## Share of the loading bar the content.pck download takes (the rest is loading and drawing it once).
+const DOWNLOAD_SHARE := 0.8
 var stream_queue: Array[String] = []     # "lib:<path>", "zombies" or a model id, in load order
 var stream_total := 0                    # queue length when streaming began: the menu shows how much is loaded
+var start_waiting := false               # "Начать игру" was pressed before everything was in: start once it is
 
 func warm_up() -> void:
 	if ResourceLoader.exists(ANIMATION_LIBRARY):
 		animation_library = load(ANIMATION_LIBRARY) as AnimationLibrary
+	if content.pending:
+		# the run's models arrive with content.pck: queue them once it is mounted
+		if not content.mounted.is_connected(warm_up):
+			content.mounted.connect(warm_up, CONNECT_ONE_SHOT)
+		return
 	stream_queue.clear()
 	stream_queue.append("zombies")
 	for set_id in ENEMY_ANIMATIONS:
@@ -341,6 +369,27 @@ func streamed() -> bool:
 ## Share of the run's models and clips already loaded, 0..1.
 func stream_progress() -> float:
 	return 1.0 if stream_total == 0 else 1.0 - float(stream_queue.size()) / stream_total
+
+## Everything a run shows is downloaded, loaded and drawn once.
+func loaded() -> bool:
+	return not content.pending and streamed()
+
+## The whole way to loaded(), 0..1: the content.pck download first (web), then streaming.
+func loading_progress() -> float:
+	if content.pending:
+		return content.progress() * DOWNLOAD_SHARE
+	var base := DOWNLOAD_SHARE if content.url != "" else 0.0
+	return base + (1.0 - base) * stream_progress()
+
+## "Начать игру": at once if everything is in, otherwise the menu says how far loading has got and the run
+## starts by itself when it is done (no half-loaded first night).
+func request_start() -> void:
+	if loaded():
+		start_waiting = false
+		start_game()
+	else:
+		start_waiting = true
+		ui.show_loading()
 
 func set_up_visuals() -> void:
 	# A tracer is a thin bright streak, one metre long at full length (scaled to the distance flown).
@@ -834,7 +883,9 @@ const MAX_STEP := 1.0 / 30.0
 ## is cut into short steps. set_physics_process(false) still freezes the game: captures and checks rely on it.
 func _process(delta: float) -> void:
 	if not stream_queue.is_empty():
-		stream(STREAM_BUDGET_MS)
+		stream(STREAM_WAITING_MS if start_waiting else STREAM_BUDGET_MS)
+	if start_waiting and loaded():
+		request_start()
 	if not is_physics_processing():
 		return
 	var left := minf(delta, MAX_FRAME)

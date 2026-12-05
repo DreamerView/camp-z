@@ -9,6 +9,17 @@ func verify() -> void:
 	var game = load("res://main.tscn").instantiate()
 	root.add_child(game)
 	game.hero_id = "engineer"
+	# "Начать игру" pressed before everything is loaded: the menu waits with a share, the run starts by itself
+	assert(not game.content.pending, "desktop: one pack, nothing to download")
+	game.request_start()
+	assert(game.start_waiting and not game.active and not game.loaded())
+	assert(game.ui.start_button.text.begins_with("Запуск после загрузки"), game.ui.start_button.text)
+	assert(game.loading_progress() >= 0.0 and game.loading_progress() < 1.0)
+	for i in 600:
+		if game.active:
+			break
+		await process_frame
+	assert(game.active and game.loaded() and not game.start_waiting, "the run starts once loading is done")
 	game.start_game()
 	game.set_physics_process(false)
 	game.sound_on = false
@@ -138,6 +149,6 @@ func verify() -> void:
 	game.camp_hp = 0
 	game.finish()
 	assert(not game.active and game.ui.menu_mode == "result")
-	print("PASS: start, building, gates, collision, repair, upgrade, weapon, armor, wave, damage, dawn, stamina, pause, result")
+	print("PASS: waiting start, start, building, gates, collision, repair, upgrade, weapon, armor, wave, damage, dawn, stamina, pause, result")
 	quit()
 
