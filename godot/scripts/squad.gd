@@ -167,13 +167,12 @@ func keep_formation(game, unit: Fighter, home: Vector2, delta: float) -> void:
 	if unit.returning or unit.search_delay > 0 or game.enemies.is_empty():
 		return
 	unit.search_delay = 0.22
-	var radius := float(unit.spec.sight)
-	var nearest := radius * radius
-	for enemy in game.enemies:
-		var distance := unit.at.distance_squared_to(enemy.at)
-		if enemy.hp > 0 and distance < nearest and game.hero_at.distance_squared_to(enemy.at) < LEASH * LEASH and can_see(game, unit, enemy.at):
-			nearest = distance
+	# nearest first, sight lines only until one is clear (Game.nearest_target)
+	for item in game.in_range(unit.at, float(unit.spec.sight)):
+		var enemy = game.enemies[int(item.y)]
+		if enemy.hp > 0 and game.hero_at.distance_squared_to(enemy.at) < LEASH * LEASH and can_see(game, unit, enemy.at):
 			unit.enemy = enemy
+			return
 
 func handle_target(game, unit: Fighter, home: Vector2, delta: float) -> void:
 	var enemy = unit.enemy

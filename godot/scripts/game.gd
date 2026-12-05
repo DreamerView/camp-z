@@ -63,7 +63,16 @@ class Building:
 	var shake := 0.0
 
 class Enemy:
-	var kind: String
+	## Setting the kind also keeps its moves and hunting reach at hand: looked up in Rules for every enemy every
+	## tick, they cost more than the moving itself.
+	var kind: String:
+		set(value):
+			kind = value
+			var spec: Dictionary = Rules.ENEMIES.get(value, {})
+			moves = spec.get("moves", {})
+			hunts = float(spec.get("hunts", 0.0))
+	var moves: Dictionary = {}
+	var hunts := 0.0
 	var at: Vector2
 	var node: Node3D
 	var pose: ActorPose
@@ -214,6 +223,10 @@ var ammo := 14
 var reload_time := 0.0
 var aim_facing := Vector2.UP           # where the last auto-aimed shot went
 var aim_hold := 0.0                    # seconds the hero keeps facing it
+var aim_search := 0.0                  # auto aim found nobody in sight: seconds before it looks again
+## A search that found no enemy in sight (all behind walls, the camp, trees) waits this long before the next:
+## it casts a sight line to every enemy in range, and a horde out of sight made that every tick.
+const SEARCH_AGAIN := 0.1
 var fire_delay := 0.0
 var quest: Dictionary
 var quest_progress := 0
@@ -1203,9 +1216,12 @@ func step_player(delta: float) -> void:
 		if b.kind == "medic" and b.at.distance_squared_to(hero_at) < pow(2.05 + b.level * 0.4, 2):
 			hero_hp = minf(hero_max_hp, hero_hp + (1.3 + b.level * 0.95) * delta)
 	if not build_mode and not controls_locked and pinned_by == null:
-		if auto_aim and fire_delay <= 0 and reload_time <= 0:
+		aim_search = maxf(0.0, aim_search - delta)
+		if auto_aim and fire_delay <= 0 and reload_time <= 0 and aim_search <= 0:
 			var target := nearest_target(hero_at, float(Rules.WEAPONS[weapon].range), null, 0.15)
-			if target != null:
+			if target == null:
+				aim_search = SEARCH_AGAIN
+			else:
 				direction = hero_at.direction_to(target.at)
 				aim_facing = direction
 				aim_hold = 0.5
@@ -1547,6 +1563,8 @@ func show_enemy_bar(e: Enemy) -> void:
 
 func step_enemies(delta: float) -> void:
 	camp_warning = maxf(0, camp_warning - delta)
+	cache_targets()
+	targets_cached = true
 	for e in enemies:
 		e.attack = maxf(0, e.attack - delta)
 		e.jump_cooldown = maxf(0, e.jump_cooldown - delta)
@@ -1582,6 +1600,7 @@ func step_enemies(delta: float) -> void:
 		e.node.position = World.to_3d(e.at, absf(sin(e.step)) * 0.024)
 		e.node.rotation = Vector3(0.086, facing(heading), 0.047 * cos(e.step))
 		e.pose.step(e.step, minf(0.56, stride / maxf(delta * 3.8, 0.001)), -0.67 if e.at.distance_squared_to(target) < 2.7 else -0.14)
+	targets_cached = false
 	for i in range(corpses.size() - 1, -1, -1):
 		var body := corpses[i]
 		body.life -= delta
@@ -1590,35 +1609,66 @@ func step_enemies(delta: float) -> void:
 			body.node.queue_free()
 			corpses.remove_at(i)
 
+## What step_enemies looks up for every enemy, gathered once a tick: the night's focus, the fighters, and the
+## buildings worth a zombie's attention (not gates) with their pull. Whatever falls during the tick (a building
+## broken, a fighter down) is still checked where it is used, so the picks are the same as without the cache.
+var targets_cached := false
+var hunt_fighters: Array = []
+var hunt_buildings: Array[Building] = []
+var hunt_pull := PackedFloat32Array()
+var hero_focus := 1.0
+var camp_focus := 1.0
+var camp_now: CampLevel
+
+func cache_targets() -> void:
+	hero_focus = float(night_mods.hero_focus)
+	camp_focus = float(night_mods.camp_focus)
+	camp_now = camp_level()
+	hunt_fighters = squad.fighters.duplicate()
+	hunt_buildings.clear()
+	hunt_pull.clear()
+	for b in buildings:
+		if b.kind != "gate":
+			hunt_buildings.append(b)
+			hunt_pull.append((0.72 if b.kind == "wall" else 0.5) / camp_focus)
+
 func enemy_target(at: Vector2) -> Vector2:
+	if not targets_cached:
+		cache_targets()
 	var target := hero_at
 	# blood night: the hero looks closer than he is; siege: the camp and its buildings do
-	var best := at.distance_squared_to(hero_at) / float(night_mods.hero_focus)
-	var camp_focus := float(night_mods.camp_focus)
-	for unit in squad.fighters:
-		if squad.active(unit) and at.distance_squared_to(unit.at) < best:
+	var best := at.distance_squared_to(hero_at) / hero_focus
+	for unit in hunt_fighters:
+		if unit.down <= 0 and at.distance_squared_to(unit.at) < best:
 			best = at.distance_squared_to(unit.at)
 			target = unit.at
 	var camp_distance := at.length_squared() * 0.46 / camp_focus
 	if camp_hp > 0 and camp_distance < minf(best, 324.0 * camp_focus):
 		best = camp_distance
 		target = Vector2.ZERO
-	for b in buildings:
-		if b.kind == "gate" or b.hp <= 0:
+	var building_cap := 110.25 * camp_focus
+	for i in hunt_buildings.size():
+		var b := hunt_buildings[i]
+		if b.hp <= 0:
 			continue
-		var distance := at.distance_squared_to(b.at) * (0.72 if b.kind == "wall" else 0.5) / camp_focus
-		if distance < minf(best, 110.25 * camp_focus):
+		var distance := at.distance_squared_to(b.at) * hunt_pull[i]
+		if distance < minf(best, building_cap):
 			best = distance
 			target = b.at
 	return target
 
 func resolve_enemy_hits(e: Enemy) -> void:
 	# The camp's plate is solid for enemies: touching it is attacking the camp.
-	if camp_hp > 0 and camp_level().plate_distance(e.at) < e.radius:
-		e.at = camp_level().push_off_plate(e.at, e.radius)
+	var camp := camp_now if targets_cached else camp_level()
+	if camp_hp > 0 and camp.plate_distance(e.at) < e.radius:
+		e.at = camp.push_off_plate(e.at, e.radius)
 		start_enemy_strike(e, "camp")
 	else:
+		# a building further than its widest corner (a wall's, 0.89 m) plus the enemy cannot push it
+		var near := pow(e.radius + 0.9, 2)
 		for b in buildings:
+			if e.at.distance_squared_to(b.at) > near:
+				continue
 			var safe := push_building(e.at, e.radius, b)
 			if safe == e.at:
 				continue
@@ -1628,8 +1678,9 @@ func resolve_enemy_hits(e: Enemy) -> void:
 	if hero_height < 0.66 and e.at.distance_squared_to(hero_at) < pow(e.radius + PLAYER_RADIUS, 2):
 		start_enemy_strike(e, "hero")
 		return
+	var touch := pow(e.radius + Squad.RADIUS, 2)
 	for unit in squad.fighters:
-		if squad.active(unit) and e.at.distance_squared_to(unit.at) < pow(e.radius + Squad.RADIUS, 2):
+		if unit.down <= 0 and e.at.distance_squared_to(unit.at) < touch:
 			e.at = push_circle(e.at, unit.at, e.radius + Squad.RADIUS)
 			start_enemy_strike(e, "fighter")
 			if e.strike_kind == "fighter":
@@ -1659,7 +1710,7 @@ func start_enemy_strike(e: Enemy, kind: String, building: Building = null) -> vo
 
 ## Boss leap: at a hero or fighter between the move's min and max range, when its cooldown is over.
 func try_enemy_jump(e: Enemy, target: Vector2) -> bool:
-	var moves: Dictionary = Rules.ENEMIES[e.kind].get("moves", {})
+	var moves := e.moves
 	if not moves.has("jump_attack") or e.jump_cooldown > 0 or e.anim == null or not e.anim.has_role("jump_attack"):
 		return false
 	var jump: Dictionary = moves.jump_attack
@@ -1789,7 +1840,7 @@ func hit_around(e: Enemy, reach: float, damage: float, push: float, front_only: 
 ## Who a hunter goes after: the nearest living one (hero or fighter) within its "hunts" range, the camp and
 ## buildings only when nobody is near. Other enemies take the usual target.
 func hunt_target(e: Enemy) -> Vector2:
-	var reach := float(Rules.ENEMIES[e.kind].get("hunts", 0.0))
+	var reach := e.hunts
 	if reach <= 0.0:
 		return enemy_target(e.at)
 	var target := enemy_target(e.at)
@@ -1806,7 +1857,7 @@ func hunt_target(e: Enemy) -> Vector2:
 ## Speed factor for this step, and the hunter's crawl: between the "stalk" range's min and max from its prey it
 ## creeps in on the running-crawl clip, beyond and right next to it runs on its feet.
 func stalk(e: Enemy, target: Vector2) -> float:
-	var moves: Dictionary = Rules.ENEMIES[e.kind].get("moves", {})
+	var moves := e.moves
 	if not moves.has("stalk") or e.anim == null:
 		return 1.0
 	var band: Dictionary = moves.stalk
@@ -2046,6 +2097,7 @@ func step_buildings(delta: float) -> void:
 		if b.cooldown <= 0 and projectiles.size() < Rules.MAX_PROJECTILES:
 			var target := nearest_target(b.at, (270 + b.level * 42) / 40.0, b, 0.22)
 			if target == null:
+				b.cooldown = SEARCH_AGAIN
 				continue
 			var heading := b.at.direction_to(target.at)
 			b.model.rotation.y = facing(heading)
@@ -2205,15 +2257,27 @@ func try_build() -> void:
 			progress("wall")
 		play_sound("build", -9.0)
 
+## The nearest enemy within `radius` that a shot from `at` can reach. A sight line costs far more than a
+## distance, so the ones in range are sorted nearest first (by distance, then list order) and tested in that
+## order until one is clear: the same pick as testing all of them, with a horde in range a few tests, not 90.
 func nearest_target(at: Vector2, radius: float, source: Building, clearance: float) -> Enemy:
-	var best := radius * radius
-	var result: Enemy
-	for e in enemies:
-		var distance := at.distance_squared_to(e.at)
-		if distance < best and solid_hit(at, e.at, source, clearance) > 1.0:
-			best = distance
-			result = e
-	return result
+	var near := in_range(at, radius)
+	for item in near:
+		var e := enemies[int(item.y)]
+		if solid_hit(at, e.at, source, clearance) > 1.0:
+			return e
+	return null
+
+## Enemies within `radius` of `at` as (squared distance, index) pairs, nearest first.
+func in_range(at: Vector2, radius: float) -> Array[Vector2]:
+	var limit := radius * radius
+	var near: Array[Vector2] = []
+	for i in enemies.size():
+		var distance := at.distance_squared_to(enemies[i].at)
+		if distance < limit:
+			near.append(Vector2(distance, i))
+	near.sort()
+	return near
 
 func make_projectile(at: Vector2, heading: Vector2, speed: float, life: float, damage: float, source: Building, elevation := 0.0, origin_height := -1.0) -> void:
 	var ray := World.to_3d(heading, elevation).normalized()
@@ -2314,15 +2378,37 @@ func obstacle_hit(a: Vector3, b: Vector3, ignore: Building, pad: float) -> float
 		best = minf(best, camp_level().segment_hit(a, b, pad, NO_HIT))
 	if best == 0:
 		return best
+	# what the segment's bounds do not reach cannot be hit: skipped with a few comparisons (with a hair of
+	# slack), the rest get the exact test
+	var low := Vector2(minf(a.x, b.x), minf(a.z, b.z)) - Vector2.ONE * 0.002
+	var high := Vector2(maxf(a.x, b.x), maxf(a.z, b.z)) + Vector2.ONE * 0.002
+	var low_y := minf(a.y, b.y)
 	for item in buildings:
 		if item == ignore or item.hp <= 0 or item.kind == "gate":
 			continue
+		var height := building_height(item)
+		var reach := (0.625 if item.kind == "wall" else 0.65) + pad
+		if low_y > height or item.at.x + reach < low.x or item.at.x - reach > high.x \
+				or item.at.y + reach < low.y or item.at.y - reach > high.y:
+			continue
 		if item.kind == "wall":
-			best = minf(best, segment_box(a, b, item.at, 0.625 + pad, building_height(item)))
+			best = minf(best, segment_box(a, b, item.at, reach, height))
 		else:
-			best = minf(best, cylinder_hit(a, b, item.at, 0.65 + pad, building_height(item)))
-	for item in world.terrain_near(planar(a), planar(b), 2.30):
-		best = minf(best, cylinder_hit(a, b, item.pos, float(item.radius) + pad, item.height))
+			best = minf(best, cylinder_hit(a, b, item.at, reach, height))
+	# the cells World.terrain_near would gather (2.3 m around the segment), walked in place
+	var first := world.cell(planar(a).min(planar(b)) - Vector2.ONE * 2.30)
+	var last := world.cell(planar(a).max(planar(b)) + Vector2.ONE * 2.30)
+	for x in range(first.x, last.x + 1):
+		for z in range(first.y, last.y + 1):
+			var items: Variant = world.terrain_cells.get(Vector2i(x, z))
+			if items == null:
+				continue
+			for item in items:
+				var reach := float(item.radius) + pad
+				if low_y > item.height or item.pos.x + reach < low.x or item.pos.x - reach > high.x \
+						or item.pos.y + reach < low.y or item.pos.y - reach > high.y:
+					continue
+				best = minf(best, cylinder_hit(a, b, item.pos, reach, item.height))
 	return best
 
 static func planar(at: Vector3) -> Vector2:

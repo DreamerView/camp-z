@@ -62,9 +62,16 @@ func blocked(at: Vector2, radius: float, feet := 0.0) -> bool:
 
 ## Push a circle out of every obstacle taller than `feet` (players, fighters).
 func push_out(at: Vector2, radius: float, feet := 0.0) -> Vector2:
+	# a box the circle does not reach leaves it where it is: skipped on the cached bounds (with a hair of slack)
+	cache_bounds()
+	var reach := radius + 0.002
 	for pass_index in 2:
+		if at.x < bounds_all[0] - reach or at.x > bounds_all[2] + reach or at.y < bounds_all[1] - reach or at.y > bounds_all[3] + reach:
+			return at
 		for index in box_count():
-			if feet >= box_height(index):
+			var i := index * 5
+			if feet >= bounds[i + 4] or at.x < bounds[i] - reach or at.x > bounds[i + 2] + reach \
+					or at.y < bounds[i + 1] - reach or at.y > bounds[i + 3] + reach:
 				continue
 			at = push_out_of_rect(at, radius, box_rect(index))
 	return at
@@ -103,7 +110,23 @@ func segment_hit(a: Vector3, b: Vector3, pad: float, none: float) -> float:
 	var length := a.distance_to(b)
 	if length <= 0.0:
 		return best
+	# Shots, sight lines and the camera cast rays here many times a tick, and a camp has up to 70 boxes: a box
+	# the segment's bounds do not reach is skipped with a few comparisons (a hair of slack keeps the skip
+	# safe), the rest get the exact test as before.
+	cache_bounds()
+	var slack := pad + 0.002
+	var low_x := minf(a.x, b.x) - slack
+	var high_x := maxf(a.x, b.x) + slack
+	var low_z := minf(a.z, b.z) - slack
+	var high_z := maxf(a.z, b.z) + slack
+	var low_y := minf(a.y, b.y)
+	if maxf(a.y, b.y) < -0.002 or low_y > bounds_all[4] or low_x > bounds_all[2] or high_x < bounds_all[0] \
+			or low_z > bounds_all[3] or high_z < bounds_all[1]:
+		return best
 	for index in box_count():
+		var i := index * 5
+		if low_x > bounds[i + 2] or high_x < bounds[i] or low_z > bounds[i + 3] or high_z < bounds[i + 1] or low_y > bounds[i + 4]:
+			continue
 		var rect := box_rect(index).grow(pad)
 		var box := AABB(Vector3(rect.position.x, 0.0, rect.position.y), Vector3(rect.size.x, box_height(index), rect.size.y))
 		if box.has_point(a):
@@ -112,3 +135,28 @@ func segment_hit(a: Vector3, b: Vector3, pad: float, none: float) -> float:
 		if hit is Vector3:
 			best = minf(best, a.distance_to(hit) / length)
 	return best
+
+## Per box: min x, min z, max x, max z, height; and the same for all of them together (segment_hit's skip).
+var bounds := PackedFloat32Array()
+var bounds_all := PackedFloat32Array([INF, INF, -INF, -INF, -INF])
+var bounds_of := PackedFloat32Array()
+
+func cache_bounds() -> void:
+	if bounds_of == boxes:
+		return
+	bounds_of = boxes.duplicate()
+	bounds.resize(box_count() * 5)
+	bounds_all = PackedFloat32Array([INF, INF, -INF, -INF, -INF])
+	for index in box_count():
+		var rect := box_rect(index)
+		var i := index * 5
+		bounds[i] = rect.position.x
+		bounds[i + 1] = rect.position.y
+		bounds[i + 2] = rect.end.x
+		bounds[i + 3] = rect.end.y
+		bounds[i + 4] = box_height(index)
+		bounds_all[0] = minf(bounds_all[0], bounds[i])
+		bounds_all[1] = minf(bounds_all[1], bounds[i + 1])
+		bounds_all[2] = maxf(bounds_all[2], bounds[i + 2])
+		bounds_all[3] = maxf(bounds_all[3], bounds[i + 3])
+		bounds_all[4] = maxf(bounds_all[4], bounds[i + 4])

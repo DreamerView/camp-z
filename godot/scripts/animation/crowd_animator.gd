@@ -160,17 +160,32 @@ func locomotion_for(speed: float) -> int:
 			best = i
 	return best
 
+## The camera and where it stands, looked up once a frame for the whole crowd (not once per member).
+static var view_camera: Camera3D
+static var view_at := Vector3.ZERO
+static var view_viewport: Viewport
+static var view_frame := -1
+
 func advance(delta: float) -> void:
 	pending += delta
-	var camera := get_viewport().get_camera_3d() if is_inside_tree() else null
+	var camera: Camera3D = null
+	if is_inside_tree():
+		var viewport := get_viewport()
+		if view_frame != Engine.get_process_frames() or view_viewport != viewport or not is_instance_valid(view_camera):
+			view_frame = Engine.get_process_frames()
+			view_viewport = viewport
+			view_camera = viewport.get_camera_3d()
+			view_at = view_camera.global_position if view_camera != null else Vector3.ZERO
+		camera = view_camera
 	if camera != null:
 		var at := (get_parent() as Node3D).global_position
 		# off screen (with a body-sized margin) the pose is not seen at all: update rarely, just to keep the
 		# clip's time running; far away a dozen poses a second read as smooth (open-world crowd LOD)
-		var seen := camera.is_position_in_frustum(at + Vector3(0, 0.9, 0)) or camera.global_position.distance_squared_to(at) < 9.0
-		if not seen and pending < 1.0 / hidden_rate:
+		var near := view_at.distance_squared_to(at)
+		if near >= 9.0 and pending < 1.0 / hidden_rate and not camera.is_position_in_frustum(at + Vector3(0, 0.9, 0)):
 			return
-		if seen and camera.global_position.distance_squared_to(at) > detail_distance * detail_distance and pending < 1.0 / far_rate:
+		if near > detail_distance * detail_distance and pending < 1.0 / far_rate \
+				and (near < 9.0 or camera.is_position_in_frustum(at + Vector3(0, 0.9, 0))):
 			return
 	player.advance(pending)
 	pending = 0.0
