@@ -19,7 +19,7 @@ const NIGHT_SUN := Color("#93a2e0")
 const FOLIAGE := ["pine", "maple", "brush", "grass", "flowers_cream", "flowers_coral"]
 const DECORATIONS := ["grass", "flowers_cream", "flowers_coral", "brush"]
 # Models that keep the textured materials from their GLB instead of the shared vertex-colour paint.
-const TEXTURED_MODELS := ["ranger", "doctor", "tank", "gromila", "zombie_woman", "zombie_kas", "zombie_afr", "zombie_afr_woman", "zombie_chiness", "zombie_chiness_woman", "zombie_dal", "zombie_dog", "zombie_dog_1", "zombie_dog_2", "zombie_dog_3", "zombie_hunter", "engineer", "zombie", "follower_1", "follower_2", "follower_3", "pistol", "shotgun", "m4", "ak47", "m14"]
+const TEXTURED_MODELS := ["ranger", "doctor", "tank", "gromila", "car", "zombie_woman", "zombie_kas", "zombie_afr", "zombie_afr_woman", "zombie_chiness", "zombie_chiness_woman", "zombie_dal", "zombie_dog", "zombie_dog_1", "zombie_dog_2", "zombie_dog_3", "zombie_hunter", "engineer", "zombie", "follower_1", "follower_2", "follower_3", "pistol", "shotgun", "m4", "ak47", "m14"]
 const CELL_SIZE := 4.0
 
 class TerrainObstacle:
@@ -406,9 +406,9 @@ func make_forest() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 839971
 	var instances := {"pine": [], "maple": [], "rocks": [], "grass": [],
-		"flowers_cream": [], "flowers_coral": [], "brush": [], "shed": [], "wreck": []}
+		"flowers_cream": [], "flowers_coral": [], "brush": [], "shed": [], "car": []}
 	add_scenery(instances, "shed", Vector2(-7.7, -5.2), -0.31, 1.0, 2.0, 3.08)
-	add_scenery(instances, "wreck", Vector2(8.6, 1.0), 1.10, 1.0, 1.7, 1.38)
+	add_car(instances, CAR_AT, CAR_YAW)
 	for index in 1150:
 		var at := Vector2(rng.randf_range(-62, 62), rng.randf_range(-40, 40))
 		var distance := at.length()
@@ -439,7 +439,7 @@ func make_forest() -> void:
 			id = "flowers_coral"
 		elif index % 13 == 0:
 			id = "brush"
-		if at.distance_squared_to(Vector2(-7.7, -5.2)) < 8.0 or at.distance_squared_to(Vector2(8.6, 1.0)) < 6.0:
+		if at.distance_squared_to(Vector2(-7.7, -5.2)) < 8.0 or at.distance_squared_to(CAR_AT) < 7.5:
 			continue
 		add_scenery(instances, id, at, rng.randf_range(0, TAU), size, radius, height)
 	for spot: Vector2 in [Vector2(-3.8, 2.0), Vector2(3.9, 2.13), Vector2(-2.8, -1.75), Vector2(2.7, -1.47),
@@ -450,6 +450,23 @@ func make_forest() -> void:
 		add_scenery(instances, "brush", spot + Vector2(-0.70, -0.52), rng.randf_range(0, TAU), 0.74, 0.0, 0.0)
 	for id in instances:
 		batch_props(id, instances[id])
+
+## The car by the camp (tools/import_prop.py: 4.4 m long, 2.1 wide, 2.2 tall, length along its Z): two
+## round obstacles along its length instead of one, so its nose and tail block too.
+const CAR_AT := Vector2(9.6, 0.9)
+const CAR_YAW := 1.10
+
+func add_car(instances: Dictionary, at: Vector2, yaw: float) -> void:
+	add_scenery(instances, "car", at, yaw, 1.0, 0.0, 0.0)
+	var along := Vector2(sin(yaw), cos(yaw))
+	for end in [-1.15, 1.15]:
+		add_obstacle(at + along * end, 1.08, 2.0)
+
+func add_obstacle(at: Vector2, radius: float, height: float) -> void:
+	var key := cell(at)
+	if not terrain_cells.has(key):
+		terrain_cells[key] = []
+	terrain_cells[key].append(TerrainObstacle.new(at, radius, height))
 
 func add_scenery(instances: Dictionary, id: String, at: Vector2, yaw: float, size: float, radius: float, height: float) -> void:
 	var transform := Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3.ONE * size), to_3d(at))
@@ -467,12 +484,15 @@ func batch_props(id: String, transforms: Array) -> void:
 	var geometry := source as MeshInstance3D
 	if geometry == null:
 		geometry = source.find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D
-	var material := grass_paint if id == "grass" else model_material(id)
+	# textured models (the car) keep their own PBR material; one MultiMesh draw either way
+	var material: Material = null if TEXTURED_MODELS.has(id) else (grass_paint if id == "grass" else model_material(id))
 	batch_mesh(id, geometry.mesh, transforms, geometry.transform, material, id not in DECORATIONS)
 	if id not in DECORATIONS:
 		var size := Vector3(1.78, 1.0, 1.20)
-		if id in ["shed", "wreck"]:
+		if id == "shed":
 			size = Vector3(4.3, 1.0, 3.4)
+		elif id == "car":
+			size = Vector3(2.6, 1.0, 5.0)
 		var shape := Transform3D(Basis.from_scale(size), Vector3(0.23, 0, 0.16))
 		batch_mesh(id + "_shadows", shadow_plane, transforms, shape, null)
 	source.free()

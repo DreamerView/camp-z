@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://c8hjhslq3qpfh"
-path="res://.godot/imported/wreck.glb-026be5e845ed3f3ca20894ecc57fe0e4.scn"
+uid="uid://cxeh83572dju1"
+path="res://.godot/imported/car.glb-71e191764d2d8e1a3bc9232ea435eccd.scn"
 
 [deps]
 
-source_file="res://assets/models/wreck.glb"
-dest_files=["res://.godot/imported/wreck.glb-026be5e845ed3f3ca20894ecc57fe0e4.scn"]
+source_file="res://assets/models-optimized/car.glb"
+dest_files=["res://.godot/imported/car.glb-71e191764d2d8e1a3bc9232ea435eccd.scn"]
 
 [params]
 

@@ -595,21 +595,7 @@ def landmarks():
     box((.062, -.546, 2.681), (.237, .266, .554), "B75857", .021)
     box((.062, -.546, 2.958), (.326, .314, .119), PALE_WOOD, .029)
     finish("shed")
-    for x in (-.81, .81):
-        for y in (-1.31, 1.21):
-            side = 1 if x > 0 else -1
-            tube((x*.89, y, .36), (x+side*.129, y, .36), .349, .349, BOOT, 12)
-            tube((x+side*.128, y, .36), (x+side*.142, y, .36), .235, .211, STEEL, 10)
-    box((0, 0, .57), (1.71, 3.94, .407), TURQUOISE, .075)
-    box((0, -.406, 1.032), (1.63, 1.51, .63), "56BAB5", .12)
-    box((0, -.979, 1.114), (1.375, .116, .311), "597D9F", .049)
-    box((0, -1.545, .854), (1.64, .872, .203), TURQUOISE, .061)
-    box((0, -2.003, .504), (1.76, .26, .194), STEEL, .039)
-    for x in (-.79, .79):
-        box((x, 1.190, .842), (.126, 1.42, .393), TURQUOISE, .027)
-        box((x*1.09, 1.190, .768), (.028, 1.40, .064), CREAM, .012)
-        oval((x*.81, -2.134, .739), (.115, .047, .098), "FFE8A6", 2)
-    finish("wreck")
+    # the car next to the camp is a supplied model now: tools/import_prop.py -> car.glb
 
 
 person_specs = [
