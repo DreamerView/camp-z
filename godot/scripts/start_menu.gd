@@ -228,6 +228,21 @@ func toggle_aim() -> bool:
 		settings.save(SAVE_PATH)
 	return auto_aim()
 
+## Graphics level in the menu: the game's Quality once it is up, the saved choice before that.
+func quality_title() -> String:
+	if game != null:
+		return game.quality.title()
+	var choice := str(settings.get_value("options", "quality", "auto"))
+	return Quality.TITLES.auto if choice == "auto" or not Quality.CHOICES.has(choice) else str(Quality.TITLES[choice]).capitalize()
+
+func cycle_quality() -> String:
+	if game != null:
+		return game.cycle_quality()
+	var choice := str(settings.get_value("options", "quality", "auto"))
+	settings.set_value("options", "quality", Quality.CHOICES[(maxi(0, Quality.CHOICES.find(choice)) + 1) % Quality.CHOICES.size()])
+	settings.save(SAVE_PATH)
+	return quality_title()
+
 func toggle_sound() -> bool:
 	if game != null:
 		game.toggle_sound()
@@ -325,6 +340,9 @@ func build_menu() -> void:
 	aim.pressed.connect(func(): aim.text = "Автоогонь: %s" % ("вкл" if toggle_aim() else "выкл"))
 	var audio := button("Звук: %s" % ("вкл" if sound_on() else "выкл"), options, func(): pass)
 	audio.pressed.connect(func(): audio.text = "Звук: %s" % ("вкл" if toggle_sound() else "выкл"))
+	var graphics := button("Графика: %s" % quality_title(), options, func(): pass)
+	graphics.tooltip_text = "Авто подбирает качество под устройство. Правила игры от графики не зависят."
+	graphics.pressed.connect(func(): graphics.text = "Графика: %s" % cycle_quality())
 	button("Полный экран", options, func():
 		var window := get_window()
 		window.mode = Window.MODE_WINDOWED if window.mode == Window.MODE_FULLSCREEN else Window.MODE_FULLSCREEN)
