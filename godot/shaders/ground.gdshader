@@ -51,6 +51,9 @@ void fragment() {
 	float moss_amount = smoothstep(0.35, 0.8, patches) * 0.55 + wide * 0.2;
 	vec3 meadow = mix(forest * vec3(0.98, 1.04, 0.86), moss, moss_amount * 0.7);
 	meadow *= mix(0.86, 1.08, wide);
+	// late summer: the grass dries to straw in broad patches
+	float meadow_luma = dot(meadow, vec3(0.3, 0.59, 0.11));
+	meadow = mix(meadow, meadow_luma * vec3(1.18, 1.02, 0.66), 0.22 + 0.22 * smoothstep(0.4, 0.75, wide));
 	float soil_detail = dot(floor_near, vec3(0.32, 0.52, 0.16));
 	vec3 road = mix(vec3(0.30, 0.23, 0.16), vec3(0.52, 0.42, 0.31), soil_detail * 1.6 + patches * 0.25);
 	float trail_edge = (1.0 - smoothstep(0.12, 0.22, abs(road_edge - 1.27))) * path;

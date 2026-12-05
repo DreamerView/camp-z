@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://bi5a8yqkptuxp"
-path="res://.godot/imported/shed.glb-2a3a4862b3675d99aafaf1f94910097d.scn"
+uid="uid://wkuuqxfi0se"
+path="res://.godot/imported/house.glb-1974b53afbc06013dc2fc6f61f1c678d.scn"
 
 [deps]
 
-source_file="res://assets/models-optimized/shed.glb"
-dest_files=["res://.godot/imported/shed.glb-2a3a4862b3675d99aafaf1f94910097d.scn"]
+source_file="res://assets/models/house.glb"
+dest_files=["res://.godot/imported/house.glb-1974b53afbc06013dc2fc6f61f1c678d.scn"]
 
 [params]
 

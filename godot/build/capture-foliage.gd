@@ -1,6 +1,7 @@
 extends SceneTree
-# The forest models side by side on a plain ground, and a look at the forest in the game (build/qa/foliage-*.png).
-const IDS := ["pine", "pine_far", "maple", "maple_far", "brush", "rocks", "grass", "flowers_cream", "flowers_coral"]
+# The forest models side by side on a plain ground, the forest, the cabins and the pickup in the game
+# (build/qa/foliage-*.png).
+const IDS := ["pine", "maple", "brush", "rocks", "grass", "flowers_cream", "flowers_coral"]
 func _initialize() -> void:
 	capture.call_deferred()
 
@@ -31,6 +32,16 @@ func capture() -> void:
 	await save("foliage-game")
 	game.world.camera.look_at_from_position(Vector3(-4, 6, 14), Vector3(-10, 2, -4))
 	await save("foliage-forest")
+	game.world.camera.look_at_from_position(Vector3(0, 30, 34), Vector3(0, 0, -2))
+	await save("foliage-village")
+	for house: Array in game.world.HOUSES:
+		var at: Vector2 = house[1]
+		var out := at.normalized() * 10.0 + Vector2(3, 2)
+		game.world.camera.look_at_from_position(Vector3(at.x + out.x, 11.0, at.y + out.y), Vector3(at.x, 1.5, at.y))
+		await save("foliage-" + house[0])
+	var pickup: Vector2 = game.world.PICKUP_AT
+	game.world.camera.look_at_from_position(Vector3(pickup.x - 6, 4.0, pickup.y + 6), Vector3(pickup.x, 0.8, pickup.y))
+	await save("foliage-pickup")
 	print("PASS: foliage captures")
 	quit()
 

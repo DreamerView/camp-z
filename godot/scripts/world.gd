@@ -19,7 +19,7 @@ const NIGHT_SUN := Color("#93a2e0")
 const FOLIAGE := ["pine", "maple", "brush", "grass", "flowers_cream", "flowers_coral"]
 const DECORATIONS := ["grass", "flowers_cream", "flowers_coral", "brush"]
 # Models that keep the textured materials from their GLB instead of the shared vertex-colour paint.
-const TEXTURED_MODELS := ["ranger", "doctor", "tank", "gromila", "car", "turret", "zombie_woman", "zombie_kas", "zombie_afr", "zombie_afr_woman", "zombie_chiness", "zombie_chiness_woman", "zombie_dal", "zombie_dog", "zombie_dog_1", "zombie_dog_2", "zombie_dog_3", "zombie_hunter", "engineer", "zombie", "follower_1", "follower_2", "follower_3", "pistol", "shotgun", "m4", "ak47", "m14"]
+const TEXTURED_MODELS := ["ranger", "doctor", "tank", "gromila", "car", "car_1", "turret", "house", "house_1", "house_2", "house_3", "house_4", "house_5", "zombie_woman", "zombie_kas", "zombie_afr", "zombie_afr_woman", "zombie_chiness", "zombie_chiness_woman", "zombie_dal", "zombie_dog", "zombie_dog_1", "zombie_dog_2", "zombie_dog_3", "zombie_hunter", "engineer", "zombie", "follower_1", "follower_2", "follower_3", "pistol", "shotgun", "m4", "ak47", "m14"]
 const CELL_SIZE := 4.0
 ## The forest: tools/build_foliage.py (Blender) makes these with painted textures - trees as trunks carrying
 ## spray and leaf cards, plants as crossed cards, rocks as meshes. They keep their own materials; see cut_out().
@@ -405,7 +405,7 @@ func palm_of(skeleton: Skeleton3D, hand: int, knuckle_bone: String, pose: Callab
 func model_material(id: String) -> Material:
 	if Rules.ENEMIES.has(id):
 		return infected_paint
-	if id == "shed" or id.begins_with("wall_") or id.begins_with("gate_"):
+	if id.begins_with("wall_") or id.begins_with("gate_"):
 		return board_paint
 	if id in FOLIAGE:
 		return foliage_paint
@@ -429,9 +429,12 @@ func make_forest() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 839971
 	var instances := {"pine": [], "maple": [], "rocks": [], "grass": [],
-		"flowers_cream": [], "flowers_coral": [], "brush": [], "shed": [], "car": []}
-	add_scenery(instances, "shed", Vector2(-7.7, -5.2), -0.31, 1.0, 2.0, 3.08)
+		"flowers_cream": [], "flowers_coral": [], "brush": [], "car": [], "car_1": []}
+	for house: Array in HOUSES:
+		instances[house[0]] = []
+		add_house(instances, house)
 	add_car(instances, CAR_AT, CAR_YAW)
+	add_car(instances, PICKUP_AT, PICKUP_YAW, "car_1")
 	for index in 1150:
 		var at := Vector2(rng.randf_range(-62, 62), rng.randf_range(-40, 40))
 		var distance := at.length()
@@ -462,7 +465,8 @@ func make_forest() -> void:
 			id = "flowers_coral"
 		elif index % 13 == 0:
 			id = "brush"
-		if at.distance_squared_to(Vector2(-7.7, -5.2)) < 8.0 or at.distance_squared_to(CAR_AT) < 7.5:
+		var yard := 4.0 if id in ["pine", "maple"] else (1.5 if id == "rocks" else 0.3)
+		if near_house(at, yard) or at.distance_squared_to(CAR_AT) < 7.5 				or at.distance_squared_to(PICKUP_AT) < (30.0 if id in ["pine", "maple"] else 9.0):
 			continue
 		add_scenery(instances, id, at, rng.randf_range(0, TAU), size, radius, height)
 	for spot: Vector2 in [Vector2(-3.8, 2.0), Vector2(3.9, 2.13), Vector2(-2.8, -1.75), Vector2(2.7, -1.47),
@@ -479,11 +483,55 @@ func make_forest() -> void:
 const CAR_AT := Vector2(9.6, 0.9)
 const CAR_YAW := 1.10
 
-func add_car(instances: Dictionary, at: Vector2, yaw: float) -> void:
-	add_scenery(instances, "car", at, yaw, 1.0, 0.0, 0.0)
+## The pickup (car_1.glb: 5.3 m long, 2.2 wide) on the road east of the camp.
+const PICKUP_AT := Vector2(17.5, 5.6)
+const PICKUP_YAW := 1.72
+
+func add_car(instances: Dictionary, at: Vector2, yaw: float, id := "car") -> void:
+	add_scenery(instances, id, at, yaw, 1.0, 0.0, 0.0)
 	var along := Vector2(sin(yaw), cos(yaw))
-	for end in [-1.15, 1.15]:
+	var ends := [-1.15, 1.15] if id == "car" else [-1.6, 0.0, 1.6]
+	for end in ends:
 		add_obstacle(at + along * end, 1.08, 2.0)
+
+## Abandoned cabins around the camp (tools/import_prop.py, 9.5 m along their Z): id, centre, yaw, footprint
+## (width x length, metres, before the yaw) and height. They stand off the road and outside the camp's clearing.
+const HOUSES := [
+	["house", Vector2(-19.0, -8.5), PI * 0.5, Vector2(7.3, 9.5), 4.9],
+	["house_1", Vector2(21.0, -8.5), -PI * 0.5 + 0.12, Vector2(7.3, 9.5), 4.1],
+	["house_2", Vector2(-31.0, 13.5), PI * 0.5 - 0.15, Vector2(7.4, 9.5), 6.0],
+	["house_3", Vector2(32.0, 14.0), -PI * 0.5, Vector2(7.4, 9.5), 5.4],
+	["house_4", Vector2(-3.0, -22.0), 0.08, Vector2(9.5, 9.5), 4.8],
+	["house_5", Vector2(9.0, 21.5), PI + 0.1, Vector2(6.5, 9.5), 4.1],
+]
+
+## A cabin and its walls: a grid of small round obstacles over the footprint (each fits the collision
+## queries' cell pad, so none is missed; the edge between two of them dips 0.2 m at most).
+func add_house(instances: Dictionary, house: Array) -> void:
+	var at: Vector2 = house[1]
+	var yaw: float = house[2]
+	var size: Vector2 = house[3]
+	add_scenery(instances, house[0], at, yaw, 1.0, 0.0, 0.0)
+	const RADIUS := 1.5
+	var across := Vector2(cos(yaw), -sin(yaw))
+	var along := Vector2(sin(yaw), cos(yaw))
+	var columns := maxi(1, ceili((size.x - RADIUS * 2) / 1.5) + 1)
+	var rows := maxi(1, ceili((size.y - RADIUS * 2) / 1.5) + 1)
+	for i in columns:
+		for j in rows:
+			var x := 0.0 if columns == 1 else lerpf(-size.x / 2 + RADIUS, size.x / 2 - RADIUS, float(i) / (columns - 1))
+			var z := 0.0 if rows == 1 else lerpf(-size.y / 2 + RADIUS, size.y / 2 - RADIUS, float(j) / (rows - 1))
+			add_obstacle(at + across * x + along * z, RADIUS, house[4])
+
+## Inside (or within margin of) a cabin's footprint.
+func near_house(at: Vector2, margin: float) -> bool:
+	for house: Array in HOUSES:
+		var offset: Vector2 = at - house[1]
+		var yaw: float = house[2]
+		var half: Vector2 = house[3] / 2 + Vector2.ONE * margin
+		if absf(offset.dot(Vector2(cos(yaw), -sin(yaw)))) < half.x and absf(offset.dot(Vector2(sin(yaw), cos(yaw)))) < half.y:
+			return true
+	return false
 
 func add_obstacle(at: Vector2, radius: float, height: float) -> void:
 	var key := cell(at)
@@ -515,10 +563,14 @@ func batch_props(id: String, transforms: Array) -> void:
 	batch_mesh(id, geometry.mesh, transforms, geometry.transform, material, id not in DECORATIONS)
 	if id not in DECORATIONS:
 		var size := Vector3(1.78, 1.0, 1.20)
-		if id == "shed":
-			size = Vector3(4.3, 1.0, 3.4)
+		if id.begins_with("house"):
+			for house: Array in HOUSES:
+				if house[0] == id:
+					size = Vector3(house[3].x + 1.0, 1.0, house[3].y + 1.0)
 		elif id == "car":
 			size = Vector3(2.6, 1.0, 5.0)
+		elif id == "car_1":
+			size = Vector3(2.7, 1.0, 5.9)
 		var shape := Transform3D(Basis.from_scale(size), Vector3(0.23, 0, 0.16))
 		batch_mesh(id + "_shadows", shadow_plane, transforms, shape, null)
 	source.free()

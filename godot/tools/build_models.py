@@ -483,40 +483,7 @@ def gold_coin():
     finish("gold")
 
 
-def landmarks():
-    box((0, 0, .09), (3.32, 2.71, .18), "77869B", .035)
-    for side in (-1, 1):
-        box((side*1.523, .017, 1.106), (.19, 2.71, 2.04), TURQUOISE, .023)
-        roof = box((side*.798, 0, 2.407), (1.86, 3.13, .214), CAMP_BERRY, .042)
-        roof.rotation_euler.y = side*.35
-        for i in range(7):
-            y = (i-3)*.434
-            rib = box((side*.80, y, 2.522), (1.93, .065, .073), "E17F71", .016)
-            rib.rotation_euler.y = side*.35
-        box((side*1.637, .258, 1.339), (.131, .914, .757), CREAM, .029)
-        box((side*1.717, .258, 1.339), (.065, .716, .544), "4D7A9A", .019)
-        box((side*1.754, .257, 1.339), (.048, .062, .553), CREAM, .008)
-        box((side*1.748, .257, 1.339), (.048, .717, .050), CREAM, .008)
-        box((side*1.765, .240, .941), (.250, 1.01, .123), WOOD, .024)
-    box((0, 1.267, 1.108), (3.11, .186, 2.048), TURQUOISE, .023)
-    for x in (-1.50, 1.50):
-        for y in (-1.25, 1.25):
-            box((x, y, 1.14), (.239, .29, 2.14), CREAM, .025)
-    for i in range(11):
-        x = (i-5)*.27
-        for y in (-1.278, 1.337):
-            if y < 0 and abs(x) < .61:
-                continue
-            box((x, y, 1.097), (.26, .124, 1.976), ["379B99", "46A8A1", "398990"][i % 3], .012)
-    box((-.392, -1.253, 1.012), (.754, .172, 1.758), WOOD, .038, .11)
-    box((.038, -1.365, 2.045), (1.78, .344, .254), "E89F59", .034)
-    for x in (-.71, .74):
-        oval((x, -1.550, 2.046), (.050, .031, .049), CREAM)
-    triangle([(-.190, -1.557, 1.975), (.177, -1.557, 1.975), (-.009, -1.557, 2.159)], CREAM)
-    box((.062, -.546, 2.681), (.237, .266, .554), "B75857", .021)
-    box((.062, -.546, 2.958), (.326, .314, .119), PALE_WOOD, .029)
-    finish("shed")
-    # the car next to the camp is a supplied model now: tools/import_prop.py -> car.glb
+# The shed is gone: the cabins around the camp are supplied models (tools/import_prop.py -> house*.glb).
 
 
 person_specs = [
@@ -551,7 +518,6 @@ medic()
 for rank in range(1, 9):
     camp(rank)
 gold_coin()
-landmarks()
 
 for index, root in enumerate(MODELS):
     root.location = ((index % 6 - 2.5) * 4.7, -(index // 6) * 4.4, 0)

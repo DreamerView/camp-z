@@ -2,7 +2,8 @@
 
 blender --background --python tools/build_foliage.py [-- id ...]
 
-Every model is built here, geometry and textures alike (no downloaded assets):
+Every model is built here, geometry and textures alike (no downloaded assets). The palette is late summer
+turning to autumn: muted olive greens, a share of yellow and rust leaves, dry blades in the grass.
   * textures are painted with numpy: bark (fBm noise with furrows), pine sprays (thousands of needle strokes
     along twigs), leaf clusters, grass blades, meadow flowers, lichen-spotted stone; one atlas per model, so
     each model is one material and one MultiMesh draw in the game;
@@ -175,8 +176,8 @@ def pine_spray(img, x0, y0, x1, y1, rng):
                 n = needle * rng.uniform(0.8, 1.15) * (1 - 0.35 * f)
                 e = (p[0] + math.cos(ang + s * spread) * n, p[1] + math.sin(ang + s * spread) * n)
                 k = rng.uniform(0.75, 1.25)
-                base = np.array((0.12, 0.23, 0.10)) * k
-                tipc = np.array((0.26, 0.40, 0.15)) * k
+                base = np.array((0.11, 0.18, 0.09)) * k
+                tipc = np.array((0.25, 0.31, 0.14)) * k
                 rgb = np.clip(base + (tipc - base) * fresh, 0, 1)
                 stroke(img, p, e, 1.25, 0.6, rgb)
     for i in range(len(main) - 1):
@@ -184,7 +185,7 @@ def pine_spray(img, x0, y0, x1, y1, rng):
     for a, b, t in twigs:
         needles(a, b, t)
 
-def leaf_cluster(img, x0, y0, x1, y1, rng, green, size, count, light=1.0):
+def leaf_cluster(img, x0, y0, x1, y1, rng, green, size, count, light=1.0, autumn=0.0):
     """A cluster of broad leaves on a few twigs, darker inside, lit leaves on top."""
     w, h = x1 - x0, y1 - y0
     cx, cy = x0 + w * 0.5, y0 + h * 0.48
@@ -201,11 +202,17 @@ def leaf_cluster(img, x0, y0, x1, y1, rng, green, size, count, light=1.0):
             angle = out + rng.normal(0, 0.7)
             length = size * rng.uniform(0.75, 1.2) * (1 - 0.25 * (layer == 0))
             tint = green * rng.uniform(k0, k1) * light
-            if rng.random() < 0.15:
-                tint = tint * np.array((1.25, 1.12, 0.8))
+            roll = rng.random()
+            if roll < autumn:                      # turning leaves: yellow, ochre, rust
+                hue = AUTUMN[int(rng.integers(0, len(AUTUMN)))]
+                tint = np.array(hue) * rng.uniform(k0, k1) * light
+            elif roll < autumn + 0.15:
+                tint = tint * np.array((1.22, 1.12, 0.8))
             leaf(img, (px, py), angle, length, length * rng.uniform(0.48, 0.6), np.clip(tint, 0, 1))
 
-def grass_tuft(img, x0, y0, x1, y1, rng, blades, dry=0.15, green=(0.30, 0.44, 0.14)):
+AUTUMN = [(0.58, 0.48, 0.17), (0.55, 0.38, 0.14), (0.47, 0.27, 0.12), (0.46, 0.43, 0.17)]
+
+def grass_tuft(img, x0, y0, x1, y1, rng, blades, dry=0.35, green=(0.34, 0.37, 0.15)):
     w, h = x1 - x0, y1 - y0
     for _ in range(blades):
         bx = x0 + w * float(np.clip(rng.normal(0.5, 0.17), 0.04, 0.96))
@@ -216,7 +223,7 @@ def grass_tuft(img, x0, y0, x1, y1, rng, blades, dry=0.15, green=(0.30, 0.44, 0.
             f = i / 5
             pts.append((bx + math.sin(lean * f * 1.4) * height * f * 0.8, y1 - 1 - math.cos(lean * f) * height * f))
         k = rng.uniform(0.7, 1.25)
-        rgb = np.array((0.58, 0.52, 0.30)) * k if rng.random() < dry else np.array(green) * k
+        rgb = np.array((0.60, 0.52, 0.30)) * k if rng.random() < dry else np.array(green) * k
         width = rng.uniform(2.2, 3.6) * w / 512
         n = len(pts) - 1
         for i in range(n):
@@ -227,17 +234,17 @@ def grass_tuft(img, x0, y0, x1, y1, rng, blades, dry=0.15, green=(0.30, 0.44, 0.
 def meadow(img, x0, y0, x1, y1, rng, kind):
     """A clump of meadow flowers: grass and leaves at the foot, stems, heads at the top."""
     w, h = x1 - x0, y1 - y0
-    grass_tuft(img, x0, y0 + h * 0.45, x1, y1, rng, 45, 0.1)
+    grass_tuft(img, x0, y0 + h * 0.45, x1, y1, rng, 45, 0.3)
     heads = []
     for _ in range(9):
         bx = x0 + w * float(np.clip(rng.normal(0.5, 0.2), 0.08, 0.92))
         top = y1 - h * rng.uniform(0.5, 0.92)
         hx = bx + rng.normal(0, w * 0.05)
         pts = [(bx + (hx - bx) * f + math.sin(f * 3) * 3, y1 - 1 + (top - y1) * f) for f in np.linspace(0, 1, 5)]
-        polyline(img, pts, 2.0, 1.4, (0.22, 0.36, 0.12))
+        polyline(img, pts, 2.0, 1.4, (0.25, 0.31, 0.12))
         for f in (0.3, 0.55):
             p = pts[int(f * 4)]
-            leaf(img, p, -math.pi / 2 + rng.choice((-1, 1)) * rng.uniform(0.6, 1.1), h * 0.09, h * 0.035, (0.24, 0.40, 0.13))
+            leaf(img, p, -math.pi / 2 + rng.choice((-1, 1)) * rng.uniform(0.6, 1.1), h * 0.09, h * 0.035, (0.27, 0.33, 0.13))
         heads.append((hx, top))
     for hx, top in heads:
         if kind == "cream":
@@ -260,7 +267,7 @@ def stone(w, h, rng):
     grain = value_noise(h, w, 128, 128, rng)[..., None]
     rgb = rgb * (0.88 + 0.24 * grain)
     moss = np.clip((fbm(h, w, 4, 4, rng) - 0.5) * 4, 0, 1)[..., None]
-    rgb = rgb * (1 - moss) + np.array((0.27, 0.33, 0.15)) * (0.8 + 0.4 * grain) * moss
+    rgb = rgb * (1 - moss) + np.array((0.29, 0.31, 0.15)) * (0.8 + 0.4 * grain) * moss
     lichen = np.clip((value_noise(h, w, 24, 24, rng) - 0.8) * 8, 0, 1)[..., None]
     rgb = rgb * (1 - lichen * 0.6) + np.array((0.66, 0.66, 0.55)) * lichen * 0.6
     img[..., :3] = np.clip(rgb, 0, 1)
@@ -450,7 +457,7 @@ def maple():
     atlas[:, :128] = bark(128, H, (0.42, 0.39, 0.34), rng)
     tiles = [(136, 8, 572, 504), (580, 8, 1016, 504), (136, 520, 572, 1016), (580, 520, 1016, 1016)]
     for i, tile in enumerate(tiles):
-        leaf_cluster(atlas, *tile, rng, (0.25, 0.40, 0.11), 33, 165, 1.0 if i % 2 == 0 else 0.85)
+        leaf_cluster(atlas, *tile, rng, (0.29, 0.33, 0.12), 33, 165, 1.0 if i % 2 == 0 else 0.85, 0.22 if i < 3 else 0.5)
     image = to_image("maple_atlas", atlas)
     b = Builder(W, H)
     bark_tile = (0, 0, 128, H)
@@ -496,7 +503,7 @@ def brush():
     atlas = canvas(W, H)
     tiles = [(4, 4, 252, 252), (260, 4, 508, 252), (4, 260, 252, 508), (260, 260, 508, 508)]
     for i, tile in enumerate(tiles):
-        leaf_cluster(atlas, *tile, rng, (0.21, 0.36, 0.11), 20, 90, 1.0 if i < 2 else 0.8)
+        leaf_cluster(atlas, *tile, rng, (0.25, 0.29, 0.11), 20, 90, 1.0 if i < 2 else 0.8, 0.18)
     image = to_image("brush_atlas", atlas)
     b = Builder(W, H)
     centre = Vector((0, 0, 0.15))
