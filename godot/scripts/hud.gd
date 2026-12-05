@@ -24,6 +24,8 @@ const MENU_CHAR := Color(0.095, 0.074, 0.052, 0.97)
 const HEALTH := Color("#e0412f")
 const ARMOR := Color("#4d8fdc")
 const CAMP := Color("#e8b04a")
+const STAMINA := Color("#9cc65a")
+const WINDED := Color("#b5652e")
 const MOSS := Color("#a5c46a")
 const ENEMY := Color("#f2694f")
 const AMBER := EMBER
@@ -303,6 +305,8 @@ var signal_subtitle: Label
 var health: ProgressBar
 var camp: ProgressBar
 var armor: ProgressBar
+var stamina: ProgressBar
+var stamina_value: Label
 var hero_value: Label
 var camp_value: Label
 var armor_value: Label
@@ -391,6 +395,8 @@ func make_status() -> void:
 	var left := vital_panel.get_child(0) as VBoxContainer
 	hero_value = label("ГЕРОЙ", 13, PAPER, left)
 	health = meter(left, HEALTH, 7)
+	stamina_value = label("ВЫНОСЛИВОСТЬ", 12, KHAKI, left)
+	stamina = meter(left, STAMINA, 4)
 	armor_value = label("БРОНЯ", 12, KHAKI, left)
 	armor = meter(left, ARMOR, 4)
 	camp_value = label("ЛАГЕРЬ", 12, KHAKI, left)
@@ -802,6 +808,15 @@ func refresh() -> void:
 	health.value = game.hero_hp / game.hero_max_hp * 100
 	camp.value = game.camp_hp / game.camp_max_hp * 100
 	armor.value = game.armor
+	stamina.value = game.stamina / game.STAMINA_MAX * 100
+	stamina_value.text = "ВЫДОХСЯ   %d" % floori(game.stamina) if game.winded else "ВЫНОСЛИВОСТЬ   %d" % floori(game.stamina)
+	if stamina.has_meta("winded") != game.winded:       # the fill turns rust while the hero is winded
+		stamina.add_theme_stylebox_override("fill", plate(WINDED if game.winded else STAMINA, Color.TRANSPARENT, 0, 2))
+		if game.winded:
+			stamina.set_meta("winded", true)
+		else:
+			stamina.remove_meta("winded")
+	stamina_value.modulate = WINDED.lightened(0.25) if game.winded else Color.WHITE
 	if not game.quest.is_empty():
 		var goal: Dictionary = game.quest
 		var title: String = goal.title

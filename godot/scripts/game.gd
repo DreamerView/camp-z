@@ -174,6 +174,21 @@ var jump_speed := 0.0
 var hero_hp := 100.0
 var hero_speed := 6.625
 var hero_max_hp := 100.0
+## Stamina: running (Shift, the stick pushed to the edge, the left stick click) spends it, walking and standing
+## refill it after a short breath. Run it dry and the hero is winded: a slow trudge (dogs catch him, the brute
+## closes in) and no running or jumping until it is back to STAMINA_RECOVER. Kiting the horde round the map at
+## full speed is no longer free.
+const STAMINA_MAX := 100.0
+const STAMINA_RUN := 17.0             # per second of running: about 6 s from full
+const STAMINA_WALK := 10.0            # refill per second while walking
+const STAMINA_REST := 22.0            # refill per second standing still
+const STAMINA_BREATH := 0.9           # seconds after running or jumping before it refills
+const STAMINA_JUMP := 14.0
+const STAMINA_RECOVER := 35.0
+const WINDED_SPEED := 0.45            # of hero_speed (walking is 0.62, running 1.03)
+var stamina := STAMINA_MAX
+var winded := false
+var stamina_breath := 0.0
 var armor := 0.0
 var invincible := 0.0
 var pinned_by: Enemy                  # the hunter holding the hero down, or null
@@ -433,6 +448,9 @@ func start_game() -> void:
 	effect_pool.clear()
 	var hero: Dictionary = Rules.HEROES[hero_id]
 	hero_hp = hero.hp
+	stamina = STAMINA_MAX
+	winded = false
+	stamina_breath = 0.0
 	hero_max_hp = hero.hp
 	hero_speed = hero.speed
 	gold = hero.gold
@@ -1077,7 +1095,10 @@ func step_player(delta: float) -> void:
 		input = Vector2.ZERO
 		joy_fire = false
 	var move := world.camera.right_on_ground() * input.x - world.camera.forward_on_ground() * input.y
-	var speed := hero_speed * (1.03 if running else 0.62)
+	var moving := input.length_squared() > 0.04
+	var sprinting := running and moving and not winded
+	step_stamina(delta, sprinting, moving)
+	var speed := hero_speed * (WINDED_SPEED if winded else (1.03 if sprinting else 0.62))
 	if shoulder_aim:
 		speed *= 0.67
 	if strafing() and input.y > 0.0:
@@ -1146,14 +1167,29 @@ func step_player(delta: float) -> void:
 		hero_animator.move_local(local, hero_height == 0 and jump_speed <= 0, delta)
 		return
 	hero_model.position = World.to_3d(hero_at, hero_height + absf(sin(stepping)) * 0.038 * stride)
-	hero_model.rotation.x = stride * (0.15 if running else 0.046)
+	hero_model.rotation.x = stride * (0.15 if sprinting else 0.046)
 	hero_pose.step(stepping, 0.55 * stride if hero_height == 0 else 0.13)
+
+func step_stamina(delta: float, sprinting: bool, moving: bool) -> void:
+	if sprinting:
+		stamina = maxf(0.0, stamina - STAMINA_RUN * delta)
+		stamina_breath = STAMINA_BREATH
+		if stamina == 0.0:
+			winded = true
+	else:
+		stamina_breath = maxf(0.0, stamina_breath - delta)
+		if stamina_breath == 0.0:
+			stamina = minf(STAMINA_MAX, stamina + (STAMINA_WALK if moving else STAMINA_REST) * delta)
+	if winded and stamina >= STAMINA_RECOVER:
+		winded = false
 
 func jump() -> void:
 	if struggle():
 		return
-	if active and not paused and not controls_locked and hero_height == 0 and jump_speed <= 0:
+	if active and not paused and not controls_locked and hero_height == 0 and jump_speed <= 0 			and not winded and stamina >= STAMINA_JUMP:
 		jump_speed = 4.7
+		stamina -= STAMINA_JUMP
+		stamina_breath = STAMINA_BREATH
 
 func update_camera(delta: float, immediate := false) -> void:
 	var at := World.to_3d(hero_at, hero_height)
