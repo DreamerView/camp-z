@@ -1,0 +1,69 @@
+extends SceneTree
+# Freeze audit, part 2: how long single game calls take on the main thread (first call and a repeat), and how long
+# the frame after them takes to draw (first draws of new materials compile shaders).
+#   godot --path . --rendering-driver opengl3 -s build/profile-calls.gd
+var game
+
+func _initialize() -> void:
+	run.call_deferred()
+
+func timed(name: String, body: Callable) -> void:
+	await process_frame
+	var t := Time.get_ticks_usec()
+	body.call()
+	var call_ms := (Time.get_ticks_usec() - t) / 1000.0
+	t = Time.get_ticks_usec()
+	await process_frame
+	var draw_ms := (Time.get_ticks_usec() - t) / 1000.0
+	t = Time.get_ticks_usec()
+	await process_frame
+	var next_ms := (Time.get_ticks_usec() - t) / 1000.0
+	print("CALL %-28s %7.1f ms   next frame %6.1f ms   then %6.1f ms" % [name, call_ms, draw_ms, next_ms])
+
+func run() -> void:
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+	var menu = load("res://boot.tscn").instantiate()
+	root.add_child(menu)
+	while menu.game == null or not menu.game.loaded():
+		await process_frame
+	game = menu.game
+	for i in 30:
+		await process_frame
+	await timed("start_game", func(): menu.start())
+	game.invincible = 99999.0
+	game.camp_hp = 99999.0
+	game.gold = 99999
+	for i in 60:
+		await process_frame
+	await timed("jump", func(): game.jump())
+	await timed("shoot (first)", func(): game.fire_delay = 0; game.shoot())
+	await timed("shoot (again)", func(): game.fire_delay = 0; game.shoot())
+	await timed("equip shotgun", func(): game.equip("shotgun"))
+	await timed("equip m4", func(): game.equip("m4"))
+	await timed("equip ak47", func(): game.equip("ak47"))
+	await timed("set_build_mode on", func(): game.set_build_mode(true))
+	await timed("set_build_mode off", func(): game.set_build_mode(false))
+	await timed("set_build_mode on again", func(): game.set_build_mode(true))
+	game.set_build_mode(false)
+	await timed("make wall", func(): game.make_building("wall", game.hero_at + Vector2(3, 3)))
+	await timed("make turret", func(): game.make_building("turret", game.hero_at + Vector2(-3, 3)))
+	await timed("upgrade_base", func(): game.upgrade_base())
+	for i in 300:
+		await process_frame
+	await timed("start_night", func(): game.phase_time = 0.0)
+	for kind in Rules.ENEMIES:
+		await timed("spawn %s (first)" % kind, func(): game.spawn_enemy(kind))
+		await timed("spawn %s (again)" % kind, func(): game.spawn_enemy(kind))
+	await timed("kill one", func(): game.kill_enemy(0, game.enemies[0]))
+	await timed("hurt hero", func(): game.invincible = 0; game.hurt_hero(5))
+	game.invincible = 99999.0
+	await timed("notice", func(): game.ui.notice("test"))
+	await timed("announce", func(): game.ui.announce("НОЧЬ 02", "test"))
+	await timed("hud refresh", func(): game.ui.refresh())
+	game.remaining = 0
+	for i in range(game.enemies.size() - 1, -1, -1):
+		game.kill_enemy(i, game.enemies[i])
+	await timed("start_day", func(): game.start_day())
+	quit()
+
+const Rules = preload("res://scripts/rules.gd")

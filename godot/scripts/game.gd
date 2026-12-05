@@ -323,7 +323,12 @@ func warm_up() -> void:
 	stream_queue.append_array(ids)
 	stream_queue.append("glow")
 	stream_total = stream_queue.size()
-	world.begin_warm_up([hero_id, "pistol"], [tracer, turret_tracer, impact_mesh, blood_mesh, muzzle_flash.mesh, preview_material, StatusBar.quad()])
+	var tag := Label3D.new()              # co-op names over the other players' heroes (RemotePlayers)
+	tag.text = "Игрок 2"
+	tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	tag.no_depth_test = true
+	tag.fixed_size = true
+	world.begin_warm_up([hero_id, "pistol"], [tracer, turret_tracer, impact_mesh, blood_mesh, muzzle_flash.mesh, preview_material, StatusBar.quad(), tag])
 
 ## Loads from the queue for up to `budget_ms`; when it runs dry the warm-up stage is drawn and cleared.
 func stream(budget_ms: int) -> void:

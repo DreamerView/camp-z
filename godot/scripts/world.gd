@@ -231,71 +231,99 @@ func aim_headlamp(at: Vector3) -> void:
 	headlamp.look_at_from_position(from, from + ray)
 
 ## Shader and asset warm-up. The Compatibility renderer (and WebGL far more slowly) compiles a material's
-## shader the first time it is drawn under a given light setup, and GLBs load on first use: both used to stall
-## whole frames when the hero, the first zombie, the first shot or nightfall's head lamp appeared.
-## This draws each model and mesh once, under the ground where nobody sees it, lit by the sun, the camp fire
-## and the head lamp, then frees them. Loaded models stay in model_cache.
+## shader the first time it is drawn under a given set of lights, in a given pass (colour, shadow depth) and vertex
+## layout (skinned, instanced), and GLBs load on first use: each new combination stalls a whole frame (the first
+## shot, nightfall's head lamp, the first zombie away from the fire).
+## So every model and effect is drawn once on a warm-up stage: shrunk to a few millimetres and set where the camera
+## surely looks (by the camp fire if it is in view), so nobody sees it, but the colour pass and the sun's shadow pass
+## both draw it. It is drawn under the four light setups a run has (WARM_LIGHTS): the fire and the head lamp, the
+## fire only (day by the fire), the head lamp only (night away from it), neither (day away from it); the lights reach
+## the stage or not through their cull masks (the stage is on its own render layer). Loaded models stay in model_cache.
+const WARM_LAYER := 1 << 19
+const WARM_SCALE := 0.004
+const WARM_LIGHTS := [[true, true], [true, false], [false, true], [false, false]]   # [fire, head lamp]
+const WARM_FRAMES := 2          # frames drawn under each light setup
+
+var stream_stage: Node3D
+var warm_running := false
+
+## The HUD's 2D shapes (round buttons, icons, bars) compile their canvas shader variants the first time they are
+## drawn, and the HUD is hidden behind the start menu: this draws each kind of shape once, almost transparent, in a
+## corner while the stage is up.
+class CanvasWarmUp:
+	extends Control
+	func _ready() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		position = Vector2(1, 1)
+		size = Vector2(12, 12)
+	func _draw() -> void:
+		var tint := Color(1, 1, 1, 0.01)
+		draw_line(Vector2(0, 0), Vector2(8, 8), tint)
+		draw_line(Vector2(0, 8), Vector2(8, 0), tint, 2.0, true)
+		draw_polyline(PackedVector2Array([Vector2(0, 0), Vector2(4, 6), Vector2(8, 2)]), tint, 1.5, true)
+		draw_multiline(PackedVector2Array([Vector2(0, 2), Vector2(8, 2), Vector2(0, 5), Vector2(8, 5)]), tint)
+		draw_arc(Vector2(5, 5), 4, 0, TAU, 24, tint, 2.0, true)
+		draw_circle(Vector2(5, 5), 3, tint)
+		draw_rect(Rect2(0, 0, 6, 6), tint)
+		draw_rect(Rect2(0, 0, 6, 6), tint, false, 1.0)
+		draw_colored_polygon(PackedVector2Array([Vector2(0, 0), Vector2(6, 1), Vector2(3, 6)]), tint)
+		draw_primitive(PackedVector2Array([Vector2(0, 0), Vector2(6, 0), Vector2(3, 5)]), PackedColorArray([tint, tint, tint]), PackedVector2Array())
+		draw_string(ThemeDB.fallback_font, Vector2(0, 10), "0", HORIZONTAL_ALIGNMENT_LEFT, -1, 8, tint)
+
 func warm_up(ids: Array, meshes: Array) -> void:
-	var stage := Node3D.new()
-	stage.name = "WarmUp"
-	add_child(stage)
-	var slot := 0
+	var stage := make_stage()
 	for id in ids:
-		if not ResourceLoader.exists(ModelSet.models() + "%s.glb" % id):
-			continue
-		var node := instance_model(id)
-		stage.add_child(node)
-		node.position = Vector3(-2.4 + (slot % 7) * 0.8, -4.0, 1.0 + (slot / 7) * 0.8)
-		slot += 1
+		if ResourceLoader.exists(ModelSet.models() + "%s.glb" % id):
+			put_on_stage(stage, instance_model(id))
 	for mesh in meshes:
-		var item := MeshInstance3D.new()
-		if mesh is Material:
-			item.mesh = BoxMesh.new()
-			item.material_override = mesh
-		else:
-			item.mesh = mesh
-		stage.add_child(item)
-		item.position = Vector3(-2.4 + (slot % 7) * 0.8, -4.0, 1.0 + (slot / 7) * 0.8)
-		slot += 1
-	add_shadow(stage, Vector2.ONE)
-	var lamp_on := headlamp.visible
-	var lamp_energy := headlamp.light_energy
-	headlamp.visible = true
-	headlamp.light_energy = 0.001
-	headlamp.look_at_from_position(Vector3(0.0, 1.5, 6.0), Vector3(0.0, -4.0, 2.0))
-	for frame in 3:
-		await get_tree().process_frame
-	headlamp.visible = lamp_on
-	headlamp.light_energy = lamp_energy
-	stage.queue_free()
+		put_on_stage(stage, mesh_item(mesh))
+	await draw_stage(stage)
 
 ## The streaming version of warm_up, spread over frames (Game.stream): begin with what is needed now, stage the
-## rest one model at a time, end when the queue is empty (drawn for three frames, then freed).
-var stream_stage: Node3D
-var stream_slot := 0
-var lamp_state := []
-
+## rest one model at a time, end when the queue is empty.
 func begin_warm_up(ids: Array, meshes: Array) -> void:
-	stream_stage = Node3D.new()
-	stream_stage.name = "StreamWarmUp"
-	add_child(stream_stage)
-	stream_slot = 0
+	stream_stage = make_stage()
 	for id in ids:
 		stage_model(id)
 	for mesh in meshes:
-		var item := MeshInstance3D.new()
-		if mesh is Material:
-			item.mesh = BoxMesh.new()
-			item.material_override = mesh
-		else:
-			item.mesh = mesh
-		stage(item)
-	add_shadow(stream_stage, Vector2.ONE)
+		stage(mesh_item(mesh))
+	var shadow := MeshInstance3D.new()       # the ground spot under people and zombies, on the warm-up layer too
+	shadow.mesh = shadow_plane
+	stage(shadow)
 	stage_batches()
-	lamp_state = [headlamp.visible, headlamp.light_energy]
-	headlamp.visible = true
-	headlamp.light_energy = 0.001
-	headlamp.look_at_from_position(Vector3(0.0, 1.5, 6.0), Vector3(0.0, -4.0, 2.0))
+
+## A mesh, a material (drawn on a box) or a ready node.
+func mesh_item(thing) -> Node3D:
+	if thing is Node3D:
+		return thing
+	var item := MeshInstance3D.new()
+	if thing is Material:
+		item.mesh = BoxMesh.new()
+		item.material_override = thing
+	else:
+		item.mesh = thing
+	return item
+
+func make_stage() -> Node3D:
+	var stage := Node3D.new()
+	stage.name = "WarmUp"
+	stage.scale = Vector3.ONE * WARM_SCALE
+	add_child(stage)
+	stage.position = stage_spot()
+	var shapes := CanvasLayer.new()
+	shapes.layer = 100
+	shapes.add_child(CanvasWarmUp.new())
+	stage.add_child(shapes)
+	return stage
+
+## By the camp fire when the camera sees it (the fire then lights the stage), else just in front of the camera.
+func stage_spot() -> Vector3:
+	var by_fire := fire.global_position + Vector3(0.0, 0.9, 0.0) if is_instance_valid(fire) and fire.is_inside_tree() else Vector3(0.0, 1.0, 0.0)
+	if camera.is_inside_tree() and camera.is_position_in_frustum(by_fire):
+		return by_fire
+	if camera.is_inside_tree():
+		return camera.global_position - camera.global_transform.basis.z * 4.0
+	return by_fire
 
 ## One instance of every scenery batch (MultiMesh) on the warm-up stage: an instanced mesh is its own shader
 ## variant (and the car's PBR material a new shader), compiled the first time it is drawn. Out on the map the
@@ -309,7 +337,7 @@ func stage_batches() -> void:
 		one.transform_format = MultiMesh.TRANSFORM_3D
 		one.mesh = batch.multimesh.mesh
 		one.instance_count = 1
-		one.set_instance_transform(0, Transform3D(Basis.from_scale(Vector3.ONE * 0.1), Vector3.ZERO))
+		one.set_instance_transform(0, Transform3D.IDENTITY)
 		var copy := MultiMeshInstance3D.new()
 		copy.multimesh = one
 		copy.material_override = batch.material_override
@@ -322,9 +350,16 @@ func stage_model(id: String) -> void:
 	stage(instance_model(id))
 
 func stage(node: Node3D) -> void:
-	stream_stage.add_child(node)
-	node.position = Vector3(-2.4 + (stream_slot % 7) * 0.8, -4.0, 1.0 + (stream_slot / 7) * 0.8)
-	stream_slot += 1
+	put_on_stage(stream_stage, node)
+
+## Side by side, a metre apart in the stage's own (shrunk) space, on the warm-up layer.
+func put_on_stage(stage: Node3D, node: Node3D) -> void:
+	var slot := stage.get_child_count()
+	stage.add_child(node)
+	node.position = Vector3((slot % 9) - 4.0, 0.0, float(slot / 9))
+	for item in [node] + node.find_children("*", "VisualInstance3D", true, false):
+		if item is VisualInstance3D:
+			item.layers = WARM_LAYER
 
 func staging() -> bool:
 	return stream_stage != null
@@ -332,12 +367,35 @@ func staging() -> bool:
 func end_warm_up() -> void:
 	var done := stream_stage
 	stream_stage = null
-	for frame in 3:
+	await draw_stage(done)
+
+## Draws the stage under each light setup for a few frames, then frees it.
+func draw_stage(stage: Node3D) -> void:
+	while warm_running:                    # one stage at a time: both would fight over the lights
 		await get_tree().process_frame
-	if not lamp_state.is_empty():
-		headlamp.visible = lamp_state[0]
-		headlamp.light_energy = lamp_state[1]
-	done.queue_free()
+	warm_running = true
+	var spot := stage.position
+	var lamp := [headlamp.visible, headlamp.light_energy, headlamp.light_cull_mask, headlamp.global_transform]
+	for setup in WARM_LIGHTS:
+		var light: OmniLight3D = fire if is_instance_valid(fire) else null
+		if light != null:
+			light.light_cull_mask = light.light_cull_mask | WARM_LAYER if setup[0] else light.light_cull_mask & ~WARM_LAYER
+		headlamp.visible = setup[1] or lamp[0]
+		headlamp.light_cull_mask = (headlamp.light_cull_mask | WARM_LAYER) if setup[1] else (headlamp.light_cull_mask & ~WARM_LAYER)
+		if setup[1] and not lamp[0]:
+			headlamp.light_energy = 0.001
+			headlamp.look_at_from_position(spot + Vector3(0.0, 1.2, 2.5), spot)
+		for frame in WARM_FRAMES:
+			await get_tree().process_frame
+	if is_instance_valid(fire):
+		fire.light_cull_mask = fire.light_cull_mask | WARM_LAYER
+	headlamp.visible = lamp[0]
+	headlamp.light_energy = lamp[1]
+	headlamp.light_cull_mask = lamp[2]
+	if not lamp[0]:
+		headlamp.global_transform = lamp[3]
+	stage.queue_free()
+	warm_running = false
 
 func instance_model(id: String) -> Node3D:
 	var pack := model_cache.get(id) as PackedScene

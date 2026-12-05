@@ -1,0 +1,102 @@
+extends SceneTree
+# Freeze audit, part 3: a night fight with Game.tick replaced by the same steps timed one by one, so a long frame
+# says which step it spent its time in. Night 6, a big wave, the specials, the squad, turrets, auto fire.
+#   godot --path . --rendering-driver opengl3 -s build/profile-tick.gd
+const SLOW_MS := 12.0
+var game
+var totals := {}
+var worst := {}
+var slow: Array[String] = []
+
+func _initialize() -> void:
+	run.call_deferred()
+
+func step(name: String, body: Callable, parts: Array) -> void:
+	var t := Time.get_ticks_usec()
+	body.call()
+	var ms := (Time.get_ticks_usec() - t) / 1000.0
+	totals[name] = totals.get(name, 0.0) + ms
+	worst[name] = maxf(worst.get(name, 0.0), ms)
+	if ms > 1.0:
+		parts.append("%s %.1f" % [name, ms])
+
+func tick(delta: float) -> void:
+	var parts := []
+	var t := Time.get_ticks_usec()
+	step("camp_authority", func(): game.camp_authority.step(delta), parts)
+	step("player", func(): game.step_player(delta), parts)
+	step("phase", func(): game.step_phase(delta), parts)
+	step("buildings", func(): game.step_buildings(delta), parts)
+	step("projectiles", func(): game.step_projectiles(delta), parts)
+	step("enemies", func(): game.step_enemies(delta), parts)
+	step("squad", func(): game.squad.step(game, delta), parts)
+	step("loot", func(): game.step_loot(delta), parts)
+	step("effects", func(): game.step_effects(delta), parts)
+	step("light", func(): game.world.light_for_night(game.phase == "night", delta), parts)
+	step("preview", func(): game.update_preview(), parts)
+	game.hud_delay -= delta
+	if game.hud_delay <= 0:
+		game.hud_delay = 0.10
+		step("hud", func(): game.ui.refresh(), parts)
+	var ms := (Time.get_ticks_usec() - t) / 1000.0
+	if ms > SLOW_MS:
+		slow.append("  tick %6.1f ms  enemies %3d  projectiles %3d  fighters %d  |  %s" % [ms, game.enemies.size(), game.projectiles.size(), game.squad.fighters.size(), ", ".join(parts)])
+
+func run() -> void:
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+	var menu = load("res://boot.tscn").instantiate()
+	root.add_child(menu)
+	while menu.game == null or not menu.game.loaded():
+		await process_frame
+	game = menu.game
+	menu.start()
+	for i in 30:
+		await process_frame
+	game.invincible = 99999.0
+	game.camp_hp = 99999.0
+	game.gold = 99999
+	game.equip("m4")
+	for i in 3:
+		game.upgrade_base()
+		for f in 240:
+			await process_frame
+	for spot in [Vector2(4, 4), Vector2(-4, 4), Vector2(4, -4), Vector2(-4, -4)]:
+		game.make_building("turret", spot)
+	for spot in [Vector2(0, 6), Vector2(2, 6), Vector2(-2, 6)]:
+		game.make_building("wall", spot)
+	game.auto_aim = true
+	game.phase_time = 0.0
+	for i in 5:
+		await process_frame
+	game.night = 9
+	game.remaining = 90
+	game.spawn_interval = 0.06
+	game.set_physics_process(false)          # Game._process stops calling tick: this loop does instead
+	var last := Time.get_ticks_usec()
+	var specials := ["tank", "mutant", "zombie_hunter", "zombie_dog_2", "tank"]
+	var frame_worst := 0.0
+	var frames := 0
+	var end := Time.get_ticks_msec() + 25000
+	while Time.get_ticks_msec() < end:
+		await process_frame
+		var now := Time.get_ticks_usec()
+		var delta := minf((now - last) / 1000000.0, 0.1)
+		frame_worst = maxf(frame_worst, (now - last) / 1000.0)
+		last = now
+		frames += 1
+		if frames % 300 == 0 and not specials.is_empty():
+			game.spawn_enemy(specials.pop_front())
+		var left := delta
+		while left > 0.00001:
+			var s := minf(left, 1.0 / 30.0)
+			tick(s)
+			left -= s
+	print("FIGHT %d frames, worst frame %.1f ms" % [frames, frame_worst])
+	var names := totals.keys()
+	names.sort_custom(func(a, b): return totals[a] > totals[b])
+	for name in names:
+		print("STEP %-15s total %8.1f ms  avg %5.2f ms/frame  worst %6.1f ms" % [name, totals[name], totals[name] / frames, worst[name]])
+	print("SLOW TICKS: %d" % slow.size())
+	for line in slow.slice(0, 40):
+		print(line)
+	quit()
