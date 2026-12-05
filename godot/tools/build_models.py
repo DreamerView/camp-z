@@ -475,78 +475,9 @@ def camp(rank):
     finish("camp" if rank == 1 else f"camp_{rank}")
 
 
-def pine(name, spruce):
-    rng = Random(450 if spruce else 840)
-    bark = "956041" if spruce else "865750"
-    tube((0, 0, 0), (.035, .025, 2.88), .237, .114, bark, 10)
-    tube((.035, .025, 2.88), (.154, .066, 4.79), .119, .033, bark, 10)
-    for side in (-1, 1):
-        tube((.16*side, -.13, .14), (.46*side, -.22, .037), .111, .035, bark, 7)
-    if spruce:
-        greens = ("2A7461", "358665", "439961", "56A460", "72B868")
-        for layer, radius in enumerate((1.50, 1.23, 1.02, .82, .55)):
-            z = 2.05 + layer*.60
-            oval((.10, .03, z+.16), (radius*.74, radius*.72, .67), greens[layer], 2)
-            for lobe in range(4):
-                angle = lobe*math.tau/4 + layer*1.15
-                spread = radius * .57
-                oval((math.cos(angle)*spread+.10, math.sin(angle)*spread,
-                      z-.13+rng.uniform(-.10, .10)),
-                     (radius*.57, radius*.55, .36+layer*.012), greens[max(0,layer-1)], 2)
-        oval((.182, .062, 4.96), (.49, .50, .69), greens[-1], 2)
-    else:
-        tube((0, 0, 2.15), (-.97, .08, 3.50), .115, .054, bark, 8)
-        tube((0, .04, 2.59), (.95, .52, 3.48), .102, .056, bark, 8)
-        greens = ("4E9150", "6EA850", "7AB456", "9CC45B")
-        for i in range(10):
-            angle = i*2.39
-            r = rng.uniform(.52, 1.14)
-            lobe = rng.uniform(.79, 1.10)
-            oval((r*math.cos(angle), r*math.sin(angle), 3.62 + (1.1-r)*1.35),
-                 (lobe, lobe*.88, lobe*.82), greens[i % 4], 2)
-    finish(name)
-
-
-def flowers(name, colors):
-    for x, y, height, spread in [(-.15, .07, .32, .075), (.12, -.11, .29, .086), (.19, .15, .42, .059)]:
-        tube((x*.86, y*.82, 0), (x, y, height), .017, .011, "4B9B57", 6)
-        for side in (-1, 1):
-            leaf = oval((x+side*.04, y, height*.42), (.061, .039, .013), "69B55F", 1)
-            leaf.rotation_euler.y = -side * .32
-        for petal in range(5):
-            angle = petal*math.tau/5
-            oval((x + math.cos(angle)*spread, y + math.sin(angle)*spread, height),
-                 (spread*.76, spread*.76, .023), colors[petal % len(colors)], 1)
-        oval((x, y, height+.021), (spread*.68, spread*.68, .024), "F5B854", 2)
-    finish(name)
-
-
-def vegetation():
-    pine("pine", True)
-    pine("maple", False)
-    for i, (x, y, size) in enumerate([(0, .07, .53), (.46, -.14, .302), (-.36, -.21, .246)]):
-        oval((x, y, size*.35), (size, size*.79, size*.71), ["838BA0", "A3AAB0", "667990"][i], 2)
-    finish("rocks")
-    rng = Random(582)
-    for i in range(13):
-        a = i * 2.398
-        radius = rng.uniform(.06, .24)
-        x, y = radius*math.cos(a), radius*math.sin(a)
-        blade = rng.uniform(.15, .38)
-        tint = ["85B54E", "579447", "68A44C", "9EBE60"][i % 4]
-        triangle([(x-.027, y, 0), (x+.027, y-.012, 0),
-                  (x*1.65, y*1.6, blade)], tint)
-    finish("grass")
-    flowers("flowers_cream", ("FFF0BA", "FFF8DB"))
-    flowers("flowers_coral", ("FF9D80", "E96C82"))
-    for spot, lobe in [((0, 0, .39), (.48, .40, .41)), ((-.40, .05, .25), (.43, .37, .32)),
-                       ((.40, .05, .29), (.45, .42, .34))]:
-        oval(spot, lobe, "5DA04D", 2)
-    for i in range(7):
-        angle = i*2.39
-        oval((math.cos(angle)*.46, math.sin(angle)*.24, .43+i*.025),
-             (.061, .064, .053), CAMP_BERRY, 2)
-    finish("brush")
+# The forest (pine, maple, rocks, grass, flowers, brush) is realistic Poly Haven CC0 now:
+# tools/bake_tree.py and tools/import_foliage.py (see README). Only the gold coin is drawn here.
+def gold_coin():
     tube((0, 0, .171), (0, 0, .236), .157, .157, "AE8B45", 10)
     tube((0, 0, .235), (0, 0, .25), .154, .142, "C5A75F", 10)
     finish("gold")
@@ -619,7 +550,7 @@ for level in range(1, 4):
 medic()
 for rank in range(1, 9):
     camp(rank)
-vegetation()
+gold_coin()
 landmarks()
 
 for index, root in enumerate(MODELS):

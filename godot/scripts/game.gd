@@ -288,6 +288,7 @@ func warm_up() -> void:
 	for fighter in Rules.FIGHTERS:
 		ids.append(fighter.model)
 	stream_queue.append_array(ids)
+	stream_queue.append("glow")
 	world.begin_warm_up([hero_id, "pistol"], [tracer, turret_tracer, impact_mesh, blood_mesh, muzzle_flash.mesh, preview_material, StatusBar.quad()])
 
 ## Loads from the queue for up to `budget_ms`; when it runs dry the warm-up stage is drawn and cleared.
@@ -300,6 +301,18 @@ func stream(budget_ms: int) -> void:
 				zombie_library = load(ZOMBIE_LIBRARY) as AnimationLibrary
 		elif item.begins_with("lib:"):
 			library_at(item.substr(4))
+		elif item == "glow" and world.staging():
+			# golden zombies and the mutant glow (material_overlay): compile the overlay on a skinned model now,
+			# not when the first golden zombie walks in
+			# (one shader, but compiled per vertex layout: every enemy model gets its copy)
+			var models := []
+			for kind in Rules.ENEMIES:
+				if not models.has(Rules.ENEMIES[kind].model):
+					models.append(Rules.ENEMIES[kind].model)
+			for id in models:
+				var model := world.instance_model(id)
+				glow(model, Color(1.0, 0.76, 0.22))
+				world.stage(model)
 		else:
 			world.stage_model(item)
 	if stream_queue.is_empty() and world.staging():
@@ -348,6 +361,23 @@ func set_up_audio() -> void:
 		var voice := AudioStreamPlayer.new()
 		add_child(voice)
 		audio_players.append(voice)
+
+## The web build hands a sound to the browser the first time it plays (the first shot, the first coin):
+## play each once, silent, on the "start" click (a user gesture, so the browser allows audio).
+var sounds_primed := false
+func prime_sounds() -> void:
+	if sounds_primed or not sound_on:
+		return
+	sounds_primed = true
+	var i := 0
+	for id in sounds:
+		var voice := audio_players[i % audio_players.size()]
+		voice.stream = sounds[id]
+		voice.volume_db = -80.0
+		voice.play()
+		i += 1
+	for voice in audio_players:
+		voice.stop.call_deferred()
 
 func play_sound(id: String, volume := 0.0, pitch := 1.0) -> void:
 	if not sound_on:
@@ -467,6 +497,7 @@ func start_game() -> void:
 	roll_quest()
 	ui.hide_menu()
 	ui.announce("ДЕНЬ  01", "Подготовь оборону лагеря")
+	prime_sounds()
 	capture_mouse()
 
 func make_starting_camp() -> void:

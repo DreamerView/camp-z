@@ -21,6 +21,9 @@ const DECORATIONS := ["grass", "flowers_cream", "flowers_coral", "brush"]
 # Models that keep the textured materials from their GLB instead of the shared vertex-colour paint.
 const TEXTURED_MODELS := ["ranger", "doctor", "tank", "gromila", "car", "turret", "zombie_woman", "zombie_kas", "zombie_afr", "zombie_afr_woman", "zombie_chiness", "zombie_chiness_woman", "zombie_dal", "zombie_dog", "zombie_dog_1", "zombie_dog_2", "zombie_dog_3", "zombie_hunter", "engineer", "zombie", "follower_1", "follower_2", "follower_3", "pistol", "shotgun", "m4", "ak47", "m14"]
 const CELL_SIZE := 4.0
+## The forest: tools/build_foliage.py (Blender) makes these with painted textures - trees as trunks carrying
+## spray and leaf cards, plants as crossed cards, rocks as meshes. They keep their own materials; see cut_out().
+const REAL_FOLIAGE := ["pine", "maple", "brush", "grass", "flowers_cream", "flowers_coral", "rocks"]
 
 class TerrainObstacle:
 	var pos: Vector2
@@ -288,10 +291,30 @@ func begin_warm_up(ids: Array, meshes: Array) -> void:
 			item.mesh = mesh
 		stage(item)
 	add_shadow(stream_stage, Vector2.ONE)
+	stage_batches()
 	lamp_state = [headlamp.visible, headlamp.light_energy]
 	headlamp.visible = true
 	headlamp.light_energy = 0.001
 	headlamp.look_at_from_position(Vector3(0.0, 1.5, 6.0), Vector3(0.0, -4.0, 2.0))
+
+## One instance of every scenery batch (MultiMesh) on the warm-up stage: an instanced mesh is its own shader
+## variant (and the car's PBR material a new shader), compiled the first time it is drawn. Out on the map the
+## car or a far kind of tree comes into view mid-game and the browser stalls on the compile; here it is done
+## behind the loading screen.
+func stage_batches() -> void:
+	for batch in get_children():
+		if not batch is MultiMeshInstance3D or batch.multimesh == null:
+			continue
+		var one := MultiMesh.new()
+		one.transform_format = MultiMesh.TRANSFORM_3D
+		one.mesh = batch.multimesh.mesh
+		one.instance_count = 1
+		one.set_instance_transform(0, Transform3D(Basis.from_scale(Vector3.ONE * 0.1), Vector3.ZERO))
+		var copy := MultiMeshInstance3D.new()
+		copy.multimesh = one
+		copy.material_override = batch.material_override
+		copy.cast_shadow = batch.cast_shadow
+		stage(copy)
 
 func stage_model(id: String) -> void:
 	if stream_stage == null or not ResourceLoader.exists(ModelSet.models() + "%s.glb" % id):
@@ -322,7 +345,7 @@ func instance_model(id: String) -> Node3D:
 		pack = load(ModelSet.models() + "%s.glb" % id) as PackedScene
 		model_cache[id] = pack
 	var node := pack.instantiate() as Node3D
-	if TEXTURED_MODELS.has(id):
+	if TEXTURED_MODELS.has(id) or (REAL_FOLIAGE.has(id) and is_real(node)):
 		return node
 	var finish := model_material(id)
 	if node is MeshInstance3D:
@@ -485,7 +508,10 @@ func batch_props(id: String, transforms: Array) -> void:
 	if geometry == null:
 		geometry = source.find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D
 	# textured models (the car) keep their own PBR material; one MultiMesh draw either way
-	var material: Material = null if TEXTURED_MODELS.has(id) else (grass_paint if id == "grass" else model_material(id))
+	var real := REAL_FOLIAGE.has(id) and is_real(source)
+	var material: Material = null if TEXTURED_MODELS.has(id) or real else (grass_paint if id == "grass" else model_material(id))
+	if real:
+		cut_out(geometry.mesh)
 	batch_mesh(id, geometry.mesh, transforms, geometry.transform, material, id not in DECORATIONS)
 	if id not in DECORATIONS:
 		var size := Vector3(1.78, 1.0, 1.20)
@@ -496,6 +522,29 @@ func batch_props(id: String, transforms: Array) -> void:
 		var shape := Transform3D(Basis.from_scale(size), Vector3(0.23, 0, 0.16))
 		batch_mesh(id + "_shadows", shadow_plane, transforms, shape, null)
 	source.free()
+
+## A real (textured) foliage model, or one of the old vertex-coloured ones (no textures in their materials).
+static func is_real(model: Node3D) -> bool:
+	for mesh in model.find_children("*", "MeshInstance3D", true, false) + ([model] if model is MeshInstance3D else []):
+		for s in mesh.mesh.get_surface_count():
+			var material := mesh.mesh.surface_get_material(s) as BaseMaterial3D
+			if material != null and material.albedo_texture != null:
+				return true
+	return false
+
+## Leaves, needles and blades: glTF "blend" becomes a hard cut-out (alpha scissor). Their back sides are real
+## faces (the tools add a reversed copy with up normals), so back faces stay culled.
+## Blending would sort hundreds of cards every frame and break their depth; a cut-out costs one draw like
+## any solid mesh. Materials with an opaque colour image stay opaque (the cheapest).
+static func cut_out(mesh: Mesh) -> void:
+	for s in mesh.get_surface_count():
+		var material := mesh.surface_get_material(s) as BaseMaterial3D
+		if material == null:
+			continue
+		if material.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED:
+			material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+			material.alpha_scissor_threshold = 0.5
+		material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 
 func batch_mesh(id: String, geometry: Mesh, transforms: Array, local: Transform3D, material: Material, casts_shadow := false) -> void:
 	var mesh := MultiMesh.new()
