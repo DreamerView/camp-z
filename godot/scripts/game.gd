@@ -42,6 +42,8 @@ const ANIMATION_SETS := {
 }
 const CORPSE_TIME := 2.6
 const BUILD_REACH := 7.0
+## The turret model's barrel axis (tools/import_prop.py, 1.3 m tall minigun): shots leave at this height.
+const TURRET_HEIGHT := 1.0
 ## The camp can be broken (0 HP: the zombies leave it alone) but never ends the run: only the hero's death
 ## does. At the fire the hero mends it for gold: up to CAMP_REPAIR_HP (+ per camp level) a press, one gold
 ## per CAMP_REPAIR_PER_GOLD HP.
@@ -1912,8 +1914,8 @@ func step_buildings(delta: float) -> void:
 			var heading := b.at.direction_to(target.at)
 			b.model.rotation.y = facing(heading)
 			b.cooldown = maxf(0.52, 1.18 - b.level * 0.13)
-			# Turrets fire level at 0.88 m; at an enemy lower than that they tilt down onto it.
-			var tilt := minf(0.0, (aim_height(target, 0.88) - 0.88) / maxf(0.4, b.at.distance_to(target.at)))
+			# Turrets fire level from the barrel; at an enemy lower than that they tilt down onto it.
+			var tilt := minf(0.0, (aim_height(target, TURRET_HEIGHT) - TURRET_HEIGHT) / maxf(0.4, b.at.distance_to(target.at)))
 			make_projectile(b.at, heading, (520 + b.level * 45) / 40.0, 1.05, 10 + b.level * 8, b, tilt)
 			if b.at.distance_squared_to(hero_at) < 225:
 				play_sound("turret", -15.0)
@@ -2079,7 +2081,7 @@ func nearest_target(at: Vector2, radius: float, source: Building, clearance: flo
 
 func make_projectile(at: Vector2, heading: Vector2, speed: float, life: float, damage: float, source: Building, elevation := 0.0, origin_height := -1.0) -> void:
 	var ray := World.to_3d(heading, elevation).normalized()
-	var height := origin_height if origin_height >= 0 else (muzzle_height() if source == null else 0.88)
+	var height := origin_height if origin_height >= 0 else (muzzle_height() if source == null else TURRET_HEIGHT)
 	var center := World.to_3d(at, height)
 	var muzzle := center + ray * (0.38 if origin_height >= 0 else 0.64)
 	fire_bullet(center, muzzle, ray, speed, life, damage, source, tracer if source == null and origin_height < 0 else turret_tracer)
@@ -2167,7 +2169,7 @@ func step_projectiles(delta: float) -> void:
 			place_tracer(p)
 
 func solid_hit(a: Vector2, b: Vector2, ignore: Building, pad: float) -> float:
-	var height := muzzle_height() if ignore == null else 0.88
+	var height := muzzle_height() if ignore == null else TURRET_HEIGHT
 	return obstacle_hit(World.to_3d(a, height), World.to_3d(b, 1.02), ignore, pad)
 
 func obstacle_hit(a: Vector3, b: Vector3, ignore: Building, pad: float) -> float:

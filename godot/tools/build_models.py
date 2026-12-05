@@ -411,17 +411,7 @@ def gate(level):
     finish(f"gate_{level}")
 
 
-def turret():
-    tube((0, 0, .024), (0, 0, .205), .485, .403, STEEL, 10)
-    for i in range(3):
-        yaw = i*math.tau/3
-        tube((0, 0, .62), (.59*math.cos(yaw), .59*math.sin(yaw), .08), .064, .045, SHADOW)
-    tube((0, 0, .172), (0, 0, .773), .149, .142, TURQUOISE, 12)
-    box((0, .043, .854), (.396, .50, .291), TURQUOISE, .057)
-    box((.153, .082, .745), (.159, .236, .170), "F2B452", .035)
-    tube((0, -.152, .881), (0, -.642, .881), .066, .046, STEEL)
-    tube((0, -.598, .881), (0, -.724, .881), .076, .076, CAMP_BERRY, 12)
-    finish("turret")
+# The turret is a supplied model now: tools/import_prop.py -> turret.glb (README, "Турель").
 
 
 def medic():
@@ -626,7 +616,6 @@ infected("dasher", "5788A0", "52587A", "88B39B", "698E8B", (.97, .94, 1.01))
 for level in range(1, 4):
     wall(level)
     gate(level)
-turret()
 medic()
 for rank in range(1, 9):
     camp(rank)

@@ -1,8 +1,11 @@
 """Turn a textured scenery GLB (a car, a crate, ...) into light, game-ready props for both model sets.
 
-blender --background --python tools/import_prop.py -- <source.glb> <model_id> [length_m] [triangles] [texture_px] [optimized_triangles]
+blender --background --python tools/import_prop.py -- <source.glb> <model_id> [length_m] [triangles] [texture_px] [optimized_triangles] [fit]
 
-  length_m             the longest horizontal side in metres (default 4.4, a car)
+  length_m             the longest horizontal side in metres (default 4.4, a car); with fit "height", the height
+  fit                  "length" (default): longest side along Z, centred on the bounding box - a still prop;
+                       "height": scaled to the height, orientation kept (front along the source's +Y glTF / +Z
+                       Godot), centred on the base (lowest 15 %) - for things that turn on the spot (a turret)
   triangles            triangle budget of assets/models/<id>.glb (default 16000)
   texture_px           longest side of the base-colour texture (default 1024); normal and metal/roughness get half
   optimized_triangles  budget of assets/models-optimized/<id>.glb (default 5000, the optimized set's limit)
@@ -26,6 +29,7 @@ LENGTH = float(ARGS[2]) if len(ARGS) > 2 else 4.4
 TRIS = int(ARGS[3]) if len(ARGS) > 3 else 16000
 TEX = int(ARGS[4]) if len(ARGS) > 4 else 1024
 LIGHT_TRIS = int(ARGS[5]) if len(ARGS) > 5 else 5000
+FIT = ARGS[6] if len(ARGS) > 6 else "length"
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUTS = [(os.path.join(ROOT, "assets", "models", MODEL + ".glb"), TRIS),
         (os.path.join(ROOT, "assets", "models-optimized", MODEL + ".glb"), LIGHT_TRIS)]
@@ -75,9 +79,15 @@ bm.free()
 co = np.array([v.co[:] for v in obj.data.vertices])
 low, high = co.min(0), co.max(0)
 size = high - low
-turn = Matrix.Rotation(np.pi / 2, 4, "Z") if size[0] > size[1] else Matrix.Identity(4)
-centre = Matrix.Translation((-(low[0] + high[0]) / 2, -(low[1] + high[1]) / 2, -low[2]))
-scale = LENGTH / float(max(size[0], size[1]))
+if FIT == "height":
+    base = co[co[:, 2] < low[2] + size[2] * 0.15]
+    turn = Matrix.Identity(4)
+    centre = Matrix.Translation((-(base[:, 0].min() + base[:, 0].max()) / 2, -(base[:, 1].min() + base[:, 1].max()) / 2, -low[2]))
+    scale = LENGTH / float(size[2])
+else:
+    turn = Matrix.Rotation(np.pi / 2, 4, "Z") if size[0] > size[1] else Matrix.Identity(4)
+    centre = Matrix.Translation((-(low[0] + high[0]) / 2, -(low[1] + high[1]) / 2, -low[2]))
+    scale = LENGTH / float(max(size[0], size[1]))
 obj.data.transform(Matrix.Scale(scale, 4) @ turn @ centre)
 obj.data.update()
 
