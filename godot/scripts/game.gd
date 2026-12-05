@@ -334,6 +334,7 @@ func warm_up() -> void:
 	for fighter in Rules.FIGHTERS:
 		ids.append(fighter.model)
 	stream_queue.append_array(ids)
+	stream_queue.append("camp")
 	stream_queue.append("glow")
 	stream_total = stream_queue.size()
 	var tag := Label3D.new()              # co-op names over the other players' heroes (RemotePlayers)
@@ -353,6 +354,8 @@ func stream(budget_ms: int) -> void:
 				zombie_library = load(ZOMBIE_LIBRARY) as AnimationLibrary
 		elif item.begins_with("lib:"):
 			library_at(item.substr(4))
+		elif item == "camp":
+			preload_camp()
 		elif item == "glow" and world.staging():
 			# golden zombies and the mutant glow (material_overlay): compile the overlay on a skinned model now,
 			# not when the first golden zombie walks in
@@ -369,6 +372,30 @@ func stream(budget_ms: int) -> void:
 			world.stage_model(item)
 	if stream_queue.is_empty() and world.staging():
 		world.end_warm_up()
+
+## The second camp level, loaded behind the menu and kept: CampSite asks for the level after the current one
+## as a run starts, and on the web (no threads) that load decodes the camp's textures in a single frame, a
+## quarter of a second just as the run begins. Loaded here it is already in memory then. Its model is drawn on
+## the warm-up stage too, so its textures and shaders are on the GPU before the first upgrade. Later levels
+## load during the upgrade itself, under the black screen; only one level ahead is ever held.
+var camp_ahead: PackedScene
+
+func preload_camp() -> void:
+	if camp_config == null or camp_config.count() < 2:
+		return
+	var path := camp_config.spec(2).scene
+	if path == "" or not ResourceLoader.exists(path):
+		return
+	camp_ahead = load(path) as PackedScene
+	if camp_ahead == null or not world.staging():
+		return
+	var level := camp_ahead.instantiate()
+	var model := level.get_node_or_null("Model") as Node3D
+	if model != null:
+		model.owner = null
+		level.remove_child(model)
+		world.stage(model)
+	level.free()
 
 func streamed() -> bool:
 	return stream_queue.is_empty()
