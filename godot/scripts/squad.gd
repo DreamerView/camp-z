@@ -78,7 +78,8 @@ func step(game, delta: float) -> void:
 		var unit := fighters[slot]
 		var home: Vector2 = game.resolve_ground_actor(slot_position(game, slot), RADIUS, 0.0)
 		if unit.down > 0:
-			unit.down -= delta
+			# a broken camp takes no one back: the fallen wait (at the end of their count) until it is mended
+			unit.down = maxf(unit.down - delta, 0.0 if game.camp_hp > 0 else WAIT_FOR_CAMP)
 			if unit.down <= 0:
 				rejoin(game, unit, home)
 			continue
@@ -103,7 +104,12 @@ func step(game, delta: float) -> void:
 		if unit.strike >= 0:
 			unit.pose.strike(unit.strike / STRIKE_TIME)
 
-## Zombie damage: armour soaks it first, like the hero's. At 0 HP the fighter drops out and rejoins later.
+## Left on a fallen fighter's count while the camp is broken: he is still out, and back as soon as it is mended.
+const WAIT_FOR_CAMP := 0.001
+
+## Zombie damage: armour soaks it first, like the hero's. At 0 HP the fighter drops out and rejoins later -
+## but only to a standing camp: while it is broken, the living fight on and the fallen stay out until it is
+## repaired.
 func hurt(game, unit: Fighter, amount: float) -> void:
 	if unit.down > 0:
 		return
@@ -118,7 +124,10 @@ func hurt(game, unit: Fighter, amount: float) -> void:
 	unit.strike = -1
 	unit.model.visible = false
 	game.spark(unit.at, 0.9, 0.2)
-	game.ui.notice("%s выбыл — вернётся через %d с" % [unit.spec.name, int(Rules.FIGHTER_RESPAWN)])
+	if game.camp_hp > 0:
+		game.ui.notice("%s выбыл — вернётся через %d с" % [unit.spec.name, int(Rules.FIGHTER_RESPAWN)])
+	else:
+		game.ui.notice("%s выбыл — вернётся, только когда лагерь починят" % unit.spec.name)
 
 func rejoin(game, unit: Fighter, home: Vector2) -> void:
 	unit.down = 0.0

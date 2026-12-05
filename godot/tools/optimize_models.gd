@@ -17,10 +17,11 @@ func _initialize() -> void:
 	var args := OS.get_cmdline_user_args()
 	if not args.is_empty() and args[0].is_valid_int():
 		budget = int(args[0])
+	var only := args.slice(1)           # optional file names (level_1.glb ...): just those
 	for pair in SETS:
 		DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(pair[1]))
 		for file in DirAccess.get_files_at(pair[0]):
-			if file.ends_with(".glb"):
+			if file.ends_with(".glb") and (only.is_empty() or file in only):
 				optimize(pair[0] + file, pair[1] + file)
 	make_camp_scenes()
 	quit()

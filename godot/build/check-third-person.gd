@@ -14,6 +14,8 @@ func verify() -> void:
 	assert(game.hero_pose.skeleton != null)
 	assert(game.hero_pose.left_leg >= 0 and game.hero_pose.right_leg >= 0)
 	assert(game.world.camera.projection == Camera3D.PROJECTION_PERSPECTIVE)
+	game.hero_at = Vector2(-3.0, 7.0)       # open ground south of the camp: the walk must not meet its props
+	game.update_camera(0, true)
 	var world_start: Vector2 = game.hero_at
 	var camera_start: Vector3 = game.world.camera.position
 	game.world.camera.orbit(Vector2(PI / 2.0 / 0.004, 0))

@@ -93,6 +93,7 @@ func verify() -> void:
 	# jump attack: leaps 6 m at the hero, flies, lands at 1.7 s and hits around the landing spot
 	tank.attack = 0.0
 	tank.jump_cooldown = 0.0
+	tank.at = Vector2(22.0, 0.0)          # away from the camp's starting buildings, so the hero is its prey
 	game.hero_at = tank.at + Vector2(6.0, 0)
 	unit.at = tank.at + Vector2(-15, 10)
 	game.hero_height = 0.0

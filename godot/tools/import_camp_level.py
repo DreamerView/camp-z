@@ -1,11 +1,13 @@
 """Turn a camp-level GLB into the game's level model plus its layout data (collision, spawns, fire).
 
-blender --background --python tools/import_camp_level.py -- <source.glb> <level> [width_m]
+blender --background --python tools/import_camp_level.py -- <source.glb> <level> [width_m] [triangles]
 
   source.glb  the supplied model (kept untouched in tools/camps; only an optimised copy goes into the game)
   level       1, 2, 3 ... -> assets/camp/level_<n>.glb and assets/camp/level_<n>.json
   width_m     metres the longest side of the model's ground plate spans in the game (default 9.2, the same
               for every level so all camps share one scale; pass it only for a level that is meant to be bigger)
+  triangles   budget of the game's copy (default 50000): a denser source is collapsed down to it after the
+              layout has been read off the full-detail mesh
 
 What it does:
   * one uniform scale for every level (CAMP_WIDTH / reference plate of 0.835 units), the ground plate is
@@ -18,6 +20,9 @@ What it does:
     and reported;
   * finds the camp fire by sampling the base-colour texture under each ray (bright orange) - the upgrade spot;
   * picks spawn points on open floor near the fire, apart from each other and clear of every obstacle;
+  * a camp without a ground plate (props standing on bare ground): rays that miss count as ground, so the
+    whole bounding rectangle is the camp's floor;
+  * CAMP_FIRE="x,z" (environment, game metres) places the fire when the texture shows no embers;
   * shrinks the textures (base colour 2048 px, normal and metal/roughness 1024 px) for the browser build.
 """
 import bpy, bmesh, json, math, os, sys
@@ -27,7 +32,8 @@ from mathutils.bvhtree import BVHTree
 
 ARGS = sys.argv[sys.argv.index("--") + 1:]
 SRC, LEVEL = ARGS[0], int(ARGS[1])
-CAMP_WIDTH = float(ARGS[2]) if len(ARGS) > 2 else 9.2
+CAMP_WIDTH = float(ARGS[2]) if len(ARGS) > 2 and float(ARGS[2]) > 0 else 9.2
+TRIS = int(ARGS[3]) if len(ARGS) > 3 else 50000
 REFERENCE_PLATE = 0.835          # plate size of the supplied models: every level gets the same scale
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT_DIR = os.path.join(ROOT, "assets", "camp")
@@ -137,6 +143,10 @@ for i in range(nx):
                 if a == SUB // 2 and b == SUB // 2:
                     colors[i, j] = colour_at(hit[2], hit[0])
 
+if np.isnan(heights).mean() > 0.25:
+    # no ground plate: the props stand on bare ground, so every ray that misses hits the ground
+    heights = np.where(np.isnan(heights), low.z, heights)
+    print("  note: no ground plate, the bare ground under the props is the camp's floor")
 plate = ~np.isnan(heights)
 values = heights[plate]
 bins = np.round(values / 0.04)
@@ -267,6 +277,10 @@ if warmth[ti, tj] > 0.2:
 else:
     fx, fz = game_xy((nx - 1) / 2.0, (ny - 1) / 2.0)
     print("  note: no fire found, using the middle of the plate")
+if os.environ.get("CAMP_FIRE"):
+    # a fire pit of grey stones and ash has no orange to find: CAMP_FIRE="x,z" (game metres) places it
+    fx, fz = (float(v) for v in os.environ["CAMP_FIRE"].split(","))
+    print("  note: fire placed by CAMP_FIRE at %.2f, %.2f" % (fx, fz))
 fire = [round(fx, 3), round(fz, 3)]
 
 # --- spawn points ------------------------------------------------------------------------------------------
@@ -343,6 +357,23 @@ for img in list(bpy.data.images):
     bpy.data.images.remove(img)
 
 tris = sum(len(p.vertices) - 2 for p in obj.data.polygons)
+if tris > TRIS * 1.1:
+    # weld the generator's split seam vertices first, so the collapse works on closed surfaces
+    weld = bmesh.new()
+    weld.from_mesh(obj.data)
+    bmesh.ops.remove_doubles(weld, verts=weld.verts, dist=1e-5)
+    weld.to_mesh(obj.data)
+    weld.free()
+    bpy.context.view_layer.objects.active = obj
+    dec = obj.modifiers.new("Decimate", "DECIMATE")
+    dec.decimate_type = "COLLAPSE"
+    dec.ratio = TRIS / sum(len(p.vertices) - 2 for p in obj.data.polygons)
+    dec.use_collapse_triangulate = True
+    bpy.ops.object.select_all(action="DESELECT")
+    obj.select_set(True)
+    bpy.ops.object.modifier_apply(modifier=dec.name)
+    notes.append("%d -> %d triangles" % (tris, sum(len(p.vertices) - 2 for p in obj.data.polygons)))
+    tris = sum(len(p.vertices) - 2 for p in obj.data.polygons)
 bpy.ops.object.select_all(action="DESELECT")
 obj.select_set(True)
 bpy.ops.export_scene.gltf(filepath=OUT_GLB, export_format="GLB", use_selection=True, export_yup=True,

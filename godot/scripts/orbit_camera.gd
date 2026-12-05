@@ -40,8 +40,10 @@ func _ready() -> void:
 	far = 85.0
 	current = true
 
+## The start screen: from inside the first camp level's south side, past the fire to the big tent and the
+## camouflage nets; the menu sheet covers the left half, the hero (Game.show_menu_hero) stands right of centre.
 func frame_camp() -> void:
-	look_at_from_position(Vector3(4.5, 2.95, 7.25), Vector3(-3.4, 1.84, -1.4))
+	look_at_from_position(Vector3(1.0, 1.7, 4.3), Vector3(-3.0, 1.3, -2.5))
 
 func reset() -> void:
 	yaw = 0.0

@@ -35,6 +35,16 @@ func verify() -> void:
 	assert(unit.down > 0 and not unit.model.visible and not game.squad.active(unit))
 	game.squad.step(game, Rules.FIGHTER_RESPAWN + 0.1)
 	assert(game.squad.active(unit) and unit.model.visible and unit.hp == unit.max_hp and unit.armor == unit.max_armor)
+	# a broken camp: the living fight on, the fallen stay out however long it takes, until it is repaired
+	var camp_hp: float = game.camp_hp
+	game.camp_hp = 0.0
+	assert(game.squad.active(unit), "the living stay")
+	game.squad.hurt(game, unit, 999.0)
+	game.squad.step(game, Rules.FIGHTER_RESPAWN * 3.0)
+	assert(not game.squad.active(unit) and not unit.model.visible, "no one rejoins a broken camp")
+	game.camp_hp = camp_hp
+	game.squad.step(game, 0.05)
+	assert(game.squad.active(unit) and unit.model.visible and unit.hp == unit.max_hp, "back once it is repaired")
 
 	game.spawn_enemy()
 	var zombie = game.enemies[0]
@@ -81,5 +91,5 @@ func verify() -> void:
 				stops += 1
 		last = follower.anim.current
 	assert(switches <= 1 and stops == 0, "follower stop-go: %d clip switches, %d stopped ticks" % [switches, stops])
-	print("PASS: followers carry rifles on the Shooter Pack, the hero buys M4 / AK-47 / M14, health and armour bars for fighters and zombies, armour soaks first, fighters drop out and rejoin, one pack clip per gait, smooth following")
+	print("PASS: followers carry rifles on the Shooter Pack, the hero buys M4 / AK-47 / M14, health and armour bars for fighters and zombies, armour soaks first, fighters drop out and rejoin (not to a broken camp), one pack clip per gait, smooth following")
 	quit()
