@@ -297,6 +297,8 @@ const STREAM_LOADING_MS := 50
 var stream_queue: Array[String] = []     # "lib:<path>", "zombies" or a model id, in load order
 var stream_total := 0                    # queue length when streaming began: the menu shows how much is loaded
 var start_waiting := false               # "Начать игру" was pressed before everything was in: start once it is
+## Co-op room (scripts/net): the other players' heroes in this world; null in a solo run.
+var coop_players: RemotePlayers
 
 func warm_up() -> void:
 	if ResourceLoader.exists(ANIMATION_LIBRARY):
@@ -474,8 +476,18 @@ func toggle_sound() -> void:
 			voice.stop()
 	save_options()
 
+## The start menu hands over its room connection before a co-op run starts.
+func join_coop(client: CoopClient) -> void:
+	if coop_players == null:
+		coop_players = RemotePlayers.new()
+		coop_players.name = "RemotePlayers"
+		add_child(coop_players)
+		coop_players.bind(self, client)
+
 func start_game() -> void:
 	stream(1 << 30)                 # a quick start does not wait a frame per model: load the rest now
+	if coop_players != null:
+		coop_players.clear()
 	if behind_menu:
 		ui.show()
 	for child in field.get_children():
@@ -542,6 +554,8 @@ func start_game() -> void:
 	make_starting_camp()
 	var spots := camp_level().spawn_points()
 	hero_at = spots[0] if not spots.is_empty() else Vector2(0, 2.85)
+	if coop_players != null and not spots.is_empty():
+		hero_at = spots[(coop_players.client.me - 1) % spots.size()]     # players of a room start apart
 	direction = Vector2.UP
 	hero_model = place_model(hero_id, hero_at)
 	hero_model.rotation.y = facing(direction)
@@ -1336,6 +1350,8 @@ func start_reload() -> void:
 		reload_time = float(spec.reload)
 		if hero_animator != null:
 			hero_animator.play("reload", reload_time)
+		if coop_players != null:
+			coop_players.reloaded(reload_time)
 
 ## What the crosshair is on: the first wall, tree, building or enemy along the camera's centre ray (starting at
 ## the hero's depth, so nothing between the camera and the hero counts), else the point at the weapon's range.
@@ -1418,6 +1434,8 @@ func shoot(elevation := 0.0, aim := Vector3.INF) -> void:
 		world.camera.kick(float(spec.get("kick", 0.012)))
 		if hero_animator != null:
 			hero_animator.play("fire")
+		if coop_players != null:
+			coop_players.fired()
 		if ammo == 0:
 			start_reload()
 

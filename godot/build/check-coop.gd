@@ -1,0 +1,91 @@
+extends SceneTree
+# Co-op without a server: the menu's "Играть кооператив" button and room panel, the room link, this player's state
+# encoding, and the other players' heroes (RemotePlayers) built from incoming states: spawn with their weapon's
+# clip pack and name, smooth moves, a new weapon, death and revival, a shot, leaving. Solo runs have no RemotePlayers.
+# With a server: build/probe-coop.gd.
+func _initialize() -> void:
+	verify.call_deferred()
+
+func state(x: float, z: float, yaw: float, vx: float, vz: float, flags: int, weapon: int) -> PackedByteArray:
+	var out := StreamPeerBuffer.new()
+	for v in [x, z, 0.0, yaw, vx, vz]:
+		out.put_float(v)
+	out.put_u8(flags)
+	out.put_u8(weapon)
+	out.put_u8(255)
+	return out.data_array
+
+func verify() -> void:
+	var menu = load("res://boot.tscn").instantiate()
+	root.add_child(menu)
+	for i in 5:
+		await process_frame
+	var coop_button: Button = menu.card.find_child("Coop", true, false)
+	assert(coop_button != null and coop_button.text == "Играть кооператив", "the co-op button is on the menu")
+	assert(not menu.coop_box.visible)
+	menu.open_coop()
+	assert(menu.coop_box.visible and not menu.start_button.visible and menu.coop_entry.visible and not menu.coop_room.visible, "the room panel: create or join")
+	menu.join_room("ab")
+	assert(menu.coop_status.text.begins_with("Код комнаты"), "a short code is refused before connecting")
+	menu.close_coop()
+	assert(not menu.coop_box.visible and menu.start_button.visible)
+
+	# a room as the server would describe it (no socket): this player is 1 and hosts, player 2 joined
+	var client: CoopClient = menu.coop
+	client.on_text(JSON.stringify({"t": "room", "v": 1, "code": "AB2CD", "you": 1, "host": 1, "started": false, "max": 4,
+		"players": [{"id": 1, "name": "Игрок 1", "hero": "engineer"}]}))
+	menu.open_coop()
+	assert(menu.coop_room.visible and menu.coop_go.visible and not menu.coop_wait.visible, "the host sees the room and «Начать вместе»")
+	assert(menu.coop_link.text.ends_with("?room=AB2CD"), menu.coop_link.text)
+	client.on_text(JSON.stringify({"t": "joined", "player": {"id": 2, "name": "Боря", "hero": "ranger"}}))
+	assert(menu.coop_title.text.contains("2 / 4") and menu.coop_players.text.contains("Боря — Лесник"), menu.coop_players.text)
+
+	var game = menu.game
+	assert(game.coop_players == null, "solo: no remote players")
+	game.join_coop(client)
+	game.start_game()
+	var remotes: RemotePlayers = game.coop_players
+	assert(remotes != null and remotes.remotes.is_empty())
+	var mine := remotes.own_state()
+	assert(mine.size() == 27, "this player's state is 27 bytes")
+
+	remotes.on_state(2, state(2.0, 1.0, 0.5, 0.0, 0.0, 2, 0))
+	var friend: RemotePlayers.Remote = remotes.remotes.get(2)
+	assert(friend != null and is_instance_valid(friend.model) and friend.hero == "ranger", "a state brings the friend's hero")
+	assert(friend.animator != null and friend.tag.text == "Боря", "pack clips and the name over the head")
+	remotes.on_state(9, state(0, 0, 0, 0, 0, 2, 0))
+	assert(not remotes.remotes.has(9), "an unknown player is not drawn")
+	remotes.on_state(2, state(NAN, 1.0, 0, 0, 0, 2, 0))
+	assert(friend.target == Vector2(2.0, 1.0), "a broken state is ignored")
+
+	remotes.on_state(2, state(4.0, 1.0, 1.2, 3.0, 0.0, 2, 0))
+	var before: Vector2 = friend.at
+	for i in 10:
+		remotes.step(friend, 1.0 / 60.0)
+	assert(friend.at.x > before.x and friend.at.x < 4.6, "the friend moves smoothly towards the newest state")
+	remotes.on_state(2, state(60.0, 1.0, 0, 0, 0, 2, 0))
+	assert(friend.at.x == Rules.BOUNDS.x, "far jumps snap, positions stay on the map")
+
+	var rifle := Rules.WEAPONS.keys().find("m4")
+	remotes.on_state(2, state(4.0, 1.0, 0, 0, 0, 2, rifle))
+	assert(friend.weapon == "m4" and friend.animator != null, "a new weapon brings its clip pack")
+	var held := 0
+	for child in friend.model.find_children("*", "", true, false):
+		if child.has_meta("held_weapon"):
+			held += 1
+	assert(held == 1, "one weapon in hand")
+	remotes.on_event(2, {"e": "fire"})
+	await process_frame
+	await process_frame
+	assert(friend.animator.is_playing("fire"), "a shot plays the fire clip")
+	remotes.on_state(2, state(4.0, 1.0, 0, 0, 0, 2 | 4, rifle))
+	assert(friend.dead, "death comes with the state")
+	remotes.on_state(2, state(4.0, 1.0, 0, 0, 0, 2, rifle))
+	assert(not friend.dead)
+
+	client.on_text(JSON.stringify({"t": "left", "id": 2}))
+	assert(not remotes.remotes.has(2) and not client.players.has(2), "leaving removes the friend")
+	print("PASS coop: menu button and room panel, link, state, remote heroes (clips, name, moves, weapon, shot, death), leave")
+	quit()
+
+const Rules = preload("res://scripts/rules.gd")

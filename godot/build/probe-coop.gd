@@ -1,0 +1,64 @@
+extends SceneTree
+# Co-op through a running server (C:\rust\camp-z-server, default ws://127.0.0.1:8090/ws): the menu creates a room,
+# a second client joins it by code, the host's "Начать вместе" starts the run for both, states go both ways and
+# the friend's hero walks in the host's world, leaving removes it.
+#   godot --headless --path . -s build/probe-coop.gd
+func _initialize() -> void:
+	verify.call_deferred()
+
+func wait_for(check: Callable, what: String, frames := 600) -> void:
+	for i in frames:
+		if check.call():
+			return
+		await process_frame
+	push_error("timed out: " + what)
+	quit(1)
+
+func verify() -> void:
+	var menu = load("res://boot.tscn").instantiate()
+	root.add_child(menu)
+	await wait_for(func(): return menu.game != null, "game behind the menu")
+	menu.open_coop()
+	menu.create_room()
+	await wait_for(func(): return menu.coop.in_room(), "room created")
+	var code: String = menu.coop.code
+	print("PROBE room %s, link %s" % [code, menu.coop_link.text])
+
+	var friend := CoopClient.new()
+	root.add_child(friend)
+	var got_states := [0]
+	friend.state_received.connect(func(_from, _data): got_states[0] += 1)
+	var friend_started := [false]
+	friend.started.connect(func(): friend_started[0] = true)
+	friend.join(code.to_lower(), "Друг", "doctor")
+	await wait_for(func(): return friend.in_room() and menu.coop.players.size() == 2, "friend joined")
+	assert(menu.coop_players.text.contains("Друг — Доктор"), menu.coop_players.text)
+
+	menu.coop_go.pressed.emit()
+	await wait_for(func(): return menu.game.active and friend_started[0], "run started for both")
+	var game = menu.game
+	print("PROBE run started, host %d, friend %d" % [menu.coop.host, friend.me])
+
+	# the friend walks east for a second at 15 states a second
+	for i in 15:
+		var out := StreamPeerBuffer.new()
+		for v in [1.0 + i * 0.2, 2.0, 0.0, PI / 2, 3.0, 0.0]:
+			out.put_float(v)
+		out.put_u8(2)
+		out.put_u8(0)
+		out.put_u8(255)
+		friend.send_state(out.data_array)
+		for f in 4:
+			await process_frame
+	await wait_for(func(): return game.coop_players.remotes.has(friend.me), "friend's hero in the host's world")
+	var remote = game.coop_players.remotes[friend.me]
+	await wait_for(func(): return remote.at.x > 3.0, "friend's hero walked")
+	assert(remote.hero == "doctor" and remote.tag.text == "Друг")
+	await wait_for(func(): return got_states[0] >= 5, "host's states reach the friend")
+	print("PROBE friend's hero at %s, friend got %d host states" % [remote.at, got_states[0]])
+
+	friend.send_event({"e": "fire"})
+	friend.leave()
+	await wait_for(func(): return not game.coop_players.remotes.has(remote.id), "friend left")
+	print("PASS probe coop: room %s, join by code, start together, states both ways, remote hero walks, leave" % code)
+	quit()

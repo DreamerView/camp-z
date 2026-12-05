@@ -8,6 +8,10 @@
 ## The card shows how far loading has got. "Начать игру" goes straight into the run when everything is loaded;
 ## otherwise the dark LoadingScreen says "подождите" with the share and the run starts by itself at the end.
 ## Options and the hero go to the same save file as the game's. A repeat visit has the packs in the browser.
+##
+## "Играть кооператив" opens the room panel: create a room (the server gives a code and the panel a link to send)
+## or join one by code; a link with ?room=CODE joins by itself. The host's "Начать вместе" starts the run for the
+## whole room through the same start() as solo (straight in, or the loading screen until everything is in).
 extends Node
 
 const HudScript = preload("res://scripts/hud.gd")
@@ -37,6 +41,20 @@ var building := false          # the game scene is about to be built (next frame
 var waiting := false           # "Начать игру" pressed, loading screen up
 var touch := false
 var bold := FontVariation.new()
+var coop: CoopClient           # the room connection, made when the co-op panel first opens
+var start_button: Button
+var coop_button: Button
+var coop_box: VBoxContainer
+var coop_status: Label
+var coop_entry: Control
+var coop_code: LineEdit
+var coop_room: VBoxContainer
+var coop_title: Label
+var coop_link: LineEdit
+var coop_players: Label
+var coop_go: Button
+var coop_wait: Label
+var coop_back: Button
 
 func _ready() -> void:
 	settings.load(SAVE_PATH)
@@ -56,6 +74,10 @@ func _ready() -> void:
 		build_game_soon()
 	if OS.get_cmdline_user_args().has("--probe-start"):     # build/probe-packs.py: press "Начать игру" at once
 		probe_start()
+	var invited := CoopClient.code_in_page()
+	if invited != "":
+		open_coop()
+		join_room(invited)
 
 # ---------------------------------------------------------------- loading behind the menu
 
@@ -80,6 +102,8 @@ func build_game() -> void:
 	move_child(game, 0)
 	building = false
 	reveal_in = REVEAL_FRAMES
+	if coop != null and coop.in_room():
+		game.join_coop(coop)
 	if waiting:
 		game.request_start()
 
@@ -189,6 +213,8 @@ func sound_on() -> bool:
 
 func choose_hero(id: String) -> void:
 	settings.set_value("options", "hero", id)
+	if coop != null and coop.in_room():
+		coop.set_hero(id)
 	if game != null:
 		game.choose_hero(id)          # also saves
 	else:
@@ -270,9 +296,13 @@ func build_menu() -> void:
 		hero.toggle_mode = true
 		hero.button_group = group
 		hero.set_pressed_no_signal(hero_id() == id)
-	var go := button("Начать игру", content_box, start, true)
-	go.name = "Start"
-	go.custom_minimum_size.y = 58 if touch else 48
+	start_button = button("Начать игру", content_box, start, true)
+	start_button.name = "Start"
+	start_button.custom_minimum_size.y = 58 if touch else 48
+	coop_button = button("Играть кооператив", content_box, open_coop)
+	coop_button.name = "Coop"
+	coop_button.custom_minimum_size.y = 50 if touch else 40
+	build_coop_panel(content_box)
 	var progress_row := VBoxContainer.new()
 	progress_row.add_theme_constant_override("separation", 4)
 	content_box.add_child(progress_row)
@@ -307,6 +337,136 @@ func build_menu() -> void:
 	label(controls, 13, HudScript.MUTED, content_box).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	root.resized.connect(place_card)
 	place_card()
+
+# ---------------------------------------------------------------- co-op room panel
+
+func build_coop_panel(parent: Control) -> void:
+	coop_box = VBoxContainer.new()
+	coop_box.name = "CoopPanel"
+	coop_box.add_theme_constant_override("separation", 8)
+	coop_box.hide()
+	parent.add_child(coop_box)
+	label("КООПЕРАТИВ", 13, HudScript.EMBER, coop_box, true)
+	coop_status = label("", 14, HudScript.KHAKI, coop_box)
+	coop_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var entry := HBoxContainer.new()
+	entry.add_theme_constant_override("separation", 6)
+	coop_entry = entry
+	coop_box.add_child(entry)
+	var create := button("Создать комнату", entry, create_room, true)
+	create.name = "CreateRoom"
+	create.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	coop_code = LineEdit.new()
+	coop_code.name = "RoomCode"
+	coop_code.placeholder_text = "Код"
+	coop_code.max_length = 5
+	coop_code.custom_minimum_size.x = 92
+	coop_code.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	coop_code.text_submitted.connect(func(_text): join_room(coop_code.text))
+	entry.add_child(coop_code)
+	button("Войти", entry, func(): join_room(coop_code.text)).name = "JoinRoom"
+	for child in entry.get_children():
+		child.custom_minimum_size.y = 50 if touch else 42
+
+	coop_room = VBoxContainer.new()
+	coop_room.add_theme_constant_override("separation", 6)
+	coop_box.add_child(coop_room)
+	coop_title = label("", 20, HudScript.PAPER, coop_room, true)
+	label("Отправь ссылку другу — он зайдёт в эту комнату:", 12, HudScript.MUTED, coop_room)
+	var link_row := HBoxContainer.new()
+	link_row.add_theme_constant_override("separation", 6)
+	coop_room.add_child(link_row)
+	coop_link = LineEdit.new()
+	coop_link.name = "RoomLink"
+	coop_link.editable = false
+	coop_link.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	link_row.add_child(coop_link)
+	var copy := button("Копировать", link_row, copy_link)
+	copy.name = "CopyLink"
+	coop_players = label("", 14, HudScript.KHAKI, coop_room)
+	coop_go = button("Начать вместе", coop_room, func(): coop.start_run(), true)
+	coop_go.name = "StartTogether"
+	coop_go.custom_minimum_size.y = 58 if touch else 48
+	coop_wait = label("Ждём, пока хозяин комнаты начнёт игру…", 13, HudScript.MUTED, coop_room)
+	coop_back = button("Назад", coop_box, close_coop)
+	coop_back.name = "CoopBack"
+	coop_back.custom_minimum_size.y = 46 if touch else 36
+
+func ensure_coop() -> void:
+	if coop != null:
+		return
+	coop = CoopClient.new()
+	coop.name = "CoopClient"
+	add_child(coop)
+	coop.room_changed.connect(refresh_coop)
+	coop.failed.connect(func(text: String):
+		coop_status.text = text
+		refresh_coop())
+	coop.started.connect(start_coop)
+
+func open_coop() -> void:
+	ensure_coop()
+	start_button.hide()
+	coop_button.hide()
+	coop_box.show()
+	coop_status.text = "Создай комнату или введи код друга."
+	refresh_coop()
+
+func close_coop() -> void:
+	if coop != null:
+		coop.leave()
+	coop_box.hide()
+	start_button.show()
+	coop_button.show()
+	place_card()
+
+func create_room() -> void:
+	coop_status.text = "Создаём комнату…"
+	coop.create("", hero_id())
+
+func join_room(code: String) -> void:
+	var clean := code.strip_edges().to_upper()
+	if clean.length() != 5:
+		coop_status.text = "Код комнаты — 5 букв и цифр."
+		return
+	coop_code.text = clean
+	coop_status.text = "Входим в комнату %s…" % clean
+	coop.join(clean, "", hero_id())
+
+func copy_link() -> void:
+	DisplayServer.clipboard_set(coop_link.text)
+	coop_status.text = "Ссылка скопирована."
+
+func refresh_coop() -> void:
+	if coop_box == null or coop == null:
+		return
+	var inside := coop.in_room()
+	coop_entry.visible = not inside
+	coop_room.visible = inside
+	coop_back.text = "Выйти из комнаты" if inside else "Назад"
+	if inside:
+		coop_title.text = "Комната  %s   ·   %d / %d" % [coop.code, coop.players.size(), coop.room_size]
+		coop_link.text = coop.invite_link()
+		var lines := []
+		var ids := coop.players.keys()
+		ids.sort()
+		for id in ids:
+			var p: Dictionary = coop.players[id]
+			var hero: String = str(Rules.HEROES[p.hero].title) if Rules.HEROES.has(p.hero) else str(p.hero)
+			var marks := ("  ·  хозяин" if id == coop.host else "") + ("  (ты)" if id == coop.me else "")
+			lines.append("•  %s — %s%s" % [p.name, hero, marks])
+		coop_players.text = "\n".join(lines)
+		coop_go.visible = coop.is_host()
+		coop_wait.visible = not coop.is_host()
+		if coop_status.text.begins_with("Создаём") or coop_status.text.begins_with("Входим"):
+			coop_status.text = "Ты хозяин комнаты." if coop.is_host() else "Ты в комнате."
+	place_card()
+
+## The host began the run (or this player joined one already going): the same start as solo.
+func start_coop() -> void:
+	if game != null:
+		game.join_coop(coop)
+	start()
 
 ## On the left over the darker side of the picture on wide screens, centred on narrow ones.
 func place_card() -> void:
@@ -362,4 +522,12 @@ func make_theme() -> Theme:
 	theme.set_stylebox("pressed", "Button", HudScript.plate(HudScript.CANVAS, HudScript.EMBER_DEEP, 9, 6, 2))
 	theme.set_stylebox("hover_pressed", "Button", HudScript.plate(HudScript.CANVAS, HudScript.EMBER, 9, 6, 2))
 	theme.set_stylebox("focus", "Button", StyleBoxEmpty.new())
+	# the room code and link fields of the co-op panel
+	theme.set_stylebox("normal", "LineEdit", HudScript.plate(Color(0.03, 0.02, 0.01, 0.8), HudScript.LINE, 8, 6))
+	theme.set_stylebox("focus", "LineEdit", HudScript.plate(Color(0.03, 0.02, 0.01, 0.8), HudScript.EMBER, 8, 6))
+	theme.set_stylebox("read_only", "LineEdit", HudScript.plate(Color(0.03, 0.02, 0.01, 0.55), HudScript.LINE, 8, 6))
+	theme.set_color("font_color", "LineEdit", HudScript.PAPER)
+	theme.set_color("font_uneditable_color", "LineEdit", HudScript.KHAKI)
+	theme.set_color("font_placeholder_color", "LineEdit", HudScript.MUTED)
+	theme.set_color("caret_color", "LineEdit", HudScript.EMBER)
 	return theme
