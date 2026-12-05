@@ -283,6 +283,7 @@ func show_menu_hero() -> void:
 ## ground (World.begin_warm_up) so no shader compiles mid-game. start_game() finishes whatever is left.
 const STREAM_BUDGET_MS := 6
 var stream_queue: Array[String] = []     # "lib:<path>", "zombies" or a model id, in load order
+var stream_total := 0                    # queue length when streaming began: the menu shows how much is loaded
 
 func warm_up() -> void:
 	if ResourceLoader.exists(ANIMATION_LIBRARY):
@@ -304,6 +305,7 @@ func warm_up() -> void:
 		ids.append(fighter.model)
 	stream_queue.append_array(ids)
 	stream_queue.append("glow")
+	stream_total = stream_queue.size()
 	world.begin_warm_up([hero_id, "pistol"], [tracer, turret_tracer, impact_mesh, blood_mesh, muzzle_flash.mesh, preview_material, StatusBar.quad()])
 
 ## Loads from the queue for up to `budget_ms`; when it runs dry the warm-up stage is drawn and cleared.
@@ -335,6 +337,10 @@ func stream(budget_ms: int) -> void:
 
 func streamed() -> bool:
 	return stream_queue.is_empty()
+
+## Share of the run's models and clips already loaded, 0..1.
+func stream_progress() -> float:
+	return 1.0 if stream_total == 0 else 1.0 - float(stream_queue.size()) / stream_total
 
 func set_up_visuals() -> void:
 	# A tracer is a thin bright streak, one metre long at full length (scaled to the distance flown).

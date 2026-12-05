@@ -7,6 +7,9 @@ func _initialize() -> void:
 func capture() -> void:
 	var game = load("res://main.tscn").instantiate()
 	root.add_child(game)
+	for i in 3:
+		await process_frame
+	await save("start-loading")      # the start button still counts what is loaded
 	for i in 40:
 		await process_frame
 	await save("start-menu")

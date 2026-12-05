@@ -1,9 +1,11 @@
 """Build and publish the Web version for camp-z.local in one step.
 
 python tools/build_web.py            # import assets, export Web, pack, add Open Server caching rules
+python tools/build_web.py --output DIR/index.html --ci   # GitHub Pages: same pack, no Open Server rules or zip
 
 The Godot binary is taken from the GODOT environment variable, then build/toolchain, then PATH.
 """
+import argparse
 import os
 from pathlib import Path
 import shutil
@@ -31,9 +33,15 @@ def run(*args):
     subprocess.run([str(a) for a in args], check=True, cwd=PROJECT)
 
 
+parser = argparse.ArgumentParser()
+parser.add_argument("--output", default=str(WEB / "index.html"), help="where index.html goes")
+parser.add_argument("--ci", action="store_true", help="skip the Open Server rules and the zip archive")
+options = parser.parse_args()
+html = Path(options.output).resolve()
+
 godot = godot_binary()
-WEB.mkdir(parents=True, exist_ok=True)
-for old in WEB.glob("index.*"):
+html.parent.mkdir(parents=True, exist_ok=True)
+for old in html.parent.glob("index.*"):
     old.unlink()
 run(godot, "--headless", "--path", ".", "--editor", "--import")
 # Only the model set the game loads goes into the pack (scripts/model_set.gd, ModelSet.OPTIMIZED).
@@ -45,8 +53,10 @@ web_start = original_presets.index('name="Web"')
 web_filter = original_presets.index('exclude_filter="', web_start) + len('exclude_filter="')
 presets.write_bytes((original_presets[:web_filter] + unused + ", " + original_presets[web_filter:]).encode("utf-8"))
 try:
-    run(godot, "--headless", "--path", ".", "--export-release", "Web", "build/web/index.html")
+    run(godot, "--headless", "--path", ".", "--export-release", "Web", html)
 finally:
     presets.write_bytes(original_presets.encode("utf-8"))
-run(sys.executable, "tools/pack_web.py", "build/web/index.html", "--open-server",
-    "--archive", "build/Camp-Z-Web.zip")
+if options.ci:
+    run(sys.executable, "tools/pack_web.py", html)
+else:
+    run(sys.executable, "tools/pack_web.py", html, "--open-server", "--archive", "build/Camp-Z-Web.zip")

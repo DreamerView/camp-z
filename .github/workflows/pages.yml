@@ -61,9 +61,8 @@ jobs:
           godot="$RUNNER_TEMP/camp-z-godot/godot"
           output="$RUNNER_TEMP/camp-z-pages"
           mkdir -p "$output"
-          "$godot" --headless --path godot --editor --import
-          "$godot" --headless --path godot --export-release Web "$output/index.html"
-          python3 godot/tools/pack_web.py "$output/index.html"
+          # the same build as locally: only the model set the game loads goes into the pack
+          GODOT="$godot" python3 godot/tools/build_web.py --output "$output/index.html" --ci
           test -s "$output/index.wasm.gz"
           test -s "$output/index.pck"
 
