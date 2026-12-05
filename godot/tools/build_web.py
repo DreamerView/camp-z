@@ -14,10 +14,26 @@ import sys
 
 PROJECT = Path(__file__).resolve().parents[1]
 WEB = PROJECT / "build" / "web"
-# Everything of the game itself goes to content.pck, which the still start menu (boot.tscn, scripts/start_menu.gd)
-# downloads behind itself (scripts/content_pack.gd): index.pck keeps only scripts, shaders, the ground textures,
-# the menu picture and the night settings, so the menu shows as soon as the engine is up.
-DEFERRED = ["assets/models/*", "assets/camp/*", "assets/animations/*", "assets/audio/*"]
+# The web build comes in three packs, fetched in this order (scripts/content_pack.gd, tools/web_shell.html):
+#   index.pck   - scripts, shaders, ground textures, the menu picture: the still start menu shows at once;
+#   menu.pck    - what the live 3D menu shows: the first camp, the heroes, the pistol, the forest, houses, the
+#                 pickup, the starting buildings, the hero's pistol clips and the sounds; once it is in, the
+#                 picture turns into the live camp (scripts/start_menu.gd);
+#   content.pck - the rest of a run: zombies, dogs, the tank, the hunter, rifles, the squad, walls and gates,
+#                 camp levels 2-4 and their clips.
+# NOT_IN_START: what index.pck leaves out (menu.pck and content.pck); NOT_IN_MENU: what menu.pck leaves out.
+NOT_IN_START = ["assets/models/*", "assets/camp/*", "assets/animations/*", "assets/audio/*"]
+NOT_IN_MENU = [
+    "assets/camp/level_2*", "assets/camp/level_3*", "assets/camp/level_4*",
+    "assets/animations/zombie_library.res", "assets/animations/tank_library.res", "assets/animations/dog_library.res",
+    "assets/animations/zombie_dog_*", "assets/animations/hunter_library.res",
+    "assets/animations/rifle_library.res", "assets/animations/assault_library.res",
+    "assets/models/zombie*", "assets/models/gromila*", "assets/models/tank*", "assets/models/follower_*",
+    "assets/models/shotgun*", "assets/models/m4*", "assets/models/ak47*", "assets/models/m14*",
+    "assets/models/wall_2*", "assets/models/wall_3*", "assets/models/gate_*", "assets/models/gold*",
+    # older models no script loads
+    "assets/models/ally_*", "assets/models/scout*", "assets/models/medic.glb*", "assets/models/rifle*", "assets/models/camp*",
+]
 
 
 def godot_binary():
@@ -45,7 +61,7 @@ html = Path(options.output).resolve()
 
 godot = godot_binary()
 html.parent.mkdir(parents=True, exist_ok=True)
-for old in [*html.parent.glob("index.*"), html.with_name("content.pck")]:
+for old in [*html.parent.glob("index.*"), html.with_name("menu.pck"), html.with_name("content.pck")]:
     if old.exists():
         old.unlink()
 run(godot, "--headless", "--path", ".", "--editor", "--import")
@@ -54,7 +70,11 @@ optimized = "const OPTIMIZED := true" in (PROJECT / "scripts" / "model_set.gd").
 unused = "assets/models/*, assets/camp/*" if optimized else "assets/models-optimized/*, assets/camp-optimized/*"
 models = "assets/models-optimized/" if optimized else "assets/models/"
 camp = "assets/camp-optimized/" if optimized else "assets/camp/"
-deferred = ", ".join(d.replace("assets/models/", models).replace("assets/camp/", camp) for d in DEFERRED)
+def patterns(names):
+    return ", ".join(d.replace("assets/models/", models).replace("assets/camp/", camp) for d in names)
+
+
+
 presets = PROJECT / "export_presets.cfg"
 original_presets = presets.read_bytes().decode("utf-8")
 web_start = original_presets.index('name="Web"')
@@ -66,12 +86,15 @@ def exclude(extra):
 
 
 try:
-    # index.pck: the menu; content.pck: only what differs from it, i.e. the deferred files
-    exclude(unused + ", " + deferred)
+    # each next pack holds only what the packs before it do not (--export-patch)
+    exclude(unused + ", " + patterns(NOT_IN_START))
     run(godot, "--headless", "--path", ".", "--export-release", "Web", html)
+    exclude(unused + ", " + patterns(NOT_IN_MENU))
+    run(godot, "--headless", "--path", ".", "--export-patch", "Web", html.with_name("menu.pck"),
+        "--patches", html.with_suffix(".pck"))
     exclude(unused)
     run(godot, "--headless", "--path", ".", "--export-patch", "Web", html.with_name("content.pck"),
-        "--patches", html.with_suffix(".pck"))
+        "--patches", f"{html.with_suffix('.pck')},{html.with_name('menu.pck')}")
 finally:
     presets.write_bytes(original_presets.encode("utf-8"))
 if options.ci:

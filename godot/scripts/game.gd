@@ -123,10 +123,13 @@ var camp_model: Node3D                # the current CampLevel (camp_site.current
 var camp_config: CampConfig
 var camp_authority: CampAuthority     # host-side camp state (see scripts/camp/camp_authority.gd)
 var camp_site := CampSite.new()       # client side: level in the world, preload, transition
-## Built behind the still start menu (scripts/start_menu.gd): no HUD menu or menu hero of its own, the run's
-## models load behind the menu, and the menu's loading screen covers "Начать игру" until streamed().
+## Built behind the start menu's card (scripts/start_menu.gd) once menu.pck is in: the live camp with the chosen
+## hero is the menu's background, the HUD stays hidden, the run's models load behind the menu once content.pck is
+## in (content_arrived), and the menu's loading screen covers "Начать игру" until loaded().
 ## false when main.tscn runs on its own (checks, the editor): the HUD start menu works as before.
 var behind_menu := false
+## content.pck (zombies, rifles, the squad...) is mounted; the start menu sets it false while it is on its way.
+var content_ready := true
 var camp_holder := Node3D.new()
 ## Name of the fighter the last camp upgrade recruited ("" = none: the squad is full).
 var camp_recruit := ""
@@ -261,10 +264,10 @@ func _ready() -> void:
 	make_starting_camp()
 	warm_up()
 	if behind_menu:
-		ui.hide()                   # the start menu covers the world until the run starts
+		ui.hide()                   # the start menu's card is the menu until the run starts
 	else:
 		ui.show_menu("start")
-		show_menu_hero()
+	show_menu_hero()
 	set_physics_process(true)       # the switch _process looks at (see there)
 
 # The chosen hero stands beside the start menu in his idle pose with his pistol. He lives in `field`,
@@ -284,12 +287,12 @@ func show_menu_hero() -> void:
 	CharacterAnimator.attach(model, animation_library, AnimationProfile.mixamo_shooter())
 	world.hold_weapon(model, world.instance_model("pistol"))
 
-## Loading, as on consoles: the start menu (scripts/start_menu.gd) is a still picture and builds this game behind
-## itself once the content pack is in. Everything a run can show (zombies, weapons, buildings, the squad and
-## their clips) then loads a slice of each frame and is drawn once under the ground (World.begin_warm_up), so no
-## shader compiles mid-game. Hitches behind a still picture go unseen, so the slice is generous; "Начать игру"
-## before the end shows the menu's loading screen and takes a bigger slice until streamed().
-const STREAM_BEHIND_MENU_MS := 20
+## Loading: the start menu (scripts/start_menu.gd) builds this game behind its card once menu.pck is in; the camp
+## and the hero are the menu's background. Once content.pck is in too, everything else a run can show (zombies,
+## weapons, buildings, the squad and their clips) loads a slice of each frame and is drawn once under the ground
+## (World.begin_warm_up), so no shader compiles mid-game. The slice is small behind the live menu (the hero idles
+## there); "Начать игру" before the end shows the menu's loading screen and takes a bigger slice until loaded().
+const STREAM_BEHIND_MENU_MS := 6
 const STREAM_LOADING_MS := 50
 var stream_queue: Array[String] = []     # "lib:<path>", "zombies" or a model id, in load order
 var stream_total := 0                    # queue length when streaming began: the menu shows how much is loaded
@@ -298,6 +301,8 @@ var start_waiting := false               # "Начать игру" was pressed b
 func warm_up() -> void:
 	if ResourceLoader.exists(ANIMATION_LIBRARY):
 		animation_library = load(ANIMATION_LIBRARY) as AnimationLibrary
+	if not content_ready:
+		return                      # content_arrived() queues the run's models
 	stream_queue.clear()
 	stream_queue.append("zombies")
 	for set_id in ENEMY_ANIMATIONS:
@@ -348,6 +353,17 @@ func stream(budget_ms: int) -> void:
 func streamed() -> bool:
 	return stream_queue.is_empty()
 
+## content.pck is mounted (start menu): queue the run's models.
+func content_arrived() -> void:
+	if content_ready:
+		return
+	content_ready = true
+	warm_up()
+
+## Everything a run shows is there, loaded and drawn once.
+func loaded() -> bool:
+	return content_ready and streamed()
+
 ## Share of the run's models and clips already loaded, 0..1.
 func stream_progress() -> float:
 	return 1.0 if stream_total == 0 else 1.0 - float(stream_queue.size()) / stream_total
@@ -355,7 +371,7 @@ func stream_progress() -> float:
 ## "Начать игру": at once if everything is loaded; behind the start menu otherwise the run waits (the menu shows
 ## its loading screen) and starts by itself once streamed(). On its own (checks, editor) it loads the rest now.
 func request_start() -> void:
-	if streamed() or not behind_menu:
+	if loaded() or not behind_menu:
 		start_waiting = false
 		start_game()
 	else:
@@ -439,7 +455,7 @@ func save_options() -> void:
 func choose_hero(id: String) -> void:
 	hero_id = id
 	world.warm_up([id], [])
-	if not active and not behind_menu:
+	if not active:
 		for child in field.get_children():
 			if child.get_meta("menu_hero", false):
 				child.queue_free()
@@ -856,7 +872,7 @@ const MAX_STEP := 1.0 / 30.0
 func _process(delta: float) -> void:
 	if not stream_queue.is_empty() and (start_waiting or behind_menu):
 		stream(STREAM_LOADING_MS if start_waiting else STREAM_BEHIND_MENU_MS)
-	if start_waiting and streamed():
+	if start_waiting and loaded():
 		request_start()
 	if not is_physics_processing():
 		return

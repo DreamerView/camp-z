@@ -1,10 +1,13 @@
-## The first screen of the game (boot.tscn, the main scene): a still picture of the camp with the menu card.
-## It needs nothing of the game itself, so on the web it is in the small index.pck and shows as soon as the
-## engine is up; meanwhile everything else loads behind it:
-##   1. content.pck (models, clips, sounds, camp levels) downloads (ContentPack; already there on a repeat visit),
-##   2. the game scene (main.tscn) is built behind the picture and streams its models (Game.behind_menu).
-## "Начать игру" goes straight into the run when that is done; otherwise the dark LoadingScreen shows how far it
-## has got and the run starts by itself at the end. Options and the hero go to the same save file as the game's.
+## The first screen of the game (boot.tscn, the main scene). It needs nothing of the game at first: on the web it
+## is in the small index.pck and shows as soon as the engine is up, as a still picture of the camp under the menu
+## card, while the rest comes in behind it (ContentPack, in this order):
+##   1. menu.pck (the first camp, the heroes, the pistol, the forest): the game scene (main.tscn) is built behind
+##      the card and the picture fades into the live camp with the chosen hero (Game.behind_menu);
+##   2. content.pck (zombies, rifles, the squad, camp levels 2-4): the game loads and draws the run's models
+##      (Game.content_arrived).
+## The card shows how far loading has got. "Начать игру" goes straight into the run when everything is loaded;
+## otherwise the dark LoadingScreen says "подождите" with the share and the run starts by itself at the end.
+## Options and the hero go to the same save file as the game's. A repeat visit has the packs in the browser.
 extends Node
 
 const HudScript = preload("res://scripts/hud.gd")
@@ -12,10 +15,12 @@ const Rules = preload("res://scripts/rules.gd")
 const GAME_SCENE := "res://main.tscn"
 const SAVE_PATH := "user://camp_z.cfg"
 const BACKGROUND := "res://assets/ui/menu_background.jpg"
-## Loading bar shares: the rest of the download (only if it was still running at "Начать игру"), building the
-## game scene, then streaming its models.
-const DOWNLOAD_SHARE := 0.6
-const BUILD_SHARE := 0.08
+## Loading shares: the downloads (both packs, by bytes), building the game scene, then loading the run's models.
+const DOWNLOAD_SHARE := 0.75
+const BUILD_SHARE := 0.05
+## The picture stays until the live camp has drawn a few frames, then fades out.
+const REVEAL_FRAMES := 8
+const REVEAL_TIME := 0.8
 
 var settings := ConfigFile.new()
 var content := ContentPack.new()
@@ -23,10 +28,13 @@ var loading := LoadingScreen.new()
 var layer := CanvasLayer.new()
 var root := Control.new()
 var card: PanelContainer
+var picture: TextureRect
+var meter: ProgressBar
+var meter_label: Label
+var reveal_in := -1            # frames until the picture starts to fade (-1: not yet)
 var game: Node = null
 var building := false          # the game scene is about to be built (next frames)
 var waiting := false           # "Начать игру" pressed, loading screen up
-var download_in_bar := false
 var touch := false
 var bold := FontVariation.new()
 
@@ -43,14 +51,19 @@ func _ready() -> void:
 	loading.name = "LoadingScreen"
 	add_child(loading)
 	build_menu()
-	if content.pending:
-		content.mounted.connect(build_game_soon)
-	else:
+	content.pack_mounted.connect(on_pack_mounted)
+	if content.has("menu"):
 		build_game_soon()
 	if OS.get_cmdline_user_args().has("--probe-start"):     # build/probe-packs.py: press "Начать игру" at once
 		probe_start()
 
 # ---------------------------------------------------------------- loading behind the menu
+
+func on_pack_mounted(pack: String) -> void:
+	if pack == "menu" and game == null and not building:
+		build_game_soon()
+	elif pack == "content" and game != null:
+		game.content_arrived()
 
 ## Let the menu (or the loading screen) draw first: building the game takes a long frame.
 func build_game_soon() -> void:
@@ -62,25 +75,36 @@ func build_game_soon() -> void:
 func build_game() -> void:
 	game = (load(GAME_SCENE) as PackedScene).instantiate()
 	game.behind_menu = true
+	game.content_ready = content.has("content")
 	add_child(game)
 	move_child(game, 0)
 	building = false
+	reveal_in = REVEAL_FRAMES
 	if waiting:
 		game.request_start()
 
+## Everything a run needs is downloaded, built and loaded.
+func ready_to_play() -> bool:
+	return game != null and game.loaded()
+
+## The whole way to ready_to_play(), 0..1; it only grows.
 func loading_progress() -> float:
-	if content.pending:
-		return content.progress() * DOWNLOAD_SHARE if download_in_bar else 0.0
-	var base := DOWNLOAD_SHARE if download_in_bar else 0.0
-	if game == null:
-		return base
-	return base + BUILD_SHARE + (1.0 - base - BUILD_SHARE) * game.stream_progress()
+	if ready_to_play():
+		return 1.0
+	var share := DOWNLOAD_SHARE * content.progress()
+	if game != null:
+		share += BUILD_SHARE
+		if game.content_ready:
+			share += (1.0 - DOWNLOAD_SHARE - BUILD_SHARE) * game.stream_progress()
+	return minf(share, 0.99)
 
 func loading_text() -> String:
-	if content.pending:
-		return "Скачиваем игру…"
+	if not content.has("menu"):
+		return "Скачиваем лагерь…"
 	if game == null:
 		return "Строим лагерь…"
+	if not content.has("content"):
+		return "Скачиваем зомби, оружие и отряд…"
 	if game.stream_progress() < 0.45:
 		return "Будим зомби…"
 	return "Готовим лагерь к ночи…"
@@ -88,18 +112,19 @@ func loading_text() -> String:
 func start() -> void:
 	if waiting:
 		return
-	if game != null and game.streamed():
+	if ready_to_play():
 		game.request_start()
 		enter_run()
 		return
 	waiting = true
-	download_in_bar = content.pending
 	loading.open()
 	loading.report(loading_progress(), loading_text())
 	if game != null:
 		game.request_start()
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	show_progress()
+	reveal(delta)
 	if not waiting:
 		return
 	loading.report(loading_progress(), loading_text())
@@ -108,6 +133,29 @@ func _process(_delta: float) -> void:
 		loading.close()
 		enter_run()
 
+## The loading line under "Начать игру".
+func show_progress() -> void:
+	if ready_to_play():
+		if meter.visible:
+			meter.hide()
+			meter_label.text = "Игра загружена"
+			meter_label.add_theme_color_override("font_color", HudScript.MOSS)
+		return
+	meter.value = maxf(meter.value, loading_progress())
+	meter_label.text = "Загрузка игры  ·  %d%%" % int(meter.value * 100.0)
+
+## Once the live camp has drawn a few frames, the picture fades out and the camp is the menu's background.
+func reveal(delta: float) -> void:
+	if reveal_in < 0 or not is_instance_valid(picture):
+		return
+	if reveal_in > 0:
+		reveal_in -= 1
+		return
+	picture.modulate.a -= delta / REVEAL_TIME
+	if picture.modulate.a <= 0.0:
+		picture.queue_free()
+		reveal_in = -1
+
 ## The run is on: the menu is not needed any more (the game has its own pause and result menus).
 func enter_run() -> void:
 	layer.queue_free()
@@ -115,7 +163,7 @@ func enter_run() -> void:
 
 func probe_start() -> void:
 	var began := Time.get_ticks_msec()
-	print("PROBE menu up, content pending: %s, game built: %s" % [content.pending, game != null])
+	print("PROBE menu up, packs pending: %s, game built: %s" % [content.pending(), game != null])
 	await get_tree().process_frame
 	start()
 	while game == null or not game.active:
@@ -168,7 +216,7 @@ func build_menu() -> void:
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	root.theme = make_theme()
 	layer.add_child(root)
-	var picture := TextureRect.new()
+	picture = TextureRect.new()
 	picture.set_anchors_preset(Control.PRESET_FULL_RECT)
 	picture.texture = load(BACKGROUND)
 	picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
@@ -225,6 +273,20 @@ func build_menu() -> void:
 	var go := button("Начать игру", content_box, start, true)
 	go.name = "Start"
 	go.custom_minimum_size.y = 58 if touch else 48
+	var progress_row := VBoxContainer.new()
+	progress_row.add_theme_constant_override("separation", 4)
+	content_box.add_child(progress_row)
+	meter_label = label("Загрузка игры  ·  0%", 12, HudScript.KHAKI, progress_row, true)
+	meter = ProgressBar.new()
+	meter.name = "Loading"
+	meter.show_percentage = false
+	meter.max_value = 1.0
+	meter.step = 0.0
+	meter.custom_minimum_size.y = 6
+	meter.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	meter.add_theme_stylebox_override("background", HudScript.plate(Color(0.03, 0.02, 0.01, 0.75), Color.TRANSPARENT, 0, 3))
+	meter.add_theme_stylebox_override("fill", HudScript.plate(HudScript.EMBER, Color.TRANSPARENT, 0, 3))
+	progress_row.add_child(meter)
 	var options := HFlowContainer.new()
 	options.add_theme_constant_override("h_separation", 6)
 	options.add_theme_constant_override("v_separation", 6)

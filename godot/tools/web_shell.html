@@ -141,24 +141,25 @@
 				});
 			}
 			if (typeof buildVersion === 'string') document.getElementById('version').textContent = 'Версия ' + buildVersion;
-			// The game's second pack (content.pck: everything past the start menu, scripts/content_pack.gd). The page
-			// fetches it, because the browser streams it many times faster than Godot's HTTPRequest reads it, keeps it
-			// in Cache Storage under its hash (a repeat visit reads it from there) and copies it into the engine's
-			// file system; the game polls campZContentState, then mounts the file. Started by the game's menu.
+			// The packs after index.pck (window.campZPacks: menu.pck, then content.pck; scripts/content_pack.gd). The page
+			// fetches them one after another, because the browser streams them many times faster than Godot's
+			// HTTPRequest reads them, keeps them in Cache Storage under their hash (a repeat visit reads them from there)
+			// and copies each into the engine's file system as soon as it is in; the game polls campZPackState and
+			// mounts them. Started by the game's start menu.
 			function startContentLoader(engine) {
-				const info = window.campZContent;
-				const state = window.campZContentState = { loaded: 0, total: info ? info.size : 0, path: '', error: '' };
+				const packs = window.campZPacks || [];
+				const state = window.campZPackState = packs.map((pack) => ({ name: pack.name, loaded: 0, total: pack.size, path: '' }));
 				let started = false;
-				async function fetchContent() {
+				async function fetchPack(pack, into) {
 					const store = typeof caches !== 'undefined' ? await caches.open('camp-z-files').catch(() => null) : null;
-					let reply = store ? await store.match(info.url).catch(() => null) : null;
+					let reply = store ? await store.match(pack.url).catch(() => null) : null;
 					if (!reply) {
-						reply = await fetch(info.url);
+						reply = await fetch(pack.url);
 						if (!reply.ok) throw new Error('HTTP ' + reply.status);
-						if (store) store.put(info.url, reply.clone()).catch(() => {});
+						if (store) store.put(pack.url, reply.clone()).catch(() => {});
 					}
 					const reader = reply.body.getReader();
-					let bytes = new Uint8Array(info.size);
+					let bytes = new Uint8Array(pack.size);
 					let at = 0;
 					for (;;) {
 						const { done, value } = await reader.read();
@@ -170,26 +171,33 @@
 						}
 						bytes.set(value, at);
 						at += value.length;
-						state.loaded = at;
+						into.loaded = at;
 					}
-					if (at !== info.size) {
-						if (store) await store.delete(info.url).catch(() => {});
-						throw new Error('content.pck: ' + at + ' of ' + info.size + ' bytes');
+					if (at !== pack.size) {
+						if (store) await store.delete(pack.url).catch(() => {});
+						throw new Error(pack.name + '.pck: ' + at + ' of ' + pack.size + ' bytes');
 					}
-					const path = '/tmp/camp-z-content-' + info.rev + '.pck';
+					const path = '/tmp/camp-z-' + pack.name + '-' + pack.rev + '.pck';
 					engine.copyToFS(path, bytes);
-					state.path = path;
+					into.path = path;
 				}
 				window.campZStartContent = function () {
-					if (started || !info) return;
+					if (started || !packs.length) return;
 					started = true;
-					const attempt = (tries) => fetchContent().catch((error) => {
-						console.warn(error);
-						state.loaded = 0;
-						state.error = String(error);
-						setTimeout(() => attempt(tries + 1), 3000 * Math.min(tries, 5));
-					});
-					attempt(1);
+					(async () => {
+						for (let i = 0; i < packs.length; i++) {
+							for (let tries = 1; ; tries++) {
+								try {
+									await fetchPack(packs[i], state[i]);
+									break;
+								} catch (error) {
+									console.warn(error);
+									state[i].loaded = 0;
+									await new Promise((resolve) => setTimeout(resolve, 3000 * Math.min(tries, 5)));
+								}
+							}
+						}
+					})();
 				};
 			}
 			const status = document.getElementById('status');

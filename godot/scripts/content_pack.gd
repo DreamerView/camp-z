@@ -1,135 +1,176 @@
-## The web build comes in two packs (tools/build_web.py): index.pck holds only the still start menu, so it shows
-## as soon as the engine is up; content.pck holds the whole game and comes in while the player looks at the menu,
-## then it is mounted over res://.
+## The web build comes in three packs (tools/build_web.py): index.pck holds the still start menu, so it shows as
+## soon as the engine is up; menu.pck holds what the live 3D menu shows (the first camp, the heroes, the pistol,
+## the forest), content.pck the rest of a run. Both come in, in that order, while the player looks at the menu,
+## and each is mounted over res:// as soon as it is in (`pack_mounted`).
 ##
-## On the web the page fetches it (tools/web_shell.html, campZStartContent): the browser streams it many times
-## faster than HTTPRequest reads it on the web, keeps it in Cache Storage under its hash (a repeat visit reads it
-## from there) and copies it into the engine's file system; here the state is polled and the file mounted.
-## Desktop test of the split (build/probe-packs.py): the URL comes on the command line and HTTPRequest fetches it
-## into user://. Desktop builds and the editor have everything in one pack: `pending` is false from the start.
+## On the web the page fetches them (tools/web_shell.html, campZStartContent): the browser streams them many times
+## faster than HTTPRequest reads them on the web, keeps them in Cache Storage under their hash (a repeat visit
+## reads them from there) and copies each into the engine's file system; here the state is polled and the files
+## mounted. Desktop test of the split (build/probe-packs.py): the packs come on the command line
+## (--pack=name|url|size|rev) and HTTPRequest fetches them into user://. Desktop builds and the editor have
+## everything in one pack: every pack counts as mounted from the start.
 class_name ContentPack
 extends Node
 
-signal mounted
+signal pack_mounted(name: String)
 
-## A file that lives only in content.pck: if it is already there, nothing has to be fetched.
-const MARKER := "res://assets/animations/zombie_library.res"
+## A file that lives only in that pack: if it is already there, the pack does not have to be fetched.
+const MARKERS := {
+	"menu": "res://assets/animations/mixamo_library.res",
+	"content": "res://assets/animations/zombie_library.res",
+}
 const RETRY_DELAY := 3.0
 
-var pending := false          # content.pck still has to be mounted
-var url := ""
-var size := 0                 # uncompressed bytes (the server may gzip the transfer)
-var path := ""                # user://content-<rev>.pck (desktop test)
-var page := false             # the page fetches it (web)
-var page_loaded := 0
-var request: HTTPRequest
+## {name, url, size, rev, loaded, path, mounted} in fetch order.
+var packs: Array[Dictionary] = []
+var page := false             # the page fetches them (web)
+var request: HTTPRequest      # desktop test: the pack being fetched
+var fetching := -1
 var retry_in := 0.0
 var failures := 0
 
 func _ready() -> void:
-	if ResourceLoader.exists(MARKER):
-		return
-	var spec := page_spec() if OS.has_feature("web") else command_line_spec()
-	if spec.is_empty():
-		return
-	url = str(spec.get("url", ""))
-	size = int(spec.get("size", 0))
-	path = "user://content-%s.pck" % str(spec.get("rev", "0"))
-	if url == "":
-		return
-	pending = true
+	page = OS.has_feature("web")
+	var specs := page_specs() if page else command_line_specs()
+	for spec in specs:
+		var name := str(spec.get("name", ""))
+		var mounted: bool = MARKERS.has(name) and ResourceLoader.exists(MARKERS[name])
+		packs.append({"name": name, "url": str(spec.get("url", "")), "size": int(spec.get("size", 0)),
+			"rev": str(spec.get("rev", "0")), "loaded": 0, "path": "", "mounted": mounted})
 	drop_old_packs()
-	if OS.has_feature("web"):
-		page = true
-		path = ""
-		JavaScriptBridge.eval("window.campZStartContent && window.campZStartContent()", true)
-	elif FileAccess.file_exists(path) and FileAccess.open(path, FileAccess.READ).get_length() == size:
-		mount.call_deferred()
-	else:
-		fetch()
-
-func page_spec() -> Dictionary:
-	var info = JavaScriptBridge.eval("window.campZContent ? JSON.stringify(window.campZContent) : ''", true)
-	var spec = JSON.parse_string(info) if typeof(info) == TYPE_STRING and info != "" else null
-	return spec if typeof(spec) == TYPE_DICTIONARY else {}
-
-## Desktop test of the split web packs (build/probe-packs.py): godot --main-pack index.pck -- --content-url=...
-func command_line_spec() -> Dictionary:
-	var spec := {}
-	for arg in OS.get_cmdline_user_args():
-		for key in ["url", "size", "rev"]:
-			var prefix := "--content-%s=" % key
-			if arg.begins_with(prefix):
-				spec[key] = arg.substr(prefix.length())
-	return spec if spec.has("url") else {}
-
-func fetch() -> void:
-	if request != null:
-		request.queue_free()
-	request = HTTPRequest.new()
-	request.accept_gzip = false        # the browser has already unpacked a gzip transfer: do not unpack twice
-	request.download_chunk_size = 1 << 20
-	# the body comes back in memory and is written here: on the web HTTPRequest's download_file never shows up
-	add_child(request)
-	request.request_completed.connect(on_completed)
-	if request.request(url) != OK:
-		on_completed(HTTPRequest.RESULT_CANT_CONNECT, 0, PackedStringArray(), PackedByteArray())
-
-func on_completed(result: int, code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
-	if result == HTTPRequest.RESULT_SUCCESS and code == 200 and (size <= 0 or body.size() == size):
-		var file := FileAccess.open(path, FileAccess.WRITE)
-		if file != null:
-			file.store_buffer(body)
-			file.close()
-			mount()
-			return
-		push_warning("content.pck could not be written to %s (error %d)" % [path, FileAccess.get_open_error()])
-	failures += 1
-	push_warning("content.pck download failed (result %d, HTTP %d, %d of %d bytes), retrying" % [result, code, body.size(), size])
-	retry_in = RETRY_DELAY * mini(failures, 5)
-
-func mount() -> void:
-	if not ProjectSettings.load_resource_pack(path):
-		if page:
-			push_warning("content.pck from the page could not be mounted: " + path)
-			return
-		push_warning("content.pck could not be mounted, downloading again")
-		DirAccess.remove_absolute(path)
-		failures += 1
-		retry_in = RETRY_DELAY
+	if not pending():
 		return
-	pending = false
-	if request != null:
-		request.queue_free()
-		request = null
-	mounted.emit()
+	if page:
+		JavaScriptBridge.eval("window.campZStartContent && window.campZStartContent()", true)
+	else:
+		fetch_next()
+
+## Something still has to be fetched and mounted.
+func pending() -> bool:
+	for pack in packs:
+		if not pack.mounted:
+			return true
+	return false
+
+## That pack's files are there (mounted, or the build has everything in one pack).
+func has(name: String) -> bool:
+	for pack in packs:
+		if pack.name == name:
+			return pack.mounted
+	return true
+
+## Share of all the bytes to fetch that are in, 0..1 (1 when nothing has to be fetched).
+func progress() -> float:
+	var total := 0
+	var loaded := 0
+	for pack in packs:
+		total += int(pack.size)
+		loaded += int(pack.size) if pack.mounted else mini(int(pack.loaded), int(pack.size))
+	if total <= 0:
+		return 1.0
+	return clampf(float(loaded) / total, 0.0, 0.99 if pending() else 1.0)
 
 func _process(delta: float) -> void:
-	if page and pending and path == "":
-		var state = JSON.parse_string(str(JavaScriptBridge.eval("JSON.stringify(window.campZContentState || {})", true)))
-		if typeof(state) == TYPE_DICTIONARY:
-			page_loaded = int(state.get("loaded", 0))
-			if str(state.get("path", "")) != "":
-				path = str(state.path)
-				mount()
+	if not pending():
 		return
+	if page:
+		poll_page()
+		return
+	if request != null and fetching >= 0:
+		packs[fetching].loaded = request.get_downloaded_bytes()
 	if retry_in > 0.0:
 		retry_in -= delta
 		if retry_in <= 0.0:
-			fetch()
+			fetch_next()
 
-## Share of content.pck that is in, 0..1 (1 when nothing has to be fetched).
-func progress() -> float:
-	if not pending:
-		return 1.0
-	if page and size > 0:
-		return clampf(float(page_loaded) / size, 0.0, 0.99)
-	if request == null or size <= 0:
-		return 0.0
-	return clampf(float(request.get_downloaded_bytes()) / size, 0.0, 0.99)
+func poll_page() -> void:
+	var state = JSON.parse_string(str(JavaScriptBridge.eval("JSON.stringify(window.campZPackState || [])", true)))
+	if typeof(state) != TYPE_ARRAY:
+		return
+	for i in mini(state.size(), packs.size()):
+		var pack: Dictionary = packs[i]
+		if pack.mounted or typeof(state[i]) != TYPE_DICTIONARY:
+			continue
+		pack.loaded = int(state[i].get("loaded", 0))
+		var at := str(state[i].get("path", ""))
+		if at != "" and pack.path == "":
+			pack.path = at
+			mount(i)
 
+func mount(i: int) -> void:
+	var pack: Dictionary = packs[i]
+	if not ProjectSettings.load_resource_pack(pack.path):
+		push_warning("%s.pck could not be mounted from %s" % [pack.name, pack.path])
+		if not page:
+			DirAccess.remove_absolute(pack.path)
+			pack.path = ""
+			failures += 1
+			retry_in = RETRY_DELAY
+		return
+	pack.mounted = true
+	pack_mounted.emit(str(pack.name))
+
+func page_specs() -> Array:
+	var info = JavaScriptBridge.eval("JSON.stringify(window.campZPacks || [])", true)
+	var specs = JSON.parse_string(info) if typeof(info) == TYPE_STRING else null
+	return specs if typeof(specs) == TYPE_ARRAY else []
+
+## Desktop test of the split web packs (build/probe-packs.py): godot --main-pack index.pck -- --pack=name|url|size|rev ...
+func command_line_specs() -> Array:
+	var specs := []
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--pack="):
+			var parts := arg.substr(7).split("|")
+			if parts.size() == 4:
+				specs.append({"name": parts[0], "url": parts[1], "size": parts[2], "rev": parts[3]})
+	return specs
+
+# ---------------------------------------------------------------- desktop test: HTTPRequest into user://
+
+func fetch_next() -> void:
+	fetching = -1
+	for i in packs.size():
+		if not packs[i].mounted:
+			fetching = i
+			break
+	if fetching < 0:
+		return
+	var pack: Dictionary = packs[fetching]
+	pack.path = "user://pack-%s-%s.pck" % [pack.name, pack.rev]
+	if FileAccess.file_exists(pack.path) and FileAccess.open(pack.path, FileAccess.READ).get_length() == int(pack.size):
+		mount(fetching)
+		fetch_next.call_deferred()
+		return
+	if request != null:
+		request.queue_free()
+	request = HTTPRequest.new()
+	request.accept_gzip = false
+	request.download_chunk_size = 1 << 20
+	add_child(request)
+	request.request_completed.connect(on_completed)
+	if request.request(str(pack.url)) != OK:
+		on_completed(HTTPRequest.RESULT_CANT_CONNECT, 0, PackedStringArray(), PackedByteArray())
+
+func on_completed(result: int, code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
+	var pack: Dictionary = packs[fetching]
+	if result == HTTPRequest.RESULT_SUCCESS and code == 200 and body.size() == int(pack.size):
+		var file := FileAccess.open(pack.path, FileAccess.WRITE)
+		if file != null:
+			file.store_buffer(body)
+			file.close()
+			mount(fetching)
+			if pack.mounted:
+				fetch_next.call_deferred()
+			return
+	failures += 1
+	push_warning("%s.pck download failed (result %d, HTTP %d, %d of %d bytes), retrying" % [pack.name, result, code, body.size(), pack.size])
+	retry_in = RETRY_DELAY * mini(failures, 5)
+
+## Leftovers of older builds in user:// (1.12-1.13 kept content.pck there; the desktop test keeps its packs).
 func drop_old_packs() -> void:
+	var keep := []
+	for pack in packs:
+		keep.append("pack-%s-%s.pck" % [pack.name, pack.rev])
 	for file in DirAccess.get_files_at("user://"):
-		if file.begins_with("content-") and file.ends_with(".pck"):
-			if "user://" + file != path:
-				DirAccess.remove_absolute("user://" + file)
+		if file.ends_with(".pck") and (file.begins_with("content-") or file.begins_with("pack-")) and not keep.has(file):
+			DirAccess.remove_absolute("user://" + file)

@@ -65,6 +65,7 @@ jobs:
           GODOT="$godot" python3 godot/tools/build_web.py --output "$output/index.html" --ci
           test -s "$output/index.wasm.gz"
           test -s "$output/index.pck"
+          test -s "$output/menu.pck"
           test -s "$output/content.pck"
 
       - name: Upload GitHub Pages artifact
