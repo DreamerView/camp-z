@@ -14,20 +14,10 @@ import sys
 
 PROJECT = Path(__file__).resolve().parents[1]
 WEB = PROJECT / "build" / "web"
-# What the start menu does not show: it goes to content.pck, which the game fetches behind the menu
-# (scripts/content_pack.gd), so index.pck stays small and the menu opens sooner. The menu itself needs the
-# first camp, the heroes, the pistol, the forest, houses, the pickup, the turret, medic post and first wall.
-DEFERRED = [
-    "assets/camp/level_2*", "assets/camp/level_3*", "assets/camp/level_4*",
-    "assets/animations/zombie_library.res", "assets/animations/tank_library.res", "assets/animations/dog_library.res",
-    "assets/animations/zombie_dog_*", "assets/animations/hunter_library.res",
-    "assets/animations/rifle_library.res", "assets/animations/assault_library.res",
-    "assets/models/zombie*", "assets/models/gromila*", "assets/models/tank*", "assets/models/follower_*",
-    "assets/models/shotgun*", "assets/models/m4*", "assets/models/ak47*", "assets/models/m14*",
-    "assets/models/wall_2*", "assets/models/wall_3*", "assets/models/gate_*", "assets/models/gold*",
-    # older models no script loads
-    "assets/models/ally_*", "assets/models/scout*", "assets/models/medic.glb*", "assets/models/rifle*", "assets/models/camp*",
-]
+# Everything of the game itself goes to content.pck, which the still start menu (boot.tscn, scripts/start_menu.gd)
+# downloads behind itself (scripts/content_pack.gd): index.pck keeps only scripts, shaders, the ground textures,
+# the menu picture and the night settings, so the menu shows as soon as the engine is up.
+DEFERRED = ["assets/models/*", "assets/camp/*", "assets/animations/*", "assets/audio/*"]
 
 
 def godot_binary():

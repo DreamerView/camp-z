@@ -24,6 +24,7 @@ RULES = [
     (r"^assets/models(-optimized)?/[^/]*_(normal|orm)[^/]*$", 512),                  # character normal / ORM
     (r"^assets/models(-optimized)?/", 1024),                                         # character colour
     (r"^assets/textures/", 0),                                                       # ground: tiled, keep
+    (r"^assets/ui/", 0),                                                             # menu picture: full screen
 ]
 SKIP = ("build/", "tools/", ".godot/")
 

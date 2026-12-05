@@ -9,25 +9,10 @@ func verify() -> void:
 	var game = load("res://main.tscn").instantiate()
 	root.add_child(game)
 	game.hero_id = "engineer"
-	# the menu stays still: nothing streams until "Начать игру", then the loading screen, then the run by itself
-	assert(not game.content.pending, "desktop: one pack, nothing to download")
-	var queued: int = game.stream_queue.size()
-	for i in 5:
-		await process_frame
-	assert(queued > 0 and game.stream_queue.size() == queued, "no loading behind the menu")
+	# on its own (no start menu in front) "Начать игру" loads the rest and starts at once (check-menu covers the menu)
+	assert(not game.behind_menu and not game.streamed())
 	game.request_start()
-	assert(game.start_waiting and not game.active and not game.loaded())
-	assert(game.loading_screen.showing(), "the loading screen comes up")
-	var share := 0.0
-	for i in 600:
-		if game.active:
-			break
-		assert(game.loading_progress() >= share, "the bar never goes back")
-		share = game.loading_progress()
-		await process_frame
-	assert(game.active and game.loaded() and not game.start_waiting, "the run starts once loading is done")
-	await create_timer(1.0).timeout
-	assert(not game.loading_screen.visible, "the loading screen fades into the day")
+	assert(game.active and game.streamed())
 	game.start_game()
 	game.set_physics_process(false)
 	game.sound_on = false
@@ -157,6 +142,6 @@ func verify() -> void:
 	game.camp_hp = 0
 	game.finish()
 	assert(not game.active and game.ui.menu_mode == "result")
-	print("PASS: still menu, loading screen, start, building, gates, collision, repair, upgrade, weapon, armor, wave, damage, dawn, stamina, pause, result")
+	print("PASS: start, building, gates, collision, repair, upgrade, weapon, armor, wave, damage, dawn, stamina, pause, result")
 	quit()
 
