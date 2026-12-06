@@ -35,10 +35,12 @@
 		.version { margin: 4px 0 0; color: #7a5d3e; font-size: 12px; font-weight: 800; letter-spacing: 0.1em; }
 		.tagline { margin: 0 0 22px; color: #c9b88f; font-weight: 800; font-size: 13px; letter-spacing: 0.18em; text-transform: uppercase; }
 		#message { min-height: 3em; line-height: 1.45; color: #c9b88f; }
-		/* Landscape only on phones: while loading the screen says so; in the game Godot shows its own screen. */
+		/* The boot screen hands over to Godot's full-screen orientation prompt. */
 		.turn { display: none; }
-		@media (orientation: portrait) and (pointer: coarse) {
-			.turn { display: block; margin-top: 18px; padding: 12px 14px; border: 2px solid #7a5d3e; border-radius: 6px; background: #1b140ecc; color: #f6ecd6; font-weight: 700; }
+		@media (orientation: portrait) {
+			#status { z-index: 20; }
+			.turn { display: grid; position: fixed; inset: 0; z-index: 20; margin: 0; place-content: center; padding: 24px; background: #150f0b; color: #f6ecd6; text-align: center; }
+			.turn strong { color: #ff9b42; font-size: 26px; }
 		}
 		#update {
 			position: fixed; left: 50%; bottom: max(16px, env(safe-area-inset-bottom)); transform: translateX(-50%);
@@ -62,7 +64,7 @@
 			<p id="message" role="status">Загружаем лагерь…</p>
 			<p id="version" class="version"></p>
 			<button id="retry" type="button" hidden>Попробовать снова</button>
-			<p class="turn">Поверните телефон горизонтально — игра только в альбомной ориентации</p>
+			<p class="turn"><strong>Поверните экран</strong><span>Для игры нужна альбомная ориентация</span></p>
 			<noscript>Включите JavaScript, чтобы запустить игру.</noscript>
 		</div>
 	</div>

@@ -444,6 +444,9 @@ func stream_progress() -> float:
 ## "Начать игру": at once if everything is loaded; behind the start menu otherwise the run waits (the menu shows
 ## its loading screen) and starts by itself once streamed(). On its own (checks, editor) it loads the rest now.
 func request_start() -> void:
+	if ui.portrait:
+		start_waiting = true
+		return
 	if loaded() or not behind_menu:
 		start_waiting = false
 		start_game()
@@ -887,6 +890,8 @@ func _notification(what: int) -> void:
 		set_pause(true)
 
 func _unhandled_input(event: InputEvent) -> void:
+	if ui.portrait:
+		return
 	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_F3:
 		perf_overlay.toggle()
 		get_viewport().set_input_as_handled()
@@ -1024,7 +1029,7 @@ func _process(delta: float) -> void:
 	quality.observe(delta, active and not paused and not controls_locked and is_physics_processing())
 	if not stream_queue.is_empty() and (start_waiting or behind_menu):
 		stream(STREAM_LOADING_MS if start_waiting else STREAM_BEHIND_MENU_MS)
-	if start_waiting and loaded():
+	if start_waiting and loaded() and not ui.portrait:
 		request_start()
 	if not is_physics_processing():
 		return
@@ -1035,7 +1040,7 @@ func _process(delta: float) -> void:
 		left -= step
 
 func tick(delta: float) -> void:
-	if not active or paused:
+	if not active or paused or ui.portrait:
 		return
 	camp_authority.step(delta)
 	step_player(delta)

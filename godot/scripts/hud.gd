@@ -246,10 +246,14 @@ class Vignette:
 			var inset := depth * t
 			draw_rect(Rect2(Vector2.ONE * inset, size - Vector2.ONE * inset * 2), Color(0.75, 0.05, 0.02, flash * 0.11 * (1.0 - t)), false, depth / 6.0)
 
-## "Turn the phone" screen for portrait orientation on touch devices.
+## Landscape-only prompt used during boot, loading and play.
 class RotateScreen:
 	extends Control
 	var time := 0.0
+
+	func _input(_event: InputEvent) -> void:
+		if is_visible_in_tree():
+			get_viewport().set_input_as_handled()
 
 	func _process(delta: float) -> void:
 		if visible:
@@ -257,17 +261,19 @@ class RotateScreen:
 			queue_redraw()
 
 	func _draw() -> void:
-		draw_rect(Rect2(Vector2.ZERO, size), Color(0.07, 0.055, 0.04, 0.98))
+		draw_rect(Rect2(Vector2.ZERO, size), Color("#150f0b"))
 		var c := Vector2(size.x / 2, size.y * 0.4)
+		var scale_factor := maxf(minf(size.x / 380.0, size.y / 540.0), 0.25)
 		var turn := smoothstep(0.15, 0.55, fmod(time, 2.2) / 2.2) * (1.0 - smoothstep(0.8, 0.95, fmod(time, 2.2) / 2.2))
 		draw_set_transform(c, -turn * PI / 2, Vector2.ONE)
-		Icons.draw(self, "phone", Vector2.ZERO, 70, EMBER)
+		Icons.draw(self, "phone", Vector2.ZERO, 70 * scale_factor, EMBER)
 		draw_set_transform(Vector2.ZERO, 0, Vector2.ONE)
-		draw_arc(c, 120, -PI * 0.9, -PI * 0.6, 16, Color(KHAKI, 0.7), 3, true)
+		draw_arc(c, 120 * scale_factor, -PI * 0.9, -PI * 0.6, 16, Color(KHAKI, 0.7), 3, true)
 		var font := ThemeDB.fallback_font
-		for line in [["Поверните телефон", 30, PAPER, 0.66], ["Camp Z играется только", 18, KHAKI, 0.72], ["в альбомной ориентации", 18, KHAKI, 0.76]]:
-			var width := font.get_string_size(line[0], HORIZONTAL_ALIGNMENT_LEFT, -1, line[1]).x
-			draw_string(font, Vector2((size.x - width) / 2, size.y * line[3]), line[0], HORIZONTAL_ALIGNMENT_LEFT, -1, line[1], line[2])
+		for line in [["Поверните экран", 30, PAPER, 0.63], ["Camp Z играется только", 18, KHAKI, 0.685], ["в альбомной ориентации", 18, KHAKI, 0.721]]:
+			var font_size := roundi(line[1] * scale_factor)
+			var width := font.get_string_size(line[0], HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
+			draw_string(font, Vector2((size.x - width) / 2, size.y * line[3]), line[0], HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, line[2])
 
 class TapButton:
 	extends Button
@@ -1166,8 +1172,8 @@ func scale_for_touch() -> void:
 
 func adapt_layout() -> void:
 	var narrow := root.size.x < 760 or has_touch
-	portrait = has_touch and root.size.x < root.size.y
-	rotate_screen.visible = portrait
+	portrait = root.size.x < root.size.y
+	rotate_screen.visible = portrait and not game.behind_menu
 	if portrait and game.active and not game.paused:
 		game.set_pause(true)
 	radar.visible = not narrow

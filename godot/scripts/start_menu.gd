@@ -23,6 +23,7 @@ const SAVE_PATH := "user://camp_z.cfg"
 const BACKGROUND := "res://assets/ui/menu_background.jpg"
 const MENU_SHADE := preload("res://assets/ui/menu_shade.png")
 const START_TITLE := preload("res://assets/ui/start_title.png")
+const HOME_LEFT := 53.0
 const PREVIEWS := [
 	[preload("res://assets/ui/forest_preview.webp"), "Лесной лагерь", "Выживай, строй, защищай"],
 	[preload("res://assets/ui/camp_preview.webp"), "Оборона лагеря", "Укрепляй периметр"],
@@ -62,6 +63,8 @@ var touch := false
 var bold := FontVariation.new()
 var coop: CoopClient           # the room connection, made when the co-op panel first opens
 var start_button: Button
+var start_glow_panel: PanelContainer
+var orientation_prompt := HudScript.RotateScreen.new()
 var coop_box: VBoxContainer
 var coop_status: Label
 var coop_entry: Control
@@ -109,6 +112,13 @@ func _ready() -> void:
 	add_child(content)
 	loading.name = "LoadingScreen"
 	add_child(loading)
+	var orientation_layer := CanvasLayer.new()
+	orientation_layer.layer = 100
+	add_child(orientation_layer)
+	orientation_layer.add_child(orientation_prompt)
+	orientation_prompt.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	get_window().size_changed.connect(update_orientation)
+	update_orientation()
 	mount_menu(true)
 	get_window().size_changed.connect(sync_fullscreen)
 	content.pack_mounted.connect(on_pack_mounted)
@@ -181,7 +191,7 @@ func loading_text() -> String:
 	return "Готовим лагерь к ночи…"
 
 func start() -> void:
-	if waiting:
+	if waiting or orientation_prompt.visible:
 		return
 	if ready_to_play():
 		game.request_start()
@@ -196,6 +206,9 @@ func start() -> void:
 func _process(delta: float) -> void:
 	show_progress()
 	reveal(delta)
+	if home.visible and not orientation_prompt.visible:
+		var wave := 0.5 + 0.5 * cos(Time.get_ticks_msec() * TAU / 2350.0)
+		start_glow_panel.modulate.a = lerpf(0.42, 1.0, wave)
 	if not waiting:
 		return
 	loading.report(loading_progress(), loading_text())
@@ -203,6 +216,10 @@ func _process(delta: float) -> void:
 		waiting = false
 		loading.close()
 		enter_run()
+
+func update_orientation() -> void:
+	var screen := get_window().size
+	orientation_prompt.visible = screen.x < screen.y
 
 ## The loading line under "Начать игру".
 func show_progress() -> void:
@@ -363,23 +380,22 @@ func build_home() -> void:
 	var small_logo := Style.graphic(home, Style.WORDMARK)
 	place(small_logo, Rect2(24, 10, 177, 43), Rect2(20, 17, 174, 42))
 	var navigation := panel_box(home, Style.panel(Color("#15110eeb"), Style.EDGE, 0, 14))
-	place(navigation, Rect2(44, 489, 684, 44), Rect2(20, 435, 520, 116))
-	var main_link := nav_button("Главное меню", "home", show_home)
+	place(navigation, Rect2(HOME_LEFT, 489, 584, 44), Rect2(20, 435, 468, 116))
+	var main_link := nav_button("Главное меню", "home", show_home, Style.ORANGE)
 	var selected := Style.panel(Color("#60330ce5"), Style.ORANGE)
-	selected.content_margin_left = 41
+	selected.content_margin_left = 4
 	selected.content_margin_right = 4
 	main_link.add_theme_stylebox_override("normal", selected)
-	main_link.get_child(0).modulate = Style.ORANGE
-	place(main_link, Rect2(44, 489, 155, 44), Rect2(20, 435, 173, 58))
-	place(nav_button("Снаряжение", "shop", show_equipment), Rect2(199, 489, 140, 44), Rect2(193, 435, 174, 58))
-	place(nav_button("Обучение", "book", show_controls), Rect2(339, 489, 126, 44), Rect2(367, 435, 173, 58))
-	place(nav_button("Настройки", "settings", show_settings), Rect2(465, 489, 135, 44), Rect2(20, 493, 173, 58))
-	place(nav_button("Об игре", "info", show_about), Rect2(600, 489, 128, 44), Rect2(193, 493, 174, 58))
+	place(main_link, Rect2(HOME_LEFT, 489, 133, 44), Rect2(20, 435, 156, 58))
+	place(nav_button("Снаряжение", "shop", show_equipment), Rect2(HOME_LEFT + 133, 489, 123, 44), Rect2(176, 435, 156, 58))
+	place(nav_button("Обучение", "book", show_controls), Rect2(HOME_LEFT + 256, 489, 109, 44), Rect2(332, 435, 156, 58))
+	place(nav_button("Настройки", "settings", show_settings), Rect2(HOME_LEFT + 365, 489, 112, 44), Rect2(20, 493, 156, 58))
+	place(nav_button("Об игре", "info", show_about), Rect2(HOME_LEFT + 477, 489, 107, 44), Rect2(176, 493, 156, 58))
 	var coop_button := round_link(home, "Кооператив", "person", open_coop)
 	coop_button.name = "Coop"
 	place(coop_button, Rect2(1038, 16, 41, 41), Rect2())
 	place(round_link(home, "Настройки", "settings", show_settings), Rect2(1093, 16, 41, 41), Rect2())
-	place(nav_button("Кооператив", "squad", open_coop), Rect2(), Rect2(367, 493, 173, 58))
+	place(nav_button("Кооператив", "squad", open_coop), Rect2(), Rect2(332, 493, 156, 58))
 	if not OS.has_feature("web"):
 		place(nav_button("Выход", "exit", func(): get_tree().quit()), Rect2(44, 572, 110, 40), Rect2(20, 700, 150, 46))
 	var subtitle := label("ЛЕСНОЙ ЛАГЕРЬ    ·    ПОСЛЕДНЯЯ НОЧЬ", 13, Style.LIGHT, home)
@@ -399,22 +415,24 @@ func build_home() -> void:
 	start_button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	Style.hide_button_text(start_button)
 	start_button.add_theme_constant_override("icon_max_width", 35)
-	place(start_button, Rect2(53, 385, 386, 68), Rect2(20, 345, 520, 65))
+	place(start_button, Rect2(HOME_LEFT, 385, 347.4 * 0.85, 68), Rect2(20, 345, 468 * 0.85, 65))
 	var start_glow := Style.panel(Color.TRANSPARENT, Color("#ff961a"), 0, 14)
-	start_glow.shadow_color = Color("#ff79007a")
-	start_glow.shadow_size = 10
+	start_glow.shadow_color = Color("#ff7900bb")
+	start_glow.shadow_size = 13
 	start_glow.shadow_offset = Vector2.ZERO
-	var glow := panel_box(start_button, start_glow)
-	glow.show_behind_parent = true
-	glow.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	start_glow_panel = panel_box(start_button, start_glow)
+	start_glow_panel.show_behind_parent = true
+	start_glow_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var start_title := Style.graphic(start_button, START_TITLE)
 	start_title.set_anchors_and_offsets_preset(Control.PRESET_CENTER_LEFT)
-	HudScript.set_offsets(start_title, Vector4(79, -21, 289, 21))
+	HudScript.set_offsets(start_title, Vector4(62, -21, 222, 21))
 	var icon_margin := Style.graphic(start_button, Icons.texture("play"))
 	start_button.icon = null
 	icon_margin.set_anchors_and_offsets_preset(Control.PRESET_CENTER_LEFT)
-	HudScript.set_offsets(icon_margin, Vector4(31, -19, 69, 19))
-	place(Style.graphic(home, Icons.texture("next"), Style.ORANGE), Rect2(353, 395, 64, 48), Rect2(478, 359, 45, 40))
+	HudScript.set_offsets(icon_margin, Vector4(24, -18, 58, 18))
+	var start_arrow := Style.graphic(start_button, Icons.texture("next"), Style.ORANGE)
+	start_arrow.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT)
+	HudScript.set_offsets(start_arrow, Vector4(-67, -23, -12, 23))
 	var progress_row := VBoxContainer.new()
 	progress_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	home.add_child(progress_row)
@@ -763,18 +781,26 @@ func sync_fullscreen() -> void:
 	if is_instance_valid(fullscreen_option):
 		Style.set_option(fullscreen_option, "Полный экран", "", get_window().mode == Window.MODE_FULLSCREEN)
 
-func nav_button(title: String, kind: String, action: Callable) -> Button:
+func nav_button(title: String, kind: String, action: Callable, icon_tint := Style.LIGHT) -> Button:
 	var widget := button(title, home, action)
-	widget.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	widget.alignment = HORIZONTAL_ALIGNMENT_CENTER
 	widget.add_theme_font_size_override("font_size", 14)
 	widget.add_theme_stylebox_override("normal", Style.panel(Color.TRANSPARENT, Color.TRANSPARENT, 7))
 	for state in ["normal", "hover", "pressed", "hover_pressed"]:
 		var shape := widget.get_theme_stylebox(state)
-		shape.content_margin_left = 41
+		shape.content_margin_left = 4
 		shape.content_margin_right = 4
-	var glyph := Style.graphic(widget, Icons.texture(kind), Style.LIGHT)
-	glyph.set_anchors_and_offsets_preset(Control.PRESET_CENTER_LEFT)
-	HudScript.set_offsets(glyph, Vector4(8, -13, 35, 13))
+	Style.hide_button_text(widget)
+	var centre := CenterContainer.new()
+	centre.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	widget.add_child(centre)
+	centre.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var content_row := HBoxContainer.new()
+	content_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	content_row.add_theme_constant_override("separation", 7)
+	centre.add_child(content_row)
+	Style.graphic(content_row, Icons.texture(kind), icon_tint).custom_minimum_size = Vector2(22, 22)
+	label(title, 14, Style.LIGHT, content_row).vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	return widget
 
 func round_link(parent: Control, title: String, kind: String, action: Callable) -> Button:
