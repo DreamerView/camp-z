@@ -65,6 +65,7 @@ class Building:
 	var shake := 0.0
 
 class Enemy:
+	var detection_id := 0
 	## Setting the kind also keeps its moves and hunting reach at hand: looked up in Rules for every enemy every
 	## tick, they cost more than the moving itself.
 	var kind: String:
@@ -121,10 +122,12 @@ class Projectile:
 	var damage: float
 	var node: MeshInstance3D
 	var source: Building
+	var by_player := false
 	var travelled := 0.0          # metres flown: the streak never reaches back past the muzzle
 	var pierce := 0               # zombies it still goes through after this one (M14)
 	var last_hit: Enemy           # the one it is passing through: not hit twice
 
+var detection := preload("res://scripts/detection/enemy_detection.gd").new()
 var world := World.new()
 var ui := Hud.new()
 var squad := Squad.new()
@@ -660,6 +663,8 @@ func start_game() -> void:
 
 ## Everything a run left on the field: models, buildings, bullets, effects and their pools.
 func clear_run() -> void:
+	detection.reset()
+	separation_grid.clear()
 	for child in field.get_children():
 		field.remove_child(child)
 		child.queue_free()
@@ -1060,6 +1065,8 @@ func _process(delta: float) -> void:
 		var step := minf(left, MAX_STEP)
 		tick(step)
 		left -= step
+	if active and not paused and not ui.portrait and not combat_paused():
+		detection.step(self, minf(delta, MAX_FRAME))
 
 func tick(delta: float) -> void:
 	if not active or paused or ui.portrait:
@@ -1657,7 +1664,7 @@ func shoot(elevation := 0.0, aim := Vector3.INF) -> void:
 		if int(spec.pellets) > 1:
 			angle = lerpf(-spread, spread, float(i) / (int(spec.pellets) - 1)) + angle * 0.25
 		var lift := randf_range(-spread, spread) * 0.35
-		fire_bullet(chest, muzzle, ray.rotated(Vector3.UP, angle).rotated(ray.cross(Vector3.UP).normalized(), lift), spec.speed, spec.life, float(spec.damage) * (1.0 + perk_value("firepower")), null, tracer, int(spec.get("pierce", 0)))
+		fire_bullet(chest, muzzle, ray.rotated(Vector3.UP, angle).rotated(ray.cross(Vector3.UP).normalized(), lift), spec.speed, spec.life, float(spec.damage) * (1.0 + perk_value("firepower")), null, tracer, int(spec.get("pierce", 0)), true)
 		fired = true
 	if fired:
 		ammo -= 1
@@ -1698,12 +1705,21 @@ func hurt_hero(amount: float, protection := 0.42) -> void:
 		elif not hero_animator.is_playing("reload"):
 			hero_animator.play("hit")
 
+## Sound knowledge for an actual enemy hit, with unchanged damage/protection rules.
+func enemy_hurt_hero(e: Enemy, amount: float, protection := 0.42) -> void:
+	var audible := invincible <= 0 and not combat_paused()
+	hurt_hero(amount, protection)
+	if audible:
+		detection.hear(e.detection_id, e.at, hero_at)
+
 func hurt_camp(amount: float) -> void:
 	if combat_paused():
 		return
 	if camp_hp <= 0:
 		return
 	camp_hp = maxf(0, camp_hp - amount)
+	if camp_hp <= 0:
+		detection.stop_target(&"camp")
 	camp_shake = 0.18
 	if camp_hp <= 0:
 		ui.notice("Лагерь разрушен! Почини его у костра за золото")
@@ -1763,6 +1779,7 @@ func spawn_enemy(kind := "") -> void:
 	if p.has("bar_bone"):
 		e.bar.follow(e.node, p.bar_bone, float(p.get("bar_lift", 0.4)))
 	show_enemy_bar(e)
+	e.detection_id = detection.register(e)
 	enemies.append(e)
 	if p.get("boss", false):
 		# A boss stops at the edge of the map and roars before it walks in.
@@ -2072,10 +2089,12 @@ func try_enemy_jump(e: Enemy, target: Vector2) -> bool:
 		e.node.rotation.y = facing(e.at.direction_to(target))
 		if e.at.distance_squared_to(hero_at) < 400:
 			play_sound("phase", -14.0)
+			detection.hear(e.detection_id, e.at, hero_at)
 		return true
 	e.jump_cooldown = float(jump.cooldown)
 	e.strike_time = 0
 	e.strike_kind = "jump"
+	detection.airborne[e.detection_id] = true
 	e.strike_move = "jump_attack"
 	e.strike_duration = float(jump.duration)
 	e.strike_impact = float(jump.impact)
@@ -2114,6 +2133,7 @@ func advance_enemy_strike(e: Enemy, delta: float) -> void:
 	if before < e.strike_impact and e.strike_time >= e.strike_impact:
 		land_enemy_strike(e, target)
 	if e.strike_time >= e.strike_duration:
+		detection.stop_attack(e.detection_id)
 		e.strike_time = -1.0
 		e.strike_building = null
 		e.strike_fighter = null
@@ -2131,6 +2151,8 @@ func advance_enemy_jump(e: Enemy, delta: float) -> void:
 	if before < e.strike_impact and e.strike_time >= e.strike_impact:
 		land_enemy_jump(e, jump)
 	if e.strike_time >= e.strike_duration:
+		detection.airborne.erase(e.detection_id)
+		detection.stop_attack(e.detection_id)
 		e.strike_time = -1.0
 		e.attack = maxf(e.attack, 0.4)
 
@@ -2152,11 +2174,20 @@ func land_enemy_jump(e: Enemy, jump: Dictionary) -> void:
 		if b.hp > 0 and push_building(e.at, reach, b) != e.at:
 			b.hp -= damage * float(p.building) * 0.5
 			b.shake = 0.24
+			if b.hp > 0:
+				detection.attack(e.detection_id, StringName("building_%d" % b.get_instance_id()), b.at, e.at)
+			else:
+				detection.stop_target(StringName("building_%d" % b.get_instance_id()))
 	if camp_hp > 0 and camp_level().plate_distance(e.at) < reach:
 		hurt_camp(damage * float(p.building) * 0.4)
+		if camp_hp > 0:
+			detection.attack(e.detection_id, &"camp", Vector2.ZERO, e.at)
+		else:
+			detection.stop_target(&"camp")
 	spark(e.at, 0.15, 0.5)
 	if e.at.distance_squared_to(hero_at) < 196:
 		play_sound("hit", -8.0)
+		detection.hear(e.detection_id, e.at, hero_at)
 
 ## Hero and fighters within `reach` of a boss (in front of it only when `front_only`) take the blow.
 func hit_around(e: Enemy, reach: float, damage: float, push: float, front_only: bool) -> void:
@@ -2164,7 +2195,7 @@ func hit_around(e: Enemy, reach: float, damage: float, push: float, front_only: 
 	var hero_close := e.at.distance_squared_to(hero_at) <= pow(reach + PLAYER_RADIUS, 2)
 	if hero_close and hero_height < 0.66 and (not front_only or ahead.dot(e.at.direction_to(hero_at)) > -0.1):
 		hero_at = resolve_hero(hero_at + e.at.direction_to(hero_at) * push)
-		hurt_hero(damage)
+		enemy_hurt_hero(e, damage)
 	for unit in squad.fighters:
 		if not squad.active(unit) or e.at.distance_squared_to(unit.at) > pow(reach + Squad.RADIUS, 2):
 			continue
@@ -2211,6 +2242,7 @@ func can_pin(e: Enemy, reach: float) -> bool:
 ## pistol pack, which has none), the hunter crouches over
 ## him on the ground stretch of "zombie biting". Damage ticks every "tick" s for up to "pin" s.
 func start_pin(e: Enemy, jump: Dictionary) -> void:
+	detection.airborne.erase(e.detection_id)
 	pinned_by = e
 	pin_left = float(jump.pin)
 	pin_tick = 0.25
@@ -2233,7 +2265,7 @@ func start_pin(e: Enemy, jump: Dictionary) -> void:
 	hero_model.rotation.y = facing(direction)
 	if hero_animator != null:
 		hero_animator.knock_down()
-	hurt_hero(e.damage * float(jump.damage), 0.0)
+	enemy_hurt_hero(e, e.damage * float(jump.damage), 0.0)
 	spark(hero_at, 0.3, 0.35)
 	ui.notice("Охотник повалил тебя! Жми «Прыжок», чтобы вырваться" if ui.has_touch else "Охотник повалил тебя! Жми F или пробел, чтобы вырваться")
 
@@ -2246,7 +2278,7 @@ func advance_pin(e: Enemy, delta: float) -> void:
 	pin_tick -= delta
 	if pin_tick <= 0.0:
 		pin_tick = float(jump.tick)
-		hurt_hero(e.damage * float(jump.pin_damage), 0.0)
+		enemy_hurt_hero(e, e.damage * float(jump.pin_damage), 0.0)
 		spark(hero_at.lerp(e.at, 0.4), 0.35, 0.12)
 	if pin_left <= 0.0 or hero_hp <= 0:
 		release_pin()
@@ -2300,7 +2332,7 @@ func land_enemy_strike(e: Enemy, target: Vector2) -> void:
 	if e.strike_kind == "hero":
 		if hero_height < 0.66 and e.at.distance_squared_to(hero_at) <= pow(e.radius + PLAYER_RADIUS + 0.22, 2):
 			hero_at = resolve_hero(hero_at + e.at.direction_to(hero_at) * float(move.get("push", p.get("push", 0.16))))
-			hurt_hero(e.damage * damage_scale)
+			enemy_hurt_hero(e, e.damage * damage_scale)
 		return
 	if e.strike_kind == "fighter":
 		var unit = e.strike_fighter
@@ -2311,21 +2343,32 @@ func land_enemy_strike(e: Enemy, target: Vector2) -> void:
 	var damage := e.damage * damage_scale * float(p.building)
 	if e.strike_kind == "camp" and camp_hp > 0 and camp_level().plate_distance(e.at) <= e.radius + 0.22:
 		hurt_camp(damage * 0.82)
+		if camp_hp > 0:
+			detection.attack(e.detection_id, &"camp", Vector2.ZERO, e.at)
+		else:
+			detection.stop_target(&"camp")
 	elif e.strike_building != null and push_building(e.at, e.radius + 0.22, e.strike_building) != e.at:
 		e.strike_building.hp -= damage
 		e.strike_building.shake = 0.18
+		if e.strike_building.hp > 0:
+			detection.attack(e.detection_id, StringName("building_%d" % e.strike_building.get_instance_id()), e.strike_building.at, e.at)
+		else:
+			detection.stop_target(StringName("building_%d" % e.strike_building.get_instance_id()))
 	else:
 		return
 	spark(e.at.lerp(target, 0.45), 0.68, 0.12)
 	if e.at.distance_squared_to(hero_at) < 144:
 		play_sound("hit", -18.0)
+		detection.hear(e.detection_id, e.at, hero_at)
 
-func damage_enemy(e: Enemy, amount: float) -> void:
+func damage_enemy(e: Enemy, amount: float, by_player := false) -> void:
 	if e.hp <= 0:
 		return
 	var absorbed := minf(e.armor, amount)
 	e.armor -= absorbed
 	e.hp = maxf(0, e.hp - (amount - absorbed))
+	if amount > 0:
+		detection.damaged(e.detection_id, by_player)
 	show_enemy_bar(e)
 	if e.hp == 0:
 		var index := enemies.find(e)
@@ -2333,6 +2376,7 @@ func damage_enemy(e: Enemy, amount: float) -> void:
 			kill_enemy(index, e)
 
 func kill_enemy(index: int, e: Enemy) -> void:
+	detection.remove(e.detection_id)
 	if e == pinned_by:
 		release_pin(false)
 	var p: Dictionary = Rules.ENEMIES[e.kind]
@@ -2616,7 +2660,7 @@ const BULLET_SPEED := 3.0
 
 ## One bullet from `muzzle` along `ray`. `from` is where the shooter stands (the chest): a muzzle poking through
 ## a wall must not shoot through it.
-func fire_bullet(from: Vector3, muzzle: Vector3, ray: Vector3, speed: float, life: float, damage: float, source: Building, look: Mesh, pierce := 0) -> void:
+func fire_bullet(from: Vector3, muzzle: Vector3, ray: Vector3, speed: float, life: float, damage: float, source: Building, look: Mesh, pierce := 0, by_player := false) -> void:
 	var obstruction := obstacle_hit(from, muzzle, source, 0.045)
 	if obstruction <= 1.0:
 		var hit := from.lerp(muzzle, obstruction)
@@ -2628,6 +2672,7 @@ func fire_bullet(from: Vector3, muzzle: Vector3, ray: Vector3, speed: float, lif
 	p.life = life / BULLET_SPEED
 	p.damage = damage
 	p.source = source
+	p.by_player = by_player
 	p.pierce = pierce
 	p.node = pooled(tracer_pool, look)
 	place_tracer(p)
@@ -2685,7 +2730,7 @@ func step_projectiles(delta: float) -> void:
 			var hit := p.at.lerp(end, best)
 			if target >= 0:
 				var victim := enemies[target]
-				damage_enemy(victim, p.damage)
+				damage_enemy(victim, p.damage, p.by_player)
 				spark(planar(hit), hit.y, 0.11, blood_mesh)
 				if p.pierce > 0:
 					# through this one and on: the rest of this step is flown from the hit

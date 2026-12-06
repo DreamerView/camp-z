@@ -138,7 +138,21 @@ class Reticle:
 
 class Radar:
 	extends Control
+	const Markers = preload("res://scripts/detection/map_markers.gd")
+	var marker_view := Markers.new()
+	var redraw_in := 0.0
 	var game
+
+	func _ready() -> void:
+		add_child(marker_view)
+
+	func _process(delta: float) -> void:
+		if not is_visible_in_tree() or game == null or not game.active or game.paused:
+			return
+		redraw_in -= delta
+		if redraw_in <= 0.0:
+			redraw_in = 0.05
+			queue_redraw()
 
 	func _draw() -> void:
 		if game == null:
@@ -156,8 +170,7 @@ class Radar:
 		for b in game.buildings:
 			if b.hp > 0:
 				draw_circle(project(b.at), 1.4, KHAKI)
-		for e in game.enemies:
-			draw_circle(project(e.at), 1.7, ENEMY)
+		marker_view.update_from(self, game.detection)
 		for unit in game.squad.fighters:
 			draw_circle(project(unit.at), 2.3, MOSS)
 		draw_circle(project(Vector2.ZERO), 4, EMBER, false, 1.5)
@@ -384,6 +397,7 @@ static var force_touch := false
 
 func bind(source) -> void:
 	game = source
+	game.detection.changed.connect(radar.queue_redraw)
 	has_touch = force_touch or DisplayServer.is_touchscreen_available() or OS.has_feature("mobile")
 	layer = 10
 	Style.apply_bold(bold)

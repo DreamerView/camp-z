@@ -43,6 +43,7 @@ CAMP-Z — браузерная 3D-игра (Godot 4.7, Compatibility/WebGL 2, W
 | Поиск целей | `Game.in_range / nearest_target` | ближайший видимый, лучи от ближнего к дальнему |
 | LOD анимации толпы | `CrowdAnimator` (`detail_distance`, `far_rate`, `hidden_rate`) | задаётся из `Quality` |
 | Загрузка лагеря | `CampSite` + `Game.preload_camp` | следующий уровень заранее, не больше одного |
+| Знания карты о противниках | `detection/enemy_detection.gd`, `map_markers.gd` | существующая сетка `separation_grid`, FOV до `obstacle_hit`, бюджет кадра, события нападения, пул и MultiMesh2D |
 | Мониторинг | `scripts/perf/perf_overlay.gd` (F3, `?perf=1`), `build/profile-*.gd` | замеры и диагностика |
 
 Перед созданием нового менеджера — изучить эти системы и расширить подходящую.

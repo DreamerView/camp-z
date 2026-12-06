@@ -10,6 +10,7 @@
 | [PERFORMANCE_BENCHMARK.md](PERFORMANCE_BENCHMARK.md) | замеры до/после, условия, команды |
 | [PERFORMANCE_AUDIT.md](PERFORMANCE_AUDIT.md) | исходный аудит и найденные узкие места |
 | [OPTIMIZATION_PLAN.md](OPTIMIZATION_PLAN.md) | что сделано, что отклонено, что дальше |
+| [ENEMY_DETECTION.md](ENEMY_DETECTION.md) | знания игрока, состояния маркеров, события нападения и шум |
 | [WEB_OPTIMIZATION.md](WEB_OPTIMIZATION.md) | экспорт, загрузка, кэш, ограничения WASM, телефоны |
 | [adr/](adr/) | принятые архитектурные решения |
 | [../godot/README.md](../godot/README.md) | устройство игры |
@@ -26,3 +27,4 @@
 | [0005](adr/0005-nearest-first-target-search.md) | поиск цели «ближний сначала» |
 | [0006](adr/0006-shader-warm-up-stage.md) | сцена прогрева шейдеров |
 | [0007](adr/0007-bounded-arena-no-streaming.md) | одна арена без стриминга мира |
+| [0008](adr/0008-observer-enemy-knowledge.md) | локальные знания игрока и маркеры противников |

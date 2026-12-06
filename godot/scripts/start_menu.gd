@@ -128,6 +128,10 @@ func _ready() -> void:
 		build_game_soon()
 	if OS.get_cmdline_user_args().has("--probe-start"):     # build/probe-packs.py: press "Начать игру" at once
 		probe_start()
+	if OS.get_cmdline_user_args().has("--probe-detection"):
+		var probe = load("res://scripts/perf/detection_probe.gd").new()
+		add_child(probe)
+		probe.run.call_deferred(self)
 	var invited := CoopClient.code_in_page()
 	if invited != "":
 		open_coop()
