@@ -560,19 +560,7 @@ func start_game() -> void:
 		coop_players.clear()
 	if behind_menu:
 		ui.show()
-	for child in field.get_children():
-		field.remove_child(child)
-		child.queue_free()
-	buildings.clear()
-	enemies.clear()
-	corpses.clear()
-	projectiles.clear()
-	coins_paid = 0
-	perks.clear()
-	perk_choices.clear()
-	effects.clear()
-	tracer_pool.clear()            # their nodes lived in `field`, freed above
-	effect_pool.clear()
+	clear_run()
 	var hero: Dictionary = Rules.HEROES[hero_id]
 	hero_hp = hero.hp
 	stamina = STAMINA_MAX
@@ -646,6 +634,60 @@ func start_game() -> void:
 	ui.announce("ДЕНЬ  01", "Подготовь оборону лагеря")
 	prime_sounds()
 	capture_mouse()
+
+## Everything a run left on the field: models, buildings, bullets, effects and their pools.
+func clear_run() -> void:
+	for child in field.get_children():
+		field.remove_child(child)
+		child.queue_free()
+	buildings.clear()
+	enemies.clear()
+	corpses.clear()
+	projectiles.clear()
+	coins_paid = 0
+	perks.clear()
+	perk_choices.clear()
+	effects.clear()
+	tracer_pool.clear()            # their nodes lived in `field`, freed above
+	effect_pool.clear()
+
+## The pause menu's "Выйти в меню": the run ends without a result (no record), the room is left, and the
+## start menu comes back over the first camp with the chosen hero by the fire.
+func exit_to_menu() -> void:
+	if not active:
+		return
+	if pinned_by != null:
+		release_pin(false)
+	if coop_players != null:
+		coop_players.client.leave()
+		coop_players.clear()
+	active = false
+	paused = false
+	firing = false
+	shoulder_aim = false
+	build_mode = false
+	controls_locked = false
+	reset_nights()
+	clear_run()
+	squad.reset()
+	remaining = 0
+	bosses_left = 0
+	phase = "day"
+	night = 1
+	base_level = 1
+	camp_authority.reset()
+	camp_max_hp = float(camp_config.spec(1).max_hp)
+	camp_hp = camp_max_hp
+	make_starting_camp()
+	world.light_for_night(false, 3)
+	hero_at = Vector2(0, 2.85)
+	hero_height = 0.0
+	world.camera.reset()
+	update_camera(0, true)
+	ui.reset_touch()
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	ui.show_menu("start")
+	show_menu_hero()
 
 func make_starting_camp() -> void:
 	update_camp_model()

@@ -767,6 +767,11 @@ func show_menu(mode: String) -> void:
 			hero.set_pressed_no_signal(game.hero_id == id)
 	var start := button("Новый забег" if running or result else "Начать игру", content, game.request_start, not running)
 	start.custom_minimum_size.y = 58 if big else 48
+	if running:
+		var leave := button("Выйти в меню", content, game.exit_to_menu)
+		leave.name = "ExitToMenu"
+		leave.tooltip_text = "Забег закончится без итогов, рекорд не запишется."
+		leave.custom_minimum_size.y = 50 if big else 40
 	var options := HFlowContainer.new()
 	options.add_theme_constant_override("h_separation", 6)
 	options.add_theme_constant_override("v_separation", 6)

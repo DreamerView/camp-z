@@ -150,9 +150,25 @@ func verify() -> void:
 	assert(game.paused and game.ui.overlay.visible)
 	game.set_pause(false)
 	assert(not game.paused and game.ui.status.visible)
+	# the pause menu leads back to the start menu: the run ends without a record, the camp is the first one
+	var records: int = int(game.settings.get_value("records", "nights", 0))
+	game.set_pause(true)
+	var leave = game.ui.overlay.find_child("ExitToMenu", true, false)
+	assert(leave != null, "the pause menu has «Выйти в меню»")
+	leave.pressed.emit()
+	assert(not game.active and not game.paused and game.ui.menu_mode == "start" and game.ui.overlay.visible)
+	assert(game.base_level == 1 and game.camp_site.level == 1 and game.enemies.is_empty() and game.squad.fighters.is_empty())
+	assert(int(game.settings.get_value("records", "nights", 0)) == records, "leaving writes no record")
+	var menu_heroes := 0
+	for child in game.field.get_children():
+		if child.get_meta("menu_hero", false) and not child.is_queued_for_deletion():
+			menu_heroes += 1
+	assert(menu_heroes == 1, "the hero stands by the fire again")
+	game.start_game()
+	assert(game.active and game.night == 1 and game.buildings.size() == 5)
 	game.camp_hp = 0
 	game.finish()
 	assert(not game.active and game.ui.menu_mode == "result")
-	print("PASS: start, building, gates, collision, repair, upgrade, weapon, armor, wave, damage, dawn, stamina, pause, result")
+	print("PASS: start, building, gates, collision, repair, upgrade, weapon, armor, wave, damage, dawn, stamina, pause, exit to menu, result")
 	quit()
 
