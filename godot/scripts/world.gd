@@ -364,6 +364,10 @@ func put_on_stage(stage: Node3D, node: Node3D) -> void:
 func staging() -> bool:
 	return stream_stage != null
 
+## A warm-up stage is still being filled or drawn: shaders are still compiling.
+func warming() -> bool:
+	return stream_stage != null or warm_running
+
 func end_warm_up() -> void:
 	var done := stream_stage
 	stream_stage = null

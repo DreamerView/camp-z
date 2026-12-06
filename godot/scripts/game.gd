@@ -343,6 +343,9 @@ func warm_up() -> void:
 	for set_id in ANIMATION_SETS:
 		stream_queue.append("lib:" + ANIMATION_SETS[set_id][0])
 	var ids := ["gold", "turret", "medic_post"]
+	for id in Rules.HEROES:              # every hero: picking another one later compiles nothing
+		if id != hero_id:
+			ids.append(id)
 	for kind in Rules.ENEMIES:
 		if not ids.has(Rules.ENEMIES[kind].model):
 			ids.append(Rules.ENEMIES[kind].model)
@@ -426,8 +429,10 @@ func content_arrived() -> void:
 	warm_up()
 
 ## Everything a run shows is there, loaded and drawn once.
+## Everything a run needs is loaded and its shaders compiled: the warm-up stage is drawn under every light setup
+## before "Начать игру" lets the run start, so not one compile falls into the first seconds of play.
 func loaded() -> bool:
-	return content_ready and streamed()
+	return content_ready and streamed() and not world.warming()
 
 ## Share of the run's models and clips already loaded, 0..1.
 func stream_progress() -> float:
@@ -520,7 +525,8 @@ func save_options() -> void:
 
 func choose_hero(id: String) -> void:
 	hero_id = id
-	world.warm_up([id], [])
+	if not content_ready:
+		world.warm_up([id], [])          # once the content is in, every hero is on the loading warm-up stage
 	if not active:
 		for child in field.get_children():
 			if child.get_meta("menu_hero", false):

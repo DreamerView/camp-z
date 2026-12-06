@@ -131,6 +131,8 @@ func loading_text() -> String:
 		return "Скачиваем зомби, оружие и отряд…"
 	if game.stream_progress() < 0.45:
 		return "Будим зомби…"
+	if game.streamed():
+		return "Готовим графику…"
 	return "Готовим лагерь к ночи…"
 
 func start() -> void:
