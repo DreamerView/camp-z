@@ -11,6 +11,30 @@ const WORDMARK := preload("res://assets/ui/camp_z_wordmark.png")
 const AMBER_BUTTON := preload("res://assets/ui/amber_button.webp")
 const HERO_EMBLEMS := {"ranger": "pine", "doctor": "heart", "engineer": "build"}
 
+class RecordDecoration extends Control:
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_RESIZED:
+			queue_redraw()
+
+	func _draw() -> void:
+		var centre := Vector2(size.x * 0.52, size.y * 0.51)
+		draw_line(centre - Vector2(0, size.y * 0.27), centre + Vector2(0, size.y * 0.27),
+			Color("#a78e6944"), 1.0, true)
+		draw_line(Vector2(10, size.y - 1), Vector2(size.x - 10, size.y - 1), Color("#ed8618a6"), 1.0, true)
+		var branch := PackedVector2Array([Vector2(22, 54), Vector2(10, 46), Vector2(5, 35),
+			Vector2(4, 24), Vector2(8, 13), Vector2(16, 4)])
+		var leaf := PackedVector2Array([Vector2(0, 0), Vector2(2, -4), Vector2(8, -7), Vector2(3, -1)])
+		for side in [1.0, -1.0]:
+			draw_set_transform(Vector2(0.0 if side > 0.0 else size.x, size.y * 0.21), 0.0, Vector2(side, size.y / 88.0))
+			draw_polyline(branch, Color("#77511969"), 1.0, true)
+			for i in range(1, branch.size()):
+				var at := branch[i]
+				var origin := Vector2(at.x if side > 0.0 else size.x - at.x, size.y * (0.21 + at.y / 88.0))
+				draw_set_transform(origin, side * (0.4 - 0.13 * i), Vector2(side, 1.25))
+				draw_colored_polygon(leaf, Color("#ad6a207f"))
+				draw_set_transform(origin, side * (-0.2 + 0.09 * i), Vector2(-side, 1.25))
+				draw_colored_polygon(leaf, Color("#bc762282"))
+
 static func panel(fill := DARK, edge := EDGE, margin := 12, radius := 10) -> StyleBoxFlat:
 	var box := StyleBoxFlat.new()
 	box.bg_color = fill

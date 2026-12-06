@@ -414,6 +414,9 @@ func bind(source) -> void:
 func make_status() -> void:
 	vital_panel = stack_at(status, Control.PRESET_TOP_LEFT, Vector4(14, 12, 222, 0))
 	var left := vital_panel.get_child(0) as VBoxContainer
+	vital_panel.get_theme_stylebox("panel").set_content_margin(SIDE_TOP, 11)
+	vital_panel.get_theme_stylebox("panel").set_content_margin(SIDE_BOTTOM, 11)
+	left.add_theme_constant_override("separation", 4)
 	var hero_row := HBoxContainer.new()
 	hero_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hero_row.add_theme_constant_override("separation", 7)
@@ -428,10 +431,12 @@ func make_status() -> void:
 	health_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	health_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	health_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	health_row.add_theme_constant_override("separation", 4)
 	hero_row.add_child(health_row)
 	label("Герой", 14, PAPER, health_row, false, true)
 	health = meter(health_row, HEALTH, 17)
 	hero_value = label("", 12, PAPER, health, true, true)
+	hero_value.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	hero_value.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	stamina_value = status_line(left, "stamina", "Выносливость", EMBER)
 	stamina_caption = stamina_value.get_parent().get_child(1)
@@ -467,6 +472,9 @@ func make_status() -> void:
 	wave_label = label("До ночи", 12, KHAKI, center, true)
 	bag_panel = stack_at(status, Control.PRESET_TOP_RIGHT, Vector4(-189, 12, -14, 0))
 	var right := bag_panel.get_child(0) as VBoxContainer
+	bag_panel.get_theme_stylebox("panel").set_content_margin(SIDE_TOP, 11)
+	bag_panel.get_theme_stylebox("panel").set_content_margin(SIDE_BOTTOM, 11)
+	right.add_theme_constant_override("separation", 6)
 	gold_label = status_line(right, "coin", "Золото", EMBER)
 	gold_label.add_theme_font_size_override("font_size", 16)
 	ammo_label = status_line(right, "weapon", "Пистолет", PAPER)
@@ -487,6 +495,9 @@ func make_status() -> void:
 	options.tooltip_text = "Настройки"
 	quest_panel = stack_at(status, Control.PRESET_BOTTOM_LEFT, Vector4(14, -74, 312, -14))
 	var quest_stack := quest_panel.get_child(0) as VBoxContainer
+	quest_panel.get_theme_stylebox("panel").set_content_margin(SIDE_TOP, 10)
+	quest_panel.get_theme_stylebox("panel").set_content_margin(SIDE_BOTTOM, 10)
+	quest_stack.add_theme_constant_override("separation", 6)
 	quest_progress = status_line(quest_stack, "aim", "ЗАДАНИЕ ДНЯ", EMBER)
 	quest_label = label("", 13, PAPER, quest_stack)
 	quest_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -1167,7 +1178,7 @@ func adapt_layout() -> void:
 		place_base_button()
 		set_offsets(clock_panel, Vector4(-62, 9, 62, 0) if narrow else Vector4(-87, 12, 87, 0))
 		set_offsets(bag_panel, Vector4(-169, 9, -9, 0) if narrow else Vector4(-219, 12, -14, 0))
-		set_offsets(quest_panel, Vector4(9, -75, 283, -10) if narrow else Vector4(14, -75, 312, -14))
+		set_offsets(quest_panel, Vector4(9, -77, 283, -10) if narrow else Vector4(14, -81, 312, -14))
 		set_offsets(action_panel, Vector4(-158, -63, 158, -14))
 		var grid := palette.get_child(0).get_child(0) as GridContainer
 		grid.columns = 2 if narrow else 4
@@ -1200,12 +1211,12 @@ func layout_touch() -> void:
 	stick.queue_redraw()
 	set_offsets(vital_panel, Vector4(edge, 8, edge + 173, 0))
 	var vital_skin := vital_panel.get_theme_stylebox("panel")
-	vital_skin.content_margin_top = 4 if wide_touch else 9
-	vital_skin.content_margin_bottom = 5 if wide_touch else 9
+	vital_skin.content_margin_top = 7 if wide_touch else 9
+	vital_skin.content_margin_bottom = 8 if wide_touch else 9
 	var vitals := vital_panel.get_child(0) as VBoxContainer
-	vitals.add_theme_constant_override("separation", 2 if wide_touch else 3)
+	vitals.add_theme_constant_override("separation", 3)
 	hero_emblem.custom_minimum_size = Vector2(30, 30) if wide_touch else Vector2(35, 41)
-	health.custom_minimum_size.y = 12 if wide_touch else 17
+	health.custom_minimum_size.y = 16 if wide_touch else 17
 	for value in [stamina_value, armor_value, camp_value, squad_value]:
 		value.add_theme_font_size_override("font_size", 10 if wide_touch else 11)
 		var line: HBoxContainer = value.get_parent()
@@ -1217,19 +1228,20 @@ func layout_touch() -> void:
 	wave_label.add_theme_font_size_override("font_size", 10 if wide_touch else 12)
 	if wide_touch:
 		set_offsets(clock_panel, Vector4(-82, 5, 82, 0))
-		set_offsets(bag_panel, Vector4(-151, 8, -11, 0))
-		set_offsets(quest_panel, Vector4(12, -64, 240, -12))
+		var bag_width := maxf(140.0, bag_panel.get_combined_minimum_size().x)
+		set_offsets(bag_panel, Vector4(-11 - bag_width, 8, -11, 0))
+		set_offsets(quest_panel, Vector4(12, -73, 240, -12))
 		set_offsets(action_panel, Vector4(-151, -48, 151, -12))
 		set_offsets(radar, Vector4(-124, -89, -12, -12))
-		place_round(shop_toggle, 31, 125, true)
-		place_round(view_toggle, 31, 167, true)
-		place_round(map_toggle, 31, 209, true)
+		place_round(shop_toggle, 31, 139, true)
+		place_round(view_toggle, 31, 181, true)
+		place_round(map_toggle, 31, 223, true)
 		place_round(scope_button, 124, 232, true)
 		place_round(fire_button, 141, 130)
 		place_round(jump_button, 198, 101)
 		place_round(reload_button, 237, 77)
 		context_button.set_anchors_preset(Control.PRESET_TOP_LEFT)
-		set_offsets(context_button, Vector4(19, 143, 181, 172))
+		set_offsets(context_button, Vector4(19, 159, 181, 188))
 	else:
 		layout_compact_touch(edge)
 	build_bar.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)

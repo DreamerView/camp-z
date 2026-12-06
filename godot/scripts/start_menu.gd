@@ -439,15 +439,28 @@ func build_home() -> void:
 	home.add_child(options)
 	make_options(options, true)
 	place(options, Rect2(182, 421, 545, 46), Rect2())
-	var records := panel_box(home, Style.panel(Color("#181511ec"), Color("#b37029"), 12))
+	var records := panel_box(home, Style.panel(Color("#171614ee"), Color("#95622e"), 0))
 	place(records, Rect2(182, 487, 240, 107), Rect2(20, 574, 520, 104))
+	var backdrop := GradientTexture2D.new()
+	backdrop.fill = GradientTexture2D.FILL_RADIAL
+	backdrop.fill_from = Vector2(0.5, 1.0)
+	backdrop.fill_to = Vector2(0.98, 0.52)
+	backdrop.gradient = Gradient.new()
+	backdrop.gradient.colors = PackedColorArray([Color("#da75265c"), Color("#4e2a1700")])
+	var record_glow := Style.graphic(records, backdrop)
+	record_glow.stretch_mode = TextureRect.STRETCH_SCALE
+	var wreaths := Style.RecordDecoration.new()
+	wreaths.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	records.add_child(wreaths)
+	var record_insets := MarginContainer.new()
+	record_insets.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	record_insets.add_theme_constant_override("margin_left", 20)
+	record_insets.add_theme_constant_override("margin_right", 20)
+	records.add_child(record_insets)
 	var record_box := HBoxContainer.new()
-	record_box.add_theme_constant_override("separation", 9)
-	records.add_child(record_box)
+	record_box.add_theme_constant_override("separation", 10)
+	record_insets.add_child(record_box)
 	record_value = record_metric(record_box, "trophy", "Рекорд")
-	var record_divider := VSeparator.new()
-	record_divider.modulate.a = 0.65
-	record_box.add_child(record_divider)
 	points_value = record_metric(record_box, "coin", "Очки")
 	var hint_box := panel_box(home, Style.panel())
 	place(hint_box, Rect2(437, 487, 347, 107), Rect2())
@@ -518,9 +531,9 @@ func build_hero_page() -> void:
 	edge.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	edge.rotation = 0.14
 	hero_page.add_child(edge)
-	place(edge, Rect2(31, 140, 4, 32), Rect2())
-	place(label("Выбор персонажа", 23, Style.LIGHT, hero_page, true), Rect2(45, 135, 350, 32), Rect2(20, 146, 512, 39))
-	place(label("Выберите своего героя для выживания в мире CAMP Z", 12, Style.LIGHT, hero_page), Rect2(45, 168, 415, 21), Rect2(21, 184, 510, 24))
+	place(edge, Rect2(31, 148, 4, 38), Rect2())
+	place(label("Выбор персонажа", 23, Style.LIGHT, hero_page, true), Rect2(45, 143, 350, 32), Rect2(20, 154, 512, 39))
+	place(label("Выберите своего героя для выживания в мире CAMP Z", 12, Style.LIGHT, hero_page), Rect2(45, 181, 415, 21), Rect2(21, 198, 510, 24))
 	previous_hero_button = button("", hero_page, cycle_hero.bind(-1), false, "back")
 	previous_hero_button.tooltip_text = "Предыдущий герой"
 	place(previous_hero_button, Rect2(221, 267, 46, 46), Rect2(20, 324, 54, 52))
@@ -775,7 +788,16 @@ func round_link(parent: Control, title: String, kind: String, action: Callable) 
 	widget.tooltip_text = title
 	widget.set_meta("fixed_size", true)
 	widget.custom_minimum_size.y = 0
-	widget.add_theme_stylebox_override("normal", Style.panel(Color("#050709dd"), Color("#818085"), 6, 19))
+	var normal := Style.panel(Color("#050709dd"), Color("#818085"), 6, 19)
+	widget.add_theme_stylebox_override("normal", normal)
+	for state in ["hover", "pressed", "hover_pressed"]:
+		var highlighted := normal.duplicate() as StyleBoxFlat
+		highlighted.bg_color = widget.get_theme_stylebox(state).bg_color
+		highlighted.border_color = Style.ORANGE
+		widget.add_theme_stylebox_override(state, highlighted)
+	var focus := Style.panel(Color.TRANSPARENT, Style.LIGHT, 6, 19)
+	focus.shadow_size = 0
+	widget.add_theme_stylebox_override("focus", focus)
 	return widget
 
 func record_metric(parent: Control, glyph: String, title: String) -> Label:
@@ -783,7 +805,12 @@ func record_metric(parent: Control, glyph: String, title: String) -> Label:
 	metric.alignment = BoxContainer.ALIGNMENT_CENTER
 	metric.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	parent.add_child(metric)
-	icon_text(metric, glyph, title, 13, Style.LIGHT).get_parent().alignment = BoxContainer.ALIGNMENT_CENTER
+	var heading := HBoxContainer.new()
+	heading.alignment = BoxContainer.ALIGNMENT_CENTER
+	heading.add_theme_constant_override("separation", 6)
+	metric.add_child(heading)
+	Style.graphic(heading, Icons.texture(glyph), Style.ORANGE).custom_minimum_size = Vector2(26, 26)
+	label(title, 13, Style.LIGHT, heading)
 	var number := label("", 23, Style.ORANGE, metric, true)
 	number.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	return number
