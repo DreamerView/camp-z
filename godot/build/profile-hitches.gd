@@ -49,6 +49,7 @@ func run() -> void:
 	for kinds in [["normal"], ["wild"], ["golden"], ["fog"], ["mutant"], ["black"], ["blood", "siege"]]:
 		if game.phase == "night":
 			game.start_day()
+			if not game.perk_choices.is_empty(): game.pick_perk(game.perk_choices[0])
 		game.clear_field()
 		game.phase = "day"
 		game.night = 8

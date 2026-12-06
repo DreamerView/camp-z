@@ -85,6 +85,17 @@ func verify() -> void:
 	game.camp_hp = 300
 	game.step_phase(0.0)
 	assert(game.phase == "day" and game.night == 2 and game.camp_hp == 318 and game.hero_hp == 64)
+	# dawn offers perks and waits for the pick: no pause menu meanwhile, the pick makes the hero stronger
+	assert(game.paused and game.perk_choices.size() == 3 and game.ui.overlay.visible, "dawn offers three perks")
+	game.set_pause(false)
+	assert(game.paused, "the perk card is not dismissed by the pause key")
+	var hp_before: float = game.hero_max_hp
+	game.perk_choices[0] = "vitality"
+	game.pick_perk("vitality")
+	assert(not game.paused and game.perk_choices.is_empty() and game.hero_max_hp == hp_before + 20 and game.perks.vitality == 1)
+	game.perks["firepower"] = 2
+	assert(is_equal_approx(game.perk_value("firepower"), 0.24))
+	game.perks.erase("firepower")
 	# a broken camp does not end the run; the hero mends it at the fire for gold
 	game.camp_hp = 5
 	game.hurt_camp(50)
@@ -94,21 +105,21 @@ func verify() -> void:
 	game.hurt_camp(50)
 	assert(game.camp_hp == 0)
 	game.start_day()
+	game.pick_perk(game.perk_choices[0])
 	assert(game.camp_hp == 0, "dawn does not mend a broken camp")
 	game.ui.refresh()
 	assert(game.ui.camp_value.text.contains("РАЗРУШЕН"))
 	game.quest = {}                 # the day's random quest may pay out for a repair and skew the gold
-	game.drops.clear()
 	game.hero_at = game.camp_level().interact_point() + Vector2(1.0, 0)
 	assert(game.can_repair_camp())
-	game.gold = 3
+	game.gold = 2
 	game.interact_nearby()
-	assert(game.camp_hp == 0 and game.gold == 3, "not enough gold")
+	assert(game.camp_hp == 0 and game.gold == 2, "not enough gold")
 	game.gold = 100
 	var fix: Vector2i = game.camp_repair()
-	assert(fix == Vector2i(60, 5))
+	assert(fix == Vector2i(60, 3))
 	game.interact_nearby()
-	assert(game.camp_hp == 60 and game.gold == 95)
+	assert(game.camp_hp == 60 and game.gold == 97)
 	assert(game.ui.context_action().get("do", "") == "camp_repair")
 	while game.camp_hp < game.camp_max_hp:
 		game.contextual_action()

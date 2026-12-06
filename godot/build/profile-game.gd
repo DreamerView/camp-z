@@ -23,7 +23,7 @@ func tick() -> void:
 				Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0, Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0,
 				Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME), Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME),
 				game.enemies.size() if game else 0])
-			log_lines.append("        projectiles=%d effects=%d corpses=%d drops=%d buildings=%d phase=%s t=%.2f" % [game.projectiles.size(), game.effects.size(), game.corpses.size(), game.drops.size(), game.buildings.size(), game.phase, game.phase_time] if game and game.active else "")
+			log_lines.append("        projectiles=%d effects=%d corpses=%d coins=%d buildings=%d phase=%s t=%.2f" % [game.projectiles.size(), game.effects.size(), game.corpses.size(), game.coins_paid, game.buildings.size(), game.phase, game.phase_time] if game and game.active else "")
 	last = now
 
 func section(name: String, seconds: float) -> void:

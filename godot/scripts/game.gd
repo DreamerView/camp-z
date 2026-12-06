@@ -49,7 +49,7 @@ const TURRET_HEIGHT := 1.0
 ## per CAMP_REPAIR_PER_GOLD HP.
 const CAMP_REPAIR_HP := 60.0
 const CAMP_REPAIR_LEVEL_HP := 20.0
-const CAMP_REPAIR_PER_GOLD := 12.0
+const CAMP_REPAIR_PER_GOLD := 20.0
 
 class Building:
 	var kind: String
@@ -102,6 +102,10 @@ class Enemy:
 	var hold := 0.0
 	var step := 0.0
 	var golden := false                 # golden night's glowing zombie: tougher, pays much more
+	var flank := 0.0                    # -1..1: how far round the hero it swings to come at him from the side
+	var stuck := 0.0                    # seconds it has barely moved while walking (an obstacle in the way)
+	var detour := Vector2.ZERO          # sideways push while it walks round what blocks it
+	var detour_time := 0.0
 
 class Corpse:
 	var node: Node3D
@@ -116,12 +120,8 @@ class Projectile:
 	var node: MeshInstance3D
 	var source: Building
 	var travelled := 0.0          # metres flown: the streak never reaches back past the muzzle
-
-class GoldDrop:
-	var at: Vector2
-	var amount: int
-	var life := 19.0
-	var node: Node3D
+	var pierce := 0               # zombies it still goes through after this one (M14)
+	var last_hit: Enemy           # the one it is passing through: not hit twice
 
 var world := World.new()
 var ui := Hud.new()
@@ -237,7 +237,10 @@ var enemies: Array[Enemy] = []
 var corpses: Array[Corpse] = []
 var zombie_library: AnimationLibrary
 var projectiles: Array[Projectile] = []
-var drops: Array[GoldDrop] = []
+var coins_paid := 0                     # loot rolls paid out this run: kills pay gold straight to the hero
+var gold_sound := 0.0                   # the coin sound plays at most this often in a crowd of kills
+var perks := {}                         # perk id -> times taken this run (Rules.PERKS)
+var perk_choices: Array[String] = []    # offered at dawn, waiting for the pick (the game is paused meanwhile)
 var impact_mesh := SphereMesh.new()
 var blood_mesh := SphereMesh.new()
 var effects: Array[MeshInstance3D] = []
@@ -258,6 +261,11 @@ var mutant_at := 0
 var pack_left := 0                      # dogs still to come in the current pack
 var pack_from := Vector2.ZERO
 var spawn_sides: Array[int] = [0, 1, 2, 3]
+var group_left := 0                     # zombies still to come in the current group
+var group_edge := 0                     # its side of the map (0 east, 1 west, 2 south, 3 north)
+var group_along := 0.0                  # and where along that side it comes out
+const GROUP_GAP := 3.6                  # seconds between two groups of a wave
+const GROUP_SPREAD := 11.0              # metres along the edge a group comes out over
 static var glow_materials := {}
 
 func _ready() -> void:
@@ -559,7 +567,9 @@ func start_game() -> void:
 	enemies.clear()
 	corpses.clear()
 	projectiles.clear()
-	drops.clear()
+	coins_paid = 0
+	perks.clear()
+	perk_choices.clear()
 	effects.clear()
 	tracer_pool.clear()            # their nodes lived in `field`, freed above
 	effect_pool.clear()
@@ -826,6 +836,12 @@ func _unhandled_input(event: InputEvent) -> void:
 		perf_overlay.toggle()
 		get_viewport().set_input_as_handled()
 		return
+	if event is InputEventKey and event.pressed and not event.echo and not perk_choices.is_empty():
+		var pick: int = event.physical_keycode - KEY_1
+		if pick >= 0 and pick < perk_choices.size():
+			pick_perk(perk_choices[pick])
+		get_viewport().set_input_as_handled()
+		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		if not active or controls_locked:
 			return
@@ -974,7 +990,7 @@ func tick(delta: float) -> void:
 		step_projectiles(delta)
 		step_enemies(delta)
 		squad.step(self, delta)
-		step_loot(delta)
+	gold_sound = maxf(0.0, gold_sound - delta)
 	step_effects(delta)
 	world.light_for_night(phase == "night", delta)
 	update_preview()
@@ -987,7 +1003,7 @@ func tick(delta: float) -> void:
 		ui.refresh()
 
 func set_pause(value: bool) -> void:
-	if not active:
+	if not active or not perk_choices.is_empty():
 		return
 	paused = value
 	firing = false
@@ -1012,8 +1028,16 @@ func step_phase(delta: float) -> void:
 		if spawn_delay <= 0:
 			spawn_enemy()
 			remaining -= 1
-			# a dog pack runs in together, a moment apart
-			spawn_delay = 0.14 if pack_left > 0 else spawn_interval * randf_range(0.65, 1.22)
+			# a dog pack runs in together, a moment apart; the wave comes in groups, each from one side
+			# with a breather between them, so it builds up over the night instead of one crowd at once
+			group_left -= 1
+			if pack_left > 0:
+				spawn_delay = 0.14
+			elif group_left <= 0:
+				start_group()
+				spawn_delay = GROUP_GAP * randf_range(0.8, 1.25)
+			else:
+				spawn_delay = spawn_interval * randf_range(0.4, 0.8)
 	if bosses_left > 0 and remaining <= boss_at and enemies.size() < Rules.MAX_ENEMIES:
 		spawn_enemy("tank")
 		bosses_left -= 1
@@ -1044,12 +1068,14 @@ func start_night() -> void:
 	mutant_at = remaining * 2 / 3
 	pack_left = 0
 	spawn_sides = [0, 1, 2, 3]
+	group_left = 0
 	if int(night_mods.spawn_sides) < 4:
 		# siege: the wave comes from fewer sides, the same ones all night (seeded)
 		spawn_sides.clear()
 		var sides := [0, 1, 2, 3]
 		while spawn_sides.size() < maxi(1, int(night_mods.spawn_sides)):
 			spawn_sides.append(sides.pop_at(tonight.rng.randi() % sides.size()))
+	start_group()
 	var wave := "Волна приближается · %d заражённых" % remaining
 	if bosses_left > 0:
 		wave += " · Танк" if bosses_left == 1 else " · Танков: %d" % bosses_left
@@ -1059,9 +1085,16 @@ func start_night() -> void:
 	ui.show_night(tonight, wave)
 	play_sound("phase", -5.0, night_pitch(tonight))
 
+## The next group of the wave: its size grows with the night, its side and spot are rolled.
+func start_group() -> void:
+	group_left = mini(18, 5 + night)
+	group_edge = spawn_sides[randi() % spawn_sides.size()]
+	var half := Rules.BOUNDS.y if group_edge < 2 else Rules.BOUNDS.x
+	group_along = randf_range(-half * 0.8, half * 0.8)
+
 func start_day() -> void:
 	var reward := nights.context.reward if nights.context != null else 1.0
-	var bonus := roundi((10 + mini(30, night * 3)) * float(night_mods.dawn_bonus) * reward)
+	var bonus := roundi((20 + mini(50, night * 5)) * float(night_mods.dawn_bonus) * reward)
 	reset_nights()
 	gold += bonus
 	night += 1
@@ -1070,11 +1103,59 @@ func start_day() -> void:
 	hero_hp = minf(hero_max_hp, hero_hp + 14)
 	if camp_hp > 0:                 # a broken camp stands up only by repairs at the fire (or an upgrade)
 		camp_hp = minf(camp_max_hp, camp_hp + 18)
-	ammo = int(Rules.WEAPONS[weapon].size)
+	ammo = magazine(weapon)
 	reload_time = 0
 	roll_quest()
 	ui.announce("РАССВЕТ", "Награда за ночь   +%d золота" % bonus)
 	play_sound("phase", -8.0)
+	offer_perks()
+
+# ---------------------------------------------------------------- perks
+
+func perk_value(id: String) -> float:
+	return int(perks.get(id, 0)) * float(Rules.PERKS[id].step)
+
+## Dawn: PERK_OFFER perks not maxed out; the game waits for the pick (pick_perk), like the pause menu.
+func offer_perks() -> void:
+	var open: Array = []
+	for id in Rules.PERKS:
+		if int(perks.get(id, 0)) < int(Rules.PERKS[id].max):
+			open.append(id)
+	open.shuffle()
+	perk_choices.clear()
+	for id in open.slice(0, Rules.PERK_OFFER):
+		perk_choices.append(id)
+	if perk_choices.is_empty() or not active:
+		return
+	paused = true
+	firing = false
+	shoulder_aim = false
+	ui.reset_touch()
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	ui.show_menu("perk")
+
+func pick_perk(id: String) -> void:
+	if not perk_choices.has(id):
+		return
+	perk_choices.clear()
+	perks[id] = int(perks.get(id, 0)) + 1
+	match id:
+		"vitality":
+			hero_max_hp += float(Rules.PERKS.vitality.step)
+			hero_hp += float(Rules.PERKS.vitality.step)
+		"legs":
+			hero_speed = float(Rules.HEROES[hero_id].speed) * (1.0 + perk_value("legs"))
+		"mags":
+			ammo = magazine(weapon)
+	ui.notice("%s  ·  %s" % [Rules.PERKS[id].title, Rules.PERKS[id].text])
+	play_sound("build", -6.0)
+	paused = false
+	ui.hide_menu()
+	capture_mouse()
+
+## Rounds in a full magazine of this weapon, with the hero's perks.
+func magazine(id: String) -> int:
+	return roundi(int(Rules.WEAPONS[id].size) * (1.0 + perk_value("mags")))
 
 # ---------------------------------------------------------------- dynamic nights
 
@@ -1098,11 +1179,8 @@ func clear_field() -> void:
 		e.node.queue_free()
 	for body in corpses:
 		body.node.queue_free()
-	for d in drops:
-		d.node.queue_free()
 	enemies.clear()
 	corpses.clear()
-	drops.clear()
 
 ## Seeded per night when a night is on, so the same seed gives the same packs and golden zombies.
 func night_roll() -> float:
@@ -1260,7 +1338,9 @@ func step_player(delta: float) -> void:
 	if reload_time > 0:
 		reload_time = maxf(0, reload_time - delta)
 		if reload_time == 0:
-			ammo = int(Rules.WEAPONS[weapon].size)
+			ammo = magazine(weapon)
+	if perks.has("medic") and hero_hp > 0:
+		hero_hp = minf(hero_max_hp, hero_hp + perk_value("medic") * delta)
 	for b in buildings:
 		if b.kind == "medic" and b.at.distance_squared_to(hero_at) < pow(2.05 + b.level * 0.4, 2):
 			hero_hp = minf(hero_max_hp, hero_hp + (1.3 + b.level * 0.95) * delta)
@@ -1302,7 +1382,7 @@ func step_player(delta: float) -> void:
 
 func step_stamina(delta: float, sprinting: bool, moving: bool) -> void:
 	if sprinting:
-		stamina = maxf(0.0, stamina - STAMINA_RUN * delta)
+		stamina = maxf(0.0, stamina - STAMINA_RUN * (1.0 - perk_value("lungs")) * delta)
 		stamina_breath = STAMINA_BREATH
 		if stamina == 0.0:
 			winded = true
@@ -1350,7 +1430,7 @@ func muzzle_height() -> float:
 
 func set_weapon(id: String) -> void:
 	weapon = id
-	ammo = int(Rules.WEAPONS[id].size)
+	ammo = magazine(id)
 	reload_time = 0
 	update_weapon_model()
 
@@ -1416,8 +1496,8 @@ func switch_weapon(index: int) -> void:
 
 func start_reload() -> void:
 	var spec: Dictionary = Rules.WEAPONS[weapon]
-	if reload_time <= 0 and ammo < int(spec.size):
-		reload_time = float(spec.reload)
+	if reload_time <= 0 and ammo < magazine(weapon):
+		reload_time = float(spec.reload) * (1.0 - perk_value("hands"))
 		if hero_animator != null:
 			hero_animator.play("reload", reload_time)
 		if coop_players != null:
@@ -1494,11 +1574,11 @@ func shoot(elevation := 0.0, aim := Vector3.INF) -> void:
 		if int(spec.pellets) > 1:
 			angle = lerpf(-spread, spread, float(i) / (int(spec.pellets) - 1)) + angle * 0.25
 		var lift := randf_range(-spread, spread) * 0.35
-		fire_bullet(chest, muzzle, ray.rotated(Vector3.UP, angle).rotated(ray.cross(Vector3.UP).normalized(), lift), spec.speed, spec.life, spec.damage, null, tracer)
+		fire_bullet(chest, muzzle, ray.rotated(Vector3.UP, angle).rotated(ray.cross(Vector3.UP).normalized(), lift), spec.speed, spec.life, float(spec.damage) * (1.0 + perk_value("firepower")), null, tracer, int(spec.get("pierce", 0)))
 		fired = true
 	if fired:
 		ammo -= 1
-		fire_delay = float(spec.cooldown)
+		fire_delay = float(spec.cooldown) / (1.0 + perk_value("trigger"))
 		play_sound(weapon, -7.0)
 		flash(muzzle, ray, 1.0 if int(spec.pellets) == 1 else 1.4)
 		world.camera.kick(float(spec.get("kick", 0.012)))
@@ -1555,9 +1635,10 @@ func spawn_enemy(kind := "") -> void:
 	e.kind = kind if kind != "" else wave_kind()
 	e.golden = kind == "" and float(night_mods.golden_share) > 0.0 and night_roll() < float(night_mods.golden_share)
 	var p: Dictionary = Rules.ENEMIES[e.kind]
-	var edge: int = spawn_sides[randi() % spawn_sides.size()]
+	var edge: int = group_edge if spawn_sides.has(group_edge) else spawn_sides[randi() % spawn_sides.size()]
 	var bounds := Rules.BOUNDS - Vector2(0.6, 0.6)
-	e.at = Vector2(bounds.x * (1 if edge == 0 else -1), randf_range(-bounds.y, bounds.y)) if edge < 2 else Vector2(randf_range(-bounds.x, bounds.x), bounds.y * (1 if edge == 2 else -1))
+	var along := group_along + randf_range(-GROUP_SPREAD, GROUP_SPREAD)
+	e.at = Vector2(bounds.x * (1 if edge == 0 else -1), clampf(along, -bounds.y, bounds.y)) if edge < 2 else Vector2(clampf(along, -bounds.x, bounds.x), bounds.y * (1 if edge == 2 else -1))
 	if in_pack:
 		e.at = bound(pack_from + Vector2(randf_range(-1.6, 1.6), randf_range(-1.6, 1.6)), 0.6)
 	elif pack_left > 0:
@@ -1575,6 +1656,8 @@ func spawn_enemy(kind := "") -> void:
 	e.radius = float(p.radius) / 40.0
 	e.attack = randf_range(0, 0.45)
 	e.step = randf_range(0, TAU)
+	if randf() < FLANKERS:
+		e.flank = randf_range(0.55, 1.0) * (1.0 if randf() < 0.5 else -1.0)
 	e.strike_duration = float(p.get("strike", STRIKE_DURATION))
 	e.strike_impact = float(p.get("impact", STRIKE_IMPACT))
 	e.height = float(p.get("height", 1.73))
@@ -1633,12 +1716,21 @@ func step_enemies(delta: float) -> void:
 		var target := hunt_target(e)
 		if try_enemy_jump(e, target):
 			continue
-		var heading := e.at.direction_to(target)
+		var goal := approach(e, target)
+		var heading := e.at.direction_to(goal)
+		e.detour_time = maxf(-5.0, e.detour_time - delta)
+		if e.detour_time > 0.0:
+			heading = (heading + e.detour).normalized()
 		var speed := e.speed * 1.12 * stalk(e, target)
 		var previous := e.at
 		e.at = bound(e.at + heading * speed * delta, e.radius)
+		e.at = push_off_terrain(e.at, e.radius)
 		resolve_enemy_hits(e)
 		var stride := previous.distance_to(e.at)
+		# stuck is measured by ground gained on the target (jittering in a gap between two obstacles moves, but
+		# gets nowhere); while stepping round something, by ground covered at all
+		var gained := stride if e.detour_time > 0.0 else previous.distance_to(goal) - e.at.distance_to(goal)
+		watch_stuck(e, gained, speed * delta, target, heading, delta)
 		e.step += stride * 4.05
 		if e.anim != null:
 			e.node.position = World.to_3d(e.at)
@@ -1650,6 +1742,7 @@ func step_enemies(delta: float) -> void:
 		e.node.rotation = Vector3(0.086, facing(heading), 0.047 * cos(e.step))
 		e.pose.step(e.step, minf(0.56, stride / maxf(delta * 3.8, 0.001)), -0.67 if e.at.distance_squared_to(target) < 2.7 else -0.14)
 	targets_cached = false
+	separate_enemies()
 	for i in range(corpses.size() - 1, -1, -1):
 		var body := corpses[i]
 		body.life -= delta
@@ -1657,6 +1750,115 @@ func step_enemies(delta: float) -> void:
 		if body.life <= 0:
 			body.node.queue_free()
 			corpses.remove_at(i)
+
+## Where a zombie heads for its target. Going for the hero, it aims where he is running to (up to
+## LEAD_TIME ahead), and flankers swing out to one side while far off, so a crowd closes in from several
+## directions instead of trailing behind him in one line.
+const LEAD_TIME := 0.9
+const FLANKERS := 0.4                   # share of a wave that comes round the side
+const FLANK_REACH := 7.0
+func approach(e: Enemy, target: Vector2) -> Vector2:
+	if target != hero_at:
+		return target
+	var distance := e.at.distance_to(target)
+	if distance < 2.2:
+		return target
+	var goal := target + move_velocity * minf(LEAD_TIME, distance / maxf(e.speed, 0.5)) * 0.7
+	if e.flank != 0.0 and distance > 4.0:
+		var side := e.at.direction_to(target).orthogonal()
+		goal += side * e.flank * minf(FLANK_REACH, (distance - 4.0) * 0.6)
+	return goal
+
+## Trees, rocks, cabins and cars are solid for enemies too (the same round obstacles the hero bumps into).
+func push_off_terrain(at: Vector2, radius: float) -> Vector2:
+	for item in world.terrain_near(at, at, 2.5):
+		if float(item.height) > 0.3:
+			at = push_circle(at, item.pos, float(item.radius) + radius)
+	return at
+
+## Pressed against something while walking (well under STUCK_SHARE of its step for STUCK_TIME): it steps
+## sideways for DETOUR_TIME. Stuck again soon after a detour, it keeps going the same way (a long wall);
+## blocked while stepping sideways, it turns to the other side (a corner).
+const STUCK_SHARE := 0.3
+const STUCK_TIME := 0.35
+const DETOUR_TIME := 0.9
+func watch_stuck(e: Enemy, moved: float, wanted: float, target: Vector2, heading: Vector2, delta: float) -> void:
+	if e.strike_time >= 0.0 or wanted <= 0.0001 or e.at.distance_squared_to(target) < 4.0:
+		e.stuck = 0.0
+		return
+	if moved >= wanted * STUCK_SHARE:
+		e.stuck = maxf(0.0, e.stuck - delta)
+		return
+	e.stuck += delta
+	if e.stuck < STUCK_TIME:
+		return
+	e.stuck = 0.0
+	var side := heading.orthogonal()
+	if e.detour_time > 0.0:
+		side = -e.detour.normalized()
+	elif e.detour_time > -1.5 and e.detour != Vector2.ZERO:
+		side = e.detour.normalized()
+	elif e.flank < 0.0 or (e.flank == 0.0 and randf() < 0.5):
+		side = -side
+	e.detour = side * 1.6
+	e.detour_time = DETOUR_TIME
+
+## Enemies keep apart: each overlapping pair is pushed out along the line between them, the lighter one
+## (smaller radius) more. A grid of SEPARATION_CELL squares keeps it to near neighbours.
+const SEPARATION_CELL := 1.6
+var separation_grid := {}
+func separate_enemies() -> void:
+	separation_grid.clear()
+	for i in enemies.size():
+		var e := enemies[i]
+		if e.strike_move == "jump_attack" and e.strike_time >= 0.0:
+			continue                            # in the air
+		var key := Vector2i(floori(e.at.x / SEPARATION_CELL), floori(e.at.y / SEPARATION_CELL))
+		if separation_grid.has(key):
+			separation_grid[key].append(i)
+		else:
+			separation_grid[key] = [i]
+	for key: Vector2i in separation_grid:
+		var here: Array = separation_grid[key]
+		for dx in [0, 1]:
+			for dy in [-1, 0, 1]:
+				if dx == 0 and dy < 0:
+					continue                    # each pair of cells once
+				var other_key := key + Vector2i(dx, dy)
+				if not separation_grid.has(other_key):
+					continue
+				var there: Array = separation_grid[other_key]
+				var same: bool = dx == 0 and dy == 0
+				for a in here.size():
+					for b in (range(a + 1, there.size()) if same else range(there.size())):
+						part(enemies[here[a]], enemies[there[b]])
+	for e in enemies:
+		if e.node != null and e.strike_time < 0.0 and not e.pinning:
+			e.node.position = World.to_3d(e.at, e.node.position.y)
+
+func part(a: Enemy, b: Enemy) -> void:
+	var reach := (a.radius + b.radius) * 0.92
+	var offset := b.at - a.at
+	var distance := offset.length_squared()
+	if distance >= reach * reach:
+		return
+	var length := sqrt(distance)
+	var normal := offset / length if length > 0.0001 else Vector2.from_angle(randf() * TAU)
+	var overlap := reach - length
+	var weight_a := b.radius * b.radius
+	var weight_b := a.radius * a.radius
+	var share := weight_a / (weight_a + weight_b)
+	# a zombie mid-blow, roaring or holding the hero down stands its ground: the other one gives way
+	var fixed_a := a.pinning or a.hold > 0.0 or a.strike_time >= 0.0
+	var fixed_b := b.pinning or b.hold > 0.0 or b.strike_time >= 0.0
+	if fixed_a and fixed_b:
+		return
+	if fixed_a:
+		share = 0.0
+	elif fixed_b:
+		share = 1.0
+	a.at = bound(a.at - normal * overlap * share, a.radius)
+	b.at = bound(b.at + normal * overlap * (1.0 - share), b.radius)
 
 ## What step_enemies looks up for every enemy, gathered once a tick: the night's focus, the fighters, and the
 ## buildings worth a zombie's attention (not gates) with their pull. Whatever falls during the tick (a building
@@ -1725,6 +1927,7 @@ func resolve_enemy_hits(e: Enemy) -> void:
 			start_enemy_strike(e, "building", b)
 			break
 	if hero_height < 0.66 and e.at.distance_squared_to(hero_at) < pow(e.radius + PLAYER_RADIUS, 2):
+		e.at = push_circle(e.at, hero_at, e.radius + PLAYER_RADIUS)   # it stops at the hero, not inside him
 		start_enemy_strike(e, "hero")
 		return
 	var touch := pow(e.radius + Squad.RADIUS, 2)
@@ -2055,18 +2258,23 @@ func kill_enemy(index: int, e: Enemy) -> void:
 	spark(e.at, 0.9, 0.27)
 	var chance := minf(1.0, float(p.loot) * float(night_mods.loot_chance) * (2.0 if e.golden else 1.0))
 	var pay := float(night_mods.loot_amount) * reward * (2.0 if e.golden else 1.0)
+	# The loot goes straight to the hero (no coins to run after in the middle of a wave).
+	pay *= 1.0 + perk_value("looter")
+	var paid := 0
 	for roll in int(p.get("loot_rolls", 1)) + (3 if e.golden else 0):
-		if randf() <= chance and drops.size() < Rules.MAX_LOOT:
-			var drop := GoldDrop.new()
-			drop.at = bound(e.at + Vector2(randf_range(-0.45, 0.45), randf_range(-0.45, 0.45)), 0.0)
-			drop.amount = 1
+		if randf() <= chance:
+			var coin := 1
 			if night >= 7 and randf() < 0.22:
-				drop.amount += 1
+				coin += 1
 			# night rewards: the fraction pays out as a chance of one more coin, so x1.3 is 30 % more on average
-			var amount := drop.amount * pay
-			drop.amount = maxi(1, floori(amount) + (1 if randf() < amount - floorf(amount) else 0))
-			drop.node = place_model("gold", drop.at)
-			drops.append(drop)
+			var amount := coin * pay
+			paid += maxi(1, floori(amount) + (1 if randf() < amount - floorf(amount) else 0))
+			coins_paid += 1
+	if paid > 0:
+		gold += paid
+		if gold_sound <= 0.0:
+			gold_sound = 0.12
+			play_sound("gold", -13.0)
 	enemies.remove_at(index)
 	if e.bar != null:
 		e.bar.queue_free()
@@ -2081,23 +2289,6 @@ func kill_enemy(index: int, e: Enemy) -> void:
 		corpses.append(body)
 	else:
 		e.node.queue_free()
-
-func step_loot(delta: float) -> void:
-	for i in range(drops.size() - 1, -1, -1):
-		var d := drops[i]
-		d.life -= delta
-		var distance := d.at.distance_squared_to(hero_at)
-		if distance < 10.5625:
-			d.at = d.at.move_toward(hero_at, delta * (10.5 if distance < 1.32 else 4.625))
-		d.node.position = World.to_3d(d.at, sin(d.life * 5) * 0.1)
-		d.node.rotate_y(delta * 3.0)
-		var collected := distance < 0.68
-		if collected:
-			gold += d.amount
-			play_sound("gold", -11.0)
-		if collected or d.life <= 0:
-			d.node.queue_free()
-			drops.remove_at(i)
 
 func make_building(kind: String, at: Vector2) -> void:
 	var b := Building.new()
@@ -2341,7 +2532,7 @@ const BULLET_SPEED := 3.0
 
 ## One bullet from `muzzle` along `ray`. `from` is where the shooter stands (the chest): a muzzle poking through
 ## a wall must not shoot through it.
-func fire_bullet(from: Vector3, muzzle: Vector3, ray: Vector3, speed: float, life: float, damage: float, source: Building, look: Mesh) -> void:
+func fire_bullet(from: Vector3, muzzle: Vector3, ray: Vector3, speed: float, life: float, damage: float, source: Building, look: Mesh, pierce := 0) -> void:
 	var obstruction := obstacle_hit(from, muzzle, source, 0.045)
 	if obstruction <= 1.0:
 		var hit := from.lerp(muzzle, obstruction)
@@ -2353,6 +2544,7 @@ func fire_bullet(from: Vector3, muzzle: Vector3, ray: Vector3, speed: float, lif
 	p.life = life / BULLET_SPEED
 	p.damage = damage
 	p.source = source
+	p.pierce = pierce
 	p.node = pooled(tracer_pool, look)
 	place_tracer(p)
 	projectiles.append(p)
@@ -2398,18 +2590,29 @@ func step_projectiles(delta: float) -> void:
 		var target := -1
 		for index in enemies.size():
 			var e := enemies[index]
+			if e == p.last_hit:
+				continue
 			var fraction := cylinder_hit(p.at, end, e.at, e.radius + 0.046, e.height)
 			if fraction < best:
 				best = fraction
 				target = index
+		var passes := false
 		if best <= 1.0:
 			var hit := p.at.lerp(end, best)
 			if target >= 0:
-				damage_enemy(enemies[target], p.damage)
+				var victim := enemies[target]
+				damage_enemy(victim, p.damage)
 				spark(planar(hit), hit.y, 0.11, blood_mesh)
+				if p.pierce > 0:
+					# through this one and on: the rest of this step is flown from the hit
+					passes = true
+					p.pierce -= 1
+					p.damage *= 1.0 - Rules.PIERCE_FALLOFF
+					p.last_hit = victim
+					end = hit
 			else:
 				spark(planar(hit), hit.y, 0.085)
-		if best <= 1.0 or p.life <= 0:
+		if (best <= 1.0 and not passes) or p.life <= 0:
 			release(tracer_pool, p.node)
 			projectiles.remove_at(i)
 		else:

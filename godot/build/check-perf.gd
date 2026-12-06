@@ -72,6 +72,7 @@ func run() -> void:
 	var orphans := Node.get_orphan_node_ids().size()
 	var counts: Array[int] = []
 	for night in 4:
+		var night_before: int = game.night
 		game.phase_time = 0.0
 		for i in 60:
 			await process_frame
@@ -81,11 +82,16 @@ func run() -> void:
 		for i in 400:
 			await process_frame
 		game.remaining = 0
+		game.bosses_left = 0                               # a tank would hold the night open
+		game.mutants_left = 0
 		for i in range(game.enemies.size() - 1, -1, -1):
 			game.kill_enemy(i, game.enemies[i])
 		game.phase_time = 0.0
 		for i in 60 * 13:
+			if not game.perk_choices.is_empty():
+				game.pick_perk(game.perk_choices[0])     # dawn waits for a perk
 			await process_frame
+		assert(game.night > night_before and game.phase == "day", "the night ended and the next day began: night %d->%d %s remaining %d enemies %d paused %s bosses %d active %s" % [night_before, game.night, game.phase, game.remaining, game.enemies.size(), game.paused, game.bosses_left, game.active])
 		counts.append(int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT)))
 	if counts.max() - day_nodes > NODE_GROWTH:
 		return fail("nodes keep growing over nights: day %d, after nights %s" % [day_nodes, counts])

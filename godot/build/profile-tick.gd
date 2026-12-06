@@ -30,7 +30,6 @@ func tick(delta: float) -> void:
 	step("projectiles", func(): game.step_projectiles(delta), parts)
 	step("enemies", func(): game.step_enemies(delta), parts)
 	step("squad", func(): game.squad.step(game, delta), parts)
-	step("loot", func(): game.step_loot(delta), parts)
 	step("effects", func(): game.step_effects(delta), parts)
 	step("light", func(): game.world.light_for_night(game.phase == "night", delta), parts)
 	step("preview", func(): game.update_preview(), parts)

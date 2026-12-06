@@ -246,7 +246,13 @@ func move_toward_goal(game, unit: Fighter, goal: Vector2, delta: float, speed :=
 		return
 	unit.heading = heading
 	var step_distance := minf((speed if speed >= 0.0 else float(unit.spec.speed)) * delta, unit.at.distance_to(target))
-	unit.at = game.resolve_ground_actor(unit.at + heading * step_distance, RADIUS, 0.0)
+	var next: Vector2 = unit.at + heading * step_distance
+	# fighters step round the hero and one another instead of walking into them
+	next = game.push_circle(next, game.hero_at, RADIUS + game.PLAYER_RADIUS)
+	for other in fighters:
+		if other != unit and other.down <= 0:
+			next = game.push_circle(next, other.at, RADIUS * 2.0)
+	unit.at = game.resolve_ground_actor(next, RADIUS, 0.0)
 
 static func can_see(game, unit: Fighter, target: Vector2) -> bool:
 	return game.obstacle_hit(World.to_3d(unit.at, 1.18), World.to_3d(target, 1.05), null, 0.065) > 1.0

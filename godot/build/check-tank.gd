@@ -123,9 +123,9 @@ func verify() -> void:
 	# armour soaks first, then death with loot and a long corpse
 	game.damage_enemy(tank, 100.0)
 	assert(tank.armor == 60 and tank.hp == tank.max_hp)
-	var drops_before: int = game.drops.size()
+	var drops_before: int = game.coins_paid
 	game.damage_enemy(tank, 99999.0)
-	assert(game.enemies.is_empty() and game.drops.size() - drops_before == 12 and game.corpses.size() == 1)
+	assert(game.enemies.is_empty() and game.coins_paid - drops_before == 12 and game.corpses.size() == 1)
 	assert(game.corpses[0].life > 3.5)
 	print("PASS tank: schedule, creature clips, roar, walk, punch, swipe, jump attack and dodge, armour, loot, corpse")
 	quit()

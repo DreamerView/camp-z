@@ -44,7 +44,26 @@ const WEAPONS := {
 	# Rifles on the Shooter Pack ("assault"): heroes buy them, followers carry one each (FIGHTERS "weapon").
 	"m4": {"title": "Автомат M4", "cost": 170, "damage": 17, "cooldown": 0.11, "spread": 0.035, "pellets": 1, "speed": 24.0, "life": 0.75, "range": 16.0, "size": 30, "reload": 2.1, "animation": "assault", "two_handed": true, "muzzle": 1.0, "kick": 0.008},
 	"ak47": {"title": "АК-47", "cost": 200, "damage": 22, "cooldown": 0.13, "spread": 0.055, "pellets": 1, "speed": 23.0, "life": 0.75, "range": 16.0, "size": 30, "reload": 2.3, "animation": "assault", "two_handed": true, "muzzle": 1.02, "kick": 0.011},
-	"m14": {"title": "Винтовка M14", "cost": 240, "damage": 58, "cooldown": 0.42, "spread": 0.012, "pellets": 1, "speed": 30.0, "life": 0.8, "range": 22.0, "size": 15, "reload": 2.6, "animation": "assault", "two_handed": true, "muzzle": 1.2, "kick": 0.03},
+	# The top rifle: hits hardest per second and its bullet goes through "pierce" more zombies in a line
+	# (each one after the first takes PIERCE_FALLOFF less), so a crowd in a column melts.
+	"m14": {"title": "Винтовка M14", "cost": 240, "damage": 62, "cooldown": 0.26, "spread": 0.012, "pellets": 1, "speed": 30.0, "life": 0.8, "range": 22.0, "size": 20, "reload": 2.4, "animation": "assault", "two_handed": true, "muzzle": 1.2, "kick": 0.026, "pierce": 2},
+}
+
+const PIERCE_FALLOFF := 0.25
+
+# Hero perks: at every dawn the hero picks one of PERK_OFFER random ones (game.gd offer_perks); "max" = how
+# many times one can be taken, "step" = what each pick adds. Perks last for the run.
+const PERK_OFFER := 3
+const PERKS := {
+	"vitality": {"title": "Живучесть", "text": "+20 к здоровью", "max": 5, "step": 20.0},
+	"firepower": {"title": "Огневая мощь", "text": "+12% урона", "max": 5, "step": 0.12},
+	"trigger": {"title": "Быстрый спуск", "text": "+10% скорострельности", "max": 4, "step": 0.10},
+	"hands": {"title": "Ловкие руки", "text": "перезарядка на 15% быстрее", "max": 3, "step": 0.15},
+	"mags": {"title": "Большие магазины", "text": "+25% патронов в магазине", "max": 3, "step": 0.25},
+	"legs": {"title": "Быстрые ноги", "text": "+6% скорости бега", "max": 3, "step": 0.06},
+	"lungs": {"title": "Выносливость", "text": "бег тратит на 20% меньше сил", "max": 3, "step": 0.20},
+	"medic": {"title": "Полевая медицина", "text": "+0,8 здоровья в секунду", "max": 3, "step": 0.8},
+	"looter": {"title": "Мародёр", "text": "+20% золота за убийства", "max": 3, "step": 0.20},
 }
 
 # Enemy kinds: "model" GLB + "animation" set (game.gd ENEMY_ANIMATIONS: clip library and profile).
@@ -53,24 +72,24 @@ const WEAPONS := {
 # that many metres above a bone instead), "strike" / "impact" (seconds of the
 # blow and the moment it lands), "push" (m the hero is knocked back), "loot_rolls", "boss" (spawned by bosses()).
 const ENEMIES := {
-	"zombie": {"model": "zombie", "animation": "zombie", "hp": 42, "armor": 0, "hp_step": 7, "speed": 68, "speed_step": 1.8, "damage": 7, "radius": 18, "score": 10, "loot": 0.38, "building": 0.68, "attack": 1.02},
+	"zombie": {"model": "zombie", "animation": "zombie", "hp": 42, "armor": 0, "hp_step": 7, "speed": 68, "speed_step": 1.8, "damage": 7, "radius": 18, "score": 10, "loot": 0.6, "building": 0.68, "attack": 1.02},
 	# Common zombie too, same Scary Zombie Pack: a little lighter and quicker.
-	"zombie_woman": {"model": "zombie_woman", "animation": "zombie", "hp": 36, "armor": 0, "hp_step": 6, "speed": 74, "speed_step": 1.8, "damage": 6, "radius": 17, "score": 10, "loot": 0.38, "building": 0.6, "attack": 0.95},
+	"zombie_woman": {"model": "zombie_woman", "animation": "zombie", "hp": 36, "armor": 0, "hp_step": 6, "speed": 74, "speed_step": 1.8, "damage": 6, "radius": 17, "score": 10, "loot": 0.6, "building": 0.6, "attack": 0.95},
 	# More common zombies on the same pack: men with the zombie's stats, women with the zombie woman's.
-	"zombie_kas": {"model": "zombie_kas", "animation": "zombie", "hp": 42, "armor": 0, "hp_step": 7, "speed": 68, "speed_step": 1.8, "damage": 7, "radius": 18, "score": 10, "loot": 0.38, "building": 0.68, "attack": 1.02},
-	"zombie_afr": {"model": "zombie_afr", "animation": "zombie", "hp": 42, "armor": 0, "hp_step": 7, "speed": 68, "speed_step": 1.8, "damage": 7, "radius": 18, "score": 10, "loot": 0.38, "building": 0.68, "attack": 1.02},
-	"zombie_afr_woman": {"model": "zombie_afr_woman", "animation": "zombie", "hp": 36, "armor": 0, "hp_step": 6, "speed": 74, "speed_step": 1.8, "damage": 6, "radius": 17, "score": 10, "loot": 0.38, "building": 0.6, "attack": 0.95},
-	"zombie_chiness": {"model": "zombie_chiness", "animation": "zombie", "hp": 42, "armor": 0, "hp_step": 7, "speed": 68, "speed_step": 1.8, "damage": 7, "radius": 18, "score": 10, "loot": 0.38, "building": 0.68, "attack": 1.02},
-	"zombie_chiness_woman": {"model": "zombie_chiness_woman", "animation": "zombie", "hp": 36, "armor": 0, "hp_step": 6, "speed": 74, "speed_step": 1.8, "damage": 6, "radius": 17, "score": 10, "loot": 0.38, "building": 0.6, "attack": 0.95},
-	"zombie_dal": {"model": "zombie_dal", "animation": "zombie", "hp": 42, "armor": 0, "hp_step": 7, "speed": 68, "speed_step": 1.8, "damage": 7, "radius": 18, "score": 10, "loot": 0.38, "building": 0.68, "attack": 1.02},
+	"zombie_kas": {"model": "zombie_kas", "animation": "zombie", "hp": 42, "armor": 0, "hp_step": 7, "speed": 68, "speed_step": 1.8, "damage": 7, "radius": 18, "score": 10, "loot": 0.6, "building": 0.68, "attack": 1.02},
+	"zombie_afr": {"model": "zombie_afr", "animation": "zombie", "hp": 42, "armor": 0, "hp_step": 7, "speed": 68, "speed_step": 1.8, "damage": 7, "radius": 18, "score": 10, "loot": 0.6, "building": 0.68, "attack": 1.02},
+	"zombie_afr_woman": {"model": "zombie_afr_woman", "animation": "zombie", "hp": 36, "armor": 0, "hp_step": 6, "speed": 74, "speed_step": 1.8, "damage": 6, "radius": 17, "score": 10, "loot": 0.6, "building": 0.6, "attack": 0.95},
+	"zombie_chiness": {"model": "zombie_chiness", "animation": "zombie", "hp": 42, "armor": 0, "hp_step": 7, "speed": 68, "speed_step": 1.8, "damage": 7, "radius": 18, "score": 10, "loot": 0.6, "building": 0.68, "attack": 1.02},
+	"zombie_chiness_woman": {"model": "zombie_chiness_woman", "animation": "zombie", "hp": 36, "armor": 0, "hp_step": 6, "speed": 74, "speed_step": 1.8, "damage": 6, "radius": 17, "score": 10, "loot": 0.6, "building": 0.6, "attack": 0.95},
+	"zombie_dal": {"model": "zombie_dal", "animation": "zombie", "hp": 42, "armor": 0, "hp_step": 7, "speed": 68, "speed_step": 1.8, "damage": 7, "radius": 18, "score": 10, "loot": 0.6, "building": 0.68, "attack": 1.02},
 	# Zombie dog: the Labrador asset's rig and clips on the zombie dog model (tools/import_quadruped.py). Low,
 	# fast and fragile; bites (Bite clip, its snap lands 40 % in). Shots aim lower at it (game.aim_height).
-	"zombie_dog": {"model": "zombie_dog", "animation": "dog", "title": "Зомби-собака", "hp": 24, "armor": 0, "hp_step": 4, "speed": 118, "speed_step": 2.0, "damage": 5, "radius": 15, "height": 0.78, "bar": 1.05, "bar_width": 0.5, "score": 12, "loot": 0.3, "building": 0.45, "attack": 0.9, "strike": 1.1, "impact": 0.44, "push": 0.2},
+	"zombie_dog": {"model": "zombie_dog", "animation": "dog", "title": "Зомби-собака", "hp": 24, "armor": 0, "hp_step": 4, "speed": 118, "speed_step": 2.0, "damage": 5, "radius": 15, "height": 0.78, "bar": 1.05, "bar_width": 0.5, "score": 12, "loot": 0.5, "building": 0.45, "attack": 0.9, "strike": 1.1, "impact": 0.44, "push": 0.2},
 	# Three more breeds on the same rig and clips, each with its own library (the rig is fitted to every model,
 	# so position keys are in that dog's scale): retriever, bull terrier, dalmatian.
-	"zombie_dog_1": {"model": "zombie_dog_1", "animation": "dog_1", "title": "Зомби-ретривер", "hp": 24, "armor": 0, "hp_step": 4, "speed": 118, "speed_step": 2.0, "damage": 5, "radius": 15, "height": 0.74, "bar": 1.0, "bar_width": 0.5, "score": 12, "loot": 0.3, "building": 0.45, "attack": 0.9, "strike": 1.1, "impact": 0.44, "push": 0.2},
-	"zombie_dog_2": {"model": "zombie_dog_2", "animation": "dog_2", "title": "Зомби-бультерьер", "hp": 28, "armor": 0, "hp_step": 4, "speed": 110, "speed_step": 2.0, "damage": 6, "radius": 14, "height": 0.66, "bar": 0.92, "bar_width": 0.5, "score": 12, "loot": 0.3, "building": 0.45, "attack": 0.9, "strike": 1.1, "impact": 0.44, "push": 0.2},
-	"zombie_dog_3": {"model": "zombie_dog_3", "animation": "dog_3", "title": "Зомби-далматинец", "hp": 22, "armor": 0, "hp_step": 4, "speed": 124, "speed_step": 2.0, "damage": 5, "radius": 15, "height": 0.74, "bar": 1.0, "bar_width": 0.5, "score": 12, "loot": 0.3, "building": 0.45, "attack": 0.9, "strike": 1.1, "impact": 0.44, "push": 0.2},
+	"zombie_dog_1": {"model": "zombie_dog_1", "animation": "dog_1", "title": "Зомби-ретривер", "hp": 24, "armor": 0, "hp_step": 4, "speed": 118, "speed_step": 2.0, "damage": 5, "radius": 15, "height": 0.74, "bar": 1.0, "bar_width": 0.5, "score": 12, "loot": 0.5, "building": 0.45, "attack": 0.9, "strike": 1.1, "impact": 0.44, "push": 0.2},
+	"zombie_dog_2": {"model": "zombie_dog_2", "animation": "dog_2", "title": "Зомби-бультерьер", "hp": 28, "armor": 0, "hp_step": 4, "speed": 110, "speed_step": 2.0, "damage": 6, "radius": 14, "height": 0.66, "bar": 0.92, "bar_width": 0.5, "score": 12, "loot": 0.5, "building": 0.45, "attack": 0.9, "strike": 1.1, "impact": 0.44, "push": 0.2},
+	"zombie_dog_3": {"model": "zombie_dog_3", "animation": "dog_3", "title": "Зомби-далматинец", "hp": 22, "armor": 0, "hp_step": 4, "speed": 124, "speed_step": 2.0, "damage": 5, "radius": 15, "height": 0.74, "bar": 1.0, "bar_width": 0.5, "score": 12, "loot": 0.5, "building": 0.45, "attack": 0.9, "strike": 1.1, "impact": 0.44, "push": 0.2},
 	# Hunter: Mixamo zombie (zombie-hunter.fbx) on the Scary Zombie and Creature Pack clips. Hunts the living
 	# (hero, fighters) and ignores the camp while one is near. In "stalk" range it creeps in a running crawl,
 	# then screams ("windup" s, the shooter's warning) and pounces. A pounce that lands on the hero pins him

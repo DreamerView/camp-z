@@ -61,9 +61,10 @@ func verify() -> void:
 	assert(game.hero_hp == hp)
 	game.advance_enemy_strike(brute, 0.1)
 	assert(game.hero_hp < hp, "brute swipe lands at 1.06 s")
-	var drops: int = game.drops.size()
+	var drops: int = game.coins_paid
+	var purse: int = game.gold
 	game.damage_enemy(brute, 99999.0)
-	assert(game.drops.size() - drops == 3)
+	assert(game.coins_paid - drops == 3 and game.gold > purse, "loot goes straight to the hero")
 	# zombie dog: from night 2, its own rig and the Labrador clips, low hit cylinder, shots aimed low, bite lands
 	assert(Rules.dog_chance(1) == 0.0 and Rules.hunter_chance(2) == 0.0)
 	var dogs := 0

@@ -119,6 +119,7 @@ func base_wave(night: int) -> int:
 func night_of(game, night: int, kinds: Array) -> NightContext:
 	if game.phase == "night":
 		game.start_day()
+		if not game.perk_choices.is_empty(): game.pick_perk(game.perk_choices[0])
 	game.clear_field()
 	game.night = night
 	game.phase = "day"
@@ -230,19 +231,21 @@ func check_game(catalog: NightCatalog) -> void:
 	var rich = game.enemies[-1]
 	rich.golden = true
 	var score_before: int = game.score
+	var coins_before: int = game.coins_paid
+	var gold_paid: int = game.gold
 	game.kill_enemy(game.enemies.size() - 1, rich)
 	assert(game.score - score_before == roundi(int(Rules.ENEMIES.zombie.score) * 1.5 * c.reward * 3.0))
-	var coins := 0
-	for d in game.drops:
-		coins += d.amount
-	assert(game.drops.size() >= 2 and coins >= game.drops.size() * 2, "more coins: %d in %d" % [coins, game.drops.size()])
+	var rolls: int = game.coins_paid - coins_before
+	var coins: int = game.gold - gold_paid
+	assert(rolls >= 2 and coins >= rolls * 2, "more coins: %d in %d" % [coins, rolls])
 	game.clear_field()
 	var gold_before: int = game.gold
 	game.remaining = 0
 	game.bosses_left = 0
 	game.phase_time = 0
 	game.step_phase(0.01)
-	assert(game.phase == "day" and game.gold - gold_before == roundi((10 + mini(30, 6 * 3)) * 2.0 * c.reward))
+	assert(game.phase == "day" and game.gold - gold_before == roundi((20 + mini(50, 6 * 5)) * 2.0 * c.reward))
+	game.pick_perk(game.perk_choices[0])
 	# dawn: everything off
 	assert(not game.nights.active() and is_equal_approx(game.night_mods.spawn_count, 1.0))
 	assert(not game.ui.night_view.banner.visible and game.ui.night_view.boss_panel.visible == false)

@@ -450,6 +450,7 @@ func make_status() -> void:
 	button("5  Броня · 55", choices, game.buy_armor)
 	for id in Rules.WEAPONS:
 		palette_buttons[id] = button("", choices, game.equip.bind(id))
+		palette_buttons[id].tooltip_text = weapon_hint(id)
 	palette.hide()
 	building_info = stack_at(status, Control.PRESET_CENTER_BOTTOM, Vector4(-170, -113, 170, -67))
 	building_label = label("", 13, PAPER, building_info.get_child(0), true)
@@ -597,10 +598,19 @@ func make_shop() -> void:
 		shop_cards[id] = button("", grid, func():
 			game.equip(id)
 			refresh())
+		shop_cards[id].tooltip_text = weapon_hint(id)
 	for card in shop_cards.values():
 		card.custom_minimum_size = Vector2(256, 52)
 		card.add_theme_font_size_override("font_size", 15)
 	shop_sheet.hide()
+
+## A weapon's numbers in a line: damage, shots a second, magazine, and whether it goes through zombies.
+static func weapon_hint(id: String) -> String:
+	var spec: Dictionary = Rules.WEAPONS[id]
+	var line := "Урон %d%s  ·  %.1f выстр./с  ·  магазин %d" % [spec.damage, " ×%d" % spec.pellets if int(spec.pellets) > 1 else "", 1.0 / float(spec.cooldown), spec.size]
+	if int(spec.get("pierce", 0)) > 0:
+		line += "  ·  пробивает %d зомби насквозь" % spec.pierce
+	return line
 
 func open_shop() -> void:
 	if game.build_mode:
@@ -702,12 +712,27 @@ func show_menu(mode: String) -> void:
 	label("ЛЕСНОЙ ЛАГЕРЬ  ·  ПОСЛЕДНЯЯ НОЧЬ", 12, KHAKI, top, false, true).size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var tag := label("v" + game_version(), 12, EMBER, top, false, true)
 	tag.tooltip_text = "Версия игры"
-	var title := "ПРИВАЛ" if running else ("ИТОГИ ЗАБЕГА" if result else "CAMP Z")
+	var title := "ПРИВАЛ" if running else ("ИТОГИ ЗАБЕГА" if result else ("РАССВЕТ" if mode == "perk" else "CAMP Z"))
 	var heading := label(title, 54 if mode == "start" else 40, EMBER, content, false, true)
 	heading.add_theme_color_override("font_shadow_color", Color("#3a1d0c"))
 	heading.add_theme_constant_override("shadow_offset_y", 4)
 	heading.add_theme_constant_override("shadow_offset_x", 0)
 	content.add_child(rule())
+	if mode == "perk":
+		# dawn: one perk for the run (Game.offer_perks); the game waits for the pick
+		label("Ночь %d пережита. Выбери, чем герой станет сильнее:" % (game.night - 1), 17, KHAKI, content).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		var index := 0
+		for id in game.perk_choices:
+			index += 1
+			var spec: Dictionary = Rules.PERKS[id]
+			var taken := int(game.perks.get(id, 0))
+			var hint := "" if has_touch else "%d   " % index
+			var choice := button("%s%s
+%s   ·   %d / %d" % [hint, spec.title, spec.text, taken + 1, spec.max], content, game.pick_perk.bind(id), index == 1)
+			choice.name = "Perk_" + id
+			choice.custom_minimum_size.y = 68 if big else 58
+		label("Улучшения действуют до конца забега.", 13, MUTED, content)
+		return
 	if result:
 		label("Герой погиб", 19, EMBER, content, false, true)
 		var summary := "%d ночей  ·  %d очков  ·  %d убито" % [game.night - 1, game.score, game.kills]
@@ -797,7 +822,7 @@ func refresh() -> void:
 	wave_label.text = "До ночи" if is_day else "В волне   %d" % (game.remaining + game.enemies.size())
 	gold_label.text = "Золото   %d" % game.gold
 	var spec: Dictionary = Rules.WEAPONS[game.weapon]
-	weapon_label.text = "Перезарядка…" if game.reload_time > 0 else "%s   %d/%d" % [spec.title, game.ammo, spec.size]
+	weapon_label.text = "Перезарядка…" if game.reload_time > 0 else "%s   %d/%d" % [spec.title, game.ammo, game.magazine(game.weapon)]
 	aim_button.text = "Авто" if game.auto_aim else "Ручной"
 	night_button.disabled = not is_day
 	hero_value.text = "ГЕРОЙ   %d / %d" % [ceili(game.hero_hp), int(game.hero_max_hp)]
@@ -863,8 +888,8 @@ func refresh_touch(is_day: bool, spec: Dictionary) -> void:
 		reload_button.ring = 1.0 - game.reload_time / float(spec.reload)
 		reload_button.ring_color = KHAKI
 	else:
-		reload_button.ring = float(game.ammo) / float(spec.size)
-		reload_button.ring_color = HEALTH if game.ammo <= int(spec.size) / 4 else EMBER
+		reload_button.ring = float(game.ammo) / float(game.magazine(game.weapon))
+		reload_button.ring_color = HEALTH if game.ammo <= game.magazine(game.weapon) / 4 else EMBER
 	reload_button.queue_redraw()
 	build_toggle.active = building
 	build_toggle.queue_redraw()

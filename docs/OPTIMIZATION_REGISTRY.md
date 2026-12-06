@@ -10,7 +10,7 @@
 |---|---|---|---|---|---|---|---|
 | World Streaming | загрузка/выгрузка участков | NOT_APPLICABLE | да | P3 | — | вся арена ~70 МБ RAM | — |
 | Chunk-Based World | карта из чанков | REGRESSION | да | P3 | scripts/world.gd (откачено) | примитивы +20%, draw calls ×2 (ADR-0002) | больше вызовов, двойной проход теней |
-| Spatial Partitioning | быстрый поиск ближайших | IMPLEMENTED | да | P1 | world.gd `terrain_cells`, `cell()` | клетки 4 м для ландшафта | — |
+| Spatial Partitioning | быстрый поиск ближайших | IMPLEMENTED | да | P1 | world.gd `terrain_cells`, `cell()`; game.gd `separation_grid` | клетки 4 м для ландшафта, 1,6 м для расталкивания зомби | — |
 | Distance-Based Activation | активация по дистанции | PARTIAL | да | P2 | animation/crowd_animator.gd | анимации толпы по дистанции | — |
 | Simulation Radius | радиус полной симуляции | NOT_APPLICABLE | да | P3 | — | все зомби идут к лагерю, все важны | — |
 | Predictive Loading | загрузка по направлению движения | NOT_APPLICABLE | да | P3 | — | нет территории для подгрузки | — |
@@ -122,7 +122,7 @@ Godot-физика не используется: столкновения и л
 | Path Caching | повторное использование маршрута | IMPLEMENTED | да | P2 | squad.gd `path_goal` | — | — |
 | Shared Pathfinding | общий маршрут | NOT_APPLICABLE | — | — | — | зомби идут напрямую, маршрут только у 3 бойцов | — |
 | Navigation Region Streaming | регионы навигации | NOT_APPLICABLE | — | — | — | одна сетка `AStarGrid2D` | — |
-| Crowd Simulation Budget | групповое поведение | NOT_APPLICABLE | — | — | — | без избегания столкновений между зомби | — |
+| Crowd Simulation Budget | групповое поведение | IMPLEMENTED | да | P1 | game.gd `separate_enemies` (сетка 1,6 м, только соседние клетки) | враги 1,73 мс/кадр в бою вместе с расталкиванием (`profile-tick.gd`, 1.18.0) | — |
 | Spawn Director | управление появлением | IMPLEMENTED | да | P1 | game.gd, `Rules.MAX_ENEMIES` 170, ночи (`scripts/night`) | — | — |
 | Off-Screen Simulation | упрощённо вне кадра | PARTIAL | да | P2 | crowd_animator.gd (анимации вне кадра 2–4 раза/с) | — | — |
 
@@ -152,7 +152,7 @@ Godot-физика не используется: столкновения и л
 | Object Pooling | повторное использование | IMPLEMENTED | да | P1 | game.gd `pooled/release` | — | — |
 | Enemy Pooling | пул врагов | DEFERRED | да | P3 | — | создание зомби не даёт фризов (прогрев) | — |
 | Projectile Pooling | пул снарядов | IMPLEMENTED | да | P1 | game.gd `tracer_pool` | — | — |
-| Particle Pooling | пул эффектов | IMPLEMENTED | да | P1 | game.gd `effect_pool` (≤ 90) | пул стабилен (62) за 7 ночей | — |
+| Particle Pooling | пул эффектов | IMPLEMENTED | да | P1 | game.gd `effect_pool` (≤ 90) | пул стабилен (62) за 7 ночей; с 1.18.0 монет на земле нет — узлы после 4 ночей 227–230 при 202 днём | — |
 | Audio Pooling | пул звука | IMPLEMENTED | да | P1 | game.gd `audio_players` (8) | — | — |
 | Decal Pooling | пул декалей | NOT_APPLICABLE | — | — | — | декалей нет | — |
 | Resource Caching | кэш ресурсов | IMPLEMENTED | да | P1 | world.gd `model_cache`, game.gd `camp_ahead` | — | — |

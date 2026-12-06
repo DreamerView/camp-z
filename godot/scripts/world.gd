@@ -483,6 +483,11 @@ func make_ground() -> void:
 ## Half-size of the square kept free of grass and flowers: the camp levels' plates (about 9.2 m) and a margin.
 const CAMP_CLEAR := 5.3
 
+const TREE_CLEAR := 15.0
+const ROCK_CLEAR := 11.0
+static func in_arena(at: Vector2) -> bool:
+	return absf(at.x) < Rules.BOUNDS.x and absf(at.y) < Rules.BOUNDS.y
+
 func make_forest() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 839971
@@ -502,14 +507,16 @@ func make_forest() -> void:
 		var radius := 0.0
 		var height := 0.0
 		if index < 370:
-			if distance < 7.75 or road < 1.65:
+			# an open field round the camp (TREE_CLEAR) and a thinner wood on the rest of the arena, so the
+			# defenders see a wave coming and can shoot before it is at the fence
+			if distance < TREE_CLEAR or road < 1.65 or (in_arena(at) and index % 2 == 1):
 				continue
 			id = "maple" if index % 4 == 0 else "pine"
 			size = rng.randf_range(0.77, 1.44)
 			radius = 0.28
 			height = 5.4
 		elif index < 460:
-			if distance < 7.75 or road < 1.4:
+			if distance < ROCK_CLEAR or road < 1.4:
 				continue
 			id = "rocks"
 			size = rng.randf_range(0.50, 1.15)
