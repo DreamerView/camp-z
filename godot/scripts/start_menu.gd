@@ -64,6 +64,7 @@ var bold := FontVariation.new()
 var coop: CoopClient           # the room connection, made when the co-op panel first opens
 var start_button: Button
 var start_glow_panel: PanelContainer
+var start_loading_label: Label
 var orientation_prompt := HudScript.RotateScreen.new()
 var coop_box: VBoxContainer
 var coop_status: Label
@@ -162,6 +163,7 @@ func build_game() -> void:
 		game.join_coop(coop)
 	if waiting:
 		game.request_start()
+	show_progress()
 
 ## Everything a run needs is downloaded, built and loaded.
 func ready_to_play() -> bool:
@@ -224,16 +226,30 @@ func update_orientation() -> void:
 
 ## The loading line under "Начать игру".
 func show_progress() -> void:
-	if ready_to_play():
-		if meter.visible:
-			meter.hide()
-			meter_label.text = "Игра загружена"
-			meter_label.hide()
+	if not is_instance_valid(start_button):
+		return
+	var ready := ready_to_play()
+	start_button.disabled = not ready
+	start_loading_label.visible = not ready
+	start_button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if ready else Control.CURSOR_ARROW
+	var title: TextureRect = start_button.find_child("StartTitle", true, false)
+	if title != null:
+		title.visible = ready
+	var icon: TextureRect = start_button.find_child("StartIcon", true, false)
+	if icon != null:
+		icon.visible = ready
+	var arrow: TextureRect = start_button.find_child("StartArrow", true, false)
+	if arrow != null:
+		arrow.visible = ready
+	start_glow_panel.visible = ready
+	meter.visible = not ready
+	meter_label.visible = not ready
+	if ready:
+		meter_label.text = "Игра загружена"
 		return
 	meter.value = maxf(meter.value, loading_progress())
-	var text := "Загрузка игры  ·  %d%%" % int(meter.value * 100.0)
-	if meter_label.text != text:
-		meter_label.text = text
+	start_loading_label.text = "Загрузка игры"
+	meter_label.text = "Загрузка игры  ·  %d%%" % int(meter.value * 100.0)
 
 ## Once the live camp has drawn a few frames, the picture fades out and the camp is the menu's background.
 func reveal(delta: float) -> void:
@@ -434,13 +450,21 @@ func build_home() -> void:
 	start_glow_panel.show_behind_parent = true
 	start_glow_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var start_title := Style.graphic(start_button, START_TITLE)
+	start_title.name = "StartTitle"
+	start_loading_label = label("Загрузка игры", 14, Style.LIGHT, start_button, true)
+	start_loading_label.name = "StartLoading"
+	start_loading_label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	start_loading_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	start_loading_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	start_title.set_anchors_and_offsets_preset(Control.PRESET_CENTER_LEFT)
 	HudScript.set_offsets(start_title, Vector4(62, -21, 222, 21))
 	var icon_margin := Style.graphic(start_button, Icons.texture("play"))
+	icon_margin.name = "StartIcon"
 	start_button.icon = null
 	icon_margin.set_anchors_and_offsets_preset(Control.PRESET_CENTER_LEFT)
 	HudScript.set_offsets(icon_margin, Vector4(24, -18, 58, 18))
 	var start_arrow := Style.graphic(start_button, Icons.texture("next"), Style.ORANGE)
+	start_arrow.name = "StartArrow"
 	start_arrow.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT)
 	HudScript.set_offsets(start_arrow, Vector4(-67, -23, -12, 23))
 	var progress_row := VBoxContainer.new()
@@ -458,6 +482,7 @@ func build_home() -> void:
 	meter.add_theme_stylebox_override("background", Style.panel(Color("#181715b0"), Color.TRANSPARENT, 0, 3))
 	meter.add_theme_stylebox_override("fill", Style.panel(Style.ORANGE, Color.TRANSPARENT, 0, 3))
 	progress_row.add_child(meter)
+	show_progress()
 	var records := panel_box(home, Style.panel(Color("#171614ee"), Color("#bf852b"), 0, 14))
 	place(records, Rect2(830, 448, 303, 88), Rect2(20, 574, 520, 104))
 	var backdrop := GradientTexture2D.new()

@@ -226,7 +226,7 @@ Godot-физика не используется: столкновения и л
 | Event-Driven HUD | обновление по изменению | PARTIAL | да | P2 | hud.gd `refresh` по событиям + раз в 0,1 с | шаг `hud` 0,03 мс/кадр | — |
 | UI Dirty Flag | только изменившееся | PLANNED | да | P3 | — | выигрыш мал | — |
 | UI Update Throttling | реже второстепенное | IMPLEMENTED | да | P2 | game.gd `hud_delay` 0,1 с | — | — |
-| UI Visibility Culling | скрытое не обновлять | IMPLEMENTED | да | P2 | start_menu.gd, orbit_camera.gd, game.gd, hud.gd | один 3D-вид лагеря в главном меню и на экране выбора | при выборе перемещается камера лагеря, временный переход останавливается при начале забега |
+| UI Visibility Culling | скрытое не обновлять | IMPLEMENTED | да | P2 | start_menu.gd, orbit_camera.gd, game.gd, hud.gd, camp_status.gd | один 3D-вид лагеря, текстура карточки костра 368×120 | карточка костра рисуется в 2D только при изменении значений, переход камеры останавливается при начале забега |
 | UI Layout Optimization | раскладка по размеру окна | IMPLEMENTED | да | P3 | start_menu.gd `place_card`, hud.gd `adapt_layout` | — | ширина пунктов нижней навигации определяется содержимым, а при нехватке места пункты переносятся на следующую строку |
 | UI Resource Sharing | общий атлас и панели | IMPLEMENTED | да | P2 | ui_icons.gd, interface_style.gd | эмблемы используют существующий атлас | карточки героев и HUD используют те же эмблемы, оранжевые кнопки используют общую текстуру |
 | Text Update Optimization | без лишнего форматирования | PLANNED | да | P3 | — | — | — |
@@ -331,3 +331,5 @@ Godot-физика не используется: столкновения и л
 | Snapshot Interpolation | плавность снимков | IMPLEMENTED | да | P2 | remote_players.gd (`FOLLOW`, `EXTRAPOLATE`) | — | — |
 | Client-Side Visual Optimization | графика каждого клиента своя | IMPLEMENTED | да | P1 | quality.gd не влияет на правила | check-perf | — |
 | Network-Ready Entity Lifecycle | жизненный цикл с учётом сети | PARTIAL | да | P2 | comnaты, `CampSite` по событиям авторитета | — | — |
+
+Шкала выносливости (1.25.3): существующий StatusBar, одна общая текстура молнии и материал; отслеживание головы отключено при 100%. Статус IMPLEMENTED, отдельный замер GPU не проводился.

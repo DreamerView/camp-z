@@ -53,7 +53,7 @@ python tools/pack_web.py build/web/index.html --open-server --archive build/Camp
 2. Когда подключён `menu.pck`, меню строит за собой игру (`main.tscn` с `Game.behind_menu = true`: без своего меню и HUD) с героем у костра. Через несколько кадров картинка растворяется (`REVEAL_TIME`), и за карточкой уже живой 3D-лагерь.
 3. Когда подключён `content.pck`, игра (`Game.content_arrived`) ставит в очередь остальное и подгружает модели и клипы по 6 мс кадра (`STREAM_BEHIND_MENU_MS`), рисуя их под землёй для прогрева шейдеров.
 
-Под кнопкой «Начать игру» строка «Загрузка игры · N%» с полосой: 75% — скачивание, 5% — постройка живого меню, 20% — подгрузка. Когда всё готово, строка скрывается.
+Пока основная сцена не загрузилась и не подготовилась, кнопка «Начать игру» отключена: на ней отображаются прогресс и полоса. При готовности возвращаются название и свечение кнопки; она открывает выбор героя.
 
 В главном меню навигация находится под кнопкой запуска, а подборка лагеря, новости и рекорд собраны в правой колонке. Графика, звук, автоогонь и полный экран доступны через «Настройки», а подсказки по управлению — через «Обучение». Подсветка кнопки запуска пульсирует, пока видно главное меню.
 
@@ -61,7 +61,7 @@ python tools/pack_web.py build/web/index.html --open-server --archive build/Camp
 
 Главное меню и дневная фаза используют общий свет лагеря из `scripts/world.gd`. Небо, свет и туман переходят к ночным значениям по тому же коэффициенту, который плавно возвращает дневное освещение на рассвете.
 
-Здоровье лагеря и численность отряда отображаются над костром. Подпись следует за костром при смене уровня лагеря. Полосы состояния врагов видны после потери здоровья. Скрытая полоса босса прекращает отслеживать кость головы до следующего появления.
+Здоровье лагеря и численность отряда отображаются в двух панелях над костром. Указатель следует за костром при смене уровня лагеря. Полоса и индикаторы отряда в `scripts/camp_status.gd` обновляют 2D-текстуру только при изменении показателей. Полосы состояния врагов видны после потери здоровья. Скрытая полоса босса прекращает отслеживать кость головы до следующего появления.
 
 «Начать игру» открывает выбор героя. Карточки показывают эмблемы. Камера лагеря (`scripts/orbit_camera.gd`) плавно подъезжает к уже стоящей в лагере игровой модели и центрирует её между стрелками выбора. При смене героя новая модель появляется на том же месте, а камера сохраняет ракурс. «Назад» плавно возвращает общий план. В забеге камера сбрасывает переход и смещение кадра.
 
@@ -559,3 +559,7 @@ godot --headless --path . --script res://tools/merge_animation_libraries.gd -- r
 Текстура травяной поляны `assets/textures/meadow_turf.jpg` создана встроенным ImageGen, уменьшена до 512 × 512 и используется вместе с текстурой грунта тропы. Промпт генерации
 
 > Use case: stylized game material. Asset type: seamless square albedo for the lawn of an original colorful 3D campground defense game. Orthographic overhead, completely filled edge to edge with closely cut rolling green turf, spring lime and deep clover-green, softly painted broad patches with very fine short grass strokes clustered irregularly, occasional nearly invisible tiny pale green clover leaves. Friendly high-end animated feature-film art direction, rich pigments, clean shapes, restrained surface detail. Mostly medium yellow-green, with low tonal contrast. Uniform neutral diffuse light. No objects, flowers, streets, cast shadows, depth, highlights, tiling seams, borders, lettering, branding or interface. Precisely continuous opposite borders. This is a repeatable ground color map, not a scene.
+
+Выносливость героя отображается оранжевой шкалой с непрозрачностью 75% над головой при запасе ниже 100%. При полном восстановлении шкала скрывается.
+
+В HUD справа от эмблемы расположены одинаковые шкалы здоровья (красная) и брони (синяя), с иконками и значениями внутри.

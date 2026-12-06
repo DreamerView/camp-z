@@ -108,7 +108,7 @@ func verify() -> void:
 	game.pick_perk(game.perk_choices[0])
 	assert(game.camp_hp == 0, "dawn does not mend a broken camp")
 	game.ui.refresh()
-	assert(game.camp_status.visible and game.camp_status.text.begins_with("Лагерь · Разрушен"))
+	assert(game.camp_status.visible and game.camp_status.health_label.text == "Разрушен" and game.camp_status.health_bar.value == 0.0)
 	game.quest = {}                 # the day's random quest may pay out for a repair and skew the gold
 	game.hero_at = game.camp_level().interact_point() + Vector2(1.0, 0)
 	assert(game.can_repair_camp())

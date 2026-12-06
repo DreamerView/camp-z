@@ -24,7 +24,7 @@ func verify() -> void:
 		assert(widget.visible and widget.size.x >= 54, "big round buttons")
 	assert(ui.fire_button.size.x >= 150 and ui.jump_button.size.x >= 96 and ui.reload_button.size.x >= 80, "thumb-sized fire, jump, reload")
 	assert(ui.stick.RADIUS >= 90.0, "big stick")
-	assert(game.camp_status.visible and game.camp_status.text.contains("Отряд"), "the squad count is in the world")
+	assert(game.camp_status.visible and game.camp_status.squad_label.text == "1 / 3", "the squad count is in the world")
 	# no button overlaps another
 	var boxes := []
 	for widget in [ui.fire_button, ui.jump_button, ui.reload_button, ui.scope_button, ui.menu_toggle, ui.shop_toggle, ui.build_toggle, ui.view_toggle, ui.gold_chip, ui.weapon_chip, ui.night_pill, ui.context_button, ui.vital_panel, ui.clock_panel]:

@@ -435,7 +435,6 @@ func make_status() -> void:
 	health_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	health_row.add_theme_constant_override("separation", 4)
 	hero_row.add_child(health_row)
-	label("Герой", 14, PAPER, health_row, false, true)
 	health = meter(health_row, HEALTH, 17)
 	hero_value = label("", 12, PAPER, health, true, true)
 	hero_value.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -443,8 +442,19 @@ func make_status() -> void:
 	stamina_value = status_line(left, "stamina", "Выносливость", EMBER)
 	stamina_caption = stamina_value.get_parent().get_child(1)
 	stamina = meter(left, STAMINA, 4)
-	armor_value = status_line(left, "armor", "Броня", PAPER)
-	armor = meter(left, ARMOR, 4)
+	stamina.hide()
+	stamina_value.get_parent().hide()
+	armor = meter(health_row, ARMOR, 17)
+	armor.add_theme_stylebox_override("background", plate(Color("#10233c"), Color.TRANSPARENT, 0, 2))
+	armor_value = label("", 12, PAPER, armor, true, true)
+	armor_value.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	armor_value.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	for spec in [[health, "res://assets/ui/hud_health_icon.png"], [armor, "res://assets/ui/hud_armor_icon.png"]]:
+		var glyph := Style.graphic(spec[0], load(spec[1]))
+		glyph.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+		glyph.set_anchors_and_offsets_preset(Control.PRESET_CENTER_LEFT)
+		set_offsets(glyph, Vector4(3, -7, 17, 7))
+
 	base_button = button("Улучшить базу", status, game.upgrade_base)
 	Style.button(base_button, "build", false, true)
 	base_button.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
@@ -1072,6 +1082,9 @@ func refresh() -> void:
 	armor_value.text = "%d / 100" % ceili(game.armor)
 	health.value = game.hero_hp / game.hero_max_hp * 100
 	armor.value = game.armor
+	if is_instance_valid(game.stamina_bar):
+		game.stamina_bar.set_displayed(game.active and game.hero_hp > 0 and game.stamina < game.STAMINA_MAX)
+		game.stamina_bar.show_values(game.stamina / game.STAMINA_MAX, 0.0)
 	stamina.value = game.stamina / game.STAMINA_MAX * 100
 	stamina_value.text = str(floori(game.stamina))
 	if stamina.has_meta("winded") != game.winded:       # the fill turns rust while the hero is winded
@@ -1211,7 +1224,9 @@ func layout_touch() -> void:
 	vitals.add_theme_constant_override("separation", 3)
 	hero_emblem.custom_minimum_size = Vector2(30, 30) if wide_touch else Vector2(35, 41)
 	health.custom_minimum_size.y = 16 if wide_touch else 17
-	for value in [stamina_value, armor_value]:
+	armor.custom_minimum_size.y = health.custom_minimum_size.y
+	armor_value.add_theme_font_size_override("font_size", 10 if wide_touch else 11)
+	for value in [stamina_value]:
 		value.add_theme_font_size_override("font_size", 10 if wide_touch else 11)
 		var line: HBoxContainer = value.get_parent()
 		line.get_child(0).custom_minimum_size = Vector2(14, 14) if wide_touch else Vector2(17, 17)

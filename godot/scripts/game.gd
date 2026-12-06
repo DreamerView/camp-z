@@ -131,7 +131,7 @@ var squad := Squad.new()
 var field := Node3D.new()
 var settings := ConfigFile.new()
 var camp_model: Node3D                # the current CampLevel (camp_site.current)
-var camp_status := Label3D.new()
+var camp_status := preload("res://scripts/camp_status.gd").new()
 var camp_config: CampConfig
 var camp_authority: CampAuthority     # host-side camp state (see scripts/camp/camp_authority.gd)
 var camp_site := CampSite.new()       # client side: level in the world, preload, transition
@@ -146,6 +146,7 @@ var camp_holder := Node3D.new()
 ## Name of the fighter the last camp upgrade recruited ("" = none: the squad is full).
 var camp_recruit := ""
 var controls_locked := false          # true while the camp upgrade transition plays
+var stamina_bar: StatusBar
 var hero_model: Node3D
 var hero_pose: ActorPose
 var hero_animator: CharacterAnimator
@@ -295,13 +296,6 @@ func _ready() -> void:
 	set_up_audio()
 	add_child(ui)
 	ui.bind(self)
-	camp_status.font = preload("res://assets/fonts/RobotoCondensed.ttf")
-	camp_status.font_size = 58
-	camp_status.outline_size = 12
-	camp_status.pixel_size = 0.004
-	camp_status.modulate = Color("#ffe5b9")
-	camp_status.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	camp_status.visibility_range_end = 18.0
 	camp_status.hide()
 	world.add_child(camp_status)
 	make_starting_camp()
@@ -376,10 +370,7 @@ func warm_up() -> void:
 	tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	tag.no_depth_test = true
 	tag.fixed_size = true
-	var camp_tag := camp_status.duplicate() as Label3D
-	camp_tag.text = "Лагерь · 380 / 380 HP\nОтряд · 1 / 3"
-	camp_tag.visibility_range_end = 0.0
-	camp_tag.show()
+	var camp_tag := camp_status.warm_up_sprite()
 	world.begin_warm_up([hero_id, "pistol"], [tracer, turret_tracer, impact_mesh, blood_mesh, muzzle_flash.mesh, preview_material, StatusBar.quad(), tag, camp_tag])
 
 ## Loads from the queue for up to `budget_ms`; when it runs dry the warm-up stage is drawn and cleared.
@@ -645,6 +636,12 @@ func start_game() -> void:
 	direction = Vector2.UP
 	hero_model = place_model(hero_id, hero_at)
 	hero_model.rotation.y = facing(direction)
+	stamina_bar = StatusBar.attach(hero_model, 2.15, 0.725)
+	stamina_bar.screen_vertical = true
+	stamina_bar.set_instance_shader_parameter("stamina_mode", true)
+	if not stamina_bar.follow(hero_model, "Head", 0.384):
+		stamina_bar.follow(hero_model, "mixamorig_Head", 0.384)
+	stamina_bar.set_displayed(false)
 	hero_pose = ActorPose.new(hero_model)
 	if animation_library == null and ResourceLoader.exists(ANIMATION_LIBRARY):
 		animation_library = load(ANIMATION_LIBRARY) as AnimationLibrary
@@ -768,12 +765,8 @@ func sync_camp_fire() -> void:
 		camp_status.global_position = fire_light.global_position + Vector3.UP * 1.05
 
 func refresh_camp_status() -> void:
-	if not camp_status.visible:
-		return
-	var hp_text := "Разрушен" if camp_hp <= 0 else "%d / %d HP" % [ceili(camp_hp), int(camp_max_hp)]
-	var text := "Лагерь · %s\nОтряд · %d / %d" % [hp_text, squad.fighters.size(), Rules.SQUAD_MAX]
-	if camp_status.text != text:
-		camp_status.text = text
+	if camp_status.visible:
+		camp_status.set_values(camp_hp, camp_max_hp, squad.fighters.size())
 
 # The room's bank for CampAuthority (shared resources; in this single-player build the hero's gold).
 func gold_amount() -> int:

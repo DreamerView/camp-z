@@ -24,7 +24,8 @@ func verify() -> void:
 	assert(not ResourceLoader.has_cached("res://assets/camp/level_1.tscn"), "the still menu loads nothing of the game")
 	assert(menu.hero_page.find_children("Hero_*", "Button", true, false).size() == 3, "three hero cards")
 	assert(menu.home.visible and not menu.hero_page.visible)
-	menu.start_button.pressed.emit()
+	assert(menu.start_button.disabled and not menu.start_button.find_child("StartTitle", true, false).visible and menu.start_button.find_child("StartLoading", true, false).visible, "start shows loading and cannot be pressed until the main scene is built")
+	menu.open_heroes()
 	assert(menu.hero_page.visible and not menu.home.visible and not menu.waiting, "start opens hero selection")
 	assert(menu.game == null, "selection can open before the live camp arrives")
 	menu.show_home()
@@ -55,6 +56,9 @@ func verify() -> void:
 		graphics.pressed.emit()
 	assert(menu.game.quality.choice == before)
 	assert(not menu.game.loaded() and menu.loading_progress() < 1.0)
+	menu.show_home()
+	menu.show_progress()
+	assert(menu.start_button.disabled and menu.start_button.find_child("StartLoading", true, false).visible and menu.meter.visible and menu.meter_label.visible, "start shows loading progress and stays disabled while the main scene is loading")
 	# pressed early: loading screen, then the run by itself
 	menu.start()
 	assert(menu.waiting and menu.loading.showing() and not menu.game.active)
@@ -79,6 +83,8 @@ func verify() -> void:
 		await process_frame
 	await create_timer(1.5).timeout
 	assert(not is_instance_valid(second.picture), "the picture faded into the live camp")
+	second.show_progress()
+	assert(not second.start_button.disabled and second.start_button.find_child("StartTitle", true, false).visible and not second.start_button.find_child("StartLoading", true, false).visible, "start activates and changes back after loading")
 	assert(second.meter_label.text == "Игра загружена" and not second.meter.visible, second.meter_label.text)
 	var camera: Camera3D = second.game.world.camera
 	var home_transform := camera.global_transform
