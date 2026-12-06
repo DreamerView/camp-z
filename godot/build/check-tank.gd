@@ -26,10 +26,15 @@ func verify() -> void:
 	assert(tank.armor == 160 and tank.height > 2.0 and is_equal_approx(tank.strike_duration, 1.05))
 	var sk: Skeleton3D = tank.node.find_children("*", "Skeleton3D", true, false)[0]
 	assert(sk.find_bone("LeftUpperArm") >= 0)
+	assert(not tank.bar.visible and not tank.bar.is_processing(), "full-health bar sleeps")
+	tank.hp -= 1
+	game.show_enemy_bar(tank)
 	for i in 3:
 		await process_frame
 	var head := sk.global_transform * sk.get_bone_global_pose(sk.find_bone("Head")).origin
 	assert(tank.bar.is_processing() and tank.bar.global_position.distance_to(head + Vector3(0, 0.5, 0)) < 0.05, "bar rides on the head")
+	tank.hp = tank.max_hp
+	game.show_enemy_bar(tank)
 	var zombie_bar = StatusBar.attach(Node3D.new(), 2.0)
 	assert(not zombie_bar.follow(Node3D.new(), "Head", 0.4))
 	var start: Vector2 = tank.at

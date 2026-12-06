@@ -48,9 +48,9 @@ func verify() -> void:
 
 	game.spawn_enemy()
 	var zombie = game.enemies[0]
-	assert(zombie.bar != null and is_equal_approx(zombie.bar.health, 1.0) and zombie.bar.armor == 0.0)
+	assert(zombie.bar != null and not zombie.bar.visible and is_equal_approx(zombie.bar.health, 1.0) and zombie.bar.armor == 0.0)
 	game.damage_enemy(zombie, zombie.max_hp * 0.5)
-	assert(absf(zombie.bar.health - 0.5) < 0.01)
+	assert(zombie.bar.visible and absf(zombie.bar.health - 0.5) < 0.01)
 	unit.at = Vector2(9.0, 9.0)                    # outside the camp: its plate is solid for zombies
 	zombie.at = unit.at + Vector2(0.3, 0)
 	zombie.attack = 0

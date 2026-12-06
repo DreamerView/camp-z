@@ -131,6 +131,7 @@ var squad := Squad.new()
 var field := Node3D.new()
 var settings := ConfigFile.new()
 var camp_model: Node3D                # the current CampLevel (camp_site.current)
+var camp_status := Label3D.new()
 var camp_config: CampConfig
 var camp_authority: CampAuthority     # host-side camp state (see scripts/camp/camp_authority.gd)
 var camp_site := CampSite.new()       # client side: level in the world, preload, transition
@@ -294,6 +295,15 @@ func _ready() -> void:
 	set_up_audio()
 	add_child(ui)
 	ui.bind(self)
+	camp_status.font = preload("res://assets/fonts/RobotoCondensed.ttf")
+	camp_status.font_size = 58
+	camp_status.outline_size = 12
+	camp_status.pixel_size = 0.004
+	camp_status.modulate = Color("#ffe5b9")
+	camp_status.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	camp_status.visibility_range_end = 18.0
+	camp_status.hide()
+	world.add_child(camp_status)
 	make_starting_camp()
 	warm_up()
 	world.frame_menu()
@@ -366,7 +376,11 @@ func warm_up() -> void:
 	tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	tag.no_depth_test = true
 	tag.fixed_size = true
-	world.begin_warm_up([hero_id, "pistol"], [tracer, turret_tracer, impact_mesh, blood_mesh, muzzle_flash.mesh, preview_material, StatusBar.quad(), tag])
+	var camp_tag := camp_status.duplicate() as Label3D
+	camp_tag.text = "Лагерь · 380 / 380 HP\nОтряд · 1 / 3"
+	camp_tag.visibility_range_end = 0.0
+	camp_tag.show()
+	world.begin_warm_up([hero_id, "pistol"], [tracer, turret_tracer, impact_mesh, blood_mesh, muzzle_flash.mesh, preview_material, StatusBar.quad(), tag, camp_tag])
 
 ## Loads from the queue for up to `budget_ms`; when it runs dry the warm-up stage is drawn and cleared.
 func stream(budget_ms: int) -> void:
@@ -743,8 +757,23 @@ func update_camp_model() -> void:
 		push_error("camp level %d cannot be loaded" % base_level)
 		return
 	camp_model = camp_site.current
-	world.set_fire(camp_level().fire_light())
+	sync_camp_fire()
 	squad.navigation_dirty = true
+
+func sync_camp_fire() -> void:
+	var fire_light := camp_level().fire_light()
+	world.set_fire(fire_light)
+	camp_status.visible = active and fire_light != null
+	if fire_light != null:
+		camp_status.global_position = fire_light.global_position + Vector3.UP * 1.05
+
+func refresh_camp_status() -> void:
+	if not camp_status.visible:
+		return
+	var hp_text := "Разрушен" if camp_hp <= 0 else "%d / %d HP" % [ceili(camp_hp), int(camp_max_hp)]
+	var text := "Лагерь · %s\nОтряд · %d / %d" % [hp_text, squad.fighters.size(), Rules.SQUAD_MAX]
+	if camp_status.text != text:
+		camp_status.text = text
 
 # The room's bank for CampAuthority (shared resources; in this single-player build the hero's gold).
 func gold_amount() -> int:
@@ -801,7 +830,7 @@ func on_camp_upgrade_started(_event: Dictionary) -> void:
 ## to their spawn points, paths and collision are rebuilt.
 func on_camp_swapped(event: Dictionary) -> void:
 	camp_model = camp_site.current
-	world.set_fire(camp_level().fire_light())
+	sync_camp_fire()
 	squad.navigation_dirty = true
 	clear_camp_plate()
 	var spawns: Dictionary = event.spawns
@@ -830,7 +859,7 @@ func on_camp_confirmed(level: int) -> void:
 func on_camp_transition_done(level: int, ok: bool) -> void:
 	controls_locked = false
 	camp_model = camp_site.current
-	world.set_fire(camp_level().fire_light())
+	sync_camp_fire()
 	if ok:
 		var joined := ""
 		if camp_recruit != "":
@@ -1323,6 +1352,7 @@ func progress(action: String) -> void:
 
 func finish() -> void:
 	active = false
+	camp_status.hide()
 	nights.end()
 	firing = false
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -1751,6 +1781,7 @@ func spawn_enemy(kind := "") -> void:
 
 func show_enemy_bar(e: Enemy) -> void:
 	if e.bar != null:
+		e.bar.set_displayed(e.hp < e.max_hp)
 		e.bar.show_values(e.hp / maxf(e.max_hp, 1.0), e.armor / e.max_armor if e.max_armor > 0 else 0.0)
 
 func step_enemies(delta: float) -> void:

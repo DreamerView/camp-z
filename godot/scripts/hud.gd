@@ -324,7 +324,6 @@ var signal_panel: PanelContainer
 var signal_title: Label
 var signal_subtitle: Label
 var health: ProgressBar
-var camp: ProgressBar
 var armor: ProgressBar
 var stamina: ProgressBar
 var stamina_caption: Label
@@ -332,10 +331,7 @@ var stamina_value: Label
 var hero_value: Label
 var hero_emblem: TextureRect
 var emblem_id := ""
-var camp_value: Label
 var armor_value: Label
-var squad_value: Label
-var squad_row: HBoxContainer
 var vital_panel: PanelContainer
 var clock_panel: PanelContainer
 var bag_panel: PanelContainer
@@ -449,10 +445,6 @@ func make_status() -> void:
 	stamina = meter(left, STAMINA, 4)
 	armor_value = status_line(left, "armor", "Броня", PAPER)
 	armor = meter(left, ARMOR, 4)
-	camp_value = status_line(left, "camp", "Лагерь", CAMP)
-	camp = meter(left, CAMP, 4)
-	squad_value = status_line(left, "squad", "Отряд", CAMP)
-	squad_row = squad_value.get_parent()
 	base_button = button("Улучшить базу", status, game.upgrade_base)
 	Style.button(base_button, "build", false, true)
 	base_button.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
@@ -462,11 +454,11 @@ func make_status() -> void:
 	var clock_skin := StyleBoxTexture.new()
 	clock_skin.texture = CLOCK_PLATE
 	clock_skin.set_content_margin_all(8)
-	clock_skin.set_content_margin(SIDE_TOP, 4)
-	clock_skin.set_content_margin(SIDE_BOTTOM, 5)
+	clock_skin.set_content_margin(SIDE_TOP, 6)
+	clock_skin.set_content_margin(SIDE_BOTTOM, 8)
 	clock_panel.add_theme_stylebox_override("panel", clock_skin)
 	var center := clock_panel.get_child(0) as VBoxContainer
-	center.add_theme_constant_override("separation", 2)
+	center.add_theme_constant_override("separation", 5)
 	var phase_row := HBoxContainer.new()
 	phase_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	phase_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1073,14 +1065,12 @@ func refresh() -> void:
 		emblem_id = game.hero_id
 		hero_emblem.texture = Style.hero_emblem(emblem_id)
 	hero_value.text = "%d / %d" % [ceili(game.hero_hp), int(game.hero_max_hp)]
-	camp_value.text = "Разрушен" if game.camp_hp <= 0 else "%d / %d" % [ceili(game.camp_hp), int(game.camp_max_hp)]
-	squad_value.text = "%d / %d" % [game.squad.fighters.size(), Rules.SQUAD_MAX]
+	game.refresh_camp_status()
 	var cost: int = game.base_upgrade_cost()
 	base_button.text = "F  Лагерь +1 · %d" % cost if cost > 0 else "Макс. уровень"
 	base_button.disabled = cost == 0
 	armor_value.text = "%d / 100" % ceili(game.armor)
 	health.value = game.hero_hp / game.hero_max_hp * 100
-	camp.value = game.camp_hp / game.camp_max_hp * 100
 	armor.value = game.armor
 	stamina.value = game.stamina / game.STAMINA_MAX * 100
 	stamina_value.text = str(floori(game.stamina))
@@ -1206,8 +1196,6 @@ func layout_touch() -> void:
 	quest_panel.visible = wide_touch
 	radar.visible = wide_touch and show_touch_radar
 	map_toggle.visible = wide_touch
-	squad_row.visible = wide_touch
-	squad_value.visible = wide_touch
 	for control in [gold_chip, weapon_chip, menu_toggle, build_toggle, night_pill]:
 		control.visible = not wide_touch
 	for data in [[fire_button, 72, 152], [jump_button, 44, 100], [reload_button, 44, 84], [scope_button, 44, 80], [shop_toggle, 38, 54], [view_toggle, 38, 46], [map_toggle, 38, 46]]:
@@ -1223,7 +1211,7 @@ func layout_touch() -> void:
 	vitals.add_theme_constant_override("separation", 3)
 	hero_emblem.custom_minimum_size = Vector2(30, 30) if wide_touch else Vector2(35, 41)
 	health.custom_minimum_size.y = 16 if wide_touch else 17
-	for value in [stamina_value, armor_value, camp_value, squad_value]:
+	for value in [stamina_value, armor_value]:
 		value.add_theme_font_size_override("font_size", 10 if wide_touch else 11)
 		var line: HBoxContainer = value.get_parent()
 		line.get_child(0).custom_minimum_size = Vector2(14, 14) if wide_touch else Vector2(17, 17)
@@ -1247,7 +1235,7 @@ func layout_touch() -> void:
 		place_round(jump_button, 198, 101)
 		place_round(reload_button, 237, 77)
 		context_button.set_anchors_preset(Control.PRESET_TOP_LEFT)
-		set_offsets(context_button, Vector4(19, 159, 181, 188))
+		set_offsets(context_button, Vector4(19, 116, 181, 145))
 	else:
 		layout_compact_touch(edge)
 	build_bar.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)

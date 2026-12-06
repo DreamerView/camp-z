@@ -47,7 +47,7 @@ func verify() -> void:
 		await process_frame
 	assert(menu.game != null and menu.game.behind_menu and not menu.game.ui.visible, "the game is built behind the card, its HUD hidden")
 	assert(menu_hero(menu.game), "the live menu shows the hero")
-	assert(menu.game.world.menu_light and menu.game.world.camera.fov < menu.game.world.camera.GAME_FOV, "menu has its own camp framing")
+	assert(menu.game.world.camera.fov < menu.game.world.camera.GAME_FOV, "menu has its own camp framing")
 	var before := String(menu.game.quality.choice)
 	graphics.pressed.emit()
 	assert(menu.game.quality.choice == Quality.CHOICES[(Quality.CHOICES.find(before) + 1) % Quality.CHOICES.size()], "once built, the menu drives the game's Quality")
@@ -119,7 +119,15 @@ func verify() -> void:
 	assert(second.hero_title.text == "Лесник" and second.hero_buttons.ranger.button_pressed)
 	second.hero_page.find_child("Play", true, false).pressed.emit()
 	assert(second.game.active and not second.loading.visible and second.game.hero_id == "ranger", "straight into the run")
-	assert(not second.game.world.menu_light and is_equal_approx(second.game.world.camera.fov, second.game.world.camera.GAME_FOV), "entering the run restores gameplay lighting and camera")
+	assert(is_equal_approx(second.game.world.camera.fov, second.game.world.camera.GAME_FOV), "entering the run restores the gameplay camera")
+	var world: Node = second.game.world
+	assert(is_equal_approx(world.sun.light_energy, world.DAY_SUN_ENERGY))
+	assert(is_equal_approx(world.environment.ambient_light_energy, world.DAY_AMBIENT_ENERGY))
+	assert(is_equal_approx(world.horizon.get_shader_parameter("night"), world.DAY_SKY))
+	world.light_for_night(true, 3.0)
+	assert(is_equal_approx(world.horizon.get_shader_parameter("night"), 1.0) and world.headlamp.visible)
+	world.light_for_night(false, 3.0)
+	assert(is_equal_approx(world.horizon.get_shader_parameter("night"), world.DAY_SKY) and not world.headlamp.visible)
 	assert(second.game.buildings.any(func(building): return building.kind == "turret" and building.node.visible), "the starting turret is visible during gameplay")
 	await process_frame
 	assert(camera.menu_travel == null and camera.h_offset == 0.0 and camera.v_offset == 0.0, "no menu movement or offsets during play")

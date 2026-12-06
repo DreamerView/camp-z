@@ -84,8 +84,14 @@ func follow(model: Node3D, bone_name: String, height: float) -> bool:
 	rig = rigs[0]
 	bone = rig.find_bone(bone_name)
 	lift = height
-	set_process(bone >= 0)
+	set_process(bone >= 0 and visible)
 	return bone >= 0
+
+func set_displayed(value: bool) -> void:
+	if visible == value:
+		return
+	visible = value
+	set_process(value and bone >= 0)
 
 func _process(_delta: float) -> void:
 	if rig == null or not is_instance_valid(rig):

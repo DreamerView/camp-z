@@ -9,12 +9,16 @@ const SKY = preload("res://shaders/meadow_sky.gdshader")
 const SCENERY = preload("res://shaders/scenery.gdshader")
 const TRAIL_SURFACE = preload("res://assets/textures/forest_floor.jpg")
 const TURF_SURFACE = preload("res://assets/textures/meadow_turf.jpg")
-# Muted, hazy forest light, in the key of the camp levels' PBR textures (see shaders/scenery.gdshader).
-const DAY_AMBIENT := Color("#c9cfc8")
+# The same overcast sky and warm forest light frame the camp in the menu and during the day.
+const DAY_SKY := 0.55
+const DAY_AMBIENT := Color("#abb8d1")
+const DAY_AMBIENT_ENERGY := 0.46
 const NIGHT_AMBIENT := Color("#8a90b0")
-const DAY_FOG := Color("#a3ab9c")
+const DAY_FOG := Color("#687687")
+const DAY_FOG_DENSITY := 0.56
 const NIGHT_FOG := Color("#2c3142")
-const DAY_SUN := Color("#ffdcae")
+const DAY_SUN := Color("#ffd3a5")
+const DAY_SUN_ENERGY := 0.84
 const NIGHT_SUN := Color("#93a2e0")
 const FOLIAGE := ["pine", "maple", "brush", "grass", "flowers_cream", "flowers_coral"]
 const DECORATIONS := ["grass", "flowers_cream", "flowers_coral", "brush"]
@@ -52,7 +56,6 @@ var board_paint := ShaderMaterial.new()
 var shadow_plane := PlaneMesh.new()
 var horizon := ShaderMaterial.new()
 var night_light := 0.0
-var menu_light := false
 ## Tonight's atmosphere (NightContext values: tint, ambient, sun, fog_end, fire, headlamp): `mood` eases toward
 ## `mood_target` over a few seconds and only shows as far as night has fallen, so dawn takes it away smoothly.
 var mood := mood_of({})
@@ -89,6 +92,7 @@ func _ready() -> void:
 	var world_environment := WorldEnvironment.new()
 	var sky := Sky.new()
 	horizon.shader = SKY
+	horizon.set_shader_parameter("night", DAY_SKY)
 	sky.radiance_size = Sky.RADIANCE_SIZE_32
 	sky.sky_material = horizon
 	environment.sky = sky
@@ -96,14 +100,14 @@ func _ready() -> void:
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	environment.ambient_light_sky_contribution = 0.0
 	environment.ambient_light_color = DAY_AMBIENT
-	environment.ambient_light_energy = 0.66
+	environment.ambient_light_energy = DAY_AMBIENT_ENERGY
 	environment.fog_enabled = true
 	environment.fog_mode = Environment.FOG_MODE_DEPTH
 	environment.fog_light_color = DAY_FOG
 	environment.fog_depth_begin = 9.0
 	environment.fog_depth_end = 58.0
 	environment.fog_depth_curve = 1.25
-	environment.fog_density = 0.84
+	environment.fog_density = DAY_FOG_DENSITY
 	environment.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	environment.tonemap_exposure = 0.98
 	environment.tonemap_white = 6.0
@@ -112,7 +116,7 @@ func _ready() -> void:
 	add_child(world_environment)
 	sun.rotation_degrees = Vector3(-46, -34, 0)
 	sun.light_color = DAY_SUN
-	sun.light_energy = 1.08
+	sun.light_energy = DAY_SUN_ENERGY
 	sun.shadow_enabled = not DisplayServer.is_touchscreen_available() and not OS.has_feature("mobile")
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	sun.directional_shadow_max_distance = 34
@@ -144,15 +148,7 @@ static func mood_of(values: Dictionary) -> Dictionary:
 
 func frame_menu() -> void:
 	light_for_night(false, 3.0)
-	menu_light = true
 	camera.frame_camp()
-	horizon.set_shader_parameter("night", 0.55)
-	sun.light_energy = 0.84
-	sun.light_color = Color("#ffd3a5")
-	environment.ambient_light_color = Color("#abb8d1")
-	environment.ambient_light_energy = 0.46
-	environment.fog_light_color = Color("#687687")
-	environment.fog_density = 0.56
 
 func set_night_mood(values: Dictionary, immediate := false) -> void:
 	mood_target = mood_of(values)
@@ -164,9 +160,8 @@ func light_for_night(is_night: bool, delta: float) -> void:
 		mood[key] = move_toward(mood[key], mood_target[key], delta * MOOD_RATE * maxf(1.0, absf(mood_target[key] - mood[key])))
 	var previous := night_light
 	night_light = move_toward(night_light, float(is_night), delta * 0.62)
-	if night_light != previous or menu_light:
-		menu_light = false
-		horizon.set_shader_parameter("night", night_light)
+	if night_light != previous:
+		horizon.set_shader_parameter("night", lerpf(DAY_SKY, 1.0, night_light))
 		infected_paint.set_shader_parameter("night", night_light)
 		ground_paint.set_shader_parameter("night", night_light)
 		for material in [paint, foliage_paint, grass_paint, board_paint]:
@@ -176,14 +171,14 @@ func light_for_night(is_night: bool, delta: float) -> void:
 	var tinted := float(mood.tint) * night_light
 	var fogged := float(mood.fog) * night_light
 	environment.ambient_light_color = DAY_AMBIENT.lerp(NIGHT_AMBIENT, night_light).lerp(tint, tinted * 0.7)
-	environment.ambient_light_energy = lerpf(0.66, 0.52, night_light) * lerpf(1.0, mood.ambient, night_light)
+	environment.ambient_light_energy = lerpf(DAY_AMBIENT_ENERGY, 0.52, night_light) * lerpf(1.0, mood.ambient, night_light)
 	sun.light_color = DAY_SUN.lerp(NIGHT_SUN, night_light).lerp(tint, tinted * 0.8)
-	sun.light_energy = lerpf(1.08, 0.42, night_light) * lerpf(1.0, mood.sun, night_light)
+	sun.light_energy = lerpf(DAY_SUN_ENERGY, 0.42, night_light) * lerpf(1.0, mood.sun, night_light)
 	# fog night: a pale, near wall of fog; the camera stops drawing what the fog hides (cheaper on phones)
 	environment.fog_light_color = DAY_FOG.lerp(NIGHT_FOG, night_light).lerp(tint * 0.42, tinted * 0.6).lerp(Color("#5d6670"), fogged * 0.8)
 	environment.fog_depth_begin = lerpf(9.0, 2.5, fogged)
 	environment.fog_depth_end = lerpf(lerpf(58.0, 46.0, night_light), mood.fog_end, fogged)
-	environment.fog_density = lerpf(lerpf(0.84, 0.94, night_light), 1.0, fogged)
+	environment.fog_density = lerpf(lerpf(DAY_FOG_DENSITY, 0.94, night_light), 1.0, fogged)
 	camera.far = lerpf(FAR, maxf(30.0, mood.fog_end + 14.0), fogged)
 	if is_instance_valid(fire):
 		fire.light_energy = (lerpf(0.69, 2.5, night_light) + glow) * lerpf(1.0, mood.fire, night_light)

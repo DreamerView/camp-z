@@ -78,6 +78,7 @@ var coop_wait: Label
 var coop_back: Button
 var canvas: Control
 var home: Control
+var portrait_coop_link: Button
 var hero_page: Control
 var utility: Control
 var utility_title: Label
@@ -380,26 +381,35 @@ func build_home() -> void:
 	var small_logo := Style.graphic(home, Style.WORDMARK)
 	place(small_logo, Rect2(24, 10, 177, 43), Rect2(20, 17, 174, 42))
 	var navigation := panel_box(home, Style.panel(Color("#15110eeb"), Style.EDGE, 0, 14))
-	place(navigation, Rect2(HOME_LEFT, 489, 584, 44), Rect2(20, 435, 468, 116))
-	var main_link := nav_button("Главное меню", "home", show_home, Style.ORANGE)
+	navigation.set_meta("content_width", true)
+	var nav_items := HFlowContainer.new()
+	nav_items.add_theme_constant_override("h_separation", 0)
+	nav_items.add_theme_constant_override("v_separation", 0)
+	navigation.add_child(nav_items)
+	var main_link := nav_button(nav_items, "Главное меню", "home", show_home, Style.ORANGE)
 	var selected := Style.panel(Color("#60330ce5"), Style.ORANGE)
 	selected.content_margin_left = 4
 	selected.content_margin_right = 4
 	main_link.add_theme_stylebox_override("normal", selected)
-	place(main_link, Rect2(HOME_LEFT, 489, 133, 44), Rect2(20, 435, 156, 58))
-	place(nav_button("Снаряжение", "shop", show_equipment), Rect2(HOME_LEFT + 133, 489, 123, 44), Rect2(176, 435, 156, 58))
-	place(nav_button("Обучение", "book", show_controls), Rect2(HOME_LEFT + 256, 489, 109, 44), Rect2(332, 435, 156, 58))
-	place(nav_button("Настройки", "settings", show_settings), Rect2(HOME_LEFT + 365, 489, 112, 44), Rect2(20, 493, 156, 58))
-	place(nav_button("Об игре", "info", show_about), Rect2(HOME_LEFT + 477, 489, 107, 44), Rect2(176, 493, 156, 58))
+	nav_button(nav_items, "Снаряжение", "shop", show_equipment)
+	nav_button(nav_items, "Обучение", "book", show_controls)
+	nav_button(nav_items, "Настройки", "settings", show_settings)
+	nav_button(nav_items, "Об игре", "info", show_about)
+	var nav_width := 0.0
+	for item: Button in nav_items.get_children():
+		nav_width += item.get_combined_minimum_size().x
+	portrait_coop_link = nav_button(nav_items, "Кооператив", "squad", open_coop)
+	portrait_coop_link.hide()
+	place(navigation, Rect2(HOME_LEFT, 489, nav_width + 1.0, 44), Rect2(20, 435, 468, 88))
 	var coop_button := round_link(home, "Кооператив", "person", open_coop)
 	coop_button.name = "Coop"
-	place(coop_button, Rect2(1038, 16, 41, 41), Rect2())
+	place(coop_button, Rect2(1046, 16, 41, 41), Rect2())
 	place(round_link(home, "Настройки", "settings", show_settings), Rect2(1093, 16, 41, 41), Rect2())
-	place(nav_button("Кооператив", "squad", open_coop), Rect2(), Rect2(332, 493, 156, 58))
 	if not OS.has_feature("web"):
-		place(nav_button("Выход", "exit", func(): get_tree().quit()), Rect2(44, 572, 110, 40), Rect2(20, 700, 150, 46))
+		place(nav_button(home, "Выход", "exit", func(): get_tree().quit()), Rect2(44, 572, 110, 44), Rect2(20, 700, 150, 46))
 	var subtitle := label("ЛЕСНОЙ ЛАГЕРЬ    ·    ПОСЛЕДНЯЯ НОЧЬ", 13, Style.LIGHT, home)
-	place(subtitle, Rect2(217, 18, 445, 26), Rect2(20, 102, 372, 28))
+	subtitle.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	place(subtitle, Rect2(217, 10, 445, 43), Rect2(20, 102, 372, 28))
 	place(Style.graphic(home, Style.WORDMARK), Rect2(49, 145, 329, 76), Rect2(16, 153, 472, 101))
 	var accent := ColorRect.new()
 	accent.color = Style.ORANGE
@@ -544,8 +554,10 @@ func show_preview(index: int) -> void:
 
 func build_hero_page() -> void:
 	place(Style.graphic(hero_page, Style.WORDMARK), Rect2(25, 21, 196, 46), Rect2(20, 17, 174, 42))
-	place(label("ЛЕСНОЙ ЛАГЕРЬ   ·   ПОСЛЕДНЯЯ НОЧЬ", 13, Style.LIGHT, hero_page), Rect2(242, 30, 395, 25), Rect2())
-	place(round_link(hero_page, "Кооператив", "person", open_coop), Rect2(1052, 19, 42, 37), Rect2())
+	var subtitle := label("ЛЕСНОЙ ЛАГЕРЬ   ·   ПОСЛЕДНЯЯ НОЧЬ", 13, Style.LIGHT, hero_page)
+	subtitle.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	place(subtitle, Rect2(242, 21, 395, 46), Rect2())
+	place(round_link(hero_page, "Кооператив", "person", open_coop), Rect2(1060, 19, 42, 37), Rect2())
 	place(round_link(hero_page, "Настройки", "settings", show_settings), Rect2(1101, 19, 42, 37), Rect2())
 	place(button("Назад", hero_page, show_home, false, "back"), Rect2(28, 91, 86, 35), Rect2(20, 89, 117, 46))
 	var edge := ColorRect.new()
@@ -783,8 +795,8 @@ func sync_fullscreen() -> void:
 	if is_instance_valid(fullscreen_option):
 		Style.set_option(fullscreen_option, "Полный экран", "", get_window().mode == Window.MODE_FULLSCREEN)
 
-func nav_button(title: String, kind: String, action: Callable, icon_tint := Style.LIGHT) -> Button:
-	var widget := button(title, home, action)
+func nav_button(parent: Control, title: String, kind: String, action: Callable, icon_tint := Style.LIGHT) -> Button:
+	var widget := button(title, parent, action)
 	widget.alignment = HORIZONTAL_ALIGNMENT_CENTER
 	widget.add_theme_font_size_override("font_size", 14)
 	widget.add_theme_stylebox_override("normal", Style.panel(Color.TRANSPARENT, Color.TRANSPARENT, 7))
@@ -803,10 +815,12 @@ func nav_button(title: String, kind: String, action: Callable, icon_tint := Styl
 	centre.add_child(content_row)
 	Style.graphic(content_row, Icons.texture(kind), icon_tint).custom_minimum_size = Vector2(22, 22)
 	label(title, 14, Style.LIGHT, content_row).vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	widget.custom_minimum_size = content_row.get_combined_minimum_size() + Vector2(20, 0)
+	widget.custom_minimum_size.y = 44
 	return widget
 
 func round_link(parent: Control, title: String, kind: String, action: Callable) -> Button:
-	var widget := button("", parent, action, false, kind)
+	var widget := button("", parent, action)
 	widget.tooltip_text = title
 	widget.set_meta("fixed_size", true)
 	widget.custom_minimum_size.y = 0
@@ -820,6 +834,17 @@ func round_link(parent: Control, title: String, kind: String, action: Callable) 
 	var focus := Style.panel(Color.TRANSPARENT, Style.LIGHT, 6, 19)
 	focus.shadow_size = 0
 	widget.add_theme_stylebox_override("focus", focus)
+	# Compensate for the different distribution of opaque pixels in the atlas cells.
+	var optical_offset: Vector2 = {
+		"person": Vector2(0.25, -1.8), "settings": Vector2(0, 0.2), "play": Vector2(1.75, 0.2)
+	}[kind]
+	var icon_scale := 0.9 * (0.95 if kind == "play" else 1.0)
+	optical_offset *= 0.9
+	var half_size := 23.0 * icon_scale * 0.5
+	var glyph := Style.graphic(widget, Icons.texture(kind), Style.LIGHT)
+	glyph.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	HudScript.set_offsets(glyph, Vector4(optical_offset.x - half_size, optical_offset.y - half_size,
+		optical_offset.x + half_size, optical_offset.y + half_size))
 	return widget
 
 func record_metric(parent: Control, glyph: String, title: String) -> Label:
@@ -986,6 +1011,7 @@ func place_card() -> void:
 	if root.size.x <= 0.0 or root.size.y <= 0.0:
 		return
 	var portrait := root.size.x < root.size.y * 1.18
+	portrait_coop_link.visible = portrait
 	var resolution := Vector2(560, 768) if portrait else Vector2(1152, 648)
 	var zoom := maxf(minf(root.size.x / resolution.x, root.size.y / resolution.y), 0.01)
 	var document_size := resolution if portrait else root.size / zoom
@@ -1001,6 +1027,8 @@ func place_card() -> void:
 			placement.size = Vector2.ONE * minf(placement.size.x, placement.size.y)
 		else:
 			placement.size *= stretch
+			if item.has_meta("content_width") and not portrait:
+				placement.size.x /= stretch.x
 		item.position = placement.position
 		item.size = placement.size
 	var vertical_frame := HERO_VERTICAL_FRAME_PORTRAIT if portrait else HERO_VERTICAL_FRAME_WIDE
