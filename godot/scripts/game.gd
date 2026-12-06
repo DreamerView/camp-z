@@ -1,5 +1,7 @@
 extends Node3D
 
+signal returned_to_menu
+
 const Rules = preload("res://scripts/rules.gd")
 const World = preload("res://scripts/world.gd")
 const Hud = preload("res://scripts/hud.gd")
@@ -294,6 +296,7 @@ func _ready() -> void:
 	ui.bind(self)
 	make_starting_camp()
 	warm_up()
+	world.frame_menu()
 	if behind_menu:
 		ui.hide()                   # the start menu's card is the menu until the run starts
 	else:
@@ -305,15 +308,15 @@ func _ready() -> void:
 # so start_game clears him with the rest of the menu scene.
 ## The pistol idle is a bladed stance (back foot turned out): seen at three quarters it reads as a stance, not a twisted leg.
 const MENU_HERO_TURN := 0.75
+const MENU_HERO_SPOT := Vector2(2.1, 1.5)
+var menu_hero: Node3D
 
 func show_menu_hero() -> void:
-	var cam: Camera3D = world.camera
-	var view := -cam.global_transform.basis.z
-	var side := cam.global_transform.basis.x
-	var spot := cam.global_position + Vector3(view.x, 0.0, view.z).normalized() * 4.6 + Vector3(side.x, 0.0, side.z).normalized() * 0.95
-	var model := place_model(hero_id, Vector2(spot.x, spot.z))
+	var model := place_model(hero_id, MENU_HERO_SPOT)
+	menu_hero = model
 	model.set_meta("menu_hero", true)
-	model.rotation.y = facing(Vector2(cam.global_position.x - spot.x, cam.global_position.z - spot.z)) + MENU_HERO_TURN
+	var eye: Vector3 = world.camera.CAMP_EYE
+	model.rotation.y = facing(Vector2(eye.x, eye.z) - MENU_HERO_SPOT) + MENU_HERO_TURN
 	world.add_shadow(model, Vector2(0.93, 0.78))
 	CharacterAnimator.attach(model, animation_library, AnimationProfile.mixamo_shooter())
 	world.hold_weapon(model, world.instance_model("pistol"))
@@ -528,9 +531,9 @@ func choose_hero(id: String) -> void:
 	if not content_ready:
 		world.warm_up([id], [])          # once the content is in, every hero is on the loading warm-up stage
 	if not active:
-		for child in field.get_children():
-			if child.get_meta("menu_hero", false):
-				child.queue_free()
+		if is_instance_valid(menu_hero):
+			menu_hero.hide()
+			menu_hero.queue_free()
 		show_menu_hero()
 	save_options()
 
@@ -685,15 +688,17 @@ func exit_to_menu() -> void:
 	camp_max_hp = float(camp_config.spec(1).max_hp)
 	camp_hp = camp_max_hp
 	make_starting_camp()
-	world.light_for_night(false, 3)
 	hero_at = Vector2(0, 2.85)
 	hero_height = 0.0
-	world.camera.reset()
-	update_camera(0, true)
+	world.frame_menu()
 	ui.reset_touch()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	ui.show_menu("start")
 	show_menu_hero()
+	if behind_menu:
+		ui.hide()
+		returned_to_menu.emit()
+	else:
+		ui.show_menu("start")
 
 func make_starting_camp() -> void:
 	update_camp_model()
@@ -706,6 +711,8 @@ func make_starting_camp() -> void:
 	for column in [-1, 0, 1]:
 		make_building("wall", Vector2(column * Rules.GRID, north))
 	make_building("turret", Vector2(2 * Rules.GRID, south))
+	# The turret is in the foreground of the menu camera. The run builds its visible turret in the same spot.
+	buildings.back().node.visible = active
 	make_building("medic", Vector2(east, 0))
 
 # --- camp levels ---------------------------------------------------------------------------------------

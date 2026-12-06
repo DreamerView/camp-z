@@ -52,6 +52,7 @@ var board_paint := ShaderMaterial.new()
 var shadow_plane := PlaneMesh.new()
 var horizon := ShaderMaterial.new()
 var night_light := 0.0
+var menu_light := false
 ## Tonight's atmosphere (NightContext values: tint, ambient, sun, fog_end, fire, headlamp): `mood` eases toward
 ## `mood_target` over a few seconds and only shows as far as night has fallen, so dawn takes it away smoothly.
 var mood := mood_of({})
@@ -141,6 +142,18 @@ static func mood_of(values: Dictionary) -> Dictionary:
 		"fog": 1.0 if fog_end > 0.0 else 0.0, "fog_end": fog_end if fog_end > 0.0 else 46.0,
 		"fire": float(values.get("fire", 1.0)), "headlamp": float(values.get("headlamp", 1.0))}
 
+func frame_menu() -> void:
+	light_for_night(false, 3.0)
+	menu_light = true
+	camera.frame_camp()
+	horizon.set_shader_parameter("night", 0.55)
+	sun.light_energy = 0.84
+	sun.light_color = Color("#ffd3a5")
+	environment.ambient_light_color = Color("#abb8d1")
+	environment.ambient_light_energy = 0.46
+	environment.fog_light_color = Color("#687687")
+	environment.fog_density = 0.56
+
 func set_night_mood(values: Dictionary, immediate := false) -> void:
 	mood_target = mood_of(values)
 	if immediate:
@@ -151,7 +164,8 @@ func light_for_night(is_night: bool, delta: float) -> void:
 		mood[key] = move_toward(mood[key], mood_target[key], delta * MOOD_RATE * maxf(1.0, absf(mood_target[key] - mood[key])))
 	var previous := night_light
 	night_light = move_toward(night_light, float(is_night), delta * 0.62)
-	if night_light != previous:
+	if night_light != previous or menu_light:
+		menu_light = false
 		horizon.set_shader_parameter("night", night_light)
 		infected_paint.set_shader_parameter("night", night_light)
 		ground_paint.set_shader_parameter("night", night_light)

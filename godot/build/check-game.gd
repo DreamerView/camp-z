@@ -108,7 +108,7 @@ func verify() -> void:
 	game.pick_perk(game.perk_choices[0])
 	assert(game.camp_hp == 0, "dawn does not mend a broken camp")
 	game.ui.refresh()
-	assert(game.ui.camp_value.text.contains("РАЗРУШЕН"))
+	assert(game.ui.camp_value.text == "Разрушен")
 	game.quest = {}                 # the day's random quest may pay out for a repair and skew the gold
 	game.hero_at = game.camp_level().interact_point() + Vector2(1.0, 0)
 	assert(game.can_repair_camp())
@@ -138,11 +138,12 @@ func verify() -> void:
 		game.step_stamina(0.5, false, false)
 	assert(not game.winded and game.stamina >= game.STAMINA_RECOVER, "standing refills it")
 	game.ui.refresh()
-	assert(game.ui.stamina.value == game.stamina and game.ui.stamina_value.text.begins_with("ВЫНОСЛИВОСТЬ"))
+	assert(game.ui.stamina.value == game.stamina and game.ui.stamina_caption.text == "Выносливость")
+	assert(game.ui.stamina_value.text == str(floori(game.stamina)))
 	game.stamina = 0.0
 	game.winded = true
 	game.ui.refresh()
-	assert(game.ui.stamina_value.text.begins_with("ВЫДОХСЯ"))
+	assert(game.ui.stamina_caption.text == "Выдохся" and game.ui.stamina_value.text == "0")
 	game.stamina = game.STAMINA_MAX
 	game.winded = false
 	game.camp_hp = 318

@@ -1,5 +1,5 @@
 extends SceneTree
-# Co-op without a server: the menu's "Играть кооператив" button and room panel, the room link, this player's state
+# Co-op without a server: the menu's "Кооператив" button and room panel, the room link, this player's state
 # encoding, and the other players' heroes (RemotePlayers) built from incoming states: spawn with their weapon's
 # clip pack and name, smooth moves, a new weapon, death and revival, a shot, leaving. Solo runs have no RemotePlayers.
 # With a server: build/probe-coop.gd.
@@ -20,11 +20,11 @@ func verify() -> void:
 	root.add_child(menu)
 	for i in 5:
 		await process_frame
-	var coop_button: Button = menu.card.find_child("Coop", true, false)
-	assert(coop_button != null and coop_button.text == "Играть кооператив", "the co-op button is on the menu")
+	var coop_button: Button = menu.home.find_child("Coop", true, false)
+	assert(coop_button != null and coop_button.tooltip_text == "Кооператив", "the co-op button is on the menu")
 	assert(not menu.coop_box.visible)
 	menu.open_coop()
-	assert(menu.coop_box.visible and not menu.start_button.visible and menu.coop_entry.visible and not menu.coop_room.visible, "the room panel: create or join")
+	assert(menu.coop_box.is_visible_in_tree() and not menu.start_button.is_visible_in_tree() and menu.coop_entry.visible and not menu.coop_room.visible, "the room panel: create or join")
 	menu.join_room("ab")
 	assert(menu.coop_status.text.begins_with("Код комнаты"), "a short code is refused before connecting")
 	menu.close_coop()

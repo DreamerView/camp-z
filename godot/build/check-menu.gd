@@ -22,11 +22,16 @@ func verify() -> void:
 	assert(not menu.content.pending(), "desktop: one pack, nothing to download")
 	assert(menu.game == null and is_instance_valid(menu.picture), "the still picture shows before the game is built")
 	assert(not ResourceLoader.has_cached("res://assets/camp/level_1.tscn"), "the still menu loads nothing of the game")
-	assert(menu.card.find_children("Hero_*", "Button", true, false).size() == 3, "three hero cards")
+	assert(menu.hero_page.find_children("Hero_*", "Button", true, false).size() == 3, "three hero cards")
+	assert(menu.home.visible and not menu.hero_page.visible)
+	menu.start_button.pressed.emit()
+	assert(menu.hero_page.visible and not menu.home.visible and not menu.waiting, "start opens hero selection")
+	assert(menu.game == null, "selection can open before the live camp arrives")
+	menu.show_home()
 	assert(menu.meter_label.text.begins_with("Загрузка игры"), menu.meter_label.text)
 	# the graphics choice is there before the game: saved, then taken by the game once it is up
 	var graphics: Button = null
-	for b in menu.card.find_children("*", "Button", true, false):
+	for b in menu.home.find_children("*", "Button", true, false):
 		if b.text.begins_with("Графика"):
 			graphics = b
 	assert(graphics != null, "graphics button on the start menu")
@@ -43,6 +48,7 @@ func verify() -> void:
 		await process_frame
 	assert(menu.game != null and menu.game.behind_menu and not menu.game.ui.visible, "the game is built behind the card, its HUD hidden")
 	assert(menu_hero(menu.game), "the live menu shows the hero")
+	assert(menu.game.world.menu_light and menu.game.world.camera.fov < menu.game.world.camera.GAME_FOV, "menu has its own camp framing")
 	var before := String(menu.game.quality.choice)
 	graphics.pressed.emit()
 	assert(menu.game.quality.choice == Quality.CHOICES[(Quality.CHOICES.find(before) + 1) % Quality.CHOICES.size()], "once built, the menu drives the game's Quality")
@@ -75,9 +81,59 @@ func verify() -> void:
 	await create_timer(1.5).timeout
 	assert(not is_instance_valid(second.picture), "the picture faded into the live camp")
 	assert(second.meter_label.text == "Игра загружена" and not second.meter.visible, second.meter_label.text)
-	second.choose_hero("ranger")
-	second.start()
+	var camera: Camera3D = second.game.world.camera
+	var home_transform := camera.global_transform
+	var old_hero: Node3D = second.game.menu_hero
+	var home_distance := camera.global_position.distance_to(old_hero.global_position)
+	second.start_button.pressed.emit()
+	assert(old_hero == second.game.menu_hero and old_hero.visible, "uses the same model already in camp")
+	assert(camera == root.get_camera_3d() and camera.global_transform.is_equal_approx(home_transform))
+	await create_timer(0.4).timeout
+	assert(camera.menu_blend > 0.0 and camera.menu_blend < 1.0, "the camera moves through intermediate positions")
+	var midway := camera.global_transform
+	second.show_home()
+	assert(camera.global_transform.is_equal_approx(midway), "back reverses without jumping")
+	await create_timer(0.9).timeout
+	assert(camera.global_transform.is_equal_approx(home_transform) and camera.h_offset == 0.0 and camera.v_offset == 0.0)
+	second.start_button.pressed.emit()
+	await create_timer(0.9).timeout
+	assert(is_equal_approx(camera.menu_blend, 1.0))
+	assert(camera.global_position.distance_to(old_hero.global_position) < home_distance, "the camera gets closer")
+	var front := (camera.get_camera_transform().origin - old_hero.global_position).normalized()
+	assert(front.dot(old_hero.global_basis.z.normalized()) > 0.70, "the close-up faces the hero through the camp opening")
+	var left: Vector2 = second.previous_hero_button.get_global_rect().get_center()
+	var right: Vector2 = second.next_hero_button.get_global_rect().get_center()
+	var screen_focus := camera.unproject_position(old_hero.global_position + Vector3.UP * camera.MENU_HERO_FOCUS_HEIGHT)
+	assert(absf(screen_focus.x - (left.x + right.x) * 0.5) < 1.0, "centre the hero between the arrow buttons")
+	var ranger_slots: Array = second.layout_slots[second.hero_buttons.ranger]
+	assert(ranger_slots[0].size.is_equal_approx(Vector2(112, 87.5)), "wide card has 70% of its old dimensions")
+	assert(ranger_slots[1].size.is_equal_approx(Vector2(117.6, 65.8)), "portrait card has 70% of its old dimensions")
+	var selection_transform := camera.global_transform
+	for id in ["doctor", "engineer", "ranger"]:
+		second.hero_buttons[id].pressed.emit()
+		var model: Node3D = second.game.menu_hero
+		assert(model.scene_file_path.ends_with("/%s.glb" % id), "use the selected GLB")
+		assert(model.get_parent() == second.game.field and model.visible)
+		assert(second.hero_buttons[id].get_node("Emblem").texture != null)
+		assert(camera.global_transform.is_equal_approx(selection_transform), "selecting a hero keeps the shot")
+	second.hero_buttons.ranger.pressed.emit()
+	assert(second.hero_title.text == "Лесник" and second.hero_buttons.ranger.button_pressed)
+	second.hero_page.find_child("Play", true, false).pressed.emit()
 	assert(second.game.active and not second.loading.visible and second.game.hero_id == "ranger", "straight into the run")
+	assert(not second.game.world.menu_light and is_equal_approx(second.game.world.camera.fov, second.game.world.camera.GAME_FOV), "entering the run restores gameplay lighting and camera")
+	assert(second.game.buildings.any(func(building): return building.kind == "turret" and building.node.visible), "the starting turret is visible during gameplay")
+	await process_frame
+	assert(camera.menu_travel == null and camera.h_offset == 0.0 and camera.v_offset == 0.0, "no menu movement or offsets during play")
+	second.game.set_pause(true)
+	second.game.ui.overlay.find_child("Settings", true, false).pressed.emit()
+	assert(second.game.paused and second.game.ui.menu_mode == "settings")
+	second.game.ui.show_menu("pause")
+	second.game.ui.overlay.find_child("ExitToMenu", true, false).pressed.emit()
+	assert(second.home.visible and not second.game.active and second.game.menu_hero.visible, "pause returns to the same main menu")
+	second.start_button.pressed.emit()
+	assert(camera.menu_travel != null, "the second selection starts moving the camera again")
+	second.hero_page.find_child("Play", true, false).pressed.emit()
+	assert(second.game.active and camera.menu_travel == null, "starting during camera travel cancels it")
 	second.game.choose_hero("engineer")         # keep the saved hero as the other checks expect
 	print("PASS menu: still picture first, graphics choice before and after the game is built, live camp with the hero once built, loading share, loading screen when early, straight in when loaded")
 	quit()

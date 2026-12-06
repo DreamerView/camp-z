@@ -1,5 +1,31 @@
-## Simple line icons drawn with primitives, so the web build needs no icon font or textures.
+## The monochrome atlas contains silhouettes isolated from the interface references.
+const ATLAS := preload("res://assets/ui/reference_icons.png")
+const SLOTS := ["home", "shop", "book", "settings", "info", "exit", "play", "sound",
+	"screen", "fullscreen", "trophy", "coin", "controls", "person", "news", "chevron",
+	"pine", "heart", "boot", "aim", "check", "back", "sun", "stamina",
+	"armor", "camp", "squad", "weapon", "build", "fire", "jump", "reload",
+	"pause", "moon", "run", "next", "map"]
+static var textures: Dictionary = {}
+
+static func texture(kind: String) -> AtlasTexture:
+	if textures.has(kind):
+		return textures[kind]
+	var index := SLOTS.find(kind)
+	if index < 0:
+		return null
+	var glyph := AtlasTexture.new()
+	glyph.atlas = ATLAS
+	glyph.region = Rect2(index % 8 * 48, (index >> 3) * 48, 48, 48)
+	glyph.filter_clip = true
+	textures[kind] = glyph
+	return glyph
+
+## Symbols outside the atlas are the existing line icons used by gameplay.
 static func draw(item: CanvasItem, kind: String, c: Vector2, s: float, color: Color) -> void:
+	var glyph := texture(kind)
+	if glyph != null:
+		item.draw_texture_rect(glyph, Rect2(c - Vector2.ONE * s * 1.25, Vector2.ONE * s * 2.5), false, color)
+		return
 	var w := maxf(2.0, s * 0.16)
 	match kind:
 		"fire":

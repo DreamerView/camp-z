@@ -2,6 +2,15 @@ extends Camera3D
 
 const NORMAL_ARM := 4.8
 const AIM_ARM := 3.1
+const GAME_FOV := 64.0
+const CAMP_EYE := Vector3(1.0, 2.55, 8.2)
+const CAMP_LOOK := Vector3(-0.3, 0.05, -1.1)
+const CAMP_FOV := 53.0
+const MENU_CLOSE_FOV := 69.0
+const MENU_CLOSE_ANGLE := -0.90
+const MENU_CLOSE_EYE_HEIGHT := 1.38
+const MENU_HERO_FOCUS_HEIGHT := 0.94
+const MENU_TRAVEL_TIME := 0.82
 ## Views the V key (and the touch eye button) cycles through, as in GTA: close, normal and far behind the
 ## shoulder. A boom length.
 const VIEWS: Array[float] = [3.0, NORMAL_ARM, 7.0]
@@ -21,6 +30,11 @@ var arm := NORMAL_ARM
 var look_pending := Vector2.ZERO      # swipe still to be applied, in radians
 var recoil := 0.0                      # radians the view is kicked up by the last shots, settling back
 var view := 1                          # index in VIEWS
+var menu_travel: Tween
+var menu_blend := 0.0
+var menu_subject := Vector3.ZERO
+var menu_heading := 0.0
+var menu_framing := Rect2()
 
 ## Next view (V); returns its name for the HUD.
 func cycle_view() -> String:
@@ -35,7 +49,7 @@ func clamp_pitch(value: float) -> float:
 	return clampf(value, deg_to_rad(PITCH_RANGE.x), deg_to_rad(PITCH_RANGE.y))
 
 func _ready() -> void:
-	fov = 64.0
+	fov = GAME_FOV
 	near = 0.08
 	far = 85.0
 	current = true
@@ -43,9 +57,58 @@ func _ready() -> void:
 ## The start screen: from inside the first camp level's south side, past the fire to the big tent and the
 ## camouflage nets; the menu sheet covers the left half, the hero (Game.show_menu_hero) stands right of centre.
 func frame_camp() -> void:
-	look_at_from_position(Vector3(1.0, 1.7, 4.3), Vector3(-3.0, 1.3, -2.5))
+	stop_menu_travel()
+	fov = CAMP_FOV
+	look_at_from_position(CAMP_EYE, CAMP_LOOK)
+
+func frame_menu_hero(subject: Node3D, selecting: bool, framing: Rect2) -> void:
+	if menu_travel != null:
+		menu_travel.kill()
+	menu_subject = subject.global_position
+	menu_heading = subject.global_rotation.y
+	menu_framing = framing
+	var target := 1.0 if selecting else 0.0
+	if is_equal_approx(menu_blend, target):
+		apply_menu_frame(target)
+		return
+	var duration := MENU_TRAVEL_TIME * maxf(absf(menu_blend - target), 0.25)
+	menu_travel = create_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
+	menu_travel.tween_method(apply_menu_frame, menu_blend, target, duration)
+
+func resize_menu_framing(framing: Rect2) -> void:
+	menu_framing = framing
+	if menu_blend > 0.0:
+		apply_menu_frame(menu_blend)
+
+func apply_menu_frame(blend: float) -> void:
+	menu_blend = blend
+	fov = lerpf(CAMP_FOV, MENU_CLOSE_FOV, blend)
+	var field_height_per_metre := 2.0 * tan(deg_to_rad(MENU_CLOSE_FOV * 0.5))
+	var start_arm := CAMP_EYE - menu_subject
+	var start_heading := atan2(start_arm.x, start_arm.z)
+	# Approach through the opening between the fire and the covered barricade.
+	var heading := lerp_angle(start_heading, menu_heading + MENU_CLOSE_ANGLE, blend)
+	var close_radius := clampf(2.04 / (field_height_per_metre * menu_framing.size.y), 2.25, 3.85)
+	var radius := lerpf(Vector2(start_arm.x, start_arm.z).length(), close_radius, blend)
+	var eye := menu_subject + Vector3(sin(heading) * radius, lerpf(start_arm.y, MENU_CLOSE_EYE_HEIGHT, blend), cos(heading) * radius)
+	look_at_from_position(eye, CAMP_LOOK.lerp(menu_subject + Vector3.UP * MENU_HERO_FOCUS_HEIGHT, blend))
+	var focus_distance := Vector2(close_radius, MENU_CLOSE_EYE_HEIGHT - MENU_HERO_FOCUS_HEIGHT).length()
+	var field_height := focus_distance * field_height_per_metre
+	var offset := menu_framing.get_center() - Vector2(0.5, 0.5)
+	h_offset = -offset.x * field_height * get_viewport().get_visible_rect().size.aspect() * blend
+	v_offset = offset.y * field_height * blend
+
+func stop_menu_travel() -> void:
+	if menu_travel != null:
+		menu_travel.kill()
+		menu_travel = null
+	menu_blend = 0.0
+	h_offset = 0.0
+	v_offset = 0.0
 
 func reset() -> void:
+	stop_menu_travel()
+	fov = GAME_FOV
 	yaw = 0.0
 	pitch = deg_to_rad(15)
 	arm = VIEWS[view]

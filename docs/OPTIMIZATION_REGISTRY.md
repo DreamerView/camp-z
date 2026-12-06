@@ -226,11 +226,12 @@ Godot-физика не используется: столкновения и л
 | Event-Driven HUD | обновление по изменению | PARTIAL | да | P2 | hud.gd `refresh` по событиям + раз в 0,1 с | шаг `hud` 0,03 мс/кадр | — |
 | UI Dirty Flag | только изменившееся | PLANNED | да | P3 | — | выигрыш мал | — |
 | UI Update Throttling | реже второстепенное | IMPLEMENTED | да | P2 | game.gd `hud_delay` 0,1 с | — | — |
-| UI Visibility Culling | скрытое не обновлять | IMPLEMENTED | да | P2 | меню строится при открытии | — | — |
-| UI Layout Optimization | без пересчёта раскладки | PARTIAL | да | P3 | — | — | — |
-| UI Resource Sharing | общие шрифты/иконки | IMPLEMENTED | да | P2 | ui_icons.gd, тема HUD | — | — |
+| UI Visibility Culling | скрытое не обновлять | IMPLEMENTED | да | P2 | start_menu.gd, orbit_camera.gd, game.gd, hud.gd | один 3D-вид лагеря в главном меню и на экране выбора | при выборе перемещается камера лагеря, временный переход останавливается при начале забега |
+| UI Layout Optimization | раскладка по размеру окна | IMPLEMENTED | да | P3 | start_menu.gd `place_card`, hud.gd `adapt_layout` | — | широкое меню занимает всю ширину, узкая раскладка даёт отдельные места для модели, характеристик и кнопок |
+| UI Resource Sharing | общий атлас и панели | IMPLEMENTED | да | P2 | ui_icons.gd, interface_style.gd | эмблемы используют существующий атлас | карточки героев и HUD используют те же эмблемы, оранжевые кнопки используют общую текстуру |
 | Text Update Optimization | без лишнего форматирования | PLANNED | да | P3 | — | — | — |
-| Minimap Optimization | мини-карта | NOT_APPLICABLE | — | — | — | мини-карты нет | — |
+| Minimap Optimization | мини-карта | IMPLEMENTED | да | P3 | hud.gd `Radar` | — | отрисовывается с обновлением HUD. На широком сенсорном экране её можно скрыть |
+| Pause Backdrop | расфокусировка лагеря во время паузы | IMPLEMENTED | да | P3 | hud.gd, shaders/pause_backdrop.gdshader | — | выборка mip-уровня экранной текстуры работает при открытом «Привале» и его настройках |
 | UI Animation Optimization | без лишних анимаций | IMPLEMENTED | да | P3 | — | — | — |
 | Independent UI Resolution | чёткий интерфейс | VERIFIED | да | P1 | 3D-масштаб не трогает 2D (quality.gd) | HUD в полном разрешении на всех уровнях | — |
 
