@@ -227,7 +227,7 @@ Godot-физика не используется: столкновения и л
 | UI Dirty Flag | только изменившееся | PLANNED | да | P3 | — | выигрыш мал | — |
 | UI Update Throttling | реже второстепенное | IMPLEMENTED | да | P2 | game.gd `hud_delay` 0,1 с | — | — |
 | UI Visibility Culling | скрытое не обновлять | IMPLEMENTED | да | P2 | start_menu.gd, orbit_camera.gd, game.gd, hud.gd | один 3D-вид лагеря в главном меню и на экране выбора | при выборе перемещается камера лагеря, временный переход останавливается при начале забега |
-| UI Layout Optimization | раскладка по размеру окна | IMPLEMENTED | да | P3 | start_menu.gd `place_card`, hud.gd `adapt_layout` | — | широкое меню занимает всю ширину, узкая раскладка даёт отдельные места для модели, характеристик и кнопок |
+| UI Layout Optimization | раскладка по размеру окна | IMPLEMENTED | да | P3 | start_menu.gd `place_card`, hud.gd `adapt_layout` | — | нижняя навигация главного меню занимает один ряд в широкой раскладке и два ряда в портретной, экран выбора сохраняет отдельные места для героя и характеристик |
 | UI Resource Sharing | общий атлас и панели | IMPLEMENTED | да | P2 | ui_icons.gd, interface_style.gd | эмблемы используют существующий атлас | карточки героев и HUD используют те же эмблемы, оранжевые кнопки используют общую текстуру |
 | Text Update Optimization | без лишнего форматирования | PLANNED | да | P3 | — | — | — |
 | Minimap Optimization | мини-карта | IMPLEMENTED | да | P3 | hud.gd `Radar` | — | отрисовывается с обновлением HUD. На широком сенсорном экране её можно скрыть |

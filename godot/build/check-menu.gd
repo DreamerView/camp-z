@@ -30,11 +30,9 @@ func verify() -> void:
 	menu.show_home()
 	assert(menu.meter_label.text.begins_with("Загрузка игры"), menu.meter_label.text)
 	# the graphics choice is there before the game: saved, then taken by the game once it is up
-	var graphics: Button = null
-	for b in menu.home.find_children("*", "Button", true, false):
-		if b.text.begins_with("Графика"):
-			graphics = b
-	assert(graphics != null, "graphics button on the start menu")
+	menu.show_settings()
+	var graphics: Button = menu.graphics_option
+	assert(graphics.is_visible_in_tree(), "graphics button in the start menu settings")
 	var saved := str(menu.settings.get_value("options", "quality", "auto"))
 	menu.settings.set_value("options", "quality", "auto")
 	graphics.pressed.emit()
@@ -44,6 +42,7 @@ func verify() -> void:
 	assert(menu.settings.get_value("options", "quality") == "auto", "the cycle comes back to auto")
 	menu.settings.set_value("options", "quality", saved)
 	menu.settings.save(menu.SAVE_PATH)
+	menu.show_home()
 	for i in 5:
 		await process_frame
 	assert(menu.game != null and menu.game.behind_menu and not menu.game.ui.visible, "the game is built behind the card, its HUD hidden")
