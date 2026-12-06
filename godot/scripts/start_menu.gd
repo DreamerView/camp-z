@@ -556,17 +556,8 @@ func build_hero_page() -> void:
 	place(edge, Rect2(31, 148, 4, 38), Rect2())
 	place(label("Выбор персонажа", 23, Style.LIGHT, hero_page, true), Rect2(45, 143, 350, 32), Rect2(20, 154, 512, 39))
 	place(label("Выберите своего героя для выживания в мире CAMP Z", 12, Style.LIGHT, hero_page), Rect2(45, 181, 415, 21), Rect2(21, 198, 510, 24))
-	previous_hero_button = button("", hero_page, cycle_hero.bind(-1), false, "back")
-	previous_hero_button.tooltip_text = "Предыдущий герой"
-	place(previous_hero_button, Rect2(221, 267, 46, 46), Rect2(20, 324, 54, 52))
-	next_hero_button = button("", hero_page, cycle_hero.bind(1), false, "back")
-	next_hero_button.icon = null
-	var next_glyph := Style.graphic(next_hero_button, Icons.texture("back"))
-	next_glyph.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	next_glyph.flip_h = true
-	HudScript.set_offsets(next_glyph, Vector4(9, 9, -9, -9))
-	next_hero_button.tooltip_text = "Следующий герой"
-	place(next_hero_button, Rect2(725, 267, 46, 46), Rect2(204, 324, 50, 52))
+	previous_hero_button = hero_arrow(-1, Rect2(221, 267, 46, 46), Rect2(20, 324, 54, 52))
+	next_hero_button = hero_arrow(1, Rect2(725, 267, 46, 46), Rect2(204, 324, 50, 52))
 	var details := Panel.new()
 	details.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	details.clip_contents = true
@@ -637,6 +628,17 @@ func build_hero_page() -> void:
 	play.add_theme_font_size_override("font_size", 28)
 	play.add_theme_constant_override("icon_max_width", 36)
 	place(play, Rect2(842, 512, 282, 77), Rect2(20, 688, 520, 62))
+
+func hero_arrow(direction: int, wide: Rect2, portrait: Rect2) -> Button:
+	var arrow := button("", hero_page, cycle_hero.bind(direction))
+	arrow.tooltip_text = "Предыдущий герой" if direction < 0 else "Следующий герой"
+	var glyph := Style.graphic(arrow, Icons.texture("back"), Style.LIGHT)
+	glyph.flip_h = direction > 0
+	glyph.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	HudScript.set_offsets(glyph, Vector4(-17, -17, 17, 17))
+	place(arrow, wide.grow(9.2), portrait.grow_individual(
+		portrait.size.x * 0.2, portrait.size.y * 0.2, portrait.size.x * 0.2, portrait.size.y * 0.2))
+	return arrow
 
 func build_utility() -> void:
 	var panel := panel_box(utility, Style.panel(Style.SURFACE, Style.ORANGE, 21, 14))
