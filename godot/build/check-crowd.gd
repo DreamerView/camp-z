@@ -115,7 +115,7 @@ func verify() -> void:
 			z.flank = 0.0
 			z.at = game.bound(cabin - away * back + away.orthogonal() * offset, z.radius)
 			reached = false
-			var detour_seconds := roundi(18.0 + (World.building_scale(site[0]) - 1.0) * 9.0)
+			var detour_seconds := ceili(20.0 + 1.4 * half.length())
 			for n in 30 * detour_seconds:
 				game.step_enemies(1.0 / 30.0)
 				if z.at.distance_to(game.hero_at) < 1.6 or (z.strike_time >= 0.0 and z.strike_kind == "hero"):
@@ -180,12 +180,12 @@ func verify() -> void:
 func check_station_access(game) -> void:
 	var routes := {
 		"med_station": [Vector2(4.85, -1.02), Vector2(0.53, -1.02), Vector2(1.58, -2.85), Vector2(-4.86, 0.40), Vector2(-2.26, 0.40)],
-		"electro_station": [Vector2(4.92, -1.54), Vector2(1.16, -1.54), Vector2(-0.30, -3.44), Vector2(-5.80, 1.12), Vector2(-3.80, 1.12)],
-		"police_station": [Vector2(4.52, -0.60), Vector2(1.48, -0.60), Vector2(2.92, 2.51), Vector2(-4.65, 0.40), Vector2(-2.96, 0.40)],
+		"electro_station": [Vector2(11.25, 0.0), Vector2(7.25, 0.0), Vector2(7.37, -6.90), Vector2(-11.50, 1.12), Vector2(-8.10, 1.12)],
+		"police_station": [Vector2(6.55, 0.0), Vector2(3.10, 0.0), Vector2(4.74, 3.93), Vector2(-7.12, 0.40), Vector2(-5.39, 0.40)],
 	}
 	var yard_rails := {
 		"med_station": [Vector2(4.05, 0.95), Vector2(1.95, 0.95)],
-		"electro_station": [Vector2(4.83, 1.95), Vector2(2.95, 1.95)],
+		"electro_station": [Vector2(11.35, 4.95), Vector2(9.37, 4.95)],
 	}
 	var fighter = game.squad.fighters[0]
 	var fighter_home: Vector2 = fighter.at

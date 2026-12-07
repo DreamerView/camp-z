@@ -27,7 +27,8 @@ func verify() -> void:
 	assert(game.camp_status.visible and game.camp_status.squad_label.text == "1 / 3", "the squad count is in the world")
 	# no button overlaps another
 	var boxes := []
-	for widget in [ui.fire_button, ui.jump_button, ui.reload_button, ui.scope_button, ui.menu_toggle, ui.shop_toggle, ui.build_toggle, ui.view_toggle, ui.gold_chip, ui.weapon_chip, ui.night_pill, ui.context_button, ui.vital_panel, ui.clock_panel]:
+	assert(ui.map_position_panel.visible and not ui.radar.visible, "position stays visible on a compact touch screen")
+	for widget in [ui.fire_button, ui.jump_button, ui.reload_button, ui.scope_button, ui.menu_toggle, ui.shop_toggle, ui.build_toggle, ui.view_toggle, ui.gold_chip, ui.weapon_chip, ui.night_pill, ui.context_button, ui.vital_panel, ui.clock_panel, ui.map_position_panel]:
 		var box: Rect2 = widget.get_global_rect()
 		for other in boxes:
 			assert(not box.grow(-2).intersects(other), "%s overlaps" % widget)

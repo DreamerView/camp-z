@@ -576,7 +576,7 @@ func build_home() -> void:
 	note_rule.color = Style.ORANGE
 	note_rule.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	notes.add_child(note_rule)
-	var note := label("v%s  ·  Поселение\n• Грунтовые улицы и площадь у лагеря\n• Игровая карта 240 × 160 м" % HudScript.game_version(), 14, Style.LIGHT, notes)
+	var note := label("v%s  ·  Завод и участок\n• Новые фасады домов и станций\n• Проходные здания и координаты XY" % HudScript.game_version(), 14, Style.LIGHT, notes)
 	note.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 

@@ -16,7 +16,11 @@ const NEW_ROOMS := [
 	["house_2", [Vector2(-0.68, 4.91), Vector2(-0.68, 0.90)]],
 	["house_4", [Vector2(0, 5.13), Vector2(0, 2.85), Vector2(-0.70, 2.24), Vector2(-0.70, 0.12)]],
 	["med_station", [Vector2(0.55, 0.02), Vector2(-1.65, 0.02)]],
-	["electro_station", [Vector2(1.67, 1.56), Vector2(-1.45, 1.56)]],
+	["electro_station", [Vector2(11.25, 0), Vector2(6.1, 0), Vector2(1.9, 0), Vector2(-2.9, 0),
+		Vector2(-2.9, 3.6), Vector2(-6.35, 3.6)]],
+	["electro_station", [Vector2(6.1, 0), Vector2(2.55, 0), Vector2(2.55, 3.10), Vector2(2.55, 5.18), Vector2(2.55, 7.44)]],
+	["police_station", [Vector2(6.55, 0), Vector2(2.35, 0), Vector2(-1.0, 0),
+		Vector2(-1.0, 1.53), Vector2(-4.16, 1.53)]],
 ]
 
 func _initialize() -> void:
@@ -61,7 +65,8 @@ func verify() -> void:
 		var points: Array = route[1]
 		game.place_hero(site_point(site, points[0]))
 		for i in range(1, points.size()):
-			assert(walk(game, site_point(site, points[i])), "entry to %s, waypoint %d" % [route[0], i])
+			var arrived := walk(game, site_point(site, points[i]))
+			assert(arrived, "entry to %s, waypoint %d: standing at %s, expected %s" % [route[0], i, game.hero_at, site_point(site, points[i])])
 		for i in range(points.size() - 2, -1, -1):
 			assert(walk(game, site_point(site, points[i])), "exit from %s, waypoint %d" % [route[0], i])
 
@@ -75,14 +80,14 @@ func verify() -> void:
 	assert(walk(game, entrance), "red house: garage exit")
 
 	var police: Array = World.STATIONS[2]
-	var yard := site_point(police, Vector2(1.35, -0.60))
-	var police_garage := site_point(police, Vector2(-1.82, -3.25))
-	game.place_hero(site_point(police, Vector2(4.58, -0.60)))
+	var yard := site_point(police, Vector2(3.15, 0.0))
+	var police_garage := site_point(police, Vector2(-1.36, -3.58))
+	game.place_hero(site_point(police, Vector2(6.55, 0.0)))
 	assert(walk(game, yard), "police gate")
-	assert(walk(game, site_point(police, Vector2(1.30, -3.25))), "police yard")
+	assert(walk(game, site_point(police, Vector2(3.15, -3.58))), "police yard")
 	assert(walk(game, police_garage), "police garage")
-	var shelf := site_point(police, Vector2(-2.10, 1.02))
-	assert(game.obstacle_hit(World.to_3d(shelf, 0.8), World.to_3d(site_point(police, Vector2(-2.10, -0.4)), 0.8),
+	var shelf := site_point(police, Vector2(-5.11, 1.62))
+	assert(game.obstacle_hit(World.to_3d(shelf, 0.8), World.to_3d(site_point(police, Vector2(-5.11, 0.4)), 0.8),
 		null, 0.02) <= 1.0, "police shelving has physical cover")
 
 	var white: Array = World.HOUSES[1]

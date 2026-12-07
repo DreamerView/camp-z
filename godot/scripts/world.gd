@@ -3,6 +3,7 @@ extends Node3D
 const Rules = preload("res://scripts/rules.gd")
 const OrbitCamera = preload("res://scripts/orbit_camera.gd")
 const ResidenceLayout = preload("res://scripts/residence_layout.gd")
+const LandmarkLayout = preload("res://scripts/landmark_layout.gd")
 const GROUND = preload("res://shaders/ground.gdshader")
 const GROUND_MARKER = preload("res://shaders/ground_marker.gdshader")
 const INFECTED = preload("res://shaders/infected.gdshader")
@@ -750,39 +751,10 @@ const STATION_LAYOUTS := {
 			[Rect2(1.32, -3.10, 0.50, 0.49), 1.26],
 		],
 	},
-	"electro_station": {
-		"floor": 0.023,
-		"sections": [
-			# Perimeter rails and bollards. The main approach opens in the +X rail.
-			[Rect2(-4.58, -4.67, 0.15, 9.34), 0.77],
-			[Rect2(-4.58, -4.67, 8.57, 0.15), 0.77],
-			[Rect2(-4.58, 4.56, 8.57, 0.15), 0.77],
-			[Rect2(3.87, -4.67, 0.14, 2.38), 0.91],
-			[Rect2(3.87, -0.80, 0.14, 5.51), 0.77],
-			[Rect2(3.84, -3.41, 0.23, 0.18), 1.03],
-			[Rect2(3.84, -2.53, 0.23, 0.18), 1.03],
-			# Generator hall. Upper equipment leaves the service floor open under it.
-			[Rect2(-4.23, -0.94, 0.20, 5.30), 3.14],
-			[Rect2(-4.23, -0.94, 4.34, 0.16), 2.21],
-			[Rect2(-4.23, 4.14, 4.34, 0.22), 2.21],
-			[Rect2(-0.06, -0.94, 0.20, 2.04), 2.21],
-			[Rect2(-0.06, 2.02, 0.20, 2.34), 2.21],
-			[Rect2(-0.06, 1.10, 0.20, 0.92), 2.21, 1.61],
-			[Rect2(-4.20, 0.32, 3.89, 2.43), 3.14, 1.96],
-			[Rect2(-1.94, 1.34, 0.89, 0.89), 6.81, 3.00],
-			[Rect2(-0.78, 2.13, 0.90, 0.90), 6.15, 3.00],
-			[Rect2(-3.84, 3.22, 2.90, 0.47), 0.92, 0.036],
-			[Rect2(-2.84, -0.63, 1.25, 0.64), 0.66, 0.036],
-			[Rect2(-3.83, -0.59, 0.74, 0.56), 1.41, 0.036],
-			[Rect2(-3.58, 1.27, 1.02, 0.57), 0.92, 0.036],
-			# Tanks, electrical cabinets and the service booth.
-			[Rect2(-3.44, -4.15, 2.18, 0.75), 1.07],
-			[Rect2(-0.86, -3.80, 1.08, 0.75), 1.33],
-			[Rect2(2.48, -0.04, 1.11, 1.01), 1.06],
-			[Rect2(2.27, 2.54, 1.20, 1.15), 1.52],
-		],
-	},
 }
+
+static func building_layout(id: String) -> Dictionary:
+	return LandmarkLayout.LAYOUTS.get(id, STATION_LAYOUTS.get(id, ResidenceLayout.LAYOUTS.get(id, {})))
 
 ## Static buildings share the arena's terrain index and the existing actor and ray queries.
 func add_house(instances: Dictionary, house: Array) -> void:
@@ -793,7 +765,7 @@ func add_house(instances: Dictionary, house: Array) -> void:
 	add_scenery(instances, id, at, yaw, scale, 0.0, 0.0)
 	var across := Vector2(cos(yaw), -sin(yaw))
 	var along := Vector2(sin(yaw), cos(yaw))
-	var layout: Dictionary = STATION_LAYOUTS.get(id, ResidenceLayout.LAYOUTS.get(id, {}))
+	var layout := building_layout(id)
 	var offset: float = layout.get("floor", layout.get("floor_offset", 0.0))
 	for section: Array in layout.sections:
 		var rect: Rect2 = section[0]
@@ -875,7 +847,7 @@ func batch_props(id: String, transforms: Array, batch_name := "") -> void:
 	if real:
 		cut_out(geometry.mesh)
 	var local := geometry.transform
-	var layout: Dictionary = STATION_LAYOUTS.get(id, ResidenceLayout.LAYOUTS.get(id, {}))
+	var layout := building_layout(id)
 	local.origin.y -= float(layout.get("floor", layout.get("floor_offset", 0.0)))
 	var label := id if batch_name.is_empty() else batch_name
 	batch_mesh(label, geometry.mesh, transforms, local, material, id not in DECORATIONS)

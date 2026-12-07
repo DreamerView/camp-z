@@ -42,6 +42,8 @@ func verify() -> void:
 	var wall_at := Vector2i((plot / Squad.CELL).round())
 	assert(not grid.is_point_solid(wall_at), "a building can use the new terrain")
 	game.place_hero(plot + Vector2(0, 2.8))
+	game.ui.refresh()
+	assert(game.ui.map_position_label.text == "X 88   Y -4", "HUD reports east and north in metres")
 	game.aiming_point = plot
 	game.choose_building("wall")
 	assert(game.can_build(plot), "the expanded playing field supports construction")
@@ -54,6 +56,9 @@ func verify() -> void:
 	game.step_buildings(0.0)
 	game.squad.update_navigation(game)
 	assert(not grid.is_point_solid(wall_at), "destroying the wall restores the original routing")
+	game.place_hero(Vector2(-23.25, -41.12))
+	game.ui.refresh()
+	assert(game.ui.map_position_label.text == "X -23   Y 41", "north of camp has a positive Y")
 	game.clear_run()
 	game.queue_free()
 	await process_frame

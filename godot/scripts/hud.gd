@@ -371,6 +371,9 @@ var night_button: Button
 var palette: PanelContainer
 var palette_buttons: Dictionary = {}
 var radar := Radar.new()
+var map_position_panel: PanelContainer
+var map_position_label: Label
+var map_position := Vector2i(1000, 1000)
 var reticle := Reticle.new()
 var vignette := Vignette.new()
 var rotate_screen := RotateScreen.new()
@@ -533,6 +536,11 @@ func make_status() -> void:
 	radar.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
 	set_offsets(radar, Vector4(-174, -108, -14, -14))
 	radar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	map_position_panel = PanelContainer.new()
+	map_position_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	map_position_panel.add_theme_stylebox_override("panel", plate(CHAR, LINE, 6, 2, 4))
+	status.add_child(map_position_panel)
+	map_position_label = label("X 0   Y 0", 12, PAPER, map_position_panel, true, true)
 	reticle.game = game
 	status.add_child(reticle)
 	reticle.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
@@ -731,6 +739,7 @@ func make_touch() -> void:
 	map_toggle.pressed.connect(func():
 		show_touch_radar = not show_touch_radar
 		radar.visible = show_touch_radar
+		place_map_position()
 		radar.queue_redraw())
 	menu_toggle = round_button("pause", "", false, 27)
 	menu_toggle.pressed.connect(func(): game.set_pause(true))
@@ -1251,6 +1260,10 @@ func hide_menu() -> void:
 func refresh() -> void:
 	if not status.visible:
 		return
+	var position_on_map := Vector2i(roundi(game.hero_at.x), roundi(-game.hero_at.y))
+	if position_on_map != map_position:
+		map_position = position_on_map
+		map_position_label.text = "X %d   Y %d" % [map_position.x, map_position.y]
 	refresh_ability()
 	var is_day: bool = game.phase == "day"
 	phase_label.text = "%s %02d" % ["День" if is_day else "Ночь", game.night]
@@ -1387,6 +1400,15 @@ func adapt_layout() -> void:
 		layout_menu(overlay.get_child(0) as Control)
 	place_ability_panel()
 	place_stamina()
+	place_map_position()
+
+func place_map_position() -> void:
+	if radar.visible:
+		map_position_panel.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+		set_offsets(map_position_panel, Vector4(radar.offset_left, radar.offset_top - 25, radar.offset_right, radar.offset_top - 4))
+	else:
+		map_position_panel.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+		set_offsets(map_position_panel, Vector4(-59, -110, 59, -89))
 
 func layout_touch() -> void:
 	wide_touch = root.size.x >= 870 and not portrait

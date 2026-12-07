@@ -16,10 +16,10 @@ const HOUSES := [
 	["house_5", Vector2(-20.6, 23.1), -PI * 0.5 + 0.06, Vector2(4.42, 9.5), 3.87],
 	["house_6", Vector2(-1.6, 26.4), PI * 0.5 - 0.06, Vector2(5.66, 9.5), 6.52],
 ]
-const POLICE := ["police_station", Vector2(59.8, -11.2), -PI * 0.5 + 0.12, Vector2(7.89, 9.5), 4.55]
+const POLICE := ["police_station", Vector2(59.8, -11.2), -PI * 0.5, Vector2(13.2, 11.4), 4.5]
 const STATIONS := [
 	["med_station", Vector2(36.0, -10.2), -PI * 0.5 - 0.08, Vector2(7.09, 8.0), 3.30],
-	["electro_station", Vector2(69.0, 27.6), PI * 0.5 + 0.12, Vector2(9.13, 9.5), 6.81],
+	["electro_station", Vector2(90.0, 45.0), PI * 0.5, Vector2(21.2, 19.0), 11.05],
 	POLICE,
 ]
 
@@ -39,7 +39,7 @@ const STREETS := [
 	[1.83, [Vector2(24, 8.7), Vector2(23.5, 20), Vector2(21, 31), Vector2(22, 43), Vector2(28, 60), Vector2(32, 90)]],
 	[1.45, [Vector2(21, 31), Vector2(8, 36.5), Vector2(-14, 38.5), Vector2(-43, 40), Vector2(-62, 43), Vector2(-76, 49)]],
 	[1.60, [Vector2(21, 31), Vector2(38, 32), Vector2(50, 26), Vector2(55.0, 17.0), Vector2(63, 12.5), Vector2(68.4, 3.9)]],
-	[1.43, [Vector2(63, 12.5), Vector2(72, 15.3), Vector2(81.0, 20.5), Vector2(83.0, 32.0), Vector2(92, 41), Vector2(113, 49), Vector2(140, 56)]],
+	[1.85, [Vector2(63, 12.5), Vector2(72, 15.3), Vector2(81.0, 20.5), Vector2(88.5, 24.0), Vector2(99.0, 25.5), Vector2(112.0, 31.0), Vector2(140, 36)]],
 	[1.28, [Vector2(-7.0, 9.6), Vector2(-9.0, 4.7), Vector2(-9.5, -2.7), Vector2(-11.5, -6.9)]],
 	[1.02, [Vector2(7.9, 9.36), Vector2(8.2, 4.8), Vector2(9.4, 0.2), Vector2(12.4, -5.2)]],
 	[1.20, [Vector2(34.5, 8.7), Vector2(36, 3), Vector2(47, 2.0), Vector2(59, 1.1), Vector2(60.4, 6.47)]],
@@ -63,8 +63,8 @@ const ENTRANCES := {
 	"house_5": [Vector2(-2.52, 3.37), Vector2(-16.1, 9.88), 0.82],
 	"house_6": [Vector2(3.25, 1.40), Vector2(0.41, 9.49), 0.86],
 	"med_station": [Vector2(4.85, -1.02), Vector2(36, 3), 1.22],
-	"police_station": [Vector2(4.52, -0.60), Vector2(59, 1.1), 1.32],
-	"electro_station": [Vector2(4.92, -1.54), Vector2(72, 15.3), 1.31],
+	"police_station": [Vector2(6.55, 0.0), Vector2(59, 1.1), 1.32],
+	"electro_station": [Vector2(11.25, 0.0), Vector2(88.5, 24.0), 2.05],
 }
 
 static func site_point(site: Array, point: Vector2) -> Vector2:
@@ -248,26 +248,5 @@ const LAYOUTS := {
 			[Rect2(-2.68, -2.36, 3.61, 6.81), 0.583, 0.53],
 		],
 		"stairs": [[Rect2(2.20, 0.37, 0.60, 1.93), 0.08, 0.583, Vector2.LEFT]],
-	},
-	"police_station": {
-		"floor_offset": 0.039,
-		"sections": [
-			[Rect2(-3.78, -4.45, 0.18, 8.02), 2.35],
-			[Rect2(-3.77, -4.45, 2.94, 0.15), 2.35],
-			[Rect2(-3.77, 3.47, 2.94, 0.17), 2.35],
-			[Rect2(-0.95, -4.45, 0.19, 0.39), 2.35],
-			[Rect2(-0.95, -2.58, 0.19, 6.18), 2.35],
-			[Rect2(-0.95, -4.06, 0.19, 1.48), 2.35, 1.47],
-			[Rect2(-0.84, -4.63, 4.43, 0.12), 0.91],
-			[Rect2(-0.84, 3.65, 4.43, 0.12), 0.91],
-			[Rect2(3.48, -4.63, 0.19, 3.71), 0.93],
-			[Rect2(3.48, -0.29, 0.19, 3.64), 0.93],
-			[Rect2(2.48, 2.14, 0.83, 0.87), 1.58],
-			[Rect2(-0.85, -2.33, 0.85, 0.62), 0.84],
-			[Rect2(-0.85, 0.79, 0.89, 2.45), 0.82],
-			[Rect2(-3.35, -1.94, 1.06, 0.56), 0.63],
-			[Rect2(-3.31, 2.71, 1.27, 0.40), 1.38],
-			[Rect2(-2.78, 0.84, 1.34, 0.36), 1.33],
-		],
 	},
 }

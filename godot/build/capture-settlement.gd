@@ -3,7 +3,6 @@ extends SceneTree
 ## godot --path . -s build/capture-settlement.gd
 
 const Rules = preload("res://scripts/rules.gd")
-const OUTPUT := "res://build/qa/1370"
 const PHOTOS := [
 	["camp", Vector3(3.3, 4.15, 15.0), Vector3(-3.4, 1.20, -4.4), Vector2(-0.1, 9.6)],
 	["street", Vector3(-42.2, 4.5, 16.8), Vector3(-16.0, 1.58, 0.9), Vector2(-35.5, 12.2)],
@@ -15,7 +14,8 @@ func _initialize() -> void:
 	capture.call_deferred()
 
 func capture() -> void:
-	assert(DirAccess.make_dir_recursive_absolute(OUTPUT) == OK)
+	var output := "res://build/qa/" + str(ProjectSettings.get_setting("application/config/version")).replace(".", "")
+	assert(DirAccess.make_dir_recursive_absolute(output) == OK)
 	var game = load("res://main.tscn").instantiate()
 	root.add_child(game)
 	game.sound_on = false
@@ -31,7 +31,7 @@ func capture() -> void:
 		camera.look_at_from_position(view[1], view[2])
 		camera.fov = 63.0
 		var photo := await frame(game)
-		assert(photo.save_jpg("%s/village-%s.jpg" % [OUTPUT, view[0]], 0.95) == OK)
+		assert(photo.save_jpg("%s/village-%s.jpg" % [output, view[0]], 0.95) == OK)
 
 	game.world.environment.fog_enabled = false
 	game.world.sun.shadow_enabled = false
@@ -43,7 +43,7 @@ func capture() -> void:
 	camera.size = 167.5
 	camera.look_at_from_position(Vector3(9, 100, 135), Vector3(9, 0, 2))
 	var overview := await frame(game)
-	assert(overview.save_jpg(OUTPUT.path_join("village-overview.jpg"), 0.95) == OK)
+	assert(overview.save_jpg(output.path_join("village-overview.jpg"), 0.95) == OK)
 
 	root.size = Vector2i(960, 640)
 	camera.size = Rules.BOUNDS.x * 2.0

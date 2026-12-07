@@ -2,25 +2,22 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dgpckjbdijle4"
-path="res://.godot/imported/house_4_texture_pbr_20250901_normal.jpg-6b04c49e6299775309cc65d55ae3e919.ctex"
+uid="uid://ccnq7xhxchyi3"
+path="res://.godot/imported/exterior_atlas.jpg-c083c312d5590283a23bb57238dd5710.ctex"
 metadata={
 "vram_texture": false
-}
-generator_parameters={
-"md5": "2e87cd7c4b5cf929f0ac72db9bb23e18"
 }
 
 [deps]
 
-source_file="res://assets/models-optimized/house_4_texture_pbr_20250901_normal.jpg"
-dest_files=["res://.godot/imported/house_4_texture_pbr_20250901_normal.jpg-6b04c49e6299775309cc65d55ae3e919.ctex"]
+source_file="res://assets/buildings/exterior_atlas.jpg"
+dest_files=["res://.godot/imported/exterior_atlas.jpg-c083c312d5590283a23bb57238dd5710.ctex"]
 
 [params]
 
 compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.82
+compress/lossy_quality=0.87
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
@@ -39,5 +36,5 @@ process/premult_alpha=false
 process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
-process/size_limit=512
+process/size_limit=0
 detect_3d/compress_to=1
