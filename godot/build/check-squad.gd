@@ -25,7 +25,7 @@ func verify() -> void:
 	game.start_game()
 	game.set_physics_process(false)
 	game.sound_on = false
-	assert(game.squad.fighters.is_empty() and game.squad.waiting.size() == 3)
+	assert(game.squad.fighters.is_empty() and recruits(game).size() == 3)
 	var initial_gold: int = game.gold
 	game.recruit_nearby()
 	assert(game.gold == initial_gold and game.squad.fighters.is_empty(), "camp is too far from the recruits")
@@ -37,7 +37,7 @@ func verify() -> void:
 		game.run_seed = run_seed
 		game.start_game()
 		var houses := {}
-		for unit in game.squad.waiting:
+		for unit in recruits(game):
 			var house: Array = unit.home_plot[0]
 			assert(not unit.discovered and not unit.model.visible and not houses.has(house[0]))
 			assert(Homes.RECRUIT_SPOTS[house[0]].any(func(spot): return Homes.site_point(house, spot).is_equal_approx(unit.at)))
@@ -101,9 +101,9 @@ func verify() -> void:
 	game._unhandled_input(key)
 	assert(game.squad.fighters == [first, second] and game.gold == before_second - Rules.RECRUIT_COST)
 	game.start_game()
-	assert(game.squad.fighters.is_empty() and game.squad.waiting.size() == 3)
+	assert(game.squad.fighters.is_empty() and recruits(game).size() == 3)
 	add_fighters(game, Rules.SQUAD_MAX)
-	assert(game.squad.fighters.size() == 3 and game.squad.waiting.is_empty())
+	assert(game.squad.fighters.size() == 3 and recruits(game).is_empty())
 	game.start_game()
 	add_fighters(game)
 
@@ -168,6 +168,9 @@ func verify() -> void:
 	assert(game.camp_hp < 380)
 	print("PASS squad: three random houses, concealment, all exits, camp outage and repair, gold and keyboard recruitment, combat and following")
 	quit()
+
+func recruits(game) -> Array:
+	return game.squad.waiting.filter(func(unit): return not unit.spec.has("assignment"))
 
 func move_inside(game, person: Squad.Fighter) -> void:
 	game.place_hero(person.at + Vector2(0.10, 0))

@@ -64,9 +64,9 @@ func warm_up_sprite() -> Sprite3D:
 	sprite.billboard = billboard
 	return sprite
 
-func set_values(hp: float, max_hp: float, squad_count: int) -> void:
+func set_values(hp: float, max_hp: float, squad_count: int, capacity := Rules.SQUAD_MAX) -> void:
 	var hp_text := "Разрушен" if hp <= 0 else "%d / %d" % [ceili(hp), int(max_hp)]
-	var count_text := "%d / %d" % [squad_count, Rules.SQUAD_MAX]
+	var count_text := "%d / %d" % [squad_count, capacity]
 	var fill := clampf(hp / maxf(max_hp, 1.0), 0.0, 1.0) * 100.0
 	if health_label.text == hp_text and squad_label.text == count_text and is_equal_approx(health_bar.value, fill):
 		return
@@ -75,7 +75,8 @@ func set_values(hp: float, max_hp: float, squad_count: int) -> void:
 	if squad_label.text != count_text:
 		squad_label.text = count_text
 		for index in dots.size():
-			dots[index].add_theme_stylebox_override("panel", occupied if index < squad_count else vacant)
+			var filled := squad_count if capacity == Rules.SQUAD_MAX else ceili(float(squad_count) / Rules.SQUAD_MAX)
+			dots[index].add_theme_stylebox_override("panel", occupied if index < filled else vacant)
 	view.render_target_update_mode = SubViewport.UPDATE_ONCE
 
 func panel(parent: Control, rect: Rect2, skin: StyleBox) -> Panel:

@@ -41,12 +41,17 @@ class Fighter:
 	var exit_route := PackedVector2Array()
 	var exit_index := 0
 	var home_plot: Array
+	var post := Vector2.INF
+	var post_id := ""
+	var patrol_time := 0.0
 
 var fighters: Array[Fighter] = []
+var guards: Array[Fighter] = []
 var waiting: Array[Fighter] = []
 var navigation := AStarGrid2D.new()
 var navigation_dirty := true
 var occupied_navigation_cells: Dictionary[Vector2i, bool] = {}
+var camp_footprint := Rect2()
 
 func hide_recruits(game, run_seed: int) -> void:
 	var rng := RandomNumberGenerator.new()
@@ -75,7 +80,7 @@ func place_recruit(game, site: Array, spot: Vector2, spec: Dictionary) -> Fighte
 	waiting.append(person)
 	return person
 
-func nearby_recruit(game) -> Fighter:
+func nearby_recruit(game, specialist := false) -> Fighter:
 	if not game.active or game.paused or game.hero_hp <= 0 or game.pinned_by != null or game.build_mode:
 		return null
 	var nearest: Fighter
@@ -83,6 +88,8 @@ func nearby_recruit(game) -> Fighter:
 	var altitude: float = game.hero_altitude()
 	var eye := World.to_3d(game.hero_at, altitude + 1.22)
 	for unit in waiting:
+		if unit.spec.has("assignment") != specialist:
+			continue
 		var distance: float = game.hero_at.distance_squared_to(unit.at)
 		if distance > limit or absf(altitude - unit.floor_height) > 0.65:
 			continue
@@ -103,7 +110,7 @@ static func in_recruit_room(unit: Fighter, at: Vector2) -> bool:
 	return room.has_point(Homes.local_point(site, at))
 
 func sign_recruit(game, unit: Fighter) -> bool:
-	if not game.camp_operational() or fighters.size() >= Rules.SQUAD_MAX or not waiting.has(unit):
+	if not game.camp_operational() or fighters.size() >= game.squad_capacity() or unit.spec.has("assignment") or not waiting.has(unit):
 		return false
 	waiting.erase(unit)
 	unit.model.show()
@@ -126,7 +133,7 @@ func make_fighter(game, spec: Dictionary, at: Vector2, height: float, heading: V
 	unit.model.position.y = height
 	unit.model.rotation.y = game.facing(unit.heading)
 	# The clip pack of the fighter's weapon (rifles: Shooter Pack), one clip at a time, exactly as authored.
-	var gun: Dictionary = Rules.WEAPONS[unit.spec.weapon]
+	var gun: Dictionary = Rules.WEAPONS[unit.spec.get("weapon", "pistol")]
 	var pack: Array = game.ANIMATION_SETS.get(String(gun.get("animation", "pistol")), game.ANIMATION_SETS["pistol"])
 	unit.anim = CrowdAnimator.attach(unit.model, game.library_at(pack[0]), AnimationProfile.named(pack[1]))
 	if unit.anim == null:
@@ -135,11 +142,18 @@ func make_fighter(game, spec: Dictionary, at: Vector2, height: float, heading: V
 		for mesh in unit.model.find_children("*", "MeshInstance3D", true, false):
 			mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	game.world.add_shadow(unit.model, Vector2(0.84, 0.69))
-	game.world.hold_weapon(unit.model, game.world.instance_model(unit.spec.weapon), bool(gun.get("two_handed", false)))
+	if unit.spec.has("weapon"):
+		game.world.hold_weapon(unit.model, game.world.instance_model(unit.spec.weapon), bool(gun.get("two_handed", false)))
 	return unit
+
+func assign_guard(unit: Fighter) -> void:
+	unit.bar = StatusBar.attach(unit.model, 2.08)
+	show_bar(unit)
+	guards.append(unit)
 
 func reset() -> void:
 	fighters.clear()
+	guards.clear()
 	waiting.clear()
 	navigation_dirty = true
 
@@ -163,27 +177,38 @@ func step(game, delta: float) -> void:
 			if unit.down <= 0:
 				rejoin(game, unit, home)
 			continue
-		unit.cooldown = maxf(0, unit.cooldown - delta)
-		unit.recoil = maxf(0, unit.recoil - delta)
-		unit.path_delay -= delta
-		var previous := unit.at
-		if not follow_through_door(game, unit, delta):
-			if unit.enemy != null:
-				handle_target(game, unit, home, delta)
-			else:
-				keep_formation(game, unit, home, delta)
-		var stride := unit.at.distance_to(previous)
-		unit.phase += stride * 4.05
-		unit.model.rotation.y = lerp_angle(unit.model.rotation.y, game.facing(unit.heading), minf(1, delta * 17))
-		if unit.anim != null:
-			unit.model.position = World.to_3d(unit.at, unit.floor_height)
+		step_fighter(game, unit, home, delta)
+	for unit in guards:
+		unit.patrol_time = fposmod(unit.patrol_time + delta * 0.28, TAU)
+		var home := unit.post + Vector2.from_angle(unit.patrol_time) * 1.2
+		step_fighter(game, unit, home, delta)
+
+func step_fighter(game, unit: Fighter, home: Vector2, delta: float) -> void:
+	unit.cooldown = maxf(0, unit.cooldown - delta)
+	unit.recoil = maxf(0, unit.recoil - delta)
+	unit.path_delay -= delta
+	var previous := unit.at
+	if not follow_through_door(game, unit, delta):
+		if unit.enemy != null:
+			handle_target(game, unit, home, delta)
+		else:
+			keep_formation(game, unit, home, delta)
+	update_model(game, unit, previous, delta)
+
+func update_model(game, unit: Fighter, previous: Vector2, delta: float) -> void:
+	var stride := unit.at.distance_to(previous)
+	unit.model.rotation.y = lerp_angle(unit.model.rotation.y, game.facing(unit.heading), minf(1, delta * 17))
+	unit.model.position = World.to_3d(unit.at, unit.floor_height)
+	if unit.anim != null:
+		if unit.at.distance_squared_to(game.hero_at) < 48.0 * 48.0:
 			unit.anim.move(stride / maxf(delta, 0.0001), delta)
-			continue
-		unit.model.position = World.to_3d(unit.at, unit.floor_height + absf(sin(unit.phase)) * minf(0.03, stride))
-		unit.model.rotation.x = minf(stride * 1.65, 0.12) - unit.recoil * 0.32
-		unit.pose.step(unit.phase, minf(0.53, stride / maxf(delta * 3.5, 0.002)))
-		if unit.strike >= 0:
-			unit.pose.strike(unit.strike / STRIKE_TIME)
+		return
+	unit.phase += stride * 4.05
+	unit.model.position.y += absf(sin(unit.phase)) * minf(0.03, stride)
+	unit.model.rotation.x = minf(stride * 1.65, 0.12) - unit.recoil * 0.32
+	unit.pose.step(unit.phase, minf(0.53, stride / maxf(delta * 3.5, 0.002)))
+	if unit.strike >= 0:
+		unit.pose.strike(unit.strike / STRIKE_TIME)
 
 ## Left on a fallen fighter's count while the camp is broken: he is still out, and back as soon as it is mended.
 const WAIT_FOR_CAMP := 0.001
@@ -199,6 +224,11 @@ func hurt(game, unit: Fighter, amount: float) -> void:
 	unit.hp = maxf(0.0, unit.hp - (amount - absorbed))
 	show_bar(unit)
 	if unit.hp > 0:
+		return
+	if unit.post.is_finite():
+		guards.erase(unit)
+		unit.down = INF
+		unit.model.queue_free()
 		return
 	unit.down = Rules.FIGHTER_RESPAWN
 	unit.enemy = null
@@ -243,6 +273,18 @@ func heal_near(at: Vector2, radius: float, fraction: float) -> float:
 			show_bar(unit)
 	return healed
 
+func treat_near(game, at: Vector2, radius: float, care: float) -> void:
+	heal_near(at, radius, care * 0.08)
+	for unit in fighters:
+		if unit.down <= 0.0 or unit.at.distance_squared_to(at) > radius * radius:
+			continue
+		unit.down -= care * 2.0
+		if unit.down <= 0.0:
+			var floor_height := unit.floor_height
+			rejoin(game, unit, unit.at)
+			unit.floor_height = floor_height
+			unit.model.position.y = floor_height
+
 ## Follows the formation slot. The slot moves with the hero, usually slower than the fighter runs, so the
 ## fighter matches the slot's speed plus a catch-up term instead of sprinting, stopping and sprinting again.
 func keep_formation(game, unit: Fighter, home: Vector2, delta: float) -> void:
@@ -263,16 +305,18 @@ func keep_formation(game, unit: Fighter, home: Vector2, delta: float) -> void:
 	if unit.returning or unit.search_delay > 0 or game.enemies.is_empty():
 		return
 	unit.search_delay = 0.22
+	var anchor: Vector2 = unit.post if unit.post.is_finite() else game.hero_at
 	# nearest first, sight lines only until one is clear (Game.nearest_target)
 	for item in game.in_range(unit.at, float(unit.spec.sight)):
 		var enemy = game.enemies[int(item.y)]
-		if enemy.hp > 0 and game.hero_at.distance_squared_to(enemy.at) < LEASH * LEASH and can_see(game, unit, enemy.at, game.aim_height(enemy, 1.05)):
+		if enemy.hp > 0 and anchor.distance_squared_to(enemy.at) < LEASH * LEASH and can_see(game, unit, enemy.at, game.aim_height(enemy, 1.05)):
 			unit.enemy = enemy
 			return
 
 func handle_target(game, unit: Fighter, home: Vector2, delta: float) -> void:
 	var enemy = unit.enemy
-	if enemy.hp <= 0 or game.hero_at.distance_squared_to(enemy.at) > LEASH * LEASH:
+	var anchor: Vector2 = unit.post if unit.post.is_finite() else game.hero_at
+	if enemy.hp <= 0 or anchor.distance_squared_to(enemy.at) > LEASH * LEASH:
 		order_return(unit)
 		return
 	var visible := can_see(game, unit, enemy.at, game.aim_height(enemy, 1.05))
@@ -326,7 +370,7 @@ func order_return(unit: Fighter) -> void:
 
 ## The formation target can cut across a wall on the first walk out of a narrow room.
 ## Use its measured doorway while the hero is outside, then let the usual formation take over.
-func follow_through_door(game, unit: Fighter, delta: float) -> bool:
+func follow_through_door(game, unit: Fighter, delta: float, leave_alone := false) -> bool:
 	if unit.exit_route.is_empty():
 		return false
 	var last := unit.exit_route.size() - 1
@@ -337,7 +381,7 @@ func follow_through_door(game, unit: Fighter, delta: float) -> bool:
 		unit.exit_route.clear()
 		unit.path.clear()
 		return false
-	if (game.hero_at - door).dot(outward) < 0.0 and World.near_building(game.hero_at, 0.0, unit.home_plot):
+	if not leave_alone and (game.hero_at - door).dot(outward) < 0.0 and World.near_building(game.hero_at, 0.0, unit.home_plot):
 		unit.exit_index = 0
 		return false
 	var goal := unit.exit_route[unit.exit_index]
@@ -354,6 +398,8 @@ func move_toward_goal(game, unit: Fighter, goal: Vector2, delta: float, speed :=
 			unit.path_delay = 0.37
 			unit.path_goal = goal
 			unit.path = path_between(unit.at, goal)
+			if unit.path.is_empty() or unit.path[-1].distance_squared_to(goal) > 2.25:
+				unit.path_delay = 1.25
 		while not unit.path.is_empty() and unit.at.distance_squared_to(unit.path[0]) < 0.15:
 			unit.path.remove_at(0)
 		if not unit.path.is_empty():
@@ -364,7 +410,7 @@ func move_toward_goal(game, unit: Fighter, goal: Vector2, delta: float, speed :=
 	if heading.is_zero_approx():
 		return
 	unit.heading = heading
-	var step_distance := minf((speed if speed >= 0.0 else float(unit.spec.speed)) * delta, unit.at.distance_to(target))
+	var step_distance := minf((speed if speed >= 0.0 else float(unit.spec.get("speed", 5.6))) * delta, unit.at.distance_to(target))
 	var next: Vector2 = unit.at + heading * step_distance
 	# fighters step round the hero and one another instead of walking into them
 	next = game.push_circle(next, game.hero_at, RADIUS + game.PLAYER_RADIUS)
@@ -382,6 +428,7 @@ static func slot_position(game, slot: int) -> Vector2:
 	return game.hero_at + game.direction.rotated(2.02 + float(slot) * 2.39996) * (1.68 + float(slot) * 0.25)
 
 func update_navigation(game) -> void:
+	camp_footprint = game.camp_level().footprint
 	var edge := Vector2i((Rules.BOUNDS / CELL).floor())
 	var region := Rect2i(-edge, edge * 2 + Vector2i.ONE)
 	if navigation.region != region:
@@ -481,4 +528,11 @@ func open_cell(at: Vector2) -> Vector2i:
 	return result
 
 func path_between(at: Vector2, goal: Vector2, partial := true) -> PackedVector2Array:
-	return navigation.get_point_path(open_cell(at), open_cell(goal), partial)
+	var start := open_cell(at)
+	var end := open_cell(goal)
+	if camp_footprint.has_point(goal) and not camp_footprint.has_point(at):
+		# If the camp is sealed, search from its small interior instead of traversing the entire exterior.
+		var route := navigation.get_point_path(end, start)
+		route.reverse()
+		return route
+	return navigation.get_point_path(start, end, partial)

@@ -442,7 +442,7 @@ func build_home() -> void:
 	home.add_child(accent)
 	accent.rotation = 0.12
 	place(accent, Rect2(59, 230, 4, 39), Rect2(20, 261, 3, 44))
-	var tagline := label("Ищи бойцов в домах, собирай отряд\nи держи оборону до рассвета.", 17, Style.LIGHT, home)
+	var tagline := label("Ищи выживших, восстанавливай село\nи держи оборону до рассвета.", 17, Style.LIGHT, home)
 	tagline.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	place(tagline, Rect2(74, 222, 377, 55), Rect2(35, 255, 470, 54))
 	start_button = button("Начать игру", home, open_heroes, true, "play")
@@ -576,7 +576,7 @@ func build_home() -> void:
 	note_rule.color = Style.ORANGE
 	note_rule.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	notes.add_child(note_rule)
-	var note := label("v%s  ·  Убежище и выжившие\n• Обыщи дома и найди троих\n• Найм при действующем лагере" % HudScript.game_version(), 14, Style.LIGHT, notes)
+	var note := label("v%s  ·  Восстановление села\n• Найди двух врачей в домах\n• Запусти больницу, участок и станцию" % HudScript.game_version(), 14, Style.LIGHT, notes)
 	note.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 
@@ -742,13 +742,15 @@ func show_home() -> void:
 func show_controls() -> void:
 	show_utility("Обучение")
 	utility_text.show()
-	utility_text.text = "Левый палец — ходьба и бег. Правый — обзор. Рядом с бойцом в доме нажми «Нанять»." if touch else "WASD — движение    Shift — бег    Пробел — прыжок\nМышь — обзор    ЛКМ — огонь    ПКМ — прицел\nR — перезарядка    V — камера    Esc — пауза\nE — ремонт    J — нанять бойца    B — стройка    N — ночь\nX — способность    C — её характеристики"
+	utility_text.text = "Левый палец — ходьба и бег. Правый — обзор. В домах ищи врачей и бойцов. У станции появится кнопка ремонта или улучшения." if touch else "WASD — движение    Shift — бег    Пробел — прыжок\nМышь — обзор    ЛКМ — огонь    ПКМ — прицел\nR — перезарядка    V — камера    Esc — пауза\nE — ремонт и улучшение    J — нанять бойца\nB — стройка    N — ночь    X — навык    C — характеристики"
 
 func show_equipment() -> void:
 	show_utility("Снаряжение")
 	var rows := PackedStringArray()
 	for weapon in Rules.WEAPONS.values():
-		rows.append("%s  ·  %s" % [weapon.title, "%d золота" % weapon.cost if weapon.cost > 0 else "стартовое оружие"])
+		if not weapon.has("model"):
+			rows.append("%s  ·  %s" % [weapon.title, "%d золота" % weapon.cost if weapon.cost > 0 else "стартовое оружие"])
+	rows.append("Редкое оружие открывает полицейский участок")
 	utility_text.text = "\n".join(rows)
 	utility_text.show()
 
@@ -759,7 +761,7 @@ func show_about() -> void:
 
 func show_updates() -> void:
 	show_utility("Что нового?")
-	utility_text.text = "v%s\nНа карте семь новых домов и обновлённый полицейский участок. Поднимайся по лестницам на крыльца и используй открытые помещения как укрытия." % HudScript.game_version()
+	utility_text.text = "v%s\nНайди двух врачей в домах, запусти больницу и спаси специалистов. Восстанови полицейский участок и электростанцию. Улучшай лагерь, чтобы собрать до трёх отрядов." % HudScript.game_version()
 	utility_text.show()
 
 func show_settings() -> void:

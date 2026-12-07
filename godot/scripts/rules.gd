@@ -69,6 +69,11 @@ const WEAPONS := {
 	# The top rifle: hits hardest per second and its bullet goes through "pierce" more zombies in a line
 	# (each one after the first takes PIERCE_FALLOFF less), so a crowd in a column melts.
 	"m14": {"title": "Винтовка M14", "cost": 240, "damage": 62, "cooldown": 0.26, "spread": 0.012, "pellets": 1, "speed": 30.0, "life": 0.8, "range": 22.0, "size": 20, "reload": 2.4, "animation": "assault", "two_handed": true, "muzzle": 1.2, "kick": 0.026, "pierce": 2},
+	"m4_patrol": {"title": "M4 Патруль", "model": "m4", "cost": 285, "damage": 22, "cooldown": 0.10, "spread": 0.027, "pellets": 1, "speed": 25.0, "life": 0.76, "range": 17.0, "size": 36, "reload": 2.0, "animation": "assault", "two_handed": true, "muzzle": 1.0, "kick": 0.008},
+	"m4_marksman": {"title": "M4 Меткий", "model": "m4", "cost": 350, "damage": 43, "cooldown": 0.20, "spread": 0.009, "pellets": 1, "speed": 30.0, "life": 0.84, "range": 22.0, "size": 24, "reload": 2.0, "animation": "assault", "two_handed": true, "muzzle": 1.0, "kick": 0.014, "pierce": 1},
+	"ak47_veteran": {"title": "АК-47 Ветеран", "model": "ak47", "cost": 420, "damage": 32, "cooldown": 0.12, "spread": 0.037, "pellets": 1, "speed": 25.0, "life": 0.80, "range": 18.0, "size": 40, "reload": 2.2, "animation": "assault", "two_handed": true, "muzzle": 1.02, "kick": 0.011},
+	"shotgun_riot": {"title": "Дробовик Штурм", "model": "shotgun", "cost": 495, "damage": 23, "cooldown": 0.59, "spread": 0.11, "pellets": 7, "speed": 20.0, "life": 0.55, "range": 10.0, "size": 8, "reload": 2.1, "animation": "rifle", "two_handed": true, "muzzle": 0.98, "kick": 0.036},
+	"m14_elite": {"title": "M14 Точный", "model": "m14", "cost": 565, "damage": 80, "cooldown": 0.23, "spread": 0.008, "pellets": 1, "speed": 33.0, "life": 0.92, "range": 26.0, "size": 24, "reload": 2.2, "animation": "assault", "two_handed": true, "muzzle": 1.2, "kick": 0.024, "pierce": 3},
 }
 
 const PIERCE_FALLOFF := 0.25
