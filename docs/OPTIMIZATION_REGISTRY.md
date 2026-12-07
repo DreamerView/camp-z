@@ -11,7 +11,7 @@
 | World Streaming | загрузка/выгрузка участков | NOT_APPLICABLE | да | P3 | — | вся арена ~70 МБ RAM | — |
 | Chunk-Based World | карта из чанков | REGRESSION | да | P3 | scripts/world.gd (откачено) | примитивы +20%, draw calls ×2 (ADR-0002) | больше вызовов, двойной проход теней |
 | Spatial Partitioning | быстрый поиск ближайших | IMPLEMENTED | да | P1 | world.gd `terrain_cells`, `cell()`; game.gd `separation_grid` | клетки 4 м для ландшафта, 1,6 м для расталкивания зомби | — |
-| Коллизии зданий | движение и попадания у домов и станций | IMPLEMENTED | да | P1 | world.gd `TerrainBox`; game.gd `watch_stuck`; squad.gd `path_between` | замеры в `PERFORMANCE_BENCHMARK.md` | прямоугольники разбиты для пространственного индекса, локальный поиск пути использует сетку отряда и общий интервал 0,15 с |
+| Коллизии зданий | движение и попадания у домов и станций | IMPLEMENTED | да | P1 | world.gd `TerrainBox`, `STATION_LAYOUTS` и `BUILDING_SCALES`, game.gd `watch_stuck`, squad.gd `path_between` | замеры в `PERFORMANCE_BENCHMARK.md` | модель, коллизии и основание используют один масштаб. Локальный поиск пути использует сетку отряда и общий интервал 0,15 с |
 | Distance-Based Activation | активация по дистанции | PARTIAL | да | P2 | animation/crowd_animator.gd | анимации толпы по дистанции | — |
 | Simulation Radius | радиус полной симуляции | NOT_APPLICABLE | да | P3 | — | все зомби идут к лагерю, все важны | — |
 | Predictive Loading | загрузка по направлению движения | NOT_APPLICABLE | да | P3 | — | нет территории для подгрузки | — |

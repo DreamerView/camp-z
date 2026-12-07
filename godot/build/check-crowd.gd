@@ -82,25 +82,40 @@ func verify() -> void:
 	# Cabins and stations are solid for projectiles and enemies can go round them.
 	for site in World.SCENERY_BUILDINGS:
 		var center := World.to_3d(site[1], 1.0)
-		assert(game.world.get_node_or_null(NodePath(site[0])) is MultiMeshInstance3D, site[0])
-		assert(game.obstacle_hit(center - Vector3.RIGHT * 7.0, center + Vector3.RIGHT * 7.0, null, 0.0) < 1.0, site[0])
+		var extent := World.building_footprint(site).x * 0.5 + 2.0
+		var across := World.to_3d(Vector2.RIGHT.rotated(-float(site[2])) * extent)
+		var batch := game.world.get_node_or_null(NodePath(site[0])) as MultiMeshInstance3D
+		assert(batch != null, site[0])
+		if DisplayServer.get_name() != "headless":
+			var visual_scale := batch.multimesh.get_instance_transform(0).basis.x.length()
+			assert(is_equal_approx(visual_scale, World.building_scale(site[0])), site[0] + " visual scale matches terrain")
+		assert(game.obstacle_hit(center - across, center + across, null, 0.0) < 1.0, site[0])
 	for x in range(-40, 41):
 		var road := Vector2(x, sin(x * 0.12) * 1.7 + 3.4)
-		assert(not World.near_building(road, 1.35, World.STATIONS), "stations leave the road clear")
+		assert(not World.near_building(road, 1.35, World.STATIONS), "stations leave the road clear at %s" % road)
 	game.squad.update_navigation(game)
+	# Keep the hero as the pursuit target so the detour ends at the chosen approach.
+	var hero_focus: float = game.night_mods.hero_focus
+	game.night_mods.hero_focus = 100.0
 	for site in World.SCENERY_BUILDINGS:
 		for offset in [-1.5, 0.0, 0.3, 2.0]:
 			var cabin: Vector2 = site[1]
-			var away: Vector2 = -cabin.normalized()           # the hero on the camp's side, the zombie behind the cabin
-			var half: Vector2 = site[3] * 0.5
+			var away := -cabin.normalized()
+			match site[0]:
+				"house_3":
+					# The electrical yard occupies this cabin's camp-side approach.
+					away = Vector2.UP
+				"med_station", "electro_station":
+					away = Vector2.RIGHT.rotated(-float(site[2]))
+			var half := World.building_footprint(site) * 0.5
 			var back: float = away.rotated(site[2]).abs().dot(half) + 0.85
-			game.hero_at = cabin + away * 8.5
+			game.hero_at = cabin + away * maxf(8.5, back + 0.85)
 			game.spawn_enemy("zombie")
 			z = game.enemies[-1]
 			z.flank = 0.0
 			z.at = game.bound(cabin - away * back + away.orthogonal() * offset, z.radius)
 			reached = false
-			var detour_seconds := 18 if site in World.STATIONS else 15
+			var detour_seconds := roundi(18.0 + (World.building_scale(site[0]) - 1.0) * 9.0) if site in World.STATIONS else 15
 			for n in 30 * detour_seconds:
 				game.step_enemies(1.0 / 30.0)
 				if z.at.distance_to(game.hero_at) < 1.6 or (z.strike_time >= 0.0 and z.strike_kind == "hero"):
@@ -108,6 +123,7 @@ func verify() -> void:
 					break
 			assert(reached, "the zombie got round %s (offset %.1f; stuck at %s, %.1f m from the hero)" % [site[0], offset, z.at, z.at.distance_to(game.hero_at)])
 			game.clear_field()
+	game.night_mods.hero_focus = hero_focus
 
 	check_station_access(game)
 
@@ -162,9 +178,13 @@ func verify() -> void:
 
 func check_station_access(game) -> void:
 	var routes := {
-		"med_station": [Vector2(-5.05, 0.40), Vector2(0, 0.40), Vector2(2.8, 0.40), Vector2(1.4, -4.75), Vector2(1.4, -2.35)],
-		"electro_station": [Vector2(0.28, 6.3), Vector2(0.28, 0.70), Vector2(-3.1, 1.0), Vector2(-5.8, 0.4), Vector2(-3.85, 0.4)],
+		"med_station": [Vector2(4.85, -1.02), Vector2(0.53, -1.02), Vector2(1.58, -2.85), Vector2(-4.86, 0.40), Vector2(-2.26, 0.40)],
+		"electro_station": [Vector2(4.92, -1.54), Vector2(1.16, -1.54), Vector2(-0.30, -3.44), Vector2(-5.80, 1.12), Vector2(-3.80, 1.12)],
 		"police_station": [Vector2(0.43, -6.6), Vector2(0.43, -0.60), Vector2(-3.8, -0.25), Vector2(-5.8, 0.4), Vector2(-3.8, 0.4)],
+	}
+	var yard_rails := {
+		"med_station": [Vector2(4.05, 0.95), Vector2(1.95, 0.95)],
+		"electro_station": [Vector2(4.83, 1.95), Vector2(2.95, 1.95)],
 	}
 	var fighter = game.squad.fighters[0]
 	var fighter_home: Vector2 = fighter.at
@@ -173,9 +193,11 @@ func check_station_access(game) -> void:
 		var name: String = station[0]
 		var yaw: float = station[2]
 		var center: Vector2 = station[1]
+		var scale := World.building_scale(name)
+		var walk_steps := ceili(130 * scale)
 		var points: Array[Vector2] = []
 		for point: Vector2 in routes[name]:
-			points.append(center + point.rotated(-yaw))
+			points.append(center + point.rotated(-yaw) * scale)
 		var entrance := points[0]
 		var inside := points[1]
 		assert(game.obstacle_hit(World.to_3d(entrance, 1.0), World.to_3d(inside, 1.0), null, 0.045) > 1.0, name + " clear doorway")
@@ -183,20 +205,32 @@ func check_station_access(game) -> void:
 		assert(game.obstacle_hit(World.to_3d(inside, 0.65), World.to_3d(points[2], 0.65), null, 0.045) <= 1.0, name + " solid equipment")
 
 		var actor := entrance
-		for step in 130:
+		for step in walk_steps:
 			actor = game.resolve_ground_actor(actor.move_toward(inside, 0.06), game.PLAYER_RADIUS, 0.0)
 		assert(actor.distance_to(inside) < 0.12, name + " player can enter")
-		for step in 130:
+		for step in walk_steps:
 			actor = game.resolve_ground_actor(actor.move_toward(entrance, 0.06), game.PLAYER_RADIUS, 0.0)
 		assert(actor.distance_to(entrance) < 0.12, name + " player can leave")
 		actor = points[3]
-		for step in 90:
+		for step in walk_steps:
 			actor = game.resolve_ground_actor(actor.move_toward(points[4], 0.06), game.PLAYER_RADIUS, 0.0)
 		assert(actor.distance_to(points[4]) > 0.9, name + " player cannot pass through the wall")
+		actor = inside
+		for step in walk_steps:
+			actor = game.resolve_ground_actor(actor.move_toward(points[2], 0.06), game.PLAYER_RADIUS, 0.0)
+		assert(actor.distance_to(points[2]) > 0.35, name + " player cannot pass through the equipment")
+		if yard_rails.has(name):
+			var outside_rail := center + Vector2(yard_rails[name][0]).rotated(-yaw) * scale
+			var beyond_rail := center + Vector2(yard_rails[name][1]).rotated(-yaw) * scale
+			assert(game.obstacle_hit(World.to_3d(outside_rail, 0.42), World.to_3d(beyond_rail, 0.42), null, 0.045) <= 1.0, name + " solid yard rail")
+			actor = outside_rail
+			for step in walk_steps:
+				actor = game.resolve_ground_actor(actor.move_toward(beyond_rail, 0.06), game.PLAYER_RADIUS, 0.0)
+			assert(actor.distance_to(beyond_rail) > 0.9, name + " player cannot pass through the yard rail")
 
-		game.hero_at = inside + entrance.direction_to(inside) * 1.5
+		game.hero_at = entrance + entrance.direction_to(inside).orthogonal() * 2.5
 		game.squad.place(game, fighter, entrance)
-		for step in 130:
+		for step in walk_steps:
 			game.squad.move_toward_goal(game, fighter, inside, 1.0 / 30.0)
 			if fighter.at.distance_to(inside) < 0.28:
 				break
@@ -208,7 +242,7 @@ func check_station_access(game) -> void:
 		var enemy = game.enemies[-1]
 		enemy.at = entrance
 		enemy.flank = 0.0
-		for step in 140:
+		for step in ceili(140 * scale):
 			game.step_enemies(1.0 / 30.0)
 			if enemy.at.distance_to(inside) < 1.05:
 				break

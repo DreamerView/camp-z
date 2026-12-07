@@ -637,10 +637,13 @@ const HOUSES := [
 	["house_5", Vector2(9.0, 21.5), PI + 0.1, Vector2(6.5, 9.5), 4.1],
 ]
 
+## Measured from the clinic door (1.06 m) and the generator hall entrance (1.45 m).
+const BUILDING_SCALES := {"med_station": 1.98, "electro_station": 1.46}
+
 ## Stations alongside the roads. Entrances point toward the open approaches.
 const STATIONS := [
-	["med_station", Vector2(-14.7, 8.8), -PI * 0.5 - 0.14, Vector2(7.30, 8.0), 2.04],
-	["electro_station", Vector2(19.5, 14.7), PI, Vector2(9.50, 9.5), 3.30],
+	["med_station", Vector2(-16.2, 12.85), PI * 0.5 - 0.14, Vector2(7.09, 8.0), 3.30],
+	["electro_station", Vector2(19.65, 16.15), PI, Vector2(9.13, 9.5), 6.81],
 	["police_station", Vector2(34.0, -6.7), PI, Vector2(9.50, 9.5), 5.41],
 ]
 const SCENERY_BUILDINGS := HOUSES + STATIONS
@@ -648,42 +651,50 @@ const SCENERY_BUILDINGS := HOUSES + STATIONS
 ## Station-local X/Z footprints and heights measured from each model's base.
 const STATION_LAYOUTS := {
 	"med_station": {
-		"floor": 0.02,
+		"floor": 0.065,
 		"sections": [
-			# West entrance, south fence, and the covered treatment area.
-			[Rect2(-3.44, -3.55, 0.28, 2.70), 1.45],
-			[Rect2(-3.44, 1.77, 0.28, 1.70), 1.45],
-			[Rect2(-3.44, 3.22, 6.86, 0.29), 1.44],
-			[Rect2(-2.30, -3.25, 5.54, 0.26), 1.94],
-			[Rect2(-2.30, -3.25, 0.19, 1.17), 1.94],
-			[Rect2(2.57, -3.25, 0.65, 5.72), 1.94],
-			# Treatment tables, counter by the entrance, and supplies along the east wall.
-			[Rect2(-3.17, -0.74, 0.92, 0.52), 0.83],
-			[Rect2(-1.91, -2.97, 1.04, 0.93), 0.79],
-			[Rect2(-0.58, -2.97, 1.19, 0.89), 0.79],
-			[Rect2(0.98, -2.97, 1.15, 0.89), 0.79],
-			[Rect2(2.29, -0.26, 0.40, 0.72), 0.92],
-			[Rect2(2.35, 1.47, 0.50, 0.60), 0.88],
+			# Yard rail, gate pillars and the two leaves opened toward the approach.
+			[Rect2(-3.56, -3.69, 0.13, 7.03), 0.75],
+			[Rect2(-3.56, -3.68, 6.35, 0.13), 0.75],
+			[Rect2(-3.56, 3.23, 6.35, 0.13), 0.75],
+			[Rect2(2.64, -3.69, 0.13, 1.80), 0.75],
+			[Rect2(2.64, -0.07, 0.13, 3.42), 0.75],
+			[Rect2(2.50, -1.93, 0.37, 0.25), 0.96],
+			[Rect2(2.50, -0.32, 0.37, 0.26), 0.96],
+			[Rect2(2.62, -1.77, 0.80, 0.15), 0.79],
+			[Rect2(2.62, -0.38, 0.84, 0.15), 0.79],
+			# The clinic shell, its entrance block, and equipment in the open yard.
+			[Rect2(-3.30, -2.88, 2.25, 6.14), 1.95],
+			[Rect2(-2.53, -0.85, 1.89, 1.74), 2.48],
+			[Rect2(-1.00, -2.54, 0.70, 0.43), 0.56],
+			[Rect2(-1.00, -1.69, 0.70, 0.45), 0.56],
+			[Rect2(-1.00, 1.31, 0.69, 0.45), 0.56],
+			[Rect2(-1.00, 2.04, 0.69, 0.45), 0.56],
+			[Rect2(0.13, 2.10, 1.32, 0.71), 0.65],
+			[Rect2(1.32, -3.10, 0.50, 0.49), 1.26],
 		],
 	},
 	"electro_station": {
-		"floor": 0.06,
+		"floor": 0.023,
 		"sections": [
-			[Rect2(-4.56, -4.53, 0.29, 8.92), 1.25],
-			[Rect2(4.26, -4.53, 0.26, 8.92), 1.25],
-			[Rect2(-4.54, -4.55, 9.02, 0.25), 1.25],
-			# Front fence, posts and open gate leaves at the approach.
-			[Rect2(-4.54, 4.05, 4.00, 0.42), 1.30],
-			[Rect2(1.09, 4.05, 3.41, 0.42), 1.30],
-			[Rect2(-0.64, 4.23, 0.18, 0.83), 1.29],
-			[Rect2(1.00, 4.23, 0.18, 0.83), 1.29],
-			# Generators and equipment on either side of the aisle.
-			[Rect2(-3.32, -3.79, 0.95, 2.72), 1.28],
-			[Rect2(-0.56, -3.79, 0.97, 2.72), 1.28],
-			[Rect2(2.12, -3.79, 0.92, 2.72), 1.28],
-			[Rect2(-3.63, 0.15, 1.09, 2.86), 1.26],
-			[Rect2(2.41, 2.59, 1.00, 1.05), 1.44],
-			[Rect2(2.94, 0.83, 0.72, 0.77), 1.85],
+			# Perimeter rails and bollards. The main approach opens in the +X rail.
+			[Rect2(-4.58, -4.67, 0.15, 9.34), 0.77],
+			[Rect2(-4.58, -4.67, 8.57, 0.15), 0.77],
+			[Rect2(-4.58, 4.56, 8.57, 0.15), 0.77],
+			[Rect2(3.87, -4.67, 0.14, 2.38), 0.91],
+			[Rect2(3.87, -0.80, 0.14, 5.51), 0.77],
+			[Rect2(3.84, -3.41, 0.23, 0.18), 1.03],
+			[Rect2(3.84, -2.53, 0.23, 0.18), 1.03],
+			# Generator hall and the raised part of the roof beneath the chimneys.
+			[Rect2(-4.23, -0.94, 4.34, 5.30), 2.21],
+			[Rect2(-4.20, 0.32, 3.89, 2.43), 3.14],
+			[Rect2(-1.94, 1.34, 0.89, 0.89), 6.81],
+			[Rect2(-0.78, 2.13, 0.90, 0.90), 6.15],
+			# Tanks, electrical cabinets and the service booth.
+			[Rect2(-3.44, -4.15, 2.18, 0.75), 1.07],
+			[Rect2(-0.86, -3.80, 1.08, 0.75), 1.33],
+			[Rect2(2.48, -0.04, 1.11, 1.01), 1.06],
+			[Rect2(2.27, 2.54, 1.20, 1.15), 1.52],
 		],
 	},
 	"police_station": {
@@ -722,16 +733,17 @@ const CABIN_COLLISIONS := {
 func add_house(instances: Dictionary, house: Array) -> void:
 	var at: Vector2 = house[1]
 	var yaw: float = house[2]
-	add_scenery(instances, house[0], at, yaw, 1.0, 0.0, 0.0)
+	var id: String = house[0]
+	var scale := building_scale(id)
+	add_scenery(instances, id, at, yaw, scale, 0.0, 0.0)
 	var across := Vector2(cos(yaw), -sin(yaw))
 	var along := Vector2(sin(yaw), cos(yaw))
-	var station: Dictionary = STATION_LAYOUTS.get(house[0], {})
-	if station.is_empty():
-		for part in CABIN_COLLISIONS[house[0]]:
-			add_building_obstacle(at, across, along, part[0], part[1])
-		return
-	for section in station.sections:
-		add_building_obstacle(at, across, along, section[0], float(section[1]) - float(station.floor))
+	var layout: Dictionary = STATION_LAYOUTS.get(id, {})
+	var sections: Array = layout.get("sections", CABIN_COLLISIONS.get(id, []))
+	var floor_offset: float = layout.get("floor", 0.0)
+	for section in sections:
+		var rect: Rect2 = section[0]
+		add_building_obstacle(at, across, along, Rect2(rect.position * scale, rect.size * scale), (float(section[1]) - floor_offset) * scale)
 
 ## Keep each box within the terrain queries' search padding, even on wide foundations.
 func add_building_obstacle(at: Vector2, across: Vector2, along: Vector2, rect: Rect2, height: float) -> void:
@@ -745,12 +757,18 @@ func add_building_obstacle(at: Vector2, across: Vector2, along: Vector2, rect: R
 			box.section = Rect2(rect.position - point, rect.size)
 			index_obstacle(box)
 
+static func building_scale(id: String) -> float:
+	return BUILDING_SCALES.get(id, 1.0)
+
+static func building_footprint(house: Array) -> Vector2:
+	return house[3] * building_scale(house[0])
+
 ## Inside (or within margin of) any of these footprints.
 static func near_building(at: Vector2, margin: float, buildings: Array) -> bool:
 	for house: Array in buildings:
 		var offset: Vector2 = at - house[1]
 		var yaw: float = house[2]
-		var half: Vector2 = house[3] / 2 + Vector2.ONE * margin
+		var half := building_footprint(house) * 0.5 + Vector2.ONE * margin
 		if absf(offset.dot(Vector2(cos(yaw), -sin(yaw)))) < half.x and absf(offset.dot(Vector2(sin(yaw), cos(yaw)))) < half.y:
 			return true
 	return false
