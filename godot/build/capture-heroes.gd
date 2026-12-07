@@ -1,9 +1,10 @@
 extends SceneTree
-# Every hero after the T-pose rest fix: pistol idle (front, side) and shotgun idle (front, side).
+# Heroes (all, or the ids after --): pistol idle (front, side) and shotgun idle (front, side).
 func _initialize() -> void:
 	capture.call_deferred()
 func capture() -> void:
-	for id in ["ranger", "doctor", "engineer"]:
+	var ids: Array = OS.get_cmdline_user_args() if not OS.get_cmdline_user_args().is_empty() else ["ranger", "doctor", "engineer"]
+	for id in ids:
 		var game = load("res://main.tscn").instantiate()
 		root.add_child(game)
 		game.hero_id = id

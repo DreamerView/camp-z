@@ -892,16 +892,17 @@ func show_menu(mode: String) -> void:
 		label("Построено %d  ·  Починено %d  ·  Улучшено %d" % [game.built, game.repaired, game.upgraded], 14, KHAKI, content).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	else:
 		label("Улучшай лагерь, собирай отряд и держи оборону до рассвета.", 17, KHAKI, content).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	if Rules.HEROES.size() > 1:
+	if Rules.heroes().size() > 1:
 		var heroes := GridContainer.new()
-		heroes.columns = 3 if big and root.size.x > 700 else 2
+		heroes.columns = 4 if big and root.size.x > 700 else 2
 		heroes.add_theme_constant_override("h_separation", 6)
 		heroes.add_theme_constant_override("v_separation", 6)
 		content.add_child(heroes)
 		var group := ButtonGroup.new()
-		for id in Rules.HEROES:
-			var entry: Dictionary = Rules.HEROES[id]
-			var hero := button("%s\n%d HP  ·  %d золота" % [entry.title, entry.hp, entry.gold], heroes, game.choose_hero.bind(id))
+		for id in Rules.heroes():
+			var entry: Dictionary = Rules.heroes()[id]
+			var who: String = " · она" if entry.get("woman", false) else ""
+			var hero := button("%s%s\n%d HP  ·  %d золота" % [entry.title, who, entry.hp, entry.gold], heroes, game.choose_hero.bind(id))
 			hero.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			hero.custom_minimum_size.y = 60 if big else 53
 			hero.toggle_mode = true

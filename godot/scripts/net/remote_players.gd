@@ -148,8 +148,8 @@ func spawn(id: int, at: Vector2, yaw: float) -> Remote:
 	var remote := Remote.new()
 	remote.id = id
 	remote.hero = str(client.players[id].hero)
-	if not Rules.HEROES.has(remote.hero):
-		remote.hero = str(Rules.HEROES.keys()[0])
+	if not Rules.heroes().has(remote.hero):
+		remote.hero = str(Rules.heroes().keys()[0])
 	remote.at = at
 	remote.target = at
 	remote.yaw = yaw

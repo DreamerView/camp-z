@@ -32,7 +32,26 @@ const HEROES := {
 	"engineer": {"title": "Инженер", "hp": 95, "speed": 6.25, "gold": 95},
 	"ranger": {"title": "Лесник", "hp": 110, "speed": 6.0, "gold": 85},
 	"doctor": {"title": "Доктор", "hp": 85, "speed": 6.4, "gold": 105},
+	"heavy": {"title": "Тяжеловес", "hp": 140, "speed": 5.6, "gold": 75},
 }
+# The women's versions: the same class with its own model, the stats of the class (hero_class names it).
+const HERO_WOMEN := ["engineer", "ranger", "doctor", "heavy"]
+static var heroes_all := {}
+
+## The hero table with the women's versions: "woman_<class>" has the stats and title of its class.
+static func heroes() -> Dictionary:
+	if heroes_all.is_empty():
+		for id in HEROES:
+			heroes_all[id] = HEROES[id]
+		for id in HERO_WOMEN:
+			var entry: Dictionary = HEROES[id].duplicate()
+			entry["woman"] = true
+			heroes_all["woman_" + id] = entry
+	return heroes_all
+
+## The class of a hero id: "woman_ranger" -> "ranger".
+static func hero_class(id: String) -> String:
+	return id.trim_prefix("woman_")
 
 # Weapons of the player. "animation" picks the clip pack the hero plays while holding it (game.gd ANIMATION_SETS):
 # "pistol" = Pistol/Handgun Locomotion Pack, "rifle" = Pro Rifle Pack. "two_handed" aims the weapon from the

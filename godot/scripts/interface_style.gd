@@ -1,5 +1,6 @@
 ## Shared colours, buttons and images for the camp interface.
 const Icons = preload("res://scripts/ui_icons.gd")
+const Rules = preload("res://scripts/rules.gd")
 const DARK := Color("#141515d9")
 const SURFACE := Color("#141413ed")
 const EDGE := Color("#69645c")
@@ -9,7 +10,7 @@ const SOFT := Color("#d7cbbb")
 const INTERFACE_FONT := preload("res://assets/fonts/RobotoCondensed.ttf")
 const WORDMARK := preload("res://assets/ui/camp_z_wordmark.png")
 const AMBER_BUTTON := preload("res://assets/ui/amber_button.webp")
-const HERO_EMBLEMS := {"ranger": "pine", "doctor": "heart", "engineer": "build"}
+const HERO_EMBLEMS := {"ranger": "pine", "doctor": "heart", "engineer": "build", "heavy": "armor"}
 
 class RecordDecoration extends Control:
 	func _notification(what: int) -> void:
@@ -96,7 +97,7 @@ static func graphic(parent: Control, texture: Texture2D, tint := Color.WHITE) ->
 	return image
 
 static func hero_emblem(id: String) -> Texture2D:
-	return Icons.texture(HERO_EMBLEMS[id])
+	return Icons.texture(HERO_EMBLEMS[Rules.hero_class(id)])
 
 static func hide_button_text(widget: Button) -> void:
 	for state in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_hover_pressed_color", "font_shadow_color"]:

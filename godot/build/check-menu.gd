@@ -1,4 +1,5 @@
 extends SceneTree
+const Rules = preload("res://scripts/rules.gd")
 # The start menu (boot.tscn): a still picture first with nothing of the game loaded, then the game is built behind
 # the card and the picture fades into the live camp with the hero, the card shows the loading share; "Начать игру"
 # before the end brings up the loading screen and the run starts by itself, pressed once everything is loaded it
@@ -22,7 +23,7 @@ func verify() -> void:
 	assert(not menu.content.pending(), "desktop: one pack, nothing to download")
 	assert(menu.game == null and is_instance_valid(menu.picture), "the still picture shows before the game is built")
 	assert(not ResourceLoader.has_cached("res://assets/camp/level_1.tscn"), "the still menu loads nothing of the game")
-	assert(menu.hero_page.find_children("Hero_*", "Button", true, false).size() == 3, "three hero cards")
+	assert(menu.hero_page.find_children("Hero_*", "Button", true, false).size() == 4 and menu.look_buttons.size() == 2, "four class cards and the look switch")
 	assert(menu.home.visible and not menu.hero_page.visible)
 	assert(menu.start_button.disabled and not menu.start_button.find_child("StartTitle", true, false).visible and menu.start_button.find_child("StartLoading", true, false).visible, "start shows loading and cannot be pressed until the main scene is built")
 	menu.open_heroes()
@@ -121,6 +122,22 @@ func verify() -> void:
 		assert(model.get_parent() == second.game.field and model.visible)
 		assert(second.hero_buttons[id].get_node("Emblem").texture != null)
 		assert(camera.global_transform.is_equal_approx(selection_transform), "selecting a hero keeps the shot")
+	# the fourth class and the women's versions: the look switch picks the model, the class keeps its numbers
+	assert(second.hero_buttons.size() == 4 and second.hero_buttons.has("heavy"), "four class cards")
+	second.hero_buttons.heavy.pressed.emit()
+	assert(second.game.hero_id == "heavy" and second.hero_title.text == "Тяжеловес")
+	second.hero_page.find_child("LookWoman", true, false).pressed.emit()
+	assert(second.game.hero_id == "woman_heavy" and second.game.menu_hero.scene_file_path.ends_with("/woman_heavy.glb"))
+	assert(second.hero_buttons.heavy.button_pressed and second.look_buttons[1].button_pressed)
+	assert(second.hero_stats[0].text.contains("140"), "she has the class's health")
+	second.hero_buttons.doctor.pressed.emit()
+	assert(second.game.hero_id == "woman_doctor", "a class card keeps the look")
+	for woman in ["woman_ranger", "woman_doctor", "woman_engineer", "woman_heavy"]:
+		var base: String = Rules.hero_class(woman)
+		assert(Rules.heroes()[woman].hp == Rules.HEROES[base].hp and Rules.heroes()[woman].speed == Rules.HEROES[base].speed and Rules.heroes()[woman].gold == Rules.HEROES[base].gold)
+	assert(not second.game.world.model_cache.has("woman_heavy"), "only the picked hero stays loaded")
+	second.hero_page.find_child("LookMan", true, false).pressed.emit()
+	assert(second.game.hero_id == "doctor")
 	second.hero_buttons.ranger.pressed.emit()
 	assert(second.hero_title.text == "Лесник" and second.hero_buttons.ranger.button_pressed)
 	second.hero_page.find_child("Play", true, false).pressed.emit()

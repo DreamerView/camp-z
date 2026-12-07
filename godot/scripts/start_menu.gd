@@ -36,7 +36,8 @@ const BUILD_SHARE := 0.05
 ## The picture stays until the live camp has drawn a few frames, then fades out.
 const REVEAL_FRAMES := 8
 const REVEAL_TIME := 0.8
-const HERO_ORDER := ["ranger", "doctor", "engineer"]
+const HERO_CLASSES := ["ranger", "doctor", "engineer", "heavy"]     # one card each; the look picks the model
+const HERO_ORDER := ["ranger", "woman_ranger", "doctor", "woman_doctor", "engineer", "woman_engineer", "heavy", "woman_heavy"]
 const HERO_VERTICAL_FRAME_WIDE := Vector2(55, 425)
 const HERO_VERTICAL_FRAME_PORTRAIT := Vector2(224, 337)
 const HERO_CARD_SCALE := 0.7
@@ -44,7 +45,9 @@ const HERO_TEXT := {
 	"ranger": "Самый высокий запас здоровья среди героев.",
 	"doctor": "Быстрее других героев и начинает с большим запасом золота.",
 	"engineer": "Средний запас здоровья и больше стартового золота, чем у Лесника.",
+	"heavy": "Больше всех здоровья, но медленнее остальных и начинает с меньшим запасом золота.",
 }
+const HERO_SUBTITLE := {"ranger": "Опытный выживший в лесу", "doctor": "Самый быстрый герой", "engineer": "Боец с запасом снаряжения", "heavy": "Живой щит лагеря"}
 
 var settings := ConfigFile.new()
 var content := ContentPack.new()
@@ -93,7 +96,8 @@ var hero_emblem: TextureRect
 var hero_title: Label
 var hero_description: Label
 var hero_stats: Array[Label] = []
-var hero_buttons: Dictionary = {}
+var hero_buttons: Dictionary = {}        # class -> card
+var look_buttons: Array[Button] = []     # "Мужчина", "Женщина"
 var layout_slots: Dictionary = {}
 var aim_option: Button
 var sound_option: Button
@@ -271,6 +275,7 @@ func reveal(delta: float) -> void:
 func enter_run() -> void:
 	layout_slots.clear()
 	hero_buttons.clear()
+	look_buttons.clear()
 	hero_stats.clear()
 	layer.queue_free()
 	set_process(false)
@@ -299,7 +304,7 @@ func probe_start() -> void:
 
 func hero_id() -> String:
 	var id := str(settings.get_value("options", "hero", "engineer"))
-	return id if Rules.HEROES.has(id) else str(Rules.HEROES.keys()[0])
+	return id if Rules.heroes().has(id) else str(Rules.heroes().keys()[0])
 
 func auto_aim() -> bool:
 	return game.auto_aim if game != null else bool(settings.get_value("options", "auto_aim", touch))
@@ -308,7 +313,7 @@ func sound_on() -> bool:
 	return game.sound_on if game != null else bool(settings.get_value("options", "sound", true))
 
 func choose_hero(id: String) -> void:
-	if not Rules.HEROES.has(id) or id == hero_id():
+	if not Rules.heroes().has(id) or id == hero_id():
 		return
 	settings.set_value("options", "hero", id)
 	if coop != null and coop.in_room():
@@ -628,9 +633,9 @@ func build_hero_page() -> void:
 		hero_stats.append(icon_text(detail_box, glyph, "", 14, Style.LIGHT))
 	var selection := ButtonGroup.new()
 	var wide_x := 33.0
-	for index in HERO_ORDER.size():
-		var id: String = HERO_ORDER[index]
-		var hero := button("", hero_page, choose_hero.bind(id))
+	for index in HERO_CLASSES.size():
+		var id: String = HERO_CLASSES[index]
+		var hero := button("", hero_page, choose_class.bind(id))
 		hero.name = "Hero_" + id
 		hero.toggle_mode = true
 		hero.button_group = selection
@@ -654,7 +659,7 @@ func build_hero_page() -> void:
 		emblem.anchor_top = 0.39
 		emblem.anchor_bottom = 0.39
 		HudScript.set_offsets(emblem, Vector4(-26, -26, 26, 26) * HERO_CARD_SCALE)
-		var hero_name := label(Rules.HEROES[id].title, 15, Style.LIGHT, hero, true)
+		var hero_name := label(Rules.heroes()[id].title, 15, Style.LIGHT, hero, true)
 		hero_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		hero_name.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
 		HudScript.set_offsets(hero_name, Vector4(4, -23, -4, -4))
@@ -664,6 +669,14 @@ func build_hero_page() -> void:
 		check.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
 		HudScript.set_offsets(check, Vector4(-27, 5, -7, 25))
 		Style.graphic(check, Icons.texture("check"), Color("#201509"))
+	var looks := ButtonGroup.new()
+	for index in 2:
+		var look := button(["Мужчина", "Женщина"][index], hero_page, choose_look.bind(index == 1), false, "person")
+		look.name = ["LookMan", "LookWoman"][index]
+		look.toggle_mode = true
+		look.button_group = looks
+		look_buttons.append(look)
+		place(look, Rect2(842 + index * 144, 444, 138, 48), Rect2(269 + index * 138, 556, 133, 42))
 	var play := button("Играть", hero_page, start, true, "play")
 	play.name = "Play"
 	play.add_theme_font_size_override("font_size", 28)
@@ -706,7 +719,7 @@ func open_heroes() -> void:
 	shade.modulate.a = 0.62
 	frame_menu_hero(true)
 	update_hero_page()
-	hero_buttons[hero_id()].grab_focus()
+	hero_buttons[Rules.hero_class(hero_id())].grab_focus()
 
 func show_home() -> void:
 	utility.hide()
@@ -766,23 +779,34 @@ func show_utility(title: String) -> void:
 	utility_back.show()
 	utility.show()
 
+## A class card keeps the look (man or woman) of the hero picked now.
+func choose_class(id: String) -> void:
+	choose_hero(("woman_" if Rules.heroes()[hero_id()].get("woman", false) else "") + id)
+
+func choose_look(woman: bool) -> void:
+	choose_hero(("woman_" if woman else "") + Rules.hero_class(hero_id()))
+
 func cycle_hero(step: int) -> void:
 	choose_hero(HERO_ORDER[posmod(HERO_ORDER.find(hero_id()) + step, HERO_ORDER.size())])
 
 func update_hero_page() -> void:
 	var selected := hero_id()
-	var spec: Dictionary = Rules.HEROES[selected]
+	var spec: Dictionary = Rules.heroes()[selected]
 	hero_emblem.texture = Style.hero_emblem(selected)
 	hero_title.text = spec.title
-	hero_subtitle.text = {"ranger": "Опытный выживший в лесу", "doctor": "Самый быстрый герой", "engineer": "Боец с запасом снаряжения"}[selected]
-	hero_description.text = HERO_TEXT[selected]
+	var hero_class := Rules.hero_class(selected)
+	var woman: bool = spec.get("woman", false)
+	hero_subtitle.text = HERO_SUBTITLE[hero_class]
+	hero_description.text = HERO_TEXT[hero_class]
 	hero_stats[0].text = "Здоровье   %d HP" % spec.hp
 	hero_stats[1].text = "Скорость   %.2f м/с" % spec.speed
 	hero_stats[2].text = "Стартовое золото   %d" % spec.gold
 	for id in hero_buttons:
 		var hero: Button = hero_buttons[id]
-		hero.set_pressed_no_signal(id == selected)
-		hero.get_node("Selected").visible = id == selected
+		hero.set_pressed_no_signal(id == hero_class)
+		hero.get_node("Selected").visible = id == hero_class
+	for index in look_buttons.size():
+		look_buttons[index].set_pressed_no_signal(woman == (index == 1))
 
 func frame_menu_hero(selecting: bool) -> void:
 	if game != null and is_instance_valid(game.menu_hero):
@@ -1020,7 +1044,7 @@ func refresh_coop() -> void:
 		ids.sort()
 		for id in ids:
 			var p: Dictionary = coop.players[id]
-			var hero: String = str(Rules.HEROES[p.hero].title) if Rules.HEROES.has(p.hero) else str(p.hero)
+			var hero: String = str(Rules.heroes()[p.hero].title) if Rules.heroes().has(p.hero) else str(p.hero)
 			var marks := ("  ·  хозяин" if id == coop.host else "") + ("  (ты)" if id == coop.me else "")
 			lines.append("•  %s — %s%s" % [p.name, hero, marks])
 		coop_players.text = "\n".join(lines)

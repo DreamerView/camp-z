@@ -32,7 +32,7 @@ SRC, MODEL = ARGS[0], ARGS[1]
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "assets", "models", MODEL + ".glb")
 # Heights of the procedural heroes these characters replace, so camera, muzzle and HUD offsets still fit.
-HEIGHTS = {"engineer": 1.828, "ranger": 1.805, "doctor": 1.79, "medic": 1.79, "scout": 1.76, "zombie": 1.74}
+HEIGHTS = {"engineer": 1.828, "ranger": 1.805, "doctor": 1.79, "heavy": 1.9, "woman_heavy": 1.8, "woman_ranger": 1.72, "woman_doctor": 1.7, "woman_engineer": 1.74, "medic": 1.79, "scout": 1.76, "zombie": 1.74}
 HEIGHT = float(ARGS[2]) if len(ARGS) > 2 and float(ARGS[2]) > 0 else HEIGHTS.get(MODEL, 1.8)
 TEX = int(ARGS[3]) if len(ARGS) > 3 else 2048
 TRIS = int(ARGS[4]) if len(ARGS) > 4 else 0

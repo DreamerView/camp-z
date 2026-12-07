@@ -278,8 +278,8 @@ static var glow_materials := {}
 func _ready() -> void:
 	settings.load(SAVE_PATH)
 	hero_id = settings.get_value("options", "hero", "engineer")
-	if not Rules.HEROES.has(hero_id):
-		hero_id = Rules.HEROES.keys()[0]
+	if not Rules.heroes().has(hero_id):
+		hero_id = Rules.heroes().keys()[0]
 	auto_aim = settings.get_value("options", "auto_aim", DisplayServer.is_touchscreen_available())
 	sound_on = settings.get_value("options", "sound", true)
 	add_child(world)
@@ -353,9 +353,9 @@ func warm_up() -> void:
 	for set_id in ANIMATION_SETS:
 		stream_queue.append("lib:" + ANIMATION_SETS[set_id][0])
 	var ids := ["gold", "turret", "medic_post"]
-	for id in Rules.HEROES:              # every hero: picking another one later compiles nothing
-		if id != hero_id:
-			ids.append(id)
+	# Only the chosen hero is loaded (begin_warm_up below): every hero shares one textured skinned material, so
+	# its warm-up compiles the others' shaders too, and eight 2048 px heroes kept in memory would cost ~100 MB of
+	# video memory. Another hero loads when picked in the menu (or when a co-op friend plays it).
 	for kind in Rules.ENEMIES:
 		if not ids.has(Rules.ENEMIES[kind].model):
 			ids.append(Rules.ENEMIES[kind].model)
@@ -538,9 +538,12 @@ func save_options() -> void:
 	settings.save(SAVE_PATH)
 
 func choose_hero(id: String) -> void:
+	var previous := hero_id
 	hero_id = id
+	if previous != id:
+		world.model_cache.erase(previous)   # one hero kept loaded: flicking through them frees the last one
 	if not content_ready:
-		world.warm_up([id], [])          # once the content is in, every hero is on the loading warm-up stage
+		world.warm_up([id], [])
 	if not active:
 		if is_instance_valid(menu_hero):
 			menu_hero.hide()
@@ -581,7 +584,7 @@ func start_game() -> void:
 	if behind_menu:
 		ui.show()
 	clear_run()
-	var hero: Dictionary = Rules.HEROES[hero_id]
+	var hero: Dictionary = Rules.heroes()[hero_id]
 	hero_hp = hero.hp
 	stamina = STAMINA_MAX
 	winded = false
@@ -1233,7 +1236,7 @@ func pick_perk(id: String) -> void:
 			hero_max_hp += float(Rules.PERKS.vitality.step)
 			hero_hp += float(Rules.PERKS.vitality.step)
 		"legs":
-			hero_speed = float(Rules.HEROES[hero_id].speed) * (1.0 + perk_value("legs"))
+			hero_speed = float(Rules.heroes()[hero_id].speed) * (1.0 + perk_value("legs"))
 		"mags":
 			ammo = magazine(weapon)
 	ui.notice("%s  ·  %s" % [Rules.PERKS[id].title, Rules.PERKS[id].text])

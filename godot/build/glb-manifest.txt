@@ -215,6 +215,7 @@ d8470c31a44c08db655806f38b8d6d299a3fa793d891e060a9a5b7060f00a737  res://assets/m
 d44937d88052a1a44d8da09387b53db246b938acf830b9f40e8f4d5e18ff6586  res://assets/models/gold.glb
 4f0e18c243959c7343332d71e8a528fed727bc7564de102544da70758121a049  res://assets/models/grass.glb
 dcee5bc6c30a1c750854fdd5754521eec8485c20197cd2b62b0c0010a6430064  res://assets/models/gromila.glb
+cd886aa841730ce7e905feb586f609232ebd915834387fce68a760c2040a302f  res://assets/models/heavy.glb
 8dcb91a6f86973269552899a8b493ca9e9e489a0633292f1db76eb630f5eabbc  res://assets/models/house.glb
 526225e964125a3cb5136655551cb53c137f3a21a4ded0825ac485cd3a0349aa  res://assets/models/house_1.glb
 69466cc8c8a5b1a8154896acc57f4c0652837399f4c6c77448c5b638b27a9892  res://assets/models/house_2.glb
@@ -238,6 +239,10 @@ eaee0469f63a9d35c78a669979fc3deea4e02f129db5b2a8d249b22ec8b890fa  res://assets/m
 47e9f88013bb0d9cc7ae414d982b7e143c3f1e7a23da8ec2633ba0b727bd60ce  res://assets/models/wall_1.glb
 2853114cf14314ba5152a4f4a5e616b8dc68a988b1d1cb1fb919868fdc71d946  res://assets/models/wall_2.glb
 66f80d91fcd4e8733d90eda9b83acc59b5f38e6863af76613235d5298261b360  res://assets/models/wall_3.glb
+985249d2aaa7886fa1a2ec7564641525ed44632e93405ced4ddddef5766586e2  res://assets/models/woman_doctor.glb
+e36e07fed88136615eee9ef9dac58c5083e2d7cf344c0a21be8bc58a7f44c04a  res://assets/models/woman_engineer.glb
+6cecd99c02e2e5bad7a9bf701cbcdad2e57c5510df4b425677fcb1d8cb46e0a4  res://assets/models/woman_heavy.glb
+84d0702c3ae898adbc4f349f7692f0373c86e06915cd4c29b7b2bd39fe1e566e  res://assets/models/woman_ranger.glb
 ee566228825480a601786218a2df5696f6786e2460f0fa1444a07b7cad0f9060  res://assets/models/zombie.glb
 0348ac1922e3032ab37ff4229bb9dd213b9ad1d44e3e25a891a8cd88de324e94  res://assets/models/zombie_afr.glb
 bb4c0d263ec936313e56ec71937136f7f71bfcca1d97432502d36c58c55b6e66  res://assets/models/zombie_afr_woman.glb

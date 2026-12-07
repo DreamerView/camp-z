@@ -305,6 +305,8 @@ godot --headless --path . --script res://tools/optimize_models.gd -- 5000 level_
 
 Доктор (`doctor.glb`, 85 HP, скорость 6,4, 105 золота) — третий выбираемый герой из `tools/characters/doctor.fbx`, собран так же, как Лесник.
 
+Тяжеловес (`heavy.glb`, 140 HP, скорость 5,6, 75 золота) — четвёртый класс из `tools/characters/tank_human.fbx` (id не `tank`: так зовут босса). У каждого класса есть женская версия `woman_<класс>` (`woman_ranger`, `woman_doctor`, `woman_engineer`, `woman_heavy` из `woman_*.fbx`): своя модель, название и числа класса (`Rules.heroes()`, `Rules.hero_class`). В меню выбора карточка выбирает класс, кнопки «Мужчина / Женщина» — облик. В памяти держится только выбранный герой: остальные грузятся при выборе (восемь текстур 2048 px — около 100 МБ видеопамяти).
+
 ### Персонаж и оружие
 
 Сейчас в игре один герой — инженер (`Rules.HEROES`). Оружие игрока (`Rules.WEAPONS`):
@@ -398,6 +400,11 @@ godot --headless --path . --import
 ```powershell
 & "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" --background --python tools/import_mixamo_character.py -- tools/characters/ranger.fbx ranger 0 2048 0 tpose
 & "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" --background --python tools/import_mixamo_character.py -- tools/characters/doctor.fbx doctor 0 2048 0 tpose
+& "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" --background --python tools/import_mixamo_character.py -- tools/characters/tank_human.fbx heavy 0 2048 0 tpose
+& "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" --background --python tools/import_mixamo_character.py -- tools/characters/woman_tank_human.fbx woman_heavy 0 2048 0 tpose
+& "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" --background --python tools/import_mixamo_character.py -- tools/characters/woman_ranger.fbx woman_ranger 0 2048 0 tpose
+& "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" --background --python tools/import_mixamo_character.py -- tools/characters/woman_doctor.fbx woman_doctor 0 2048 0 tpose
+& "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" --background --python tools/import_mixamo_character.py -- tools/characters/woman_engineer.fbx woman_engineer 0 2048 0 tpose
 & "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" --background --python tools/import_mixamo_character.py -- tools/characters/tank.fbx tank 2.5 2048 25000 tpose
 ```
 
