@@ -23,7 +23,7 @@ const NIGHT_SUN := Color("#93a2e0")
 const FOLIAGE := ["pine", "maple", "brush", "grass", "flowers_cream", "flowers_coral"]
 const DECORATIONS := ["grass", "flowers_cream", "flowers_coral", "brush"]
 # Models that keep the textured materials from their GLB instead of the shared vertex-colour paint.
-const TEXTURED_MODELS := ["ranger", "doctor", "heavy", "woman_ranger", "woman_doctor", "woman_engineer", "woman_heavy", "tank", "gromila", "car", "car_1", "turret", "house", "house_1", "house_2", "house_3", "house_4", "house_5", "electro_station", "med_station", "zombie_woman", "zombie_kas", "zombie_afr", "zombie_afr_woman", "zombie_chiness", "zombie_chiness_woman", "zombie_dal", "zombie_dog", "zombie_dog_1", "zombie_dog_2", "zombie_dog_3", "zombie_hunter", "engineer", "zombie", "follower_1", "follower_2", "follower_3", "pistol", "shotgun", "m4", "ak47", "m14"]
+const TEXTURED_MODELS := ["ranger", "doctor", "heavy", "woman_ranger", "woman_doctor", "woman_engineer", "woman_heavy", "tank", "gromila", "car", "car_1", "turret", "house", "house_1", "house_2", "house_3", "house_4", "house_5", "electro_station", "med_station", "police_station", "zombie_woman", "zombie_kas", "zombie_afr", "zombie_afr_woman", "zombie_chiness", "zombie_chiness_woman", "zombie_dal", "zombie_dog", "zombie_dog_1", "zombie_dog_2", "zombie_dog_3", "zombie_hunter", "engineer", "zombie", "follower_1", "follower_2", "follower_3", "pistol", "shotgun", "m4", "ak47", "m14"]
 const CELL_SIZE := 4.0
 ## The forest: tools/build_foliage.py (Blender) makes these with painted textures - trees as trunks carrying
 ## spray and leaf cards, plants as crossed cards, rocks as meshes. They keep their own materials; see cut_out().
@@ -43,12 +43,14 @@ class TerrainBox extends TerrainObstacle:
 	var across: Vector2
 	var along: Vector2
 	var footprint: Rect2
+	var section: Rect2
 
 	func _init(at: Vector2, width_depth: Vector2, local_x: Vector2, local_z: Vector2, height_limit: float) -> void:
 		super(at, width_depth.length() * 0.5, height_limit)
 		across = local_x
 		along = local_z
 		footprint = Rect2(-width_depth * 0.5, width_depth)
+		section = footprint
 
 	func local_point(at: Vector2) -> Vector2:
 		var offset := at - pos
@@ -58,12 +60,20 @@ class TerrainBox extends TerrainObstacle:
 		var point := local_point(at)
 		return point.distance_squared_to(point.clamp(footprint.position, footprint.end)) < clearance * clearance
 
+	func wall_tangent(at: Vector2) -> Vector2:
+		var point := local_point(at)
+		var edge := point.clamp(section.position, section.end)
+		var offset := point - edge
+		return along if absf(offset.x) > absf(offset.y) else across
+
 	func push_out(at: Vector2, clearance: float) -> Vector2:
 		var reach := radius + clearance
 		if at.distance_squared_to(pos) >= reach * reach:
 			return at
 		var point := local_point(at)
-		var edge := CampLevel.push_out_of_rect(point, clearance, footprint)
+		if not footprint.grow(clearance).has_point(point):
+			return at
+		var edge := CampLevel.push_out_of_rect(point, clearance, section)
 		return at if edge == point else pos + across * edge.x + along * edge.y
 
 	func segment_hit(a: Vector3, b: Vector3, pad: float, none: float) -> float:
@@ -627,98 +637,113 @@ const HOUSES := [
 	["house_5", Vector2(9.0, 21.5), PI + 0.1, Vector2(6.5, 9.5), 4.1],
 ]
 
-## Stations on opposite sides of the camp, with room between the entrances and the existing road.
+## Stations alongside the roads. Entrances point toward the open approaches.
 const STATIONS := [
-	["med_station", Vector2(-14.7, 8.8), PI * 0.5 - 0.14, Vector2(7.37, 8.0), 3.14],
-	["electro_station", Vector2(19.5, 14.7), PI, Vector2(9.38, 9.5), 5.8],
+	["med_station", Vector2(-14.7, 8.8), -PI * 0.5 - 0.14, Vector2(7.30, 8.0), 2.04],
+	["electro_station", Vector2(19.5, 14.7), PI, Vector2(9.50, 9.5), 3.30],
+	["police_station", Vector2(34.0, -6.7), PI, Vector2(9.50, 9.5), 5.41],
 ]
 const SCENERY_BUILDINGS := HOUSES + STATIONS
 
-## Station-local X/Z sections: endpoints, half-width and height measured from the GLB base.
-## The medical entrance faces +X. The electrical station's centre aisle opens at +Z.
+## Station-local X/Z footprints and heights measured from each model's base.
 const STATION_LAYOUTS := {
 	"med_station": {
-		"floor": 0.05,
+		"floor": 0.02,
 		"sections": [
-			# Side and back panels, with a break in the +X front panel for the door.
-			[Vector2(-3.51, -3.77), Vector2(-3.51, 3.79), 0.30, 1.63],
-			[Vector2(-3.51, -3.77), Vector2(3.48, -3.77), 0.30, 1.63],
-			[Vector2(-3.51, 3.79), Vector2(3.48, 3.79), 0.30, 1.63],
-			[Vector2(3.48, -3.77), Vector2(3.48, -1.20), 0.27, 1.62],
-			[Vector2(3.48, 1.23), Vector2(3.48, 3.79), 0.27, 1.62],
-			# Beds, counters and supplies.
-			[Vector2(-3.03, -3.28), Vector2(-3.03, 2.95), 0.42, 1.08],
-			[Vector2(-2.94, 0.13), Vector2(-1.80, 0.13), 0.39, 0.87],
-			[Vector2(-2.70, -3.32), Vector2(2.85, -3.32), 0.42, 1.08],
-			[Vector2(0.36, -2.86), Vector2(0.36, -1.48), 0.40, 0.94],
-			[Vector2(2.95, -2.92), Vector2(2.95, -1.77), 0.44, 1.18],
-			[Vector2(-0.55, 1.75), Vector2(-0.55, 3.29), 0.40, 0.82],
-			[Vector2(-2.20, 3.45), Vector2(2.95, 3.45), 0.38, 1.08],
+			# West entrance, south fence, and the covered treatment area.
+			[Rect2(-3.44, -3.55, 0.28, 2.70), 1.45],
+			[Rect2(-3.44, 1.77, 0.28, 1.70), 1.45],
+			[Rect2(-3.44, 3.22, 6.86, 0.29), 1.44],
+			[Rect2(-2.30, -3.25, 5.54, 0.26), 1.94],
+			[Rect2(-2.30, -3.25, 0.19, 1.17), 1.94],
+			[Rect2(2.57, -3.25, 0.65, 5.72), 1.94],
+			# Treatment tables, counter by the entrance, and supplies along the east wall.
+			[Rect2(-3.17, -0.74, 0.92, 0.52), 0.83],
+			[Rect2(-1.91, -2.97, 1.04, 0.93), 0.79],
+			[Rect2(-0.58, -2.97, 1.19, 0.89), 0.79],
+			[Rect2(0.98, -2.97, 1.15, 0.89), 0.79],
+			[Rect2(2.29, -0.26, 0.40, 0.72), 0.92],
+			[Rect2(2.35, 1.47, 0.50, 0.60), 0.88],
 		],
 	},
 	"electro_station": {
-		"floor": 0.21,
+		"floor": 0.06,
 		"sections": [
-			[Vector2(-4.39, -4.52), Vector2(-4.39, 4.18), 0.35, 2.76],
-			[Vector2(-4.39, -4.52), Vector2(4.32, -4.52), 0.35, 2.38],
-			# Posts along the open front and right side.
-			[Vector2(-1.43, 4.18), Vector2(-1.43, 4.18), 0.24, 3.45],
-			[Vector2(1.53, 4.18), Vector2(1.53, 4.18), 0.24, 3.45],
-			[Vector2(4.33, 4.18), Vector2(4.33, 4.18), 0.28, 3.45],
-			[Vector2(4.33, 1.43), Vector2(4.33, 1.43), 0.28, 3.45],
-			[Vector2(4.33, -1.57), Vector2(4.33, -1.57), 0.28, 3.45],
-			# The two rows of generators leave the centre aisle and the space between them clear.
-			[Vector2(-3.62, 2.40), Vector2(-1.60, 2.40), 0.48, 1.28],
-			[Vector2(1.67, 2.40), Vector2(3.51, 2.40), 0.48, 1.28],
-			[Vector2(-3.62, -0.50), Vector2(-1.60, -0.50), 0.48, 1.28],
-			[Vector2(1.67, -0.50), Vector2(3.51, -0.50), 0.48, 1.28],
-			[Vector2(-3.72, -3.27), Vector2(-3.72, -3.27), 0.44, 1.55],
-			[Vector2(-3.66, -4.16), Vector2(-2.06, -4.16), 0.37, 1.26],
-			[Vector2(-0.35, -4.14), Vector2(0.90, -4.14), 0.41, 1.73],
-			[Vector2(2.12, -4.11), Vector2(3.43, -4.11), 0.43, 1.56],
+			[Rect2(-4.56, -4.53, 0.29, 8.92), 1.25],
+			[Rect2(4.26, -4.53, 0.26, 8.92), 1.25],
+			[Rect2(-4.54, -4.55, 9.02, 0.25), 1.25],
+			# Front fence, posts and open gate leaves at the approach.
+			[Rect2(-4.54, 4.05, 4.00, 0.42), 1.30],
+			[Rect2(1.09, 4.05, 3.41, 0.42), 1.30],
+			[Rect2(-0.64, 4.23, 0.18, 0.83), 1.29],
+			[Rect2(1.00, 4.23, 0.18, 0.83), 1.29],
+			# Generators and equipment on either side of the aisle.
+			[Rect2(-3.32, -3.79, 0.95, 2.72), 1.28],
+			[Rect2(-0.56, -3.79, 0.97, 2.72), 1.28],
+			[Rect2(2.12, -3.79, 0.92, 2.72), 1.28],
+			[Rect2(-3.63, 0.15, 1.09, 2.86), 1.26],
+			[Rect2(2.41, 2.59, 1.00, 1.05), 1.44],
+			[Rect2(2.94, 0.83, 0.72, 0.77), 1.85],
+		],
+	},
+	"police_station": {
+		"floor": 0.01,
+		"sections": [
+			# The side gate and the rear fence are closed. The main entrance faces -Z.
+			[Rect2(-4.65, -4.53, 0.28, 9.21), 2.10],
+			[Rect2(4.18, -4.53, 0.27, 9.21), 2.10],
+			[Rect2(-4.62, 4.45, 9.06, 0.27), 2.10],
+			[Rect2(-4.62, -4.66, 3.54, 0.59), 2.17],
+			[Rect2(1.94, -4.61, 2.50, 0.46), 2.17],
+			[Rect2(-1.20, -5.91, 0.19, 1.57), 2.06],
+			[Rect2(1.85, -5.91, 0.19, 1.57), 2.06],
+			# Guard posts, crates and the rear equipment shelter.
+			[Rect2(-4.43, -1.10, 1.38, 1.68), 2.15],
+			[Rect2(-4.19, -2.36, 0.91, 1.04), 0.93],
+			[Rect2(-3.97, 1.69, 0.72, 0.68), 0.86],
+			[Rect2(-2.65, 2.38, 1.64, 1.15), 1.25],
+			[Rect2(0.59, 2.38, 1.39, 1.15), 1.25],
+			[Rect2(-3.08, 3.48, 5.50, 0.17), 0.54],
 		],
 	},
 }
 
-## A cabin and its walls: a grid of small round obstacles over the footprint (each fits the collision
-## queries' cell pad, so none is missed; the edge between two of them dips 0.2 m at most).
+## Closed cabin bodies and the visible steps, porches and annexes (local X/Z).
+const CABIN_COLLISIONS := {
+	"house": [[Rect2(-3.43, -4.47, 5.82, 8.92), 3.35], [Rect2(2.37, -4.36, 1.00, 2.61), 1.14]],
+	"house_1": [[Rect2(-3.45, -4.60, 6.75, 7.10), 3.15], [Rect2(-3.45, 2.50, 6.82, 1.31), 1.14], [Rect2(-1.17, 3.81, 2.22, 0.66), 0.49]],
+	"house_2": [[Rect2(-3.13, -4.55, 6.25, 8.27), 4.10], [Rect2(-1.06, 3.72, 2.13, 0.82), 0.68]],
+	"house_3": [[Rect2(-3.32, -4.45, 6.64, 6.51), 4.20], [Rect2(-0.59, 2.06, 1.19, 2.68), 1.34]],
+	"house_4": [[Rect2(-4.05, -4.40, 8.12, 7.82), 3.42], [Rect2(-1.13, 3.42, 2.23, 1.14), 0.72]],
+	"house_5": [[Rect2(-2.98, -4.59, 5.18, 9.15), 3.02], [Rect2(2.20, 0.58, 0.97, 2.17), 1.15]],
+}
+
+## Static buildings share the arena's terrain index and the existing actor and ray queries.
 func add_house(instances: Dictionary, house: Array) -> void:
 	var at: Vector2 = house[1]
 	var yaw: float = house[2]
-	var size: Vector2 = house[3]
 	add_scenery(instances, house[0], at, yaw, 1.0, 0.0, 0.0)
 	var across := Vector2(cos(yaw), -sin(yaw))
 	var along := Vector2(sin(yaw), cos(yaw))
 	var station: Dictionary = STATION_LAYOUTS.get(house[0], {})
-	if not station.is_empty():
-		add_station_obstacles(at, across, along, station)
+	if station.is_empty():
+		for part in CABIN_COLLISIONS[house[0]]:
+			add_building_obstacle(at, across, along, part[0], part[1])
 		return
-	const RADIUS := 1.5
-	var columns := maxi(1, ceili((size.x - RADIUS * 2) / 1.5) + 1)
-	var rows := maxi(1, ceili((size.y - RADIUS * 2) / 1.5) + 1)
-	for i in columns:
-		for j in rows:
-			var x := 0.0 if columns == 1 else lerpf(-size.x / 2 + RADIUS, size.x / 2 - RADIUS, float(i) / (columns - 1))
-			var z := 0.0 if rows == 1 else lerpf(-size.y / 2 + RADIUS, size.y / 2 - RADIUS, float(j) / (rows - 1))
-			add_obstacle(at + across * x + along * z, RADIUS, house[4])
-
-## Split long strips so each box is found using the existing terrain query padding.
-func add_station_obstacles(at: Vector2, across: Vector2, along: Vector2, station: Dictionary) -> void:
 	for section in station.sections:
-		var start: Vector2 = section[0]
-		var end: Vector2 = section[1]
-		var half_width: float = section[2]
-		var height := float(section[3]) - float(station.floor)
-		var size := (end - start).abs() + Vector2.ONE * (half_width * 2.0)
-		var length := maxf(size.x, size.y)
-		var axis := Vector2.RIGHT if size.x >= size.y else Vector2.DOWN
-		var count := ceili(length / 2.8)
-		var part_length := length / count
-		var part_size := size - axis * (length - part_length)
-		for i in count:
-			var point := (start + end) * 0.5 + axis * (part_length * (i + 0.5) - length * 0.5)
+		add_building_obstacle(at, across, along, section[0], float(section[1]) - float(station.floor))
+
+## Keep each box within the terrain queries' search padding, even on wide foundations.
+func add_building_obstacle(at: Vector2, across: Vector2, along: Vector2, rect: Rect2, height: float) -> void:
+	var count := Vector2i((rect.size / 2.35).ceil())
+	var part_size := rect.size / Vector2(count)
+	for x in count.x:
+		for z in count.y:
+			var point := rect.position + part_size * (Vector2(x, z) + Vector2(0.5, 0.5))
 			var center := at + across * point.x + along * point.y
-			index_obstacle(TerrainBox.new(center, part_size, across, along, height))
+			var box := TerrainBox.new(center, part_size, across, along, height)
+			box.section = Rect2(rect.position - point, rect.size)
+			index_obstacle(box)
 
 ## Inside (or within margin of) any of these footprints.
 static func near_building(at: Vector2, margin: float, buildings: Array) -> bool:

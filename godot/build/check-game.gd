@@ -29,7 +29,16 @@ func verify() -> void:
 	game.aiming_point = Vector2(-8.4, 2.8)
 	game.try_build()
 	assert(game.buildings.size() == 6 and game.gold == price_before - 10)
-	assert(game.push_building(game.buildings[-1].at, 0.5, game.buildings[-1]) == game.buildings[-1].at)
+	var gate = game.buildings[-1]
+	var entry: Vector2 = gate.at
+	var post := entry + Vector2(0.55, 0)
+	assert(game.push_building(entry, game.PLAYER_RADIUS, gate) == entry)
+	assert(game.push_building(post, game.PLAYER_RADIUS, gate).distance_to(post) > 0.35)
+	for y in [0.8, 1.53]:
+		var start := Vector3(entry.x, y, entry.y - 0.35)
+		var end := start + Vector3.BACK * 0.7
+		assert((game.obstacle_hit(start, end, null, 0.0) <= 1.0) == (y > 1.0))
+		assert(game.obstacle_hit(start + Vector3.RIGHT * 0.55, end + Vector3.RIGHT * 0.55, null, 0.0) <= 1.0)
 	var wall = game.buildings[0]
 	game.hero_at = wall.at + Vector2(0, -1.0)
 	wall.hp -= 20

@@ -247,7 +247,7 @@ func move_toward_goal(game, unit: Fighter, goal: Vector2, delta: float, speed :=
 		if unit.path_delay <= 0 or unit.path_goal.distance_squared_to(goal) > 1.25:
 			unit.path_delay = 0.37
 			unit.path_goal = goal
-			unit.path = navigation.get_point_path(open_cell(unit.at), open_cell(goal), true)
+			unit.path = path_between(unit.at, goal)
 		while not unit.path.is_empty() and unit.at.distance_squared_to(unit.path[0]) < 0.15:
 			unit.path.remove_at(0)
 		if not unit.path.is_empty():
@@ -350,3 +350,6 @@ func open_cell(at: Vector2) -> Vector2i:
 					result = test
 					nearest = distance
 	return result
+
+func path_between(at: Vector2, goal: Vector2, partial := true) -> PackedVector2Array:
+	return navigation.get_point_path(open_cell(at), open_cell(goal), partial)

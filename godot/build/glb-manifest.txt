@@ -138,7 +138,7 @@ e754095a0be1aa61a660d8f8aa3846ea10ef27e81dd1648fb2bcce2cb357ad9e  res://assets/m
 ab0d1f80537dc2202dfba947b886233f909c39a2ab935d2dc92ccace861a3d34  res://assets/models-optimized/car.glb
 7fc8821d1289b80f612f8bdbd1eb74c27c25d8181f913d15898876d2d1655f76  res://assets/models-optimized/car_1.glb
 42271f5ff066e732c60794828601edffa29810a700a5573b4cb1206e1048eebf  res://assets/models-optimized/doctor.glb
-1806e03309d90d9c3173b7ae4a03f70ee8eba6593f58f54756785d2ddfa4ab9d  res://assets/models-optimized/electro_station.glb
+4377b575580ead73604047a14b225ff9219486b239b9d6b2e850d43f6bd4f93e  res://assets/models-optimized/electro_station.glb
 23bf46c0c449f7f6e40822229f8717d281db2483c40bdf52787ef8e22d9809fe  res://assets/models-optimized/engineer.glb
 821a37ebdcda98b86c67d8f8bbade22f2f718b4a1704e364bc63f356cef1a9cf  res://assets/models-optimized/flowers_coral.glb
 0c1425effdbc9bb858c55e6f6821bf14979b6883ad73d02b8621f2268ab4efa9  res://assets/models-optimized/flowers_cream.glb
@@ -160,11 +160,12 @@ aa7f0afa6bdb98f894c133be792b14882d463aa5061688377e309bfa9c689730  res://assets/m
 68e736a4992a143eeccb30475e66b2f6cb377b78c0655cb502bd745bbb950be5  res://assets/models-optimized/m14.glb
 0c3e6cb9187989e22b02cc1b7334c32a63d204f4ed6f7e4527930855b21eb5e6  res://assets/models-optimized/m4.glb
 f396bb5aeaff41f0437c29d97f0af0dca3cd8e4d8dbf5c4c85f328bfea0323f3  res://assets/models-optimized/maple.glb
-f4c6cd62b2da868e47f7d85a433f28c47358dca0d7a4c2e7d3c74de378317026  res://assets/models-optimized/med_station.glb
+bd440cfa5fb502a29087f6bbd2d2ebafa73f8fddf73b61ae8f6e563f2ae893bf  res://assets/models-optimized/med_station.glb
 d6c6665ac8432573c5de56512d886b6a6e17e0d0e8a0e1f7db5a888e94f960d6  res://assets/models-optimized/medic.glb
 c563fdee381b7ef7b47b17b740dd179efee7fcf1ff390b837b326d785e867a5e  res://assets/models-optimized/medic_post.glb
 00faf730266d9f298e14c52b5c94fb8fa4756a6933dcfd63bf0d23ecd346e4a4  res://assets/models-optimized/pine.glb
 944bf4b6cc83e67573860922c762898099656ff950ab49d5692204fe061ad3e3  res://assets/models-optimized/pistol.glb
+021ecc6ded71e3a17e5c5d667fcf4574729a5a68b2bbd3cbb4b3d6a864a4ddbe  res://assets/models-optimized/police_station.glb
 3f8c3cff65d24785d9b4a84575ce7b6a9653064f3a18b622c36995345348e39c  res://assets/models-optimized/ranger.glb
 24a8e2a7ea5d9414da2ecceb07e4ea9ad5c82c26a48c28cf5cb61cf207825e26  res://assets/models-optimized/rifle.glb
 c69959e8a6e9eda7b55b597277ce78ade2a2e948d1b2ddce5eb35ba3c5ca6473  res://assets/models-optimized/rocks.glb
@@ -205,7 +206,7 @@ e754095a0be1aa61a660d8f8aa3846ea10ef27e81dd1648fb2bcce2cb357ad9e  res://assets/m
 b0e39107d7079f911692c990254b4370a130e321da7cbe2217a92c74d1bd8287  res://assets/models/car.glb
 600b7b53c9cc1bd67fd24812e2e0eff785edd32666339f537d6faf72686f1702  res://assets/models/car_1.glb
 dcf31898360c20bc87155262fd9a40993c56ada7c6c370d1f900d45c9c1d8407  res://assets/models/doctor.glb
-c9e65e4625fca324aa0fab467f0dc9100fcea26634c6071407da0982f7d03bcc  res://assets/models/electro_station.glb
+40eaecf627ae5f30f08e9035c84f8b0001b6b44e6e354b85960d5b6d26bba205  res://assets/models/electro_station.glb
 d2c01fbe3e01cf25270b8035314521673b7b47d1547ba5d3b8eaa125fe963157  res://assets/models/engineer.glb
 821a37ebdcda98b86c67d8f8bbade22f2f718b4a1704e364bc63f356cef1a9cf  res://assets/models/flowers_coral.glb
 0c1425effdbc9bb858c55e6f6821bf14979b6883ad73d02b8621f2268ab4efa9  res://assets/models/flowers_cream.glb
@@ -228,11 +229,12 @@ cd886aa841730ce7e905feb586f609232ebd915834387fce68a760c2040a302f  res://assets/m
 68e736a4992a143eeccb30475e66b2f6cb377b78c0655cb502bd745bbb950be5  res://assets/models/m14.glb
 0c3e6cb9187989e22b02cc1b7334c32a63d204f4ed6f7e4527930855b21eb5e6  res://assets/models/m4.glb
 f396bb5aeaff41f0437c29d97f0af0dca3cd8e4d8dbf5c4c85f328bfea0323f3  res://assets/models/maple.glb
-14e99c85675c68e4a90c3d3b9db3f86debbd4dfc461dbe562c87cea0b5c237df  res://assets/models/med_station.glb
+9e36fc590be6c98bc04270127a2bff2a70e537c915b14ed502d0c1f3af05881d  res://assets/models/med_station.glb
 87c7d49384a80a546604bbf1266f26bdb6f48e52ac820854ee9f0e9ccc16a299  res://assets/models/medic.glb
 c563fdee381b7ef7b47b17b740dd179efee7fcf1ff390b837b326d785e867a5e  res://assets/models/medic_post.glb
 00faf730266d9f298e14c52b5c94fb8fa4756a6933dcfd63bf0d23ecd346e4a4  res://assets/models/pine.glb
 944bf4b6cc83e67573860922c762898099656ff950ab49d5692204fe061ad3e3  res://assets/models/pistol.glb
+51a35e7cb01d486e2325e993275bf19d267e939203af2e8bd6cf1e2858a28043  res://assets/models/police_station.glb
 7ff0042c1cd63421485228ed5fb907c4b1fe0bcbba0a2504a86e6be5445a7855  res://assets/models/ranger.glb
 24a8e2a7ea5d9414da2ecceb07e4ea9ad5c82c26a48c28cf5cb61cf207825e26  res://assets/models/rifle.glb
 c69959e8a6e9eda7b55b597277ce78ade2a2e948d1b2ddce5eb35ba3c5ca6473  res://assets/models/rocks.glb

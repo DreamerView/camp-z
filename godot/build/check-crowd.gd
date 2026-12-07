@@ -80,23 +80,25 @@ func verify() -> void:
 	assert(reached, "the zombie got round the tree to the hero (at %.1f m)" % z.at.distance_to(game.hero_at))
 	game.clear_field()
 	# Cabins and stations are solid for projectiles and enemies can go round them.
-	for station in World.STATIONS:
-		var center := World.to_3d(station[1], 1.0)
-		assert(game.world.get_node_or_null(NodePath(station[0])) is MultiMeshInstance3D, station[0])
-		assert(game.obstacle_hit(center - Vector3.RIGHT * 7.0, center + Vector3.RIGHT * 7.0, null, 0.0) < 1.0)
+	for site in World.SCENERY_BUILDINGS:
+		var center := World.to_3d(site[1], 1.0)
+		assert(game.world.get_node_or_null(NodePath(site[0])) is MultiMeshInstance3D, site[0])
+		assert(game.obstacle_hit(center - Vector3.RIGHT * 7.0, center + Vector3.RIGHT * 7.0, null, 0.0) < 1.0, site[0])
 	for x in range(-40, 41):
 		var road := Vector2(x, sin(x * 0.12) * 1.7 + 3.4)
 		assert(not World.near_building(road, 1.35, World.STATIONS), "stations leave the road clear")
-	var sites := [World.HOUSES[1], World.HOUSES[4], World.HOUSES[5]] + World.STATIONS
-	for site in sites:
+	game.squad.update_navigation(game)
+	for site in World.SCENERY_BUILDINGS:
 		for offset in [-1.5, 0.0, 0.3, 2.0]:
 			var cabin: Vector2 = site[1]
 			var away: Vector2 = -cabin.normalized()           # the hero on the camp's side, the zombie behind the cabin
+			var half: Vector2 = site[3] * 0.5
+			var back: float = away.rotated(site[2]).abs().dot(half) + 0.85
 			game.hero_at = cabin + away * 8.5
 			game.spawn_enemy("zombie")
 			z = game.enemies[-1]
 			z.flank = 0.0
-			z.at = game.bound(cabin - away * 5.8 + away.orthogonal() * offset, z.radius)
+			z.at = game.bound(cabin - away * back + away.orthogonal() * offset, z.radius)
 			reached = false
 			var detour_seconds := 18 if site in World.STATIONS else 15
 			for n in 30 * detour_seconds:
@@ -155,13 +157,14 @@ func verify() -> void:
 	for e in line_up:
 		assert(e.hp < e.max_hp, "every zombie in the line is hit")
 	assert(line_up[2].max_hp - line_up[2].hp < line_up[0].max_hp - line_up[0].hp, "less damage further down the line")
-	print("PASS crowd: separation, terrain detours, both station entrances for player, fighters and zombies, solid walls and equipment, wave groups, loot, M14 penetration")
+	print("PASS crowd: separation, building detours, three station entrances for player, fighters and zombies, solid walls and equipment, wave groups, loot, M14 penetration")
 	quit()
 
 func check_station_access(game) -> void:
 	var routes := {
-		"med_station": [Vector2(5.5, 0), Vector2(0.72, 0), Vector2(0.35, -2.0), Vector2(-5.5, 0.5), Vector2(-2.7, 0.5)],
-		"electro_station": [Vector2(0, 6.1), Vector2(0, 0.25), Vector2(2.1, 2.4), Vector2(-6.0, 0.4), Vector2(-3.1, 0.4)],
+		"med_station": [Vector2(-5.05, 0.40), Vector2(0, 0.40), Vector2(2.8, 0.40), Vector2(1.4, -4.75), Vector2(1.4, -2.35)],
+		"electro_station": [Vector2(0.28, 6.3), Vector2(0.28, 0.70), Vector2(-3.1, 1.0), Vector2(-5.8, 0.4), Vector2(-3.85, 0.4)],
+		"police_station": [Vector2(0.43, -6.6), Vector2(0.43, -0.60), Vector2(-3.8, -0.25), Vector2(-5.8, 0.4), Vector2(-3.8, 0.4)],
 	}
 	var fighter = game.squad.fighters[0]
 	var fighter_home: Vector2 = fighter.at

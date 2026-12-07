@@ -55,6 +55,9 @@ const TURRET_HEIGHT := 1.0
 const CAMP_REPAIR_HP := 60.0
 const CAMP_REPAIR_LEVEL_HP := 20.0
 const CAMP_REPAIR_PER_GOLD := 20.0
+const GATE_POSTS := [Rect2(-0.66, -0.17, 0.19, 0.34), Rect2(0.47, -0.17, 0.19, 0.34)]
+const GATE_HEIGHT := 1.62
+const GATE_HEADER := Rect2(-0.66, -0.17, 1.32, 0.34)
 
 class Building:
 	var kind: String
@@ -113,6 +116,9 @@ class Enemy:
 	var stuck := 0.0                    # seconds it has barely moved while walking (an obstacle in the way)
 	var detour := Vector2.ZERO          # sideways push while it walks round what blocks it
 	var detour_time := 0.0
+	var detour_path := PackedVector2Array()
+	var detour_goal := Vector2.ZERO
+	var detour_index := 0
 
 class Corpse:
 	var node: Node3D
@@ -1928,6 +1934,7 @@ func show_enemy_bar(e: Enemy) -> void:
 
 func step_enemies(delta: float) -> void:
 	camp_warning = maxf(0, camp_warning - delta)
+	detour_query_delay = maxf(0.0, detour_query_delay - delta)
 	cache_targets()
 	targets_cached = true
 	for e in enemies:
@@ -1950,9 +1957,19 @@ func step_enemies(delta: float) -> void:
 		if try_enemy_jump(e, target):
 			continue
 		var goal := approach(e, target)
-		var heading := e.at.direction_to(goal)
+		if not e.detour_path.is_empty():
+			if e.detour_goal.distance_squared_to(target) > 9.0:
+				e.detour_path.clear()
+			else:
+				while e.detour_index < e.detour_path.size() and e.at.distance_squared_to(e.detour_path[e.detour_index]) < 0.16:
+					e.detour_index += 1
+				if e.detour_index == e.detour_path.size():
+					e.detour_path.clear()
+		var following_path := not e.detour_path.is_empty()
+		var waypoint := e.detour_path[e.detour_index] if following_path else goal
+		var heading := e.at.direction_to(waypoint)
 		e.detour_time = maxf(-5.0, e.detour_time - delta)
-		if e.detour_time > 0.0:
+		if e.detour_time > 0.0 and not following_path:
 			heading = (heading + e.detour).normalized()
 		var speed := e.speed * ENEMY_MOVE_SCALE * stalk(e, target)
 		var previous := e.at
@@ -1962,7 +1979,7 @@ func step_enemies(delta: float) -> void:
 		var stride := previous.distance_to(e.at)
 		# stuck is measured by ground gained on the target (jittering in a gap between two obstacles moves, but
 		# gets nowhere); while stepping round something, by ground covered at all
-		var gained := stride if e.detour_time > 0.0 else previous.distance_to(goal) - e.at.distance_to(goal)
+		var gained := stride if e.detour_time > 0.0 else previous.distance_to(waypoint) - e.at.distance_to(waypoint)
 		watch_stuck(e, gained, speed * delta, target, heading, delta)
 		e.step += stride * 4.05
 		if e.anim != null:
@@ -2015,6 +2032,8 @@ func push_off_terrain(at: Vector2, radius: float) -> Vector2:
 const STUCK_SHARE := 0.3
 const STUCK_TIME := 0.35
 const DETOUR_TIME := 0.9
+var detour_query_delay := 0.0
+
 func watch_stuck(e: Enemy, moved: float, wanted: float, target: Vector2, heading: Vector2, delta: float) -> void:
 	if e.strike_time >= 0.0 or wanted <= 0.0001 or e.at.distance_squared_to(target) < 4.0:
 		e.stuck = 0.0
@@ -2026,26 +2045,49 @@ func watch_stuck(e: Enemy, moved: float, wanted: float, target: Vector2, heading
 	if e.stuck < STUCK_TIME:
 		return
 	e.stuck = 0.0
+	var following_path := not e.detour_path.is_empty()
+	e.detour_path.clear()
 	var side := heading.orthogonal()
 	var detouring := e.detour_time > 0.0
+	var recent_detour := e.detour_time > -1.5 and e.detour != Vector2.ZERO
 	if detouring:
 		side = -e.detour.normalized()
-	elif e.detour_time > -1.5 and e.detour != Vector2.ZERO:
+	elif recent_detour:
 		side = e.detour.normalized()
 	elif e.flank < 0.0 or (e.flank == 0.0 and randf() < 0.5):
 		side = -side
 	e.detour = side * 1.6
 	e.detour_time = DETOUR_TIME
-	# A straight station wall can be wider than one sidestep. Keep moving along it until the corner.
+	# Follow the face of a building until the corner, including on wide cabin bodies.
 	var clearance := e.radius + 0.10
+	var wall_tangent := Vector2.ZERO
+	var wall_alignment := INF
 	for item in world.terrain_near(e.at, e.at, 2.1):
 		if item is World.TerrainBox and item.overlaps(e.at, clearance):
-			var tangent: Vector2 = item.across if item.footprint.size.x >= item.footprint.size.y else item.along
-			var forward := tangent.dot(heading)
-			var preference := tangent.dot(side) if detouring or absf(forward) < 0.15 else forward
-			e.detour = tangent * (2.6 if preference >= 0.0 else -2.6)
-			e.detour_time = 3.2
-			break
+			var tangent: Vector2 = item.wall_tangent(e.at)
+			var alignment := absf(tangent.dot(heading))
+			if alignment < wall_alignment:
+				wall_tangent = tangent
+				wall_alignment = alignment
+	if wall_tangent == Vector2.ZERO:
+		return
+	# Reuse the squad grid when a building blocks pursuit. The shared cooldown bounds the search cost.
+	if (not following_path and target.distance_squared_to(e.at) < 256.0
+			and detour_query_delay <= 0.0 and not squad.navigation_dirty):
+		detour_query_delay = 0.15
+		e.detour_path = squad.path_between(e.at, target, false)
+		e.detour_goal = target
+		e.detour_index = 0
+		if e.detour_path.size() > 1:
+			e.detour_time = 0.0
+			return
+		e.detour_path.clear()
+	var forward := wall_tangent.dot(heading)
+	var previous_side := wall_tangent.dot(side)
+	var preference := previous_side if (recent_detour and absf(previous_side) >= 0.15) or absf(forward) < 0.15 else forward
+	var follow := wall_tangent if preference >= 0.0 else -wall_tangent
+	e.detour = follow * 2.6
+	e.detour_time = 3.2
 
 ## Enemies keep apart: each overlapping pair is pushed out along the line between them, the lighter one
 ## (smaller radius) more. A grid of SEPARATION_CELL squares keeps it to near neighbours.
@@ -2957,15 +2999,19 @@ func obstacle_hit(a: Vector3, b: Vector3, ignore: Building, pad: float) -> float
 	var high := Vector2(maxf(a.x, b.x), maxf(a.z, b.z)) + Vector2.ONE * 0.002
 	var low_y := minf(a.y, b.y)
 	for item in buildings:
-		if item == ignore or item.hp <= 0 or item.kind == "gate":
+		if item == ignore or item.hp <= 0:
 			continue
 		var height := building_height(item)
-		var reach := (0.625 if item.kind == "wall" else 0.65) + pad
+		var reach := (0.66 if item.kind == "gate" else (0.625 if item.kind == "wall" else 0.65)) + pad
 		if low_y > height or item.at.x + reach < low.x or item.at.x - reach > high.x \
 				or item.at.y + reach < low.y or item.at.y - reach > high.y:
 			continue
 		if item.kind == "wall":
 			best = minf(best, segment_box(a, b, item.at, reach, height))
+		elif item.kind == "gate":
+			for post in GATE_POSTS:
+				best = minf(best, segment_building_rect(a, b, item.at, post.grow(pad), 0.0, height))
+			best = minf(best, segment_building_rect(a, b, item.at, GATE_HEADER.grow(pad), 1.44, height))
 		else:
 			best = minf(best, cylinder_hit(a, b, item.at, reach, height))
 	# the cells World.terrain_near would gather (2.3 m around the segment), walked in place
@@ -2992,6 +3038,8 @@ static func planar(at: Vector3) -> Vector2:
 	return Vector2(at.x, at.z)
 
 static func building_height(item: Building) -> float:
+	if item.kind == "gate":
+		return GATE_HEIGHT
 	if item.kind == "wall":
 		return 1.52 if item.level >= 3 else 1.35
 	return (1.0 if item.kind == "turret" else 0.76) * (1.0 + (item.level - 1) * 0.055)
@@ -3028,10 +3076,13 @@ static func circle_hit(a: Vector2, b: Vector2, center: Vector2, radius: float) -
 	return t if t <= 1.0 else NO_HIT
 
 static func segment_box(a: Vector3, b: Vector3, center: Vector2, half: float, height: float) -> float:
-	var rect := AABB(World.to_3d(center - Vector2.ONE * half), Vector3(half * 2, height, half * 2))
-	if rect.has_point(a):
+	return segment_building_rect(a, b, center, Rect2(Vector2.ONE * -half, Vector2.ONE * (2.0 * half)), 0.0, height)
+
+static func segment_building_rect(a: Vector3, b: Vector3, center: Vector2, footprint: Rect2, bottom: float, top: float) -> float:
+	var box := AABB(World.to_3d(center + footprint.position, bottom), Vector3(footprint.size.x, top - bottom, footprint.size.y))
+	if box.has_point(a):
 		return 0.0
-	var hit: Variant = rect.intersects_segment(a, b)
+	var hit: Variant = box.intersects_segment(a, b)
 	var length := a.distance_to(b)
 	return a.distance_to(hit) / length if hit is Vector3 and length > 0 else NO_HIT
 
@@ -3050,8 +3101,16 @@ func resolve_ground_actor(at: Vector2, radius: float, feet: float) -> Vector2:
 	return bound(at, radius)
 
 static func push_building(at: Vector2, radius: float, b: Building) -> Vector2:
-	if b.hp <= 0 or b.kind == "gate":
+	if b.hp <= 0:
 		return at
+	if b.kind == "gate":
+		var local := at - b.at
+		if absf(local.x) >= 0.66 + radius or absf(local.y) >= 0.17 + radius:
+			return at
+		var previous := local
+		for post in GATE_POSTS:
+			local = CampLevel.push_out_of_rect(local, radius, post)
+		return at if local == previous else b.at + local
 	if b.kind != "wall":
 		return push_circle(at, b.at, radius + 0.65)
 	var offset := at - b.at
