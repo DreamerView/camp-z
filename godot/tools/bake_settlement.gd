@@ -16,6 +16,8 @@ func _initialize() -> void:
 		paint_road(segment[0], segment[1], segment[2])
 	for yard: Array in Layout.COURTYARDS:
 		paint_yard(yard[0], yard[1])
+	for parking: Array in Layout.PARKED_VEHICLES.values():
+		paint_yard(parking[0], parking[2])
 	var error := image.save_png(FILE)
 	if error == OK:
 		print("PASS settlement tracks: %s" % FILE)

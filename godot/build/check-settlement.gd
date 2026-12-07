@@ -32,6 +32,15 @@ func verify() -> void:
 		var entry: Array = Layout.ENTRANCES[site[0]]
 		var actual: Vector2 = Layout.site_point(site, entry[0])
 		assert(game.resolve_ground_actor(actual, 0.31, 0.0).distance_to(actual) < 0.05, site[0] + " approach is open")
+	for id: String in Layout.PARKED_VEHICLES:
+		var at: Vector2 = Layout.PARKED_VEHICLES[id][0]
+		assert(World.in_arena(at) and game.world.has_node(id), id + " is visible in the playable settlement")
+		assert(game.resolve_ground_actor(at, 0.31, 0.0).distance_to(at) > 0.6, id + " blocks an actor at ground level")
+		var across := Vector2.RIGHT.rotated(-float(Layout.PARKED_VEHICLES[id][1])) * 3.0
+		assert(game.obstacle_hit(World.to_3d(at - across, 0.65), World.to_3d(at + across, 0.65), null, 0.0) < 1.0,
+			id + " stops a shot through the body")
+		assert(game.obstacle_hit(World.to_3d(at, 3.3), World.to_3d(at, 4.0), null, 0.0) > 1.0,
+			id + " has no invisible tall collision")
 
 	game.squad.update_navigation(game)
 	var grid: AStarGrid2D = game.squad.navigation
@@ -62,5 +71,5 @@ func verify() -> void:
 	game.clear_run()
 	game.queue_free()
 	await process_frame
-	print("PASS settlement: expanded moving and navigation, clear streets and arrivals, build and destroy outside the original map")
+	print("PASS settlement: clear streets and doors, parked vehicles and cover, navigation, building on the expanded map")
 	quit()

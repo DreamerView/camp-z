@@ -45,12 +45,25 @@ const STREETS := [
 	[1.20, [Vector2(34.5, 8.7), Vector2(36, 3), Vector2(47, 2.0), Vector2(59, 1.1), Vector2(60.4, 6.47)]],
 ]
 
-# The camp's turnaround, the service yard and small pullouts beside the street.
+# Parked scenery: position, yaw and dirt pad radii. Leave the gates and road centres clear.
+const CAMP_CAR := Vector2(12.5, 13.4)
+const PARKED_VEHICLES := {
+	"vehicle_car_1": [CAMP_CAR, 1.49, Vector2(3.60, 2.40)],
+	"vehicle_car_2": [Vector2(-47.5, 15.4), 1.65, Vector2(3.70, 2.40)],
+	"vehicle_car_3": [Vector2(-25.8, 14.1), -1.48, Vector2(3.65, 2.50)],
+	"vehicle_ambulance_1": [Vector2(29.6, -1.2), 1.49, Vector2(3.85, 2.40)],
+	"vehicle_ambulance_2": [Vector2(42.4, -1.2), -1.55, Vector2(3.55, 2.35)],
+	"vehicle_police_1": [Vector2(53.5, 4.4), 1.53, Vector2(3.70, 2.20)],
+	"vehicle_police_2": [Vector2(64.4, 2.3), 1.51, Vector2(3.60, 2.35)],
+	"vehicle_electro_1": [Vector2(81.0, 26.1), 1.48, Vector2(3.90, 2.55)],
+	"vehicle_electro_2": [Vector2(106.4, 33.7), -0.08, Vector2(2.55, 4.05)],
+}
+
+# The camp's turnaround and the service yard.
 const COURTYARDS := [
 	[Vector2(0.0, 7.2), Vector2(7.15, 4.65)],
 	[Vector2(46.9, 3.3), Vector2(5.2, 3.0)],
 	[Vector2(11.5, 10.9), Vector2(4.4, 2.4)],
-	[Vector2(-47.4, 14.0), Vector2(3.5, 2.25)],
 ]
 
 # Measured step or gate approaches. Position is local to the model, the other end is on a street.
@@ -91,6 +104,11 @@ static func clear_ground(at: Vector2, margin: float, segments: Array) -> bool:
 	for yard: Array in COURTYARDS:
 		var radii: Vector2 = yard[1] + Vector2.ONE * margin
 		if ((at - yard[0]) / radii).length_squared() < 1.0:
+			return true
+	for id: String in PARKED_VEHICLES:
+		var parking: Array = PARKED_VEHICLES[id]
+		var radii: Vector2 = parking[2] + Vector2.ONE * margin
+		if ((at - parking[0]) / radii).length_squared() < 1.0:
 			return true
 	return false
 

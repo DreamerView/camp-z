@@ -515,7 +515,7 @@ func instance_model(id: String) -> Node3D:
 		pack = load(ModelSet.models() + "%s.glb" % id) as PackedScene
 		model_cache[id] = pack
 	var node := pack.instantiate() as Node3D
-	if TEXTURED_MODELS.has(id) or (REAL_FOLIAGE.has(id) and is_real(node)):
+	if TEXTURED_MODELS.has(id) or ResidenceLayout.PARKED_VEHICLES.has(id) or (REAL_FOLIAGE.has(id) and is_real(node)):
 		return node
 	var finish := model_material(id)
 	if node is MeshInstance3D:
@@ -616,13 +616,11 @@ func make_forest() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 839971
 	var instances := {"pine": [], "maple": [], "rocks": [], "grass": [],
-		"flowers_cream": [], "flowers_coral": [], "brush": [], "car": [], "car_1": []}
+		"flowers_cream": [], "flowers_coral": [], "brush": []}
 	var paths := ResidenceLayout.roads()
 	for house: Array in SCENERY_BUILDINGS:
 		instances[house[0]] = []
 		add_house(instances, house)
-	add_car(instances, CAR_AT, CAR_YAW)
-	add_car(instances, PICKUP_AT, PICKUP_YAW, "car_1")
 	for index in 1150:
 		var at := Vector2(rng.randf_range(-77, 77), rng.randf_range(-43, 43))
 		var distance := at.length()
@@ -659,8 +657,7 @@ func make_forest() -> void:
 		elif index % 13 == 0:
 			id = "brush"
 		var yard := 4.0 if id in ["pine", "maple"] else (1.5 if id == "rocks" else 0.3)
-		if near_building(at, yard, SCENERY_BUILDINGS) or at.distance_squared_to(CAR_AT) < 7.5 \
-				or at.distance_squared_to(PICKUP_AT) < (30.0 if id in ["pine", "maple"] else 9.0):
+		if near_building(at, yard, SCENERY_BUILDINGS):
 			continue
 		add_scenery(instances, id, at, yaw, size, radius, height)
 	for at: Vector2 in STREET_TREES:
@@ -676,6 +673,7 @@ func make_forest() -> void:
 		add_scenery(instances, "brush", spot + Vector2(-0.70, -0.52), rng.randf_range(0, TAU), 0.74, 0.0, 0.0)
 	for id in instances:
 		batch_props(id, instances[id])
+	make_parked_vehicles()
 	add_outer_groves(rng, paths)
 
 ## The small backdrop groves can be culled by the camera without redrawing the central forest per grove.
@@ -694,21 +692,33 @@ func add_outer_groves(rng: RandomNumberGenerator, paths: Array) -> void:
 		for id: String in instances:
 			batch_props(id, instances[id], "%s_grove_%d" % [id, index])
 
-## The car by the camp (tools/import_prop.py: 4.4 m long, 2.1 wide, 2.2 tall, length along its Z): two
-## round obstacles along its length instead of one, so its nose and tail block too.
-const CAR_AT := Vector2(12.5, 12.8)
-const CAR_YAW := 1.55
+const CAR_AT := ResidenceLayout.CAMP_CAR
 
-## The pickup (car_1.glb: 5.3 m long, 2.2 wide) on the road east of the camp.
-const PICKUP_AT := Vector2(54.3, 4.5)
-const PICKUP_YAW := 1.50
-
-func add_car(instances: Dictionary, at: Vector2, yaw: float, id := "car") -> void:
-	add_scenery(instances, id, at, yaw, 1.0, 0.0, 0.0)
-	var along := Vector2(sin(yaw), cos(yaw))
-	var ends := [-1.15, 1.15] if id == "car" else [-1.6, 0.0, 1.6]
-	for end in ends:
-		add_obstacle(at + along * end, 1.08, 2.0)
+## Parked vehicles share the scenery renderer and the terrain index used by movement and hits.
+func make_parked_vehicles() -> void:
+	var shadows := []
+	for id: String in ResidenceLayout.PARKED_VEHICLES:
+		var slot: Array = ResidenceLayout.PARKED_VEHICLES[id]
+		var at: Vector2 = slot[0]
+		var facing := Basis(Vector3.UP, slot[1])
+		var placed := Transform3D(facing, to_3d(at))
+		var source := instance_model(id)
+		var geometry := source.find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D
+		batch_mesh(id, geometry.mesh, [placed], geometry.transform, null, true)
+		var bounds := geometry.transform * geometry.get_aabb()
+		source.free()
+		var across := Vector2(facing.x.x, facing.x.z)
+		var along := Vector2(facing.z.x, facing.z.z)
+		var footprint := Rect2(Vector2(bounds.position.x, bounds.position.z), Vector2(bounds.size.x, bounds.size.z))
+		var body_top := bounds.end.y * 0.62
+		add_building_obstacle(at, across, along, footprint.grow(-0.06), body_top)
+		var cabin := footprint.grow(-0.17)
+		cabin.position.y += footprint.size.y * 0.18
+		cabin.size.y -= footprint.size.y * 0.36
+		add_building_obstacle(at, across, along, cabin, bounds.end.y, body_top)
+		var shadow_size := Vector3(bounds.size.x + 0.48, 1.0, bounds.size.z + 0.56)
+		shadows.append(placed * Transform3D(Basis.from_scale(shadow_size), Vector3(0.17, 0, 0.14)))
+	batch_mesh("parked_vehicle_shadows", shadow_plane, shadows, Transform3D.IDENTITY, null)
 
 const HOUSES := ResidenceLayout.HOUSES
 
@@ -853,15 +863,10 @@ func batch_props(id: String, transforms: Array, batch_name := "") -> void:
 	batch_mesh(label, geometry.mesh, transforms, local, material, id not in DECORATIONS)
 	if id not in DECORATIONS and batch_name.is_empty():
 		var size := Vector3(1.78, 1.0, 1.20)
-		if id == "car":
-			size = Vector3(2.6, 1.0, 5.0)
-		elif id == "car_1":
-			size = Vector3(2.7, 1.0, 5.9)
-		else:
-			for house: Array in SCENERY_BUILDINGS:
-				if house[0] == id:
-					size = Vector3(house[3].x + 1.0, 1.0, house[3].y + 1.0)
-					break
+		for house: Array in SCENERY_BUILDINGS:
+			if house[0] == id:
+				size = Vector3(house[3].x + 1.0, 1.0, house[3].y + 1.0)
+				break
 		var shape := Transform3D(Basis.from_scale(size), Vector3(0.23, 0, 0.16))
 		batch_mesh(id + "_shadows", shadow_plane, transforms, shape, null)
 	source.free()
