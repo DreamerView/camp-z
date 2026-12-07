@@ -114,7 +114,7 @@ python tools/pack_web.py build/web/index.html --open-server --archive build/Camp
 
 Геймпад: движение левым стиком, камера правым, бег нажатием левого стика, стрельба правым триггером, прыжок A, перезарядка X, взаимодействие Y, вид камеры Back, пауза Start.
 
-Выносливость (шкала под здоровьем) тратится на бег: Shift, стик, отжатый до края, или нажатый левый стик геймпада. За секунду бега уходит 17 из 100, так что полной шкалы хватает примерно на 6 секунд. Через 0,9 с после бега или прыжка она восстанавливается: 10 в секунду на ходу и 22 стоя. Прыжок стоит 14. Если опустошить шкалу, герой «выдохся» (шкала ржавого цвета): он плетётся со скоростью 0,45 от базовой (шаг — 0,62, бег — 1,03), поэтому его догоняют собаки, и не может ни бежать, ни прыгать, пока выносливость не вернётся к 35. Константы `STAMINA_*` и `WINDED_SPEED` лежат в `game.gd`. Проверка — в `build/check-game.gd`, снимки шкалы — `build/capture-stamina.gd`.
+Выносливость тратится на бег: Shift, стик, отжатый до края, или нажатый левый стик геймпада. За секунду бега уходит 17 из 100, так что полной шкалы хватает примерно на 6 секунд. Через 0,9 с после бега или прыжка она восстанавливается: 10 в секунду на ходу и 22 стоя. Прыжок стоит 14. Если опустошить шкалу, герой «выдохся» (шкала ржавого цвета): он плетётся со скоростью 0,45 от базовой (шаг — 0,62, бег — 1,03), поэтому его догоняют собаки, и не может ни бежать, ни прыгать, пока выносливость не вернётся к 35. Константы `STAMINA_*` и `WINDED_SPEED` лежат в `game.gd`. Проверка — в `build/check-game.gd`, снимки шкалы — `build/capture-stamina.gd`.
 
 Виды камеры — `OrbitCamera.VIEWS` (длина «стрелы» за плечом). При прицеле камера подходит ближе, но не дальше выбранного вида. Вид от первого лица был в 1.4.0–1.5.1 и убран; сохранённый выбор «от первого лица» превращается в обычный вид. Проверка — `build/check-views.gd`, снимки — `build/capture-views.gd`.
 
@@ -456,7 +456,7 @@ animator.play("reload", 1.4)                # растянуть клип под
 animator.die()
 ```
 
-- `CrowdAnimator` (`crowd_animator.gd`) — облегчённый аниматор для массовки: один `AnimationPlayer` с кросс-фейдами, без `AnimationTree`. Он выбирает клип ходьбы или бега, которому нужно меньше всего менять темп, и подгоняет скорость клипа под реальную. One-shot растягиваются под игровое время, смерть держит последний кадр. Персонажи дальше 18 м от камеры обновляются 12 раз в секунду. Старт анимации у каждого случайный, чтобы толпа не шагала в ногу.
+- `CrowdAnimator` (`crowd_animator.gd`) — облегчённый аниматор для массовки: один `AnimationPlayer` с кросс-фейдами, без `AnimationTree`. При появлении врагу назначается одна из подходящих к его скорости походок. Если он замедляется или ускоряется за пределы темпа клипа, аниматор выбирает ближайший по скорости клип. Обычные заражённые используют Scary Zombie и Creature, тяжёлые — шаг и бег Creature, собаки — шаг, рысь и галоп Labrador. У охотника варьируется бег на ногах, а в зоне подкрадывания включается его специальный клип на четвереньках. Удары подстраиваются под игровое время, смерть держит последний кадр. Персонажи дальше 18 м от камеры обновляются 12 раз в секунду.
 
 ```gdscript
 var zombie := CrowdAnimator.attach(model, zombie_library, AnimationProfile.named("zombie"))
@@ -494,6 +494,7 @@ py tools/build_animations.py "C:\путь\к\Creature Pack" --name tank --profil
 - `zombie` и `zombie_woman`: модели `zombie.glb` (новый зомби, 1,74 м) и `zombie_woman.glb` (1,68 м, чуть быстрее и слабее).
 - `zombie_kas`, `zombie_afr`, `zombie_chiness`, `zombie_dal` (1,74 м, характеристики `zombie`) и `zombie_afr_woman`, `zombie_chiness_woman` (1,68 м, характеристики `zombie_woman`). Исходники были в A-позе и переведены в T-позу (`tpose`).
 - Все восемь обычных зомби играют Scary Zombie Pack (`zombie_library.res`) и выходят одинаково часто (`Rules.COMMON_ZOMBIES`). Чтобы добавить ещё одного, импортируйте модель командой выше, запустите для неё `apply_mixamo_retarget.gd`, добавьте строку в `ENEMIES`, имя в `COMMON_ZOMBIES` и в `TEXTURED_MODELS` (`world.gd`). Модели `zombie` и `zombie_woman` заменены во второй раз. Самый первый зомби сохранён в `tools/backup/zombie_old.fbx` и `zombie_old.glb`, вторая пара — в `tools/backup/zombie_v2.*` и `zombie_woman_v2.*`.
+- `zombie_crawler` (Медленный ползун) входит в обычную волну с первой ночи, `zombie_crawler_fast` (Быстрый ползун) — со второй. Первый ползёт на животе на клипе `zombie_crawl`, второй быстро перебирает руками и ногами на `running_crawl`. Оба используют низкий укус `zombie_biting_2`, при остановке удерживают позу ползания. Профили используют готовую `zombie_library.res` и модели обычного зомби и зомби-женщины. Высота цилиндров попадания — 0,70 и 0,65 м. Автоприцел и турели уже учитывают эту высоту.
 - `zombie_dog` — зомби-собака (Зомби-собака): 0,78 м в высоту, 24 здоровья, быстрая (118, обычный зомби — 68), кусается на 5 урона. Появляется со второй ночи: 8 % волны, к девятой ночи 22 %. Её цилиндр попадания ниже человеческого, поэтому герой, бойцы и турели целятся в неё ниже (`game.aim_height`); по обычным зомби прицел не изменился.
 
 #### Зомби-собака: модель и анимации
@@ -567,7 +568,7 @@ godot --headless --path . --script res://tools/merge_animation_libraries.gd -- r
 
 > Use case: stylized game material. Asset type: seamless square albedo for the lawn of an original colorful 3D campground defense game. Orthographic overhead, completely filled edge to edge with closely cut rolling green turf, spring lime and deep clover-green, softly painted broad patches with very fine short grass strokes clustered irregularly, occasional nearly invisible tiny pale green clover leaves. Friendly high-end animated feature-film art direction, rich pigments, clean shapes, restrained surface detail. Mostly medium yellow-green, with low tonal contrast. Uniform neutral diffuse light. No objects, flowers, streets, cast shadows, depth, highlights, tiling seams, borders, lettering, branding or interface. Precisely continuous opposite borders. This is a repeatable ground color map, not a scene.
 
-Выносливость героя отображается оранжевой шкалой с непрозрачностью 75% над головой при запасе ниже 100%. При полном восстановлении шкала скрывается.
+Когда запас выносливости падает ниже 100%, оранжевая шкала появляется над кнопками «Стройка» и «Начать ночь». В компактном сенсорном интерфейсе она расположена по центру над нижней контекстной кнопкой. При полном восстановлении шкала скрывается.
 
 В HUD справа от эмблемы расположены одинаковые шкалы здоровья (красная) и брони (синяя), с иконками и значениями внутри.
 

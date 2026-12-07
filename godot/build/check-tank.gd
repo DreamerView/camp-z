@@ -46,7 +46,7 @@ func verify() -> void:
 	game.hero_at = Vector2(30, 20)
 	for i in 30:
 		game.step_enemies(1.0 / 30.0)
-	assert(tank.at.distance_to(Vector2(14, 0)) > 0.5 and tank.anim.current == "walk", "walks with the mutant walk clip: %s" % tank.anim.current)
+	assert(tank.at.distance_to(Vector2(14, 0)) > 0.5 and tank.anim.current in ["walk", "run"], "moves with a Creature Pack gait: %s" % tank.anim.current)
 	# heavy strike on the hero: lands late, knocks back
 	game.hero_at = tank.at + Vector2(0.9, 0)
 	game.hero_height = 0.0

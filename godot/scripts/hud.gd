@@ -9,6 +9,7 @@ extends CanvasLayer
 
 const Rules = preload("res://scripts/rules.gd")
 const AbilityData = preload("res://scripts/ability_config.gd")
+const AbilityPanel = preload("res://scripts/ability_panel.gd")
 const CombatArt = preload("res://scripts/combat_hud_art.gd")
 const COMBAT_PANEL_WIDTH := 350.0
 const COMBAT_PANEL_HEIGHT := 201.0
@@ -29,7 +30,7 @@ const MENU_CHAR := Style.SURFACE
 const HEALTH := Color("#e0412f")
 const ARMOR := Color("#4d8fdc")
 const CAMP := Color("#e8b04a")
-const STAMINA := Color("#9cc65a")
+const STAMINA := Color("#ff9b21")
 const WINDED := Color("#b5652e")
 const MOSS := Color("#a5c46a")
 const ENEMY := Color("#f2694f")
@@ -358,17 +359,13 @@ var clock_panel: PanelContainer
 var bag_panel: PanelContainer
 var quest_panel: PanelContainer
 var action_panel: PanelContainer
+var stamina_panel: PanelContainer
 var base_button: Button
-var ability_panel: PanelContainer
+var ability_panel: AbilityPanel
 var ability_header: TapButton
-var ability_details: Label
-var ability_status: Label
-var ability_meter: ProgressBar
+var ability_close: TapButton
 var ability_cast: TapButton
 var ability_touch: RoundButton
-var shown_ability := ""
-var shown_ability_level := 0
-var shown_ability_xp := -1
 var aim_button: Button
 var night_button: Button
 var palette: PanelContainer
@@ -472,11 +469,6 @@ func make_status() -> void:
 	hero_value = label("", 12, PAPER, health, true, true)
 	hero_value.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	hero_value.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	stamina_value = status_line(left, "stamina", "Выносливость", EMBER)
-	stamina_caption = stamina_value.get_parent().get_child(1)
-	stamina = meter(left, STAMINA, 4)
-	stamina.hide()
-	stamina_value.get_parent().hide()
 	armor = meter(health_row, ARMOR, 17)
 	armor.add_theme_stylebox_override("background", plate(Color("#10233c"), Color.TRANSPARENT, 0, 2))
 	armor_value = label("", 12, PAPER, armor, true, true)
@@ -497,8 +489,8 @@ func make_status() -> void:
 	var clock_skin := StyleBoxTexture.new()
 	clock_skin.texture = CLOCK_PLATE
 	clock_skin.set_content_margin_all(8)
-	clock_skin.set_content_margin(SIDE_TOP, 6)
-	clock_skin.set_content_margin(SIDE_BOTTOM, 8)
+	clock_skin.set_content_margin(SIDE_TOP, 10)
+	clock_skin.set_content_margin(SIDE_BOTTOM, 10)
 	clock_panel.add_theme_stylebox_override("panel", clock_skin)
 	var center := clock_panel.get_child(0) as VBoxContainer
 	center.add_theme_constant_override("separation", 5)
@@ -535,6 +527,7 @@ func make_status() -> void:
 	night_button.custom_minimum_size.x = 134
 	night_button.add_theme_stylebox_override("normal", Style.panel(CHAR, Color("#a76026")))
 	shortcut_badge(night_button, "N")
+	make_stamina()
 	radar.game = game
 	status.add_child(radar)
 	radar.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
@@ -798,25 +791,14 @@ func make_touch() -> void:
 	make_shop()
 
 func make_ability() -> void:
-	ability_panel = stack_at(status, Control.PRESET_TOP_LEFT, Vector4(0, 0, 174, 0))
+	ability_panel = AbilityPanel.new()
+	status.add_child(ability_panel)
 	ability_panel.hide()
-	var column := ability_panel.get_child(0) as VBoxContainer
-	column.add_theme_constant_override("separation", 3)
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 4)
-	column.add_child(row)
-	ability_header = button("", row, toggle_ability_details)
-	ability_header.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	ability_header.custom_minimum_size.y = 30
-	ability_header.add_theme_font_size_override("font_size", 13)
-	ability_header.tooltip_text = "Характеристики способности · C"
-	ability_cast = button("X", row, game.activate_ability)
-	ability_cast.custom_minimum_size = Vector2(28, 30)
-	ability_cast.tooltip_text = "Активировать способность · X"
-	ability_status = label("", 12, KHAKI, column)
-	ability_meter = meter(column, EMBER, 3)
-	ability_details = label("", 12, PAPER, column)
-	ability_details.hide()
+	ability_header = ability_control(AbilityPanel.COMPACT_TITLE, "Характеристики способности · C", toggle_ability_details)
+	ability_close = ability_control(AbilityPanel.CLOSE_AREA, "Свернуть характеристики · C", toggle_ability_details)
+	ability_close.hide()
+	ability_cast = ability_control(AbilityPanel.COMPACT_ACTION, "Активировать способность · X", game.activate_ability)
+	ability_cast.hide()
 	if has_touch:
 		ability_touch = round_button("aim", "", true, 26)
 		ability_touch.pressed.connect(game.activate_ability)
@@ -824,54 +806,45 @@ func make_ability() -> void:
 		ability_touch.hide()
 	vital_panel.resized.connect(place_ability_panel)
 
+func ability_control(area: Rect2, hint: String, handler: Callable) -> TapButton:
+	var hotspot := button("", ability_panel, handler)
+	var empty := StyleBoxEmpty.new()
+	for skin in ["normal", "hover", "pressed", "hover_pressed", "disabled", "focus"]:
+		hotspot.add_theme_stylebox_override(skin, empty)
+	hotspot.position = area.position
+	hotspot.size = area.size
+	hotspot.tooltip_text = hint
+	return hotspot
+
 func place_ability_panel() -> void:
 	var separation := 5.0 if has_touch else base_button.size.y + 11.0
 	ability_panel.position = vital_panel.position + Vector2(0, vital_panel.size.y + separation)
-	ability_panel.size = Vector2(vital_panel.size.x, 0)
+	ability_panel.scale = Vector2.ONE * (vital_panel.size.x / ability_panel.size.x)
 
 func toggle_ability_details() -> void:
 	if ability_panel.visible:
-		ability_details.visible = not ability_details.visible
-		place_ability_panel.call_deferred()
+		ability_panel.set_expanded(not ability_panel.expanded)
+		ability_header.visible = not ability_panel.expanded
+		ability_close.visible = ability_panel.expanded
+		ability_cast.visible = not ability_panel.expanded and not has_touch and game.ability.id != "engineer"
+		place_ability_panel()
 
 func refresh_ability() -> void:
 	ability_panel.visible = game.active and game.abilities_enabled()
 	var id: String = game.ability.id
 	var manual := ability_panel.visible and id != "engineer"
-	ability_cast.visible = manual and not has_touch
+	ability_cast.visible = manual and not has_touch and not ability_panel.expanded
 	if ability_touch != null:
 		ability_touch.visible = manual and not game.build_mode and not shop_sheet.visible
 	if not ability_panel.visible:
 		return
-	var level: int = game.ability.level
-	var xp := floori(game.ability.xp)
-	if id != shown_ability or level != shown_ability_level or xp != shown_ability_xp:
-		var title: String = AbilityData.TITLES[id] if id != "engineer" else "Строительство"
-		ability_header.text = "%s · ур. %d" % [title, level]
-		ability_header.icon = Icons.texture(AbilityData.ICONS[id])
-		ability_header.add_theme_constant_override("icon_max_width", 17)
-		var maxed := level == AbilityData.XP.size()
-		var next_xp: int = AbilityData.XP[-1] if maxed else AbilityData.XP[level]
-		var current_xp: int = AbilityData.XP[level - 1]
-		ability_meter.value = 100.0 if maxed else 100.0 * (xp - current_xp) / (next_xp - current_xp)
-		var details := "%d / %d XP\n%s" % [xp, next_xp, AbilityData.describe(id, level)]
-		if not maxed:
-			details += "\n\nУровень %d\n%s" % [level + 1, AbilityData.describe(id, level + 1)]
-		ability_details.text = details
-		shown_ability = id
-		shown_ability_level = level
-		shown_ability_xp = xp
-	if not manual:
-		ability_status.text = "Пассивная способность"
-		return
-	var now: float = game.ability.now()
 	var running: bool = game.ability.is_running()
-	var seconds := maxi(0, ceili((game.ability.ends_at if running else game.ability.ready_at) - now))
-	var state := "Действует · %d с" % seconds if running else ("Откат · %d с" % seconds if seconds > 0 else "Готово")
-	if ability_status.text != state:
-		ability_status.text = state
+	var seconds := 0
+	if manual:
+		seconds = maxi(0, ceili((game.ability.ends_at if running else game.ability.ready_at) - game.ability.now()))
+	ability_panel.display(id, game.ability.level, floori(game.ability.xp), seconds, running)
 	ability_cast.disabled = seconds > 0
-	if ability_touch != null:
+	if ability_touch != null and manual:
 		var caption := str(seconds) if seconds > 0 else ""
 		var icon: String = AbilityData.ICONS[id]
 		if ability_touch.caption != caption or ability_touch.active != running or ability_touch.icon != icon:
@@ -1027,7 +1000,7 @@ func show_menu(mode: String) -> void:
 	menu_mode = mode
 	overlay.material = pause_backdrop if mode in ["pause", "settings"] else null
 	status.hide()
-	if ability_details.visible:
+	if ability_panel.expanded:
 		toggle_ability_details()
 	overlay.show()
 	close_shop()
@@ -1305,19 +1278,6 @@ func refresh() -> void:
 	armor_value.text = "%d / 100" % ceili(game.armor)
 	health.value = game.hero_hp / game.hero_max_hp * 100
 	armor.value = game.armor
-	if is_instance_valid(game.stamina_bar):
-		game.stamina_bar.set_displayed(game.active and game.hero_hp > 0 and game.stamina < game.STAMINA_MAX)
-		game.stamina_bar.show_values(game.stamina / game.STAMINA_MAX, 0.0)
-	stamina.value = game.stamina / game.STAMINA_MAX * 100
-	stamina_value.text = str(floori(game.stamina))
-	if stamina.has_meta("winded") != game.winded:       # the fill turns rust while the hero is winded
-		stamina_caption.text = "Выдохся" if game.winded else "Выносливость"
-		stamina.add_theme_stylebox_override("fill", plate(WINDED if game.winded else STAMINA, Color.TRANSPARENT, 0, 2))
-		if game.winded:
-			stamina.set_meta("winded", true)
-		else:
-			stamina.remove_meta("winded")
-	stamina_value.modulate = WINDED.lightened(0.25) if game.winded else Color.WHITE
 	if not game.quest.is_empty():
 		var goal: Dictionary = game.quest
 		var complete: bool = game.quest_progress >= int(goal.count)
@@ -1342,6 +1302,7 @@ func refresh() -> void:
 			var action := "E ремонт · %d" % game.building_repair_cost(target) if target.hp < target.max_hp else "E улучшить"
 			building_label.text = "%s  ·  ур. %d  ·  %d HP   /   %s" % [Rules.BUILDINGS[target.kind].title, target.level, ceili(target.hp), action]
 		radar.queue_redraw()
+	refresh_stamina()
 	reticle.queue_redraw()
 	night_view.refresh(game)
 
@@ -1380,7 +1341,7 @@ func refresh_touch(is_day: bool, spec: Dictionary) -> void:
 	for id in build_cards:
 		build_cards[id].set_pressed_no_signal(game.build_kind == id)
 	var action := context_action()
-	context_button.visible = not action.is_empty() and not shop_sheet.visible
+	context_button.visible = not action.is_empty() and not shop_sheet.visible and not (wide_touch and ability_panel.expanded)
 	if context_button.visible:
 		context_button.text = action.text
 	if shop_sheet.visible:
@@ -1425,6 +1386,7 @@ func adapt_layout() -> void:
 	if overlay.visible and overlay.get_child_count() > 0:
 		layout_menu(overlay.get_child(0) as Control)
 	place_ability_panel()
+	place_stamina()
 
 func layout_touch() -> void:
 	wide_touch = root.size.x >= 870 and not portrait
@@ -1454,11 +1416,6 @@ func layout_touch() -> void:
 	health.custom_minimum_size.y = 16 if wide_touch else 17
 	armor.custom_minimum_size.y = health.custom_minimum_size.y
 	armor_value.add_theme_font_size_override("font_size", 10 if wide_touch else 11)
-	for value in [stamina_value]:
-		value.add_theme_font_size_override("font_size", 10 if wide_touch else 11)
-		var line: HBoxContainer = value.get_parent()
-		line.get_child(0).custom_minimum_size = Vector2(14, 14) if wide_touch else Vector2(17, 17)
-		line.get_child(1).add_theme_font_size_override("font_size", 10 if wide_touch else 12)
 	set_offsets(clock_panel, Vector4(-64, 8, 64, 0))
 	time_label.add_theme_font_size_override("font_size", 22)
 	phase_label.add_theme_font_size_override("font_size", 12 if wide_touch else 14)
@@ -1623,6 +1580,56 @@ func meter(parent: Control, color: Color, height := 6) -> ProgressBar:
 	widget.add_theme_stylebox_override("fill", plate(color, Color.TRANSPARENT, 0, 2))
 	parent.add_child(widget)
 	return widget
+
+func make_stamina() -> void:
+	stamina_panel = PanelContainer.new()
+	stamina_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	stamina_panel.add_theme_stylebox_override("panel", plate(CHAR, Color("#a76026"), 7, 8))
+	status.add_child(stamina_panel)
+	stamina_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	var row := HBoxContainer.new()
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_theme_constant_override("separation", 6)
+	stamina_panel.add_child(row)
+	var bolt := Style.graphic(row, preload("res://assets/ui/stamina_lightning.png"), STAMINA)
+	bolt.custom_minimum_size = Vector2(13, 15)
+	stamina_caption = label("Выносливость", 12, PAPER, row, false, true)
+	stamina_caption.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	stamina = meter(row, STAMINA, 7)
+	stamina.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	stamina.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	stamina_value = label("100", 12, PAPER, row, true, true)
+	stamina_value.custom_minimum_size.x = 21
+	stamina_value.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	stamina_panel.hide()
+
+func place_stamina() -> void:
+	var above: Control = action_panel
+	if has_touch:
+		if build_bar.visible:
+			above = build_bar
+		elif not wide_touch:
+			above = context_button
+	elif palette.visible:
+		above = palette
+	elif building_info.visible:
+		above = building_info
+	var bottom := above.offset_top - 5.0
+	if stamina_panel.offset_bottom != bottom:
+		set_offsets(stamina_panel, Vector4(-112, bottom - 27.0, 112, bottom))
+
+func refresh_stamina() -> void:
+	stamina_panel.visible = game.active and game.hero_hp > 0 and game.stamina < game.STAMINA_MAX
+	if not stamina_panel.visible:
+		return
+	place_stamina()
+	stamina.value = game.stamina / game.STAMINA_MAX * 100
+	stamina_value.text = str(floori(game.stamina))
+	var caption := "Выдохся" if game.winded else "Выносливость"
+	if stamina_caption.text != caption:
+		stamina_caption.text = caption
+		stamina.add_theme_stylebox_override("fill", plate(WINDED if game.winded else STAMINA, Color.TRANSPARENT, 0, 2))
+		stamina_value.modulate = WINDED.lightened(0.25) if game.winded else Color.WHITE
 
 func status_line(parent: Control, glyph: String, title: String, tint: Color) -> Label:
 	var row := HBoxContainer.new()

@@ -101,6 +101,19 @@ const ENEMIES := {
 	"zombie_chiness": {"model": "zombie_chiness", "animation": "zombie", "hp": 42, "armor": 0, "hp_step": 7, "speed": 68, "speed_step": 1.8, "damage": 7, "radius": 18, "score": 10, "loot": 0.6, "building": 0.68, "attack": 1.02},
 	"zombie_chiness_woman": {"model": "zombie_chiness_woman", "animation": "zombie", "hp": 36, "armor": 0, "hp_step": 6, "speed": 74, "speed_step": 1.8, "damage": 6, "radius": 17, "score": 10, "loot": 0.6, "building": 0.6, "attack": 0.95},
 	"zombie_dal": {"model": "zombie_dal", "animation": "zombie", "hp": 42, "armor": 0, "hp_step": 7, "speed": 68, "speed_step": 1.8, "damage": 7, "radius": 18, "score": 10, "loot": 0.6, "building": 0.68, "attack": 1.02},
+	# Scary Zombie's low crawl and running crawl. Both use the low ground bite and a short hit cylinder.
+	"zombie_crawler": {
+		"model": "zombie", "animation": "crawler", "title": "Медленный ползун",
+		"hp": 30, "hp_step": 5, "speed": 19, "speed_step": 0.2, "damage": 5, "radius": 17,
+		"height": 0.70, "bar": 0.88, "bar_width": 0.5, "score": 8, "loot": 0.55,
+		"building": 0.5, "attack": 1.65, "strike": 1.35, "impact": 0.66, "push": 0.12,
+	},
+	"zombie_crawler_fast": {
+		"model": "zombie_woman", "animation": "crawler_fast", "title": "Быстрый ползун",
+		"hp": 34, "hp_step": 5, "speed": 88, "speed_step": 1.3, "damage": 6, "radius": 17,
+		"height": 0.65, "bar": 0.83, "bar_width": 0.5, "score": 13, "loot": 0.6,
+		"building": 0.55, "attack": 1.4, "strike": 1.15, "impact": 0.56, "push": 0.17,
+	},
 	# Zombie dog: the Labrador asset's rig and clips on the zombie dog model (tools/import_quadruped.py). Low,
 	# fast and fragile; bites (Bite clip, its snap lands 40 % in). Shots aim lower at it (game.aim_height).
 	"zombie_dog": {"model": "zombie_dog", "animation": "dog", "title": "Зомби-собака", "hp": 24, "armor": 0, "hp_step": 4, "speed": 118, "speed_step": 2.0, "damage": 5, "radius": 15, "height": 0.78, "bar": 1.05, "bar_width": 0.5, "score": 12, "loot": 0.5, "building": 0.45, "attack": 0.9, "strike": 1.1, "impact": 0.44, "push": 0.2},
@@ -174,9 +187,11 @@ const QUESTS := [
 ## Zombie dogs: each breed comes out equally often.
 const DOGS := ["zombie_dog", "zombie_dog_1", "zombie_dog_2", "zombie_dog_3"]
 const COMMON_ZOMBIES := ["zombie", "zombie_woman", "zombie_kas", "zombie_afr", "zombie_afr_woman", "zombie_chiness", "zombie_chiness_woman", "zombie_dal"]
+const NIGHT_ONE_ZOMBIES := COMMON_ZOMBIES + ["zombie_crawler"]
+const LATER_ZOMBIES := NIGHT_ONE_ZOMBIES + ["zombie_crawler_fast"]
 
 ## Common wave mix: a brute now and then from night 2 (4 % growing to 18 %), zombie dogs from night 2,
-## hunters from night 3, the rest common zombies.
+## hunters from night 3. Slow crawlers are in the first wave and fast crawlers join them from night 2.
 static func enemy_type(night: int) -> String:
 	if night >= 2 and randf() < brute_chance(night):
 		return "gromila"
@@ -184,7 +199,8 @@ static func enemy_type(night: int) -> String:
 		return DOGS[randi() % DOGS.size()]
 	if night >= HUNTER_FIRST_NIGHT and randf() < hunter_chance(night):
 		return "zombie_hunter"
-	return COMMON_ZOMBIES[randi() % COMMON_ZOMBIES.size()]
+	var pool := NIGHT_ONE_ZOMBIES if night < 2 else LATER_ZOMBIES
+	return pool[randi() % pool.size()]
 
 ## Zombie dogs from night 2: 8 % of the rest of the wave, growing to 22 %.
 static func dog_chance(night: int) -> float:

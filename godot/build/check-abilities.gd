@@ -29,14 +29,18 @@ func verify() -> void:
 	check_medic(game)
 	await check_engineer(game)
 	check_tank(game)
-	game.ui.toggle_ability_details()
+	game.ui.ability_header.pressed.emit()
 	await process_frame
 	await process_frame
-	assert(game.ui.ability_details.visible and game.ui.ability_panel.size.y < 200.0)
-	game.ui.toggle_ability_details()
+	assert(game.ui.ability_panel.expanded and game.ui.ability_close.visible)
+	assert(game.ui.ability_panel.get_global_rect().size.y < 200.0)
+	assert(is_equal_approx(game.ui.ability_panel.get_global_rect().size.x, game.ui.vital_panel.size.x))
+	game.ui.ability_close.pressed.emit()
 	await process_frame
 	await process_frame
-	assert(not game.ui.ability_details.visible and game.ui.ability_panel.size.y < 90.0)
+	assert(not game.ui.ability_panel.expanded and game.ui.ability_header.visible)
+	assert(game.ui.ability_panel.get_global_rect().size.y < 90.0)
+	assert(is_equal_approx(game.ui.ability_panel.get_global_rect().size.x, game.ui.vital_panel.size.x))
 	var path: String = game.profile_path
 	game.stop_ability()
 	game.queue_free()

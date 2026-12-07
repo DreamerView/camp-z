@@ -26,11 +26,17 @@ const GAIT_DIRECTIONS := {"": 0.0, "_fr": 45.0, "_right": 90.0, "_br": 135.0, "_
 @export var full_actions: PackedStringArray = []
 ## Roles whose clips loop (locomotion is always looped).
 @export var looping: PackedStringArray = []
+## Moving roles for crowds with individual gaits, slowest first. Other actors use the default walk/run.
+@export var crowd_gaits: PackedStringArray = []
 ## Ground speed (m/s) of a clip when its file carries no root motion to measure ("in place" downloads).
 @export var default_speed := {"idle": 0.0, "walk": 1.45, "run": 3.9}
 ## Time-scale limits for matching the stride to the actual movement speed.
 @export var min_time_scale := 0.6
 @export var max_time_scale := 1.85
+## A profile can hold a ground pose at rest when the pack has no matching idle.
+@export var idle_playback_rate := 1.0
+## Where to start the death clip if its opening pose is higher than the character's locomotion pose.
+@export var death_start := 0.0
 ## Seconds of cross-fade between ground, air and death, and for one-shot fade in/out.
 @export var state_blend := 0.18
 @export var action_fade := 0.1
@@ -66,6 +72,10 @@ static func named(id: String) -> AnimationProfile:
 			profile = make_assault()
 		"zombie":
 			profile = make_zombie()
+		"crawler":
+			profile = make_crawler("zombie crawl", 0.4)
+		"crawler_fast":
+			profile = make_crawler("running crawl", 2.0)
 		"tank":
 			profile = make_tank()
 		"dog":
@@ -168,6 +178,7 @@ static func make_dog() -> AnimationProfile:
 	var profile := AnimationProfile.new()
 	profile.clips = {
 		"idle": ["Idle"],
+		"walk_slow": ["Walk"],
 		"walk": ["Trot"],
 		"run": ["Gallop"],
 		"strike": ["Bite"],
@@ -181,9 +192,10 @@ static func make_dog() -> AnimationProfile:
 	}
 	profile.full_actions = ["strike", "bite", "lunge", "scream"]
 	profile.looping = ["sniff"]
-	profile.default_speed = {"idle": 0.0, "walk": 1.85, "run": 2.2}
+	profile.crowd_gaits = ["walk_slow", "walk", "run"]
+	profile.default_speed = {"idle": 0.0, "walk_slow": 0.52, "walk": 1.85, "run": 2.2}
 	profile.min_time_scale = 0.5
-	profile.max_time_scale = 2.0
+	profile.max_time_scale = 2.25
 	profile.state_blend = 0.2
 	profile.root_bone = "root"
 	return profile
@@ -194,6 +206,8 @@ static func make_zombie() -> AnimationProfile:
 	profile.clips = {
 		"idle": ["zombie idle"],
 		"walk": ["zombie walk"],
+		"walk_hunched": ["mutant walking"],
+		"run_hunched": ["mutant run"],
 		"run": ["zombie run"],
 		"strike": ["zombie attack", "zombie biting", "zombie neck bite"],
 		"bite": ["zombie neck bite", "zombie biting"],
@@ -205,10 +219,29 @@ static func make_zombie() -> AnimationProfile:
 	}
 	profile.full_actions = ["strike", "bite", "scream"]
 	profile.looping = ["crawl", "crawl_run"]
-	profile.default_speed = {"idle": 0.0, "walk": 0.9, "run": 3.2}
+	profile.crowd_gaits = ["walk", "walk_hunched", "run_hunched", "run"]
+	profile.default_speed = {"idle": 0.0, "walk": 0.9, "walk_hunched": 1.27, "run_hunched": 2.27, "run": 3.2}
 	profile.min_time_scale = 0.5
 	profile.max_time_scale = 2.2
 	profile.state_blend = 0.25
+	profile.drop_finger_tracks = true
+	return profile
+
+## The Scary Zombie Pack has two low approaches and a bite that stays on the ground.
+static func make_crawler(crawl: String, speed: float) -> AnimationProfile:
+	var profile := AnimationProfile.new()
+	profile.clips = {
+		"idle": [crawl],
+		"walk": [crawl],
+		"strike": ["zombie biting 2"],
+		"dead": ["zombie dying"],
+	}
+	profile.full_actions = ["strike"]
+	profile.default_speed = {"idle": 0.0, "walk": speed}
+	profile.min_time_scale = 0.5
+	profile.max_time_scale = 2.2
+	profile.idle_playback_rate = 0.0
+	profile.death_start = 2.1
 	profile.drop_finger_tracks = true
 	return profile
 
@@ -228,8 +261,9 @@ static func make_tank() -> AnimationProfile:
 		"dead": ["mutant dying"],
 	}
 	profile.full_actions = ["strike", "swipe", "jump_attack", "scream", "flex"]
+	profile.crowd_gaits = ["walk", "run"]
 	profile.default_speed = {"idle": 0.0, "walk": 1.1, "run": 3.4}
-	profile.min_time_scale = 0.5
+	profile.min_time_scale = 0.42
 	profile.max_time_scale = 1.8
 	profile.state_blend = 0.3
 	profile.drop_finger_tracks = true
@@ -244,6 +278,7 @@ static func make_hunter() -> AnimationProfile:
 		"idle": ["mutant idle", "mutant breathing idle"],
 		"walk": ["mutant walking"],
 		"run": ["mutant run"],
+		"run_reaching": ["zombie run"],
 		"crawl": ["running crawl"],
 		"scream": ["zombie scream"],
 		"jump_attack": ["mutant jump attack", "jump attack"],
@@ -254,7 +289,8 @@ static func make_hunter() -> AnimationProfile:
 	}
 	profile.full_actions = ["scream", "jump_attack", "pin", "maul", "strike"]
 	profile.looping = ["crawl"]
-	profile.default_speed = {"idle": 0.0, "walk": 1.1, "run": 3.4, "crawl": 2.2}
+	profile.crowd_gaits = ["walk", "run", "run_reaching"]
+	profile.default_speed = {"idle": 0.0, "walk": 1.1, "run": 3.4, "run_reaching": 2.8, "crawl": 2.2}
 	profile.min_time_scale = 0.5
 	profile.max_time_scale = 1.9
 	profile.state_blend = 0.2
@@ -272,7 +308,7 @@ func resolve(library: AnimationLibrary) -> Dictionary:
 	return found
 
 func loops(role: String) -> bool:
-	return role in LOCOMOTION or role in looping or is_gait(role)
+	return role in LOCOMOTION or role in crowd_gaits or role in looping or is_gait(role)
 
 static func is_gait(role: String) -> bool:
 	for tier in GAIT_TIERS:

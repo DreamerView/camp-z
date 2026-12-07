@@ -19,6 +19,8 @@ func verify() -> void:
 	game.sound_on = false
 	game.quest = {}
 	assert(game.phase == "day" and game.phase_time == 48)
+	var clock_skin: StyleBox = game.ui.clock_panel.get_theme_stylebox("panel")
+	assert(clock_skin.get_content_margin(SIDE_TOP) == 10 and clock_skin.get_content_margin(SIDE_BOTTOM) == 10)
 	assert(game.buildings.size() == 5 and game.camp_hp == 380 and game.gold == 95)
 	assert(game.weapon_model != null and game.ammo == 14)
 	var price_before: int = game.gold
@@ -72,7 +74,7 @@ func verify() -> void:
 	game.direction = Vector2.RIGHT
 	game.equip("pistol")
 	game.fire_delay = 0
-	game.shoot()
+	game.shoot(0.0, Vector3(foe.at.x, game.aim_height(foe), foe.at.y))
 	assert(game.projectiles.size() == 1)
 	var old_hp: float = foe.hp
 	game.step_projectiles(0.14)
@@ -127,6 +129,8 @@ func verify() -> void:
 	assert(game.camp_hp == game.camp_max_hp and not game.can_repair_camp())
 	# stamina: running drains it, empty means winded (slow, no run or jump) until it refills to the threshold
 	assert(game.stamina == game.STAMINA_MAX and not game.winded)
+	game.ui.refresh()
+	assert(not game.ui.stamina_panel.visible)
 	for i in 30:
 		game.step_stamina(0.25, true, true)
 	assert(game.stamina == 0.0 and game.winded, "about 6 s of running empties it")
@@ -139,14 +143,20 @@ func verify() -> void:
 		game.step_stamina(0.5, false, false)
 	assert(not game.winded and game.stamina >= game.STAMINA_RECOVER, "standing refills it")
 	game.ui.refresh()
+	assert(game.ui.stamina_panel.visible)
 	assert(game.ui.stamina.value == game.stamina and game.ui.stamina_caption.text == "Выносливость")
 	assert(game.ui.stamina_value.text == str(floori(game.stamina)))
+	game.set_build_mode(false)
+	await process_frame
+	assert(game.ui.stamina_panel.get_global_rect().end.y <= game.ui.action_panel.get_global_rect().position.y)
 	game.stamina = 0.0
 	game.winded = true
 	game.ui.refresh()
 	assert(game.ui.stamina_caption.text == "Выдохся" and game.ui.stamina_value.text == "0")
 	game.stamina = game.STAMINA_MAX
 	game.winded = false
+	game.ui.refresh()
+	assert(not game.ui.stamina_panel.visible)
 	game.camp_hp = 318
 	game.set_pause(true)
 	assert(game.paused and game.ui.overlay.visible)

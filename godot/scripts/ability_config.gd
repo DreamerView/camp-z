@@ -33,12 +33,3 @@ const LEVELS := {
 		{"reduction": 0.60, "duration": 10},
 	],
 }
-
-static func describe(id: String, level: int) -> String:
-	var stats: Dictionary = LEVELS[id][level - 1]
-	var cooldown: int = COOLDOWN[level - 1]
-	match id:
-		"ranger": return "%d с · мир %d%% · откат %d с" % [stats.duration, roundi(stats.world_speed * 100), cooldown]
-		"doctor": return "%d%% HP · %d м · откат %d с" % [roundi(stats.heal * 100), int(stats.radius), cooldown]
-		"heavy": return "−%d%% урона · %d с · откат %d с" % [roundi(stats.reduction * 100), stats.duration, cooldown]
-		_: return "Лагерь ×%.1f · ремонт ×%.1f\nСкидка %d%%" % [stats.construction, stats.repair, roundi(stats.discount * 100)]

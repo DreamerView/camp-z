@@ -2,8 +2,8 @@
 ##
 ## Same idea and profile format as CharacterAnimator, a fraction of the cost per character, which matters
 ## when dozens of skinned characters animate in a single-threaded WASM build:
-##   * locomotion picks the clip (idle / walk / run) whose own ground speed is closest to the real speed and
-##     sets the player's speed so the stride matches it;
+##   * locomotion uses an individual's preferred gait when it fits the real speed, otherwise the closest
+##     clip, and sets the playback speed to match the stride;
 ##   * play(role, duration) runs a whole-body one-shot, stretched to game timing, then locomotion resumes;
 ##   * die() plays the death clip and holds its last frame;
 ##   * characters beyond `detail_distance` from the camera are evaluated at a lower rate.
@@ -26,8 +26,11 @@ var profile: AnimationProfile
 var library: AnimationLibrary
 var roles: Dictionary = {}
 var player: AnimationPlayer
-var ground: Array[String] = []          # locomotion roles present, slowest first
+var ground: Array[String] = []          # idle first, then the available moving roles
 var speeds: PackedFloat32Array          # their ground speeds (m/s)
+var preferred_ground := 0
+var preferred_min_speed := 0.0
+var preferred_max_speed := 0.0
 var current := ""
 var action := ""
 var action_left := 0.0
@@ -44,7 +47,8 @@ const MOVE_STOP := 0.12
 ## Log-ratio margin a new walk/run clip must win by before the crowd member changes clip.
 const CLIP_HYSTERESIS := 0.3
 
-static func attach(model: Node3D, shared: AnimationLibrary, use_profile: AnimationProfile) -> CrowdAnimator:
+static func attach(model: Node3D, shared: AnimationLibrary, use_profile: AnimationProfile,
+		travel_speed := 0.0, gait_sample := 0.0) -> CrowdAnimator:
 	if model == null or shared == null or use_profile == null:
 		return null
 	var rigs := model.find_children("*", "Skeleton3D", true, false)
@@ -60,22 +64,38 @@ static func attach(model: Node3D, shared: AnimationLibrary, use_profile: Animati
 	animator.roles = found
 	animator.motion_scale = maxf((rigs[0] as Skeleton3D).motion_scale, 0.01)
 	model.add_child(animator)
-	animator.build(model)
+	animator.build(model, travel_speed, gait_sample)
 	return animator
 
-func build(model: Node3D) -> void:
+func build(model: Node3D, travel_speed: float, gait_sample: float) -> void:
 	player = AnimationPlayer.new()
 	player.name = "AnimationPlayer"
 	player.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
 	model.add_child(player)
 	player.root_node = player.get_path_to(model)
-	player.add_animation_library(LIBRARY, library)
-	for role in AnimationProfile.LOCOMOTION:
+	var ground_roles: Array = AnimationProfile.LOCOMOTION
+	if not profile.crowd_gaits.is_empty():
+		ground_roles = ["idle"] + Array(profile.crowd_gaits)
+	for role in ground_roles:
 		if roles.has(role):
 			ground.append(role)
-			var measured := float(library.get_animation(roles[role]).get_meta("ground_speed", 0.0)) * motion_scale
+			var clip := library.get_animation(roles[role])
+			# Older Labrador libraries contain the single cycle of Walk with looping disabled.
+			if role == "walk_slow" and clip.loop_mode != Animation.LOOP_LINEAR:
+				clip.loop_mode = Animation.LOOP_LINEAR
+			var measured := float(clip.get_meta("ground_speed", 0.0)) * motion_scale
 			speeds.append(measured if measured > 0.05 else float(profile.default_speed.get(role, 0.0)))
-	switch_to("idle", 0.0, 1.0)
+	var fitting: Array[int] = []
+	if not profile.crowd_gaits.is_empty() and travel_speed > 0.0:
+		for i in range(1, ground.size()):
+			if travel_speed >= speeds[i] * profile.min_time_scale and travel_speed <= speeds[i] * profile.max_time_scale:
+				fitting.append(i)
+	if not fitting.is_empty():
+		preferred_ground = fitting[clampi(int(gait_sample * fitting.size()), 0, fitting.size() - 1)]
+		preferred_min_speed = speeds[preferred_ground] * profile.min_time_scale
+		preferred_max_speed = speeds[preferred_ground] * profile.max_time_scale
+	player.add_animation_library(LIBRARY, library)
+	switch_to("idle", 0.0, profile.idle_playback_rate)
 	player.seek(randf() * player.current_animation_length, true)     # crowds should not move in step
 
 func has_role(role: String) -> bool:
@@ -102,8 +122,8 @@ func move(speed: float, delta: float) -> void:
 			player.speed_scale = gait_rate
 	elif action == "" and not dead:
 		var pick := locomotion_for(speed)
-		var rate := 1.0
-		if speeds[pick] > 0.05:
+		var rate := profile.idle_playback_rate if pick == 0 else 1.0
+		if pick > 0 and speeds[pick] > 0.05:
 			rate = clampf(speed / speeds[pick], profile.min_time_scale, profile.max_time_scale)
 		if ground[pick] != current:
 			switch_to(ground[pick], profile.state_blend, rate)
@@ -136,20 +156,24 @@ func die(role := "dead") -> void:
 	action = ""
 	if has_role(role):
 		switch_to(role, profile.action_fade, 1.0)
+		if profile.death_start > 0.0:
+			player.seek(profile.death_start, true)
 
 func switch_to(role: String, blend: float, rate: float) -> void:
 	current = role
 	player.play(StringName("%s/%s" % [LIBRARY, roles[role]]), blend, 1.0)
 	player.speed_scale = rate
 
-## Index of the locomotion clip whose stride needs the least speed change (ratio closest to 1).
+## Keep the chosen gait when its stride can match the movement. Otherwise pick the closest stock clip.
 func locomotion_for(speed: float) -> int:
 	var standing := current == ground[0]
 	if speed < (MOVE_START if standing else MOVE_STOP) or ground.size() == 1:
 		return 0
+	if preferred_ground > 0 and speed >= preferred_min_speed and speed <= preferred_max_speed:
+		return preferred_ground
 	var best := 0
 	var best_cost := INF
-	for i in ground.size():
+	for i in range(1, ground.size()):
 		if speeds[i] <= 0.05:
 			continue
 		var cost := absf(log(speed / speeds[i]))

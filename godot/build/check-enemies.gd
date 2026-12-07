@@ -1,6 +1,7 @@
 extends SceneTree
 # Common enemies: new zombie + zombie woman on the Scary Zombie Pack, brute (gromila) on the tank's Creature Pack.
 const Rules = preload("res://scripts/rules.gd")
+const CRAWLER_CLIPS := {"zombie_crawler": &"zombie_crawl", "zombie_crawler_fast": &"running_crawl"}
 func _initialize() -> void:
 	verify.call_deferred()
 func verify() -> void:
@@ -15,9 +16,17 @@ func verify() -> void:
 	for i in 2000:
 		var kind := Rules.enemy_type(1)
 		counts[kind] = counts.get(kind, 0) + 1
-	assert(not counts.has("gromila") and counts.size() == Rules.COMMON_ZOMBIES.size(), str(counts))
+	assert(counts.size() == Rules.NIGHT_ONE_ZOMBIES.size() and not counts.has("zombie_crawler_fast"), str(counts))
+	assert(counts.get("zombie_crawler", 0) > 170, str(counts))
 	for kind in Rules.COMMON_ZOMBIES:
 		assert(counts[kind] > 180, str(counts))
+	var early_crawlers := {}
+	for i in 2000:
+		var kind := Rules.enemy_type(2)
+		if CRAWLER_CLIPS.has(kind):
+			early_crawlers[kind] = early_crawlers.get(kind, 0) + 1
+	for kind in CRAWLER_CLIPS:
+		assert(early_crawlers.get(kind, 0) > 140, str(early_crawlers))
 	counts = {}
 	for i in 2000:
 		var kind := Rules.enemy_type(9)
@@ -176,5 +185,89 @@ func verify() -> void:
 	for i in 60:
 		game.step_enemies(1.0 / 30.0)
 	assert(game.pinned_by == null and game.hero_hp == hp, "dodged")
-	print("PASS enemies: zombie + zombie woman mix, brute from night 2, tank clips on the brute, swipe, no leap, loot, four zombie dog breeds, hunter crawl / scream / pounce / pin / break free")
+	check_gaits(game)
+	check_crawlers(game)
+	print("PASS enemies: crowd gaits, brute, dogs, hunter scream / pounce / pin, slow and fast crawlers in waves, low hitbox and bite")
 	quit()
+
+func check_gaits(game) -> void:
+	seed(48)
+	game.night = 3
+	for kind in Rules.ENEMIES:
+		if CRAWLER_CLIPS.has(kind):
+			continue
+		var clips := {}
+		for i in 24:
+			game.clear_field()
+			game.spawn_enemy(kind)
+			var e = game.enemies[-1]
+			var anim: CrowdAnimator = e.anim
+			assert(anim != null and anim.preferred_ground > 0, kind)
+			var speed: float = e.speed * game.ENEMY_MOVE_SCALE
+			anim.move(0.0, e.hold + 0.1)
+			anim.move(speed, 0.0)
+			var role := anim.current
+			var clip: StringName = anim.roles[role]
+			assert(role != "idle" and anim.library.get_animation(clip).loop_mode == Animation.LOOP_LINEAR, kind)
+			assert(anim.play("strike", 0.12), kind)
+			anim.move(speed, 0.14)
+			assert(anim.current == role, "resumes its gait after a strike: " + kind)
+			clips[clip] = true
+			if clips.size() >= 2:
+				break
+		assert(clips.size() >= 2, "every type gets different approaches at travel speed: %s %s" % [kind, clips.keys()])
+	game.clear_field()
+
+func check_crawlers(game) -> void:
+	game.night = 2
+	var distances := {}
+	for kind in CRAWLER_CLIPS:
+		game.spawn_enemy(kind)
+		var e = game.enemies[-1]
+		var anim: CrowdAnimator = e.anim
+		assert(anim.library == game.library_at(game.ZOMBIE_LIBRARY), "shares the stock animation library")
+		var start := Vector2(12, -6)
+		e.at = start
+		e.flank = 0.0
+		game.hero_at = start + Vector2(8, 0)
+		for i in 30:
+			game.step_enemies(1.0 / 30.0)
+		distances[kind] = e.at.distance_to(start)
+		assert(anim.roles[anim.current] == CRAWLER_CLIPS[kind], "uses its own crawl: " + kind)
+		var center: Vector2 = e.at
+		assert(game.aim_height(e) < 0.45 and e.bar.position.y < 1.0)
+		var low := Vector3(center.x, 0.35, center.y)
+		assert(game.cylinder_hit(low - Vector3.RIGHT, low + Vector3.RIGHT, center, e.radius, e.height) <= 1.0)
+		var high := low + Vector3.UP * 0.7
+		assert(game.cylinder_hit(high - Vector3.RIGHT, high + Vector3.RIGHT, center, e.radius, e.height) == game.NO_HIT)
+		game.hero_at = center - Vector2(2.0, 0.0)
+		game.direction = Vector2.RIGHT
+		game.fire_delay = 0.0
+		var enemy_hp: float = e.hp
+		game.shoot(0.0, Vector3(center.x, game.aim_height(e), center.y))
+		game.step_projectiles(0.15)
+		assert(e.hp < enemy_hp, "the pistol hits a crawler when aimed low")
+		anim.move(0.0, 0.0)
+		assert(anim.current == "idle" and anim.player.speed_scale == 0.0, "stays low at rest")
+		var rig := e.node.find_children("*", "Skeleton3D", true, false)[0] as Skeleton3D
+		var head := rig.find_bone("Head")
+		anim.player.advance(0.0)
+		rig.force_update_all_bone_transforms()
+		assert(rig.get_bone_global_pose(head).origin.y < 0.8)
+		game.hero_at = center + Vector2(0.6, 0.0)
+		game.hero_height = 0.0
+		game.armor = 0.0
+		game.invincible = 0.0
+		game.hero_hp = game.hero_max_hp
+		e.attack = 0.0
+		game.start_enemy_strike(e, "hero")
+		assert(anim.is_playing("strike") and anim.roles.strike == &"zombie_biting_2")
+		game.advance_enemy_strike(e, e.strike_impact - 0.02)
+		assert(game.hero_hp == game.hero_max_hp)
+		game.advance_enemy_strike(e, 0.04)
+		rig.force_update_all_bone_transforms()
+		assert(game.hero_hp < game.hero_max_hp and rig.get_bone_global_pose(head).origin.y < 0.8, "bites without standing")
+		game.damage_enemy(e, 9999.0)
+		rig.force_update_all_bone_transforms()
+		assert(game.enemies.is_empty() and anim.dead and rig.get_bone_global_pose(head).origin.y < 0.8)
+	assert(distances.zombie_crawler > 0.3 and distances.zombie_crawler_fast > distances.zombie_crawler * 3.0, str(distances))

@@ -26,7 +26,8 @@ const DOG_LIBRARY := "res://assets/animations/dog_library.res"
 const HUNTER_LIBRARY := "res://assets/animations/hunter_library.res"
 ## Every zombie dog has its own library: the Labrador rig is fitted to each model, so its position keys are in
 ## that dog's scale (tools/import_quadruped.py).
-const ENEMY_ANIMATIONS := {"zombie": [ZOMBIE_LIBRARY, "zombie"], "tank": [TANK_LIBRARY, "tank"], "dog": [DOG_LIBRARY, "dog"],
+const ENEMY_ANIMATIONS := {"tank": [TANK_LIBRARY, "tank"], "zombie": [ZOMBIE_LIBRARY, "zombie"], "dog": [DOG_LIBRARY, "dog"],
+	"crawler": [ZOMBIE_LIBRARY, "crawler"], "crawler_fast": [ZOMBIE_LIBRARY, "crawler_fast"],
 	"dog_1": ["res://assets/animations/zombie_dog_1_library.res", "dog"],
 	"dog_2": ["res://assets/animations/zombie_dog_2_library.res", "dog"],
 	"dog_3": ["res://assets/animations/zombie_dog_3_library.res", "dog"],
@@ -44,6 +45,7 @@ const ANIMATION_SETS := {
 	"assault": [ASSAULT_LIBRARY, "assault"],
 }
 const CORPSE_TIME := 2.6
+const ENEMY_MOVE_SCALE := 1.12
 const BUILD_REACH := 7.0
 ## The turret model's barrel axis (tools/import_prop.py, 1.3 m tall minigun): shots leave at this height.
 const TURRET_HEIGHT := 1.0
@@ -154,7 +156,6 @@ var camp_holder := Node3D.new()
 ## Name of the fighter the last camp upgrade recruited ("" = none: the squad is full).
 var camp_recruit := ""
 var controls_locked := false          # true while the camp upgrade transition plays
-var stamina_bar: StatusBar
 var hero_model: Node3D
 var hero_pose: ActorPose
 var hero_animator: CharacterAnimator
@@ -251,7 +252,6 @@ var build_kind := "wall"
 var buildings: Array[Building] = []
 var enemies: Array[Enemy] = []
 var corpses: Array[Corpse] = []
-var zombie_library: AnimationLibrary
 var projectiles: Array[Projectile] = []
 var coins_paid := 0                     # loot rolls paid out this run: kills pay gold straight to the hero
 var gold_sound := 0.0                   # the coin sound plays at most this often in a crowd of kills
@@ -360,11 +360,10 @@ func warm_up() -> void:
 	if not content_ready:
 		return                      # content_arrived() queues the run's models
 	stream_queue.clear()
-	stream_queue.append("zombies")
-	for set_id in ENEMY_ANIMATIONS:
-		stream_queue.append("lib:" + ENEMY_ANIMATIONS[set_id][0])
-	for set_id in ANIMATION_SETS:
-		stream_queue.append("lib:" + ANIMATION_SETS[set_id][0])
+	for pack in ENEMY_ANIMATIONS.values() + ANIMATION_SETS.values():
+		var item: String = "lib:" + pack[0]
+		if not stream_queue.has(item):
+			stream_queue.append(item)
 	var ids := ["gold", "turret", "medic_post"]
 	# Only the chosen hero is loaded (begin_warm_up below): every hero shares one textured skinned material, so
 	# its warm-up compiles the others' shaders too, and eight 2048 px heroes kept in memory would cost ~100 MB of
@@ -394,10 +393,7 @@ func stream(budget_ms: int) -> void:
 	var until := Time.get_ticks_msec() + budget_ms
 	while not stream_queue.is_empty() and Time.get_ticks_msec() < until:
 		var item: String = stream_queue.pop_front()
-		if item == "zombies":
-			if ResourceLoader.exists(ZOMBIE_LIBRARY):
-				zombie_library = load(ZOMBIE_LIBRARY) as AnimationLibrary
-		elif item.begins_with("lib:"):
+		if item.begins_with("lib:"):
 			library_at(item.substr(4))
 		elif item == "camp":
 			preload_camp()
@@ -720,12 +716,6 @@ func start_game() -> void:
 	direction = Vector2.UP
 	hero_model = place_model(hero_id, hero_at)
 	hero_model.rotation.y = facing(direction)
-	stamina_bar = StatusBar.attach(hero_model, 2.15, 0.725)
-	stamina_bar.screen_vertical = true
-	stamina_bar.set_instance_shader_parameter("stamina_mode", true)
-	if not stamina_bar.follow(hero_model, "Head", 0.384):
-		stamina_bar.follow(hero_model, "mixamorig_Head", 0.384)
-	stamina_bar.set_displayed(false)
 	hero_pose = ActorPose.new(hero_model)
 	if animation_library == null and ResourceLoader.exists(ANIMATION_LIBRARY):
 		animation_library = load(ANIMATION_LIBRARY) as AnimationLibrary
@@ -1669,8 +1659,23 @@ func animate_hero(set_id: String) -> void:
 
 func library_at(path: String) -> AnimationLibrary:
 	if not animation_libraries.has(path):
-		animation_libraries[path] = load(path) as AnimationLibrary if ResourceLoader.exists(path) else null
+		var library := load(path) as AnimationLibrary if ResourceLoader.exists(path) else null
+		animation_libraries[path] = library
+		if library != null:
+			# These humanoid packs share the same retargeted skeleton. Reuse clip resources already in the queue.
+			match path:
+				ZOMBIE_LIBRARY:
+					share_gaits(library, library_at(TANK_LIBRARY), [&"mutant_walking", &"mutant_run"])
+				HUNTER_LIBRARY:
+					share_gaits(library, library_at(ZOMBIE_LIBRARY), [&"zombie_run"])
 	return animation_libraries[path]
+
+func share_gaits(library: AnimationLibrary, source: AnimationLibrary, names: Array[StringName]) -> void:
+	if source == null:
+		return
+	for clip in names:
+		if source.has_animation(clip) and not library.has_animation(clip):
+			library.add_animation(clip, source.get_animation(clip))
 
 func equip(id: String) -> void:
 	if not active or paused:
@@ -1891,7 +1896,8 @@ func spawn_enemy(kind := "") -> void:
 	var size := float(p.get("scale", 1.0))
 	e.node.scale = Vector3.ONE * size
 	var clips: Array = ENEMY_ANIMATIONS[p.get("animation", "zombie")]
-	e.anim = CrowdAnimator.attach(e.node, library_at(clips[0]), AnimationProfile.named(clips[1]))
+	e.anim = CrowdAnimator.attach(e.node, library_at(clips[0]), AnimationProfile.named(clips[1]),
+		e.speed * ENEMY_MOVE_SCALE, e.step / TAU)
 	# Zombies already stand on a blob shadow; skipping the sun's shadow pass halves their cost in a crowd.
 	for mesh in e.node.find_children("*", "MeshInstance3D", true, false):
 		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -1948,7 +1954,7 @@ func step_enemies(delta: float) -> void:
 		e.detour_time = maxf(-5.0, e.detour_time - delta)
 		if e.detour_time > 0.0:
 			heading = (heading + e.detour).normalized()
-		var speed := e.speed * 1.12 * stalk(e, target)
+		var speed := e.speed * ENEMY_MOVE_SCALE * stalk(e, target)
 		var previous := e.at
 		e.at = bound(e.at + heading * speed * delta, e.radius)
 		e.at = push_off_terrain(e.at, e.radius)
@@ -2547,7 +2553,7 @@ func kill_enemy(index: int, e: Enemy) -> void:
 		var body := Corpse.new()
 		body.node = e.node
 		body.anim = e.anim
-		body.life = maxf(CORPSE_TIME, e.anim.library.get_animation(e.anim.roles["dead"]).length + 0.5)
+		body.life = maxf(CORPSE_TIME, e.anim.library.get_animation(e.anim.roles["dead"]).length - e.anim.profile.death_start + 0.5)
 		e.anim.die(["dead", "dying"].pick_random() if e.anim.has_role("dying") else "dead")
 		corpses.append(body)
 	else:
