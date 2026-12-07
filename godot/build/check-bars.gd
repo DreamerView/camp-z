@@ -58,7 +58,7 @@ func verify() -> void:
 	game.resolve_enemy_hits(zombie)
 	assert(zombie.strike_kind == "fighter" and zombie.strike_fighter == unit)
 	var armor_before: float = unit.armor
-	game.advance_enemy_strike(zombie, 0.3)
+	game.advance_enemy_strike(zombie, zombie.strike_impact + 0.01)
 	assert(unit.armor < armor_before, "zombie strike hurts the fighter")
 	game.kill_enemy(0, zombie)
 	assert(zombie.bar == null)

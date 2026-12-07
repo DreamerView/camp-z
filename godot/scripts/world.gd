@@ -23,7 +23,7 @@ const NIGHT_SUN := Color("#93a2e0")
 const FOLIAGE := ["pine", "maple", "brush", "grass", "flowers_cream", "flowers_coral"]
 const DECORATIONS := ["grass", "flowers_cream", "flowers_coral", "brush"]
 # Models that keep the textured materials from their GLB instead of the shared vertex-colour paint.
-const TEXTURED_MODELS := ["ranger", "doctor", "heavy", "woman_ranger", "woman_doctor", "woman_engineer", "woman_heavy", "tank", "gromila", "car", "car_1", "turret", "house", "house_1", "house_2", "house_3", "house_4", "house_5", "zombie_woman", "zombie_kas", "zombie_afr", "zombie_afr_woman", "zombie_chiness", "zombie_chiness_woman", "zombie_dal", "zombie_dog", "zombie_dog_1", "zombie_dog_2", "zombie_dog_3", "zombie_hunter", "engineer", "zombie", "follower_1", "follower_2", "follower_3", "pistol", "shotgun", "m4", "ak47", "m14"]
+const TEXTURED_MODELS := ["ranger", "doctor", "heavy", "woman_ranger", "woman_doctor", "woman_engineer", "woman_heavy", "tank", "gromila", "car", "car_1", "turret", "house", "house_1", "house_2", "house_3", "house_4", "house_5", "electro_station", "med_station", "zombie_woman", "zombie_kas", "zombie_afr", "zombie_afr_woman", "zombie_chiness", "zombie_chiness_woman", "zombie_dal", "zombie_dog", "zombie_dog_1", "zombie_dog_2", "zombie_dog_3", "zombie_hunter", "engineer", "zombie", "follower_1", "follower_2", "follower_3", "pistol", "shotgun", "m4", "ak47", "m14"]
 const CELL_SIZE := 4.0
 ## The forest: tools/build_foliage.py (Blender) makes these with painted textures - trees as trunks carrying
 ## spray and leaf cards, plants as crossed cards, rocks as meshes. They keep their own materials; see cut_out().
@@ -38,6 +38,46 @@ class TerrainObstacle:
 		pos = at
 		radius = size
 		height = height_limit
+
+class TerrainBox extends TerrainObstacle:
+	var across: Vector2
+	var along: Vector2
+	var footprint: Rect2
+
+	func _init(at: Vector2, width_depth: Vector2, local_x: Vector2, local_z: Vector2, height_limit: float) -> void:
+		super(at, width_depth.length() * 0.5, height_limit)
+		across = local_x
+		along = local_z
+		footprint = Rect2(-width_depth * 0.5, width_depth)
+
+	func local_point(at: Vector2) -> Vector2:
+		var offset := at - pos
+		return Vector2(offset.dot(across), offset.dot(along))
+
+	func overlaps(at: Vector2, clearance: float) -> bool:
+		var point := local_point(at)
+		return point.distance_squared_to(point.clamp(footprint.position, footprint.end)) < clearance * clearance
+
+	func push_out(at: Vector2, clearance: float) -> Vector2:
+		var reach := radius + clearance
+		if at.distance_squared_to(pos) >= reach * reach:
+			return at
+		var point := local_point(at)
+		var edge := CampLevel.push_out_of_rect(point, clearance, footprint)
+		return at if edge == point else pos + across * edge.x + along * edge.y
+
+	func segment_hit(a: Vector3, b: Vector3, pad: float, none: float) -> float:
+		var rect := footprint.grow(pad)
+		var box := AABB(Vector3(rect.position.x, 0.0, rect.position.y), Vector3(rect.size.x, height, rect.size.y))
+		var start := local_point(Vector2(a.x, a.z))
+		var end := local_point(Vector2(b.x, b.z))
+		var local_start := Vector3(start.x, a.y, start.y)
+		var local_end := Vector3(end.x, b.y, end.y)
+		if box.has_point(local_start):
+			return 0.0
+		var hit: Variant = box.intersects_segment(local_start, local_end)
+		var length := a.distance_to(b)
+		return local_start.distance_to(hit) / length if hit is Vector3 and length > 0.0 else none
 
 var model_cache: Dictionary = {}
 var terrain_cells: Dictionary = {}
@@ -506,7 +546,7 @@ func make_forest() -> void:
 	rng.seed = 839971
 	var instances := {"pine": [], "maple": [], "rocks": [], "grass": [],
 		"flowers_cream": [], "flowers_coral": [], "brush": [], "car": [], "car_1": []}
-	for house: Array in HOUSES:
+	for house: Array in SCENERY_BUILDINGS:
 		instances[house[0]] = []
 		add_house(instances, house)
 	add_car(instances, CAR_AT, CAR_YAW)
@@ -544,9 +584,13 @@ func make_forest() -> void:
 		elif index % 13 == 0:
 			id = "brush"
 		var yard := 4.0 if id in ["pine", "maple"] else (1.5 if id == "rocks" else 0.3)
-		if near_house(at, yard) or at.distance_squared_to(CAR_AT) < 7.5 				or at.distance_squared_to(PICKUP_AT) < (30.0 if id in ["pine", "maple"] else 9.0):
+		if near_building(at, yard, HOUSES) or at.distance_squared_to(CAR_AT) < 7.5 \
+				or at.distance_squared_to(PICKUP_AT) < (30.0 if id in ["pine", "maple"] else 9.0):
 			continue
-		add_scenery(instances, id, at, rng.randf_range(0, TAU), size, radius, height)
+		var yaw := rng.randf_range(0, TAU)
+		# Leave the seeded forest as it was outside the stations' clearings.
+		if not near_building(at, yard, STATIONS):
+			add_scenery(instances, id, at, yaw, size, radius, height)
 	for spot: Vector2 in [Vector2(-3.8, 2.0), Vector2(3.9, 2.13), Vector2(-2.8, -1.75), Vector2(2.7, -1.47),
 			Vector2(-5.3, 4.0), Vector2(4.4, 5.7), Vector2(-4.6, -3.7), Vector2(5.4, -2.7)]:
 		spot *= 1.75                              # around the camp's plate, not on it
@@ -583,6 +627,59 @@ const HOUSES := [
 	["house_5", Vector2(9.0, 21.5), PI + 0.1, Vector2(6.5, 9.5), 4.1],
 ]
 
+## Stations on opposite sides of the camp, with room between the entrances and the existing road.
+const STATIONS := [
+	["med_station", Vector2(-14.7, 8.8), PI * 0.5 - 0.14, Vector2(7.37, 8.0), 3.14],
+	["electro_station", Vector2(19.5, 14.7), PI, Vector2(9.38, 9.5), 5.8],
+]
+const SCENERY_BUILDINGS := HOUSES + STATIONS
+
+## Station-local X/Z sections: endpoints, half-width and height measured from the GLB base.
+## The medical entrance faces +X. The electrical station's centre aisle opens at +Z.
+const STATION_LAYOUTS := {
+	"med_station": {
+		"floor": 0.05,
+		"sections": [
+			# Side and back panels, with a break in the +X front panel for the door.
+			[Vector2(-3.51, -3.77), Vector2(-3.51, 3.79), 0.30, 1.63],
+			[Vector2(-3.51, -3.77), Vector2(3.48, -3.77), 0.30, 1.63],
+			[Vector2(-3.51, 3.79), Vector2(3.48, 3.79), 0.30, 1.63],
+			[Vector2(3.48, -3.77), Vector2(3.48, -1.20), 0.27, 1.62],
+			[Vector2(3.48, 1.23), Vector2(3.48, 3.79), 0.27, 1.62],
+			# Beds, counters and supplies.
+			[Vector2(-3.03, -3.28), Vector2(-3.03, 2.95), 0.42, 1.08],
+			[Vector2(-2.94, 0.13), Vector2(-1.80, 0.13), 0.39, 0.87],
+			[Vector2(-2.70, -3.32), Vector2(2.85, -3.32), 0.42, 1.08],
+			[Vector2(0.36, -2.86), Vector2(0.36, -1.48), 0.40, 0.94],
+			[Vector2(2.95, -2.92), Vector2(2.95, -1.77), 0.44, 1.18],
+			[Vector2(-0.55, 1.75), Vector2(-0.55, 3.29), 0.40, 0.82],
+			[Vector2(-2.20, 3.45), Vector2(2.95, 3.45), 0.38, 1.08],
+		],
+	},
+	"electro_station": {
+		"floor": 0.21,
+		"sections": [
+			[Vector2(-4.39, -4.52), Vector2(-4.39, 4.18), 0.35, 2.76],
+			[Vector2(-4.39, -4.52), Vector2(4.32, -4.52), 0.35, 2.38],
+			# Posts along the open front and right side.
+			[Vector2(-1.43, 4.18), Vector2(-1.43, 4.18), 0.24, 3.45],
+			[Vector2(1.53, 4.18), Vector2(1.53, 4.18), 0.24, 3.45],
+			[Vector2(4.33, 4.18), Vector2(4.33, 4.18), 0.28, 3.45],
+			[Vector2(4.33, 1.43), Vector2(4.33, 1.43), 0.28, 3.45],
+			[Vector2(4.33, -1.57), Vector2(4.33, -1.57), 0.28, 3.45],
+			# The two rows of generators leave the centre aisle and the space between them clear.
+			[Vector2(-3.62, 2.40), Vector2(-1.60, 2.40), 0.48, 1.28],
+			[Vector2(1.67, 2.40), Vector2(3.51, 2.40), 0.48, 1.28],
+			[Vector2(-3.62, -0.50), Vector2(-1.60, -0.50), 0.48, 1.28],
+			[Vector2(1.67, -0.50), Vector2(3.51, -0.50), 0.48, 1.28],
+			[Vector2(-3.72, -3.27), Vector2(-3.72, -3.27), 0.44, 1.55],
+			[Vector2(-3.66, -4.16), Vector2(-2.06, -4.16), 0.37, 1.26],
+			[Vector2(-0.35, -4.14), Vector2(0.90, -4.14), 0.41, 1.73],
+			[Vector2(2.12, -4.11), Vector2(3.43, -4.11), 0.43, 1.56],
+		],
+	},
+}
+
 ## A cabin and its walls: a grid of small round obstacles over the footprint (each fits the collision
 ## queries' cell pad, so none is missed; the edge between two of them dips 0.2 m at most).
 func add_house(instances: Dictionary, house: Array) -> void:
@@ -590,9 +687,13 @@ func add_house(instances: Dictionary, house: Array) -> void:
 	var yaw: float = house[2]
 	var size: Vector2 = house[3]
 	add_scenery(instances, house[0], at, yaw, 1.0, 0.0, 0.0)
-	const RADIUS := 1.5
 	var across := Vector2(cos(yaw), -sin(yaw))
 	var along := Vector2(sin(yaw), cos(yaw))
+	var station: Dictionary = STATION_LAYOUTS.get(house[0], {})
+	if not station.is_empty():
+		add_station_obstacles(at, across, along, station)
+		return
+	const RADIUS := 1.5
 	var columns := maxi(1, ceili((size.x - RADIUS * 2) / 1.5) + 1)
 	var rows := maxi(1, ceili((size.y - RADIUS * 2) / 1.5) + 1)
 	for i in columns:
@@ -601,9 +702,27 @@ func add_house(instances: Dictionary, house: Array) -> void:
 			var z := 0.0 if rows == 1 else lerpf(-size.y / 2 + RADIUS, size.y / 2 - RADIUS, float(j) / (rows - 1))
 			add_obstacle(at + across * x + along * z, RADIUS, house[4])
 
-## Inside (or within margin of) a cabin's footprint.
-func near_house(at: Vector2, margin: float) -> bool:
-	for house: Array in HOUSES:
+## Split long strips so each box is found using the existing terrain query padding.
+func add_station_obstacles(at: Vector2, across: Vector2, along: Vector2, station: Dictionary) -> void:
+	for section in station.sections:
+		var start: Vector2 = section[0]
+		var end: Vector2 = section[1]
+		var half_width: float = section[2]
+		var height := float(section[3]) - float(station.floor)
+		var size := (end - start).abs() + Vector2.ONE * (half_width * 2.0)
+		var length := maxf(size.x, size.y)
+		var axis := Vector2.RIGHT if size.x >= size.y else Vector2.DOWN
+		var count := ceili(length / 2.8)
+		var part_length := length / count
+		var part_size := size - axis * (length - part_length)
+		for i in count:
+			var point := (start + end) * 0.5 + axis * (part_length * (i + 0.5) - length * 0.5)
+			var center := at + across * point.x + along * point.y
+			index_obstacle(TerrainBox.new(center, part_size, across, along, height))
+
+## Inside (or within margin of) any of these footprints.
+static func near_building(at: Vector2, margin: float, buildings: Array) -> bool:
+	for house: Array in buildings:
 		var offset: Vector2 = at - house[1]
 		var yaw: float = house[2]
 		var half: Vector2 = house[3] / 2 + Vector2.ONE * margin
@@ -612,19 +731,19 @@ func near_house(at: Vector2, margin: float) -> bool:
 	return false
 
 func add_obstacle(at: Vector2, radius: float, height: float) -> void:
-	var key := cell(at)
+	index_obstacle(TerrainObstacle.new(at, radius, height))
+
+func index_obstacle(obstacle: TerrainObstacle) -> void:
+	var key := cell(obstacle.pos)
 	if not terrain_cells.has(key):
 		terrain_cells[key] = []
-	terrain_cells[key].append(TerrainObstacle.new(at, radius, height))
+	terrain_cells[key].append(obstacle)
 
 func add_scenery(instances: Dictionary, id: String, at: Vector2, yaw: float, size: float, radius: float, height: float) -> void:
 	var transform := Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3.ONE * size), to_3d(at))
 	instances[id].append(transform)
 	if radius > 0:
-		var key := cell(at)
-		if not terrain_cells.has(key):
-			terrain_cells[key] = []
-		terrain_cells[key].append(TerrainObstacle.new(at, radius * size, height * size))
+		add_obstacle(at, radius * size, height * size)
 
 func batch_props(id: String, transforms: Array) -> void:
 	if transforms.is_empty():
@@ -638,17 +757,22 @@ func batch_props(id: String, transforms: Array) -> void:
 	var material: Material = null if TEXTURED_MODELS.has(id) or real else (grass_paint if id == "grass" else model_material(id))
 	if real:
 		cut_out(geometry.mesh)
-	batch_mesh(id, geometry.mesh, transforms, geometry.transform, material, id not in DECORATIONS)
+	var local := geometry.transform
+	if STATION_LAYOUTS.has(id):
+		# The actors stay on the arena's ground plane; seat the station floor just above it.
+		local.origin.y -= float(STATION_LAYOUTS[id].floor)
+	batch_mesh(id, geometry.mesh, transforms, local, material, id not in DECORATIONS)
 	if id not in DECORATIONS:
 		var size := Vector3(1.78, 1.0, 1.20)
-		if id.begins_with("house"):
-			for house: Array in HOUSES:
-				if house[0] == id:
-					size = Vector3(house[3].x + 1.0, 1.0, house[3].y + 1.0)
-		elif id == "car":
+		if id == "car":
 			size = Vector3(2.6, 1.0, 5.0)
 		elif id == "car_1":
 			size = Vector3(2.7, 1.0, 5.9)
+		else:
+			for house: Array in SCENERY_BUILDINGS:
+				if house[0] == id:
+					size = Vector3(house[3].x + 1.0, 1.0, house[3].y + 1.0)
+					break
 		var shape := Transform3D(Basis.from_scale(size), Vector3(0.23, 0, 0.16))
 		batch_mesh(id + "_shadows", shadow_plane, transforms, shape, null)
 	source.free()

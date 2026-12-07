@@ -576,7 +576,7 @@ func build_home() -> void:
 	note_rule.color = Style.ORANGE
 	note_rule.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	notes.add_child(note_rule)
-	var note := label("v%s  ·  Ползущие зомби\n• Медленные ползуны с первой ночи\n• Быстрые ползуны со второй ночи" % HudScript.game_version(), 14, Style.LIGHT, notes)
+	var note := label("v%s  ·  Входы в станции\n• Медстанция к западу от лагеря\n• Электростанция за красным пикапом" % HudScript.game_version(), 14, Style.LIGHT, notes)
 	note.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 
@@ -759,7 +759,7 @@ func show_about() -> void:
 
 func show_updates() -> void:
 	show_utility("Что нового?")
-	utility_text.text = "v%s\nМедленные ползуны появляются с первой ночи, быстрые — со второй. Они держатся у земли и кусают вблизи. При ручном прицеливании целься ниже." % HudScript.game_version()
+	utility_text.text = "v%s\nТеперь можно зайти в медстанцию и электростанцию через открытые проёмы. Медстанция стоит у дороги к западу от лагеря, электростанция — за красным пикапом." % HudScript.game_version()
 	utility_text.show()
 
 func show_settings() -> void:

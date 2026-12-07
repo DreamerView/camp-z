@@ -79,10 +79,18 @@ func verify() -> void:
 			break
 	assert(reached, "the zombie got round the tree to the hero (at %.1f m)" % z.at.distance_to(game.hero_at))
 	game.clear_field()
-	# a cabin in the way (9.5 m across): it does not stick against the wall
-	for house in [1, 4, 5]:
+	# Cabins and stations are solid for projectiles and enemies can go round them.
+	for station in World.STATIONS:
+		var center := World.to_3d(station[1], 1.0)
+		assert(game.world.get_node_or_null(NodePath(station[0])) is MultiMeshInstance3D, station[0])
+		assert(game.obstacle_hit(center - Vector3.RIGHT * 7.0, center + Vector3.RIGHT * 7.0, null, 0.0) < 1.0)
+	for x in range(-40, 41):
+		var road := Vector2(x, sin(x * 0.12) * 1.7 + 3.4)
+		assert(not World.near_building(road, 1.35, World.STATIONS), "stations leave the road clear")
+	var sites := [World.HOUSES[1], World.HOUSES[4], World.HOUSES[5]] + World.STATIONS
+	for site in sites:
 		for offset in [-1.5, 0.0, 0.3, 2.0]:
-			var cabin: Vector2 = World.HOUSES[house][1]
+			var cabin: Vector2 = site[1]
 			var away: Vector2 = -cabin.normalized()           # the hero on the camp's side, the zombie behind the cabin
 			game.hero_at = cabin + away * 8.5
 			game.spawn_enemy("zombie")
@@ -90,13 +98,16 @@ func verify() -> void:
 			z.flank = 0.0
 			z.at = game.bound(cabin - away * 5.8 + away.orthogonal() * offset, z.radius)
 			reached = false
-			for n in 30 * 15:
+			var detour_seconds := 18 if site in World.STATIONS else 15
+			for n in 30 * detour_seconds:
 				game.step_enemies(1.0 / 30.0)
 				if z.at.distance_to(game.hero_at) < 1.6 or (z.strike_time >= 0.0 and z.strike_kind == "hero"):
 					reached = true                    # a blow pushes the hero back: reaching him is striking him
 					break
-			assert(reached, "the zombie got round cabin %d (offset %.1f; stuck at %s, %.1f m from the hero)" % [house, offset, z.at, z.at.distance_to(game.hero_at)])
+			assert(reached, "the zombie got round %s (offset %.1f; stuck at %s, %.1f m from the hero)" % [site[0], offset, z.at, z.at.distance_to(game.hero_at)])
 			game.clear_field()
+
+	check_station_access(game)
 
 	# --- the wave comes in groups, each from one side
 	game.night = 4
@@ -130,7 +141,7 @@ func verify() -> void:
 
 	# --- the M14 goes through a line of zombies
 	assert(Rules.WEAPONS.m14.damage / Rules.WEAPONS.m14.cooldown > Rules.WEAPONS.ak47.damage / Rules.WEAPONS.ak47.cooldown, "the M14 hits hardest per second")
-	game.hero_at = Vector2(-20, 10)
+	game.hero_at = Vector2(-18, 1.7)
 	var line_up: Array = []
 	for i in 3:
 		game.spawn_enemy("gromila")
@@ -144,5 +155,59 @@ func verify() -> void:
 	for e in line_up:
 		assert(e.hp < e.max_hp, "every zombie in the line is hit")
 	assert(line_up[2].max_hp - line_up[2].hp < line_up[0].max_hp - line_up[0].hp, "less damage further down the line")
-	print("PASS crowd: open field round the camp, zombies keep apart, 40 % flank, round a tree not through it, groups from one side with a breather, gold straight to the hero, M14 goes through a line")
+	print("PASS crowd: separation, terrain detours, both station entrances for player, fighters and zombies, solid walls and equipment, wave groups, loot, M14 penetration")
 	quit()
+
+func check_station_access(game) -> void:
+	var routes := {
+		"med_station": [Vector2(5.5, 0), Vector2(0.72, 0), Vector2(0.35, -2.0), Vector2(-5.5, 0.5), Vector2(-2.7, 0.5)],
+		"electro_station": [Vector2(0, 6.1), Vector2(0, 0.25), Vector2(2.1, 2.4), Vector2(-6.0, 0.4), Vector2(-3.1, 0.4)],
+	}
+	var fighter = game.squad.fighters[0]
+	var fighter_home: Vector2 = fighter.at
+	game.squad.update_navigation(game)
+	for station in World.STATIONS:
+		var name: String = station[0]
+		var yaw: float = station[2]
+		var center: Vector2 = station[1]
+		var points: Array[Vector2] = []
+		for point: Vector2 in routes[name]:
+			points.append(center + point.rotated(-yaw))
+		var entrance := points[0]
+		var inside := points[1]
+		assert(game.obstacle_hit(World.to_3d(entrance, 1.0), World.to_3d(inside, 1.0), null, 0.045) > 1.0, name + " clear doorway")
+		assert(game.obstacle_hit(World.to_3d(points[3], 1.0), World.to_3d(points[4], 1.0), null, 0.045) <= 1.0, name + " solid wall")
+		assert(game.obstacle_hit(World.to_3d(inside, 0.65), World.to_3d(points[2], 0.65), null, 0.045) <= 1.0, name + " solid equipment")
+
+		var actor := entrance
+		for step in 130:
+			actor = game.resolve_ground_actor(actor.move_toward(inside, 0.06), game.PLAYER_RADIUS, 0.0)
+		assert(actor.distance_to(inside) < 0.12, name + " player can enter")
+		for step in 130:
+			actor = game.resolve_ground_actor(actor.move_toward(entrance, 0.06), game.PLAYER_RADIUS, 0.0)
+		assert(actor.distance_to(entrance) < 0.12, name + " player can leave")
+		actor = points[3]
+		for step in 90:
+			actor = game.resolve_ground_actor(actor.move_toward(points[4], 0.06), game.PLAYER_RADIUS, 0.0)
+		assert(actor.distance_to(points[4]) > 0.9, name + " player cannot pass through the wall")
+
+		game.hero_at = inside + entrance.direction_to(inside) * 1.5
+		game.squad.place(game, fighter, entrance)
+		for step in 130:
+			game.squad.move_toward_goal(game, fighter, inside, 1.0 / 30.0)
+			if fighter.at.distance_to(inside) < 0.28:
+				break
+		assert(fighter.at.distance_to(inside) < 0.28, name + " fighter can enter")
+		game.squad.place(game, fighter, fighter_home)
+
+		game.hero_at = inside
+		game.spawn_enemy("zombie")
+		var enemy = game.enemies[-1]
+		enemy.at = entrance
+		enemy.flank = 0.0
+		for step in 140:
+			game.step_enemies(1.0 / 30.0)
+			if enemy.at.distance_to(inside) < 1.05:
+				break
+		assert(enemy.at.distance_to(inside) < 1.05, name + " zombie can enter")
+		game.clear_field()

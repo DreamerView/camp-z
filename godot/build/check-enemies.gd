@@ -90,7 +90,7 @@ func verify() -> void:
 	var rig: Skeleton3D = dog.node.find_children("*", "Skeleton3D", true, false)[0]
 	assert(rig.find_bone("tail08") >= 0 and rig.find_bone("frontpaw.L") >= 0)
 	assert(dog.height < 0.8 and game.aim_height(dog) < 0.5 and game.aim_height(brute) == 1.02)
-	dog.at = Vector2(-12, 8)
+	dog.at = Vector2(-15.4, 1.7)
 	game.hero_at = Vector2(20, 20)
 	for i in 30:
 		game.step_enemies(1.0 / 30.0)

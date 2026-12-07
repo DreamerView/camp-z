@@ -177,7 +177,11 @@ func verify() -> void:
 	assert(game.direction.dot(cam.forward_on_ground()) > 0.99, "the hero turns with the camera")
 	# running while the right thumb swipes: the run turns with the view at once and keeps its clip (in the
 	# open: a quick spin runs a small circle, and a wall would push the hero sideways)
-	game.hero_at = Vector2(-12, 8)
+	var terrain: Dictionary = game.world.terrain_cells
+	game.world.terrain_cells = {}
+	cam.reset()
+	game.hero_at = Vector2(-25.0, 0.0)
+	game.move_local = Vector2.ZERO
 	ui.touch_move = Vector2(0, -1)
 	for frame in 40:
 		game.step_player(1.0 / 60)
@@ -193,6 +197,7 @@ func verify() -> void:
 		game.step_player(1.0 / 60)
 	assert(game.move_velocity.dot(cam.forward_on_ground()) < -1.0, "backing up after 0.2 s: %s" % game.move_velocity)
 	ui.touch_move = Vector2.ZERO
+	game.world.terrain_cells = terrain
 	# Godot's web build measures a drag from the last point of another finger when two are down (the stick thumb
 	# twitches, the camera thumb swipes): the game re-measures every drag from its own finger's last point
 	var stick_down := InputEventScreenTouch.new()

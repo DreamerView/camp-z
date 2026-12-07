@@ -286,7 +286,8 @@ func update_navigation(game) -> void:
 			mark_rect(camp.box_rect(index).grow(RADIUS))
 	for cell in game.world.terrain_cells.values():
 		for obstacle in cell:
-			mark_obstacle(obstacle.pos, float(obstacle.radius) + RADIUS, false)
+			var box: World.TerrainBox = obstacle if obstacle is World.TerrainBox else null
+			mark_obstacle(obstacle.pos, float(obstacle.radius) + RADIUS, false, box)
 	for building in game.buildings:
 		if building.kind != "gate" and building.hp > 0:
 			mark_obstacle(building.at, 0.65 + RADIUS, building.kind == "wall")
@@ -294,7 +295,7 @@ func update_navigation(game) -> void:
 		unit.path_delay = 0
 	navigation_dirty = false
 
-func mark_obstacle(at: Vector2, size: float, square: bool) -> void:
+func mark_obstacle(at: Vector2, size: float, square: bool, box: World.TerrainBox = null) -> void:
 	var span := Vector2.ONE * size
 	var start := Vector2i(((at - span) / CELL).floor())
 	var end := Vector2i(((at + span) / CELL).ceil())
@@ -303,8 +304,11 @@ func mark_obstacle(at: Vector2, size: float, square: bool) -> void:
 			var id := Vector2i(x, y)
 			if not navigation.region.has_point(id):
 				continue
-			var offset := (navigation.get_point_position(id) - at).abs()
-			if (square and maxf(offset.x, offset.y) < size) or (not square and offset.length_squared() < size * size):
+			var point := navigation.get_point_position(id)
+			var offset := (point - at).abs()
+			var occupied := box.overlaps(point, RADIUS) if box != null else (
+				maxf(offset.x, offset.y) < size if square else offset.length_squared() < size * size)
+			if occupied:
 				navigation.set_point_solid(id)
 
 func mark_rect(rect: Rect2) -> void:

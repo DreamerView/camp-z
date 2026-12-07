@@ -2006,7 +2006,7 @@ func approach(e: Enemy, target: Vector2) -> Vector2:
 func push_off_terrain(at: Vector2, radius: float) -> Vector2:
 	for item in world.terrain_near(at, at, 2.5):
 		if float(item.height) > 0.3:
-			at = push_circle(at, item.pos, float(item.radius) + radius)
+			at = item.push_out(at, radius) if item is World.TerrainBox else push_circle(at, item.pos, float(item.radius) + radius)
 	return at
 
 ## Pressed against something while walking (well under STUCK_SHARE of its step for STUCK_TIME): it steps
@@ -2027,7 +2027,8 @@ func watch_stuck(e: Enemy, moved: float, wanted: float, target: Vector2, heading
 		return
 	e.stuck = 0.0
 	var side := heading.orthogonal()
-	if e.detour_time > 0.0:
+	var detouring := e.detour_time > 0.0
+	if detouring:
 		side = -e.detour.normalized()
 	elif e.detour_time > -1.5 and e.detour != Vector2.ZERO:
 		side = e.detour.normalized()
@@ -2035,6 +2036,16 @@ func watch_stuck(e: Enemy, moved: float, wanted: float, target: Vector2, heading
 		side = -side
 	e.detour = side * 1.6
 	e.detour_time = DETOUR_TIME
+	# A straight station wall can be wider than one sidestep. Keep moving along it until the corner.
+	var clearance := e.radius + 0.10
+	for item in world.terrain_near(e.at, e.at, 2.1):
+		if item is World.TerrainBox and item.overlaps(e.at, clearance):
+			var tangent: Vector2 = item.across if item.footprint.size.x >= item.footprint.size.y else item.along
+			var forward := tangent.dot(heading)
+			var preference := tangent.dot(side) if detouring or absf(forward) < 0.15 else forward
+			e.detour = tangent * (2.6 if preference >= 0.0 else -2.6)
+			e.detour_time = 3.2
+			break
 
 ## Enemies keep apart: each overlapping pair is pushed out along the line between them, the lighter one
 ## (smaller radius) more. A grid of SEPARATION_CELL squares keeps it to near neighbours.
@@ -2772,13 +2783,18 @@ func can_build(at: Vector2) -> bool:
 		return false
 	if camp_level().footprint.grow(1.0 if compact else 1.2).has_point(at):
 		return false
+	if World.near_building(at, 0.0, World.STATIONS):
+		return false
 	for b in buildings:
 		if b.hp > 0:
 			var offset := (b.at - at).abs()
 			if maxf(offset.x, offset.y) < Rules.GRID * 0.75:
 				return false
+	var clearance := 0.75 if compact else 0.95
 	for item in world.terrain_near(at, at, 1.7):
-		if at.distance_squared_to(item.pos) < pow(float(item.radius) + (0.75 if compact else 0.95), 2):
+		var occupied: bool = item.overlaps(at, clearance) if item is World.TerrainBox \
+			else at.distance_squared_to(item.pos) < pow(float(item.radius) + clearance, 2)
+		if occupied:
 			return false
 	return true
 
@@ -2955,17 +2971,21 @@ func obstacle_hit(a: Vector3, b: Vector3, ignore: Building, pad: float) -> float
 	# the cells World.terrain_near would gather (2.3 m around the segment), walked in place
 	var first := world.cell(planar(a).min(planar(b)) - Vector2.ONE * 2.30)
 	var last := world.cell(planar(a).max(planar(b)) + Vector2.ONE * 2.30)
+	var terrain_pad := pad * 1.42
 	for x in range(first.x, last.x + 1):
 		for z in range(first.y, last.y + 1):
 			var items: Variant = world.terrain_cells.get(Vector2i(x, z))
 			if items == null:
 				continue
 			for item in items:
-				var reach := float(item.radius) + pad
+				var reach := float(item.radius) + terrain_pad
 				if low_y > item.height or item.pos.x + reach < low.x or item.pos.x - reach > high.x \
 						or item.pos.y + reach < low.y or item.pos.y - reach > high.y:
 					continue
-				best = minf(best, cylinder_hit(a, b, item.pos, reach, item.height))
+				if item is World.TerrainBox:
+					best = minf(best, item.segment_hit(a, b, pad, NO_HIT))
+				else:
+					best = minf(best, cylinder_hit(a, b, item.pos, float(item.radius) + pad, item.height))
 	return best
 
 static func planar(at: Vector3) -> Vector2:
@@ -3026,7 +3046,7 @@ func resolve_ground_actor(at: Vector2, radius: float, feet: float) -> Vector2:
 			at = push_building(at, radius, b)
 	for item in world.terrain_near(at, at, 2.50):
 		if feet < float(item.height):
-			at = push_circle(at, item.pos, float(item.radius) + radius)
+			at = item.push_out(at, radius) if item is World.TerrainBox else push_circle(at, item.pos, float(item.radius) + radius)
 	return bound(at, radius)
 
 static func push_building(at: Vector2, radius: float, b: Building) -> Vector2:
