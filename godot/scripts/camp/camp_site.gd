@@ -41,6 +41,8 @@ var black := 0.0
 var settle_left := 0
 var event: Dictionary = {}
 var outcome_ok := true
+## The local engineer shortens the controlled part of the transition.
+var upgrade_speed := 1.0
 var failure := ""
 ## Test hook: a level number whose scene "fails" to load.
 var fail_level := 0
@@ -80,6 +82,7 @@ func show_level(number: int) -> bool:
 
 func cancel_transition() -> void:
 	state = "idle"
+	upgrade_speed = 1.0
 	event = {}
 	if overlay != null:
 		overlay.color.a = 0.0
@@ -115,8 +118,8 @@ func _process(delta: float) -> void:
 		black += delta
 	match state:
 		"fade_out":
-			overlay.color.a = clampf(clock / FADE_OUT, 0.0, 1.0)
-			if clock >= FADE_OUT:
+			overlay.color.a = clampf(clock * upgrade_speed / FADE_OUT, 0.0, 1.0)
+			if clock * upgrade_speed >= FADE_OUT:
 				overlay.color.a = 1.0
 				swap()
 		"settle":
@@ -125,11 +128,12 @@ func _process(delta: float) -> void:
 				state = "wait"
 				authority.client_ready(client_id, event.seq)
 		"fade_in":
-			overlay.color.a = 1.0 - clampf(clock / FADE_IN, 0.0, 1.0)
-			if clock >= FADE_IN:
+			overlay.color.a = 1.0 - clampf(clock * upgrade_speed / FADE_IN, 0.0, 1.0)
+			if clock * upgrade_speed >= FADE_IN:
 				overlay.color.a = 0.0
 				overlay.visible = false
 				state = "idle"
+				upgrade_speed = 1.0
 				transition_done.emit(level, outcome_ok)
 	if state in ["swap", "settle", "wait"] and black > BLACK_LIMIT:
 		push_warning("camp transition stuck in the dark: forcing the fade-in")

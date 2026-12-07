@@ -53,6 +53,7 @@ func _ready() -> void:
 	set_process(visible)
 
 func _process(delta: float) -> void:
+	delta /= game.frame_time_scale
 	frames[cursor] = delta * 1000.0
 	cursor = (cursor + 1) % SAMPLES
 	filled = mini(filled + 1, SAMPLES)

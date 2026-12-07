@@ -148,7 +148,7 @@ func show_night(context: NightContext, wave: String) -> void:
 	banner.scale = Vector2(0.86, 0.86)
 	if banner_tween != null:
 		banner_tween.kill()
-	banner_tween = create_tween().set_parallel(true).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	banner_tween = create_tween().set_ignore_time_scale(true).set_parallel(true).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	banner_tween.tween_property(banner, "modulate:a", 1.0, 0.3)
 	banner_tween.tween_property(banner, "scale", Vector2.ONE, 0.42)
 	banner_time = BANNER_TIME
@@ -228,10 +228,10 @@ func debug_text(game) -> String:
 func _process(delta: float) -> void:
 	if banner_time <= 0.0:
 		return
-	banner_time = maxf(0.0, banner_time - delta)
+	banner_time = maxf(0.0, banner_time - delta / hud.game.frame_time_scale)
 	if banner_time == 0.0:
 		if banner_tween != null:
 			banner_tween.kill()
-		banner_tween = create_tween()
+		banner_tween = create_tween().set_ignore_time_scale(true)
 		banner_tween.tween_property(banner, "modulate:a", 0.0, 0.35)
 		banner_tween.tween_callback(banner.hide)

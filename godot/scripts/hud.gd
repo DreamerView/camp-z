@@ -8,6 +8,7 @@ extends CanvasLayer
 ##     campfire, build / shop / menu behind icons. Portrait shows a "turn the phone" screen and pauses.
 
 const Rules = preload("res://scripts/rules.gd")
+const AbilityData = preload("res://scripts/ability_config.gd")
 const Style = preload("res://scripts/interface_style.gd")
 const PAPER := Color("#f6ecd6")
 const KHAKI := Color("#c9b88f")
@@ -149,7 +150,7 @@ class Radar:
 	func _process(delta: float) -> void:
 		if not is_visible_in_tree() or game == null or not game.active or game.paused:
 			return
-		redraw_in -= delta
+		redraw_in -= delta / game.frame_time_scale
 		if redraw_in <= 0.0:
 			redraw_in = 0.05
 			queue_redraw()
@@ -351,6 +352,16 @@ var bag_panel: PanelContainer
 var quest_panel: PanelContainer
 var action_panel: PanelContainer
 var base_button: Button
+var ability_panel: PanelContainer
+var ability_header: TapButton
+var ability_details: Label
+var ability_status: Label
+var ability_meter: ProgressBar
+var ability_cast: TapButton
+var ability_touch: RoundButton
+var shown_ability := ""
+var shown_ability_level := 0
+var shown_ability_xp := -1
 var aim_button: Button
 var night_button: Button
 var palette: PanelContainer
@@ -414,6 +425,7 @@ func bind(source) -> void:
 	make_status()
 	if has_touch:
 		make_touch()
+	make_ability()
 	make_overlay()
 	rotate_screen.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	rotate_screen.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -677,6 +689,89 @@ func make_touch() -> void:
 		widget.dragged.connect(func(relative: Vector2): game.world.camera.swipe(relative))
 	make_shop()
 
+func make_ability() -> void:
+	ability_panel = stack_at(status, Control.PRESET_TOP_LEFT, Vector4(0, 0, 174, 0))
+	ability_panel.hide()
+	var column := ability_panel.get_child(0) as VBoxContainer
+	column.add_theme_constant_override("separation", 3)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 4)
+	column.add_child(row)
+	ability_header = button("", row, toggle_ability_details)
+	ability_header.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ability_header.custom_minimum_size.y = 30
+	ability_header.add_theme_font_size_override("font_size", 13)
+	ability_header.tooltip_text = "Характеристики способности · C"
+	ability_cast = button("X", row, game.activate_ability)
+	ability_cast.custom_minimum_size = Vector2(28, 30)
+	ability_cast.tooltip_text = "Активировать способность · X"
+	ability_status = label("", 12, KHAKI, column)
+	ability_meter = meter(column, EMBER, 3)
+	ability_details = label("", 12, PAPER, column)
+	ability_details.hide()
+	if has_touch:
+		ability_touch = round_button("aim", "", true, 26)
+		ability_touch.pressed.connect(game.activate_ability)
+		ability_touch.dragged.connect(func(relative: Vector2): game.world.camera.swipe(relative))
+		ability_touch.hide()
+	vital_panel.resized.connect(place_ability_panel)
+
+func place_ability_panel() -> void:
+	var separation := 5.0 if has_touch else base_button.size.y + 11.0
+	ability_panel.position = vital_panel.position + Vector2(0, vital_panel.size.y + separation)
+	ability_panel.size = Vector2(vital_panel.size.x, 0)
+
+func toggle_ability_details() -> void:
+	if ability_panel.visible:
+		ability_details.visible = not ability_details.visible
+		place_ability_panel.call_deferred()
+
+func refresh_ability() -> void:
+	ability_panel.visible = game.active and game.abilities_enabled()
+	var id: String = game.ability.id
+	var manual := ability_panel.visible and id != "engineer"
+	ability_cast.visible = manual and not has_touch
+	if ability_touch != null:
+		ability_touch.visible = manual and not game.build_mode and not shop_sheet.visible
+	if not ability_panel.visible:
+		return
+	var level: int = game.ability.level
+	var xp := floori(game.ability.xp)
+	if id != shown_ability or level != shown_ability_level or xp != shown_ability_xp:
+		var title: String = AbilityData.TITLES[id] if id != "engineer" else "Строительство"
+		ability_header.text = "%s · ур. %d" % [title, level]
+		ability_header.icon = Icons.texture(AbilityData.ICONS[id])
+		ability_header.add_theme_constant_override("icon_max_width", 17)
+		var maxed := level == AbilityData.XP.size()
+		var next_xp: int = AbilityData.XP[-1] if maxed else AbilityData.XP[level]
+		var current_xp: int = AbilityData.XP[level - 1]
+		ability_meter.value = 100.0 if maxed else 100.0 * (xp - current_xp) / (next_xp - current_xp)
+		var details := "%d / %d XP\n%s" % [xp, next_xp, AbilityData.describe(id, level)]
+		if not maxed:
+			details += "\n\nУровень %d\n%s" % [level + 1, AbilityData.describe(id, level + 1)]
+		ability_details.text = details
+		shown_ability = id
+		shown_ability_level = level
+		shown_ability_xp = xp
+	if not manual:
+		ability_status.text = "Пассивная способность"
+		return
+	var now: float = game.ability.now()
+	var running: bool = game.ability.is_running()
+	var seconds := maxi(0, ceili((game.ability.ends_at if running else game.ability.ready_at) - now))
+	var state := "Действует · %d с" % seconds if running else ("Откат · %d с" % seconds if seconds > 0 else "Готово")
+	if ability_status.text != state:
+		ability_status.text = state
+	ability_cast.disabled = seconds > 0
+	if ability_touch != null:
+		var caption := str(seconds) if seconds > 0 else ""
+		var icon: String = AbilityData.ICONS[id]
+		if ability_touch.caption != caption or ability_touch.active != running or ability_touch.icon != icon:
+			ability_touch.caption = caption
+			ability_touch.active = running
+			ability_touch.icon = icon
+			ability_touch.queue_redraw()
+
 func round_button(kind: String, text: String, strong: bool, radius: float) -> RoundButton:
 	var widget := RoundButton.new(kind, text, strong)
 	widget.custom_minimum_size = Vector2.ONE * radius * 2
@@ -788,7 +883,7 @@ func context_action() -> Dictionary:
 		var spec: Dictionary = Rules.BUILDINGS[b.kind]
 		var missing: float = b.max_hp - b.hp
 		if missing > 0:
-			return {"text": "%s · ремонт · %d" % [spec.title, maxi(1, ceili(missing / 44.0))], "do": "building"}
+			return {"text": "%s · ремонт · %d" % [spec.title, game.building_repair_cost(b)], "do": "building"}
 		if b.level < int(spec.level_cap):
 			return {"text": "%s %d → %d · %d" % [spec.title, b.level, b.level + 1, int(spec.upgrade) + b.level * int(spec.upgrade_step)], "do": "building"}
 		return {}
@@ -824,6 +919,8 @@ func show_menu(mode: String) -> void:
 	menu_mode = mode
 	overlay.material = pause_backdrop if mode in ["pause", "settings"] else null
 	status.hide()
+	if ability_details.visible:
+		toggle_ability_details()
 	overlay.show()
 	close_shop()
 	for old in overlay.get_children():
@@ -914,7 +1011,7 @@ func show_menu(mode: String) -> void:
 	var best := int(game.settings.get_value("records", "nights", 0))
 	var points := int(game.settings.get_value("records", "score", 0))
 	label("Рекорд   %d ночей  ·  %d очков" % [best, points], 13, EMBER, content, false, true)
-	var controls := "Левый палец — ходьба (до упора — бег) · правый — обзор · кнопки справа — огонь, прыжок, перезарядка, прицел · глаз — дальность камеры" if has_touch else "WASD — движение  ·  Shift — бег  ·  Пробел — прыжок\nМышь — обзор  ·  V — вид  ·  ЛКМ — огонь  ·  ПКМ — прицел\nE — ремонт  ·  F — лагерь  ·  B — стройка  ·  N — ночь"
+	var controls := "Левый палец — ходьба (до упора — бег) · правый — обзор · кнопки справа — огонь, прыжок, перезарядка, прицел и способность" if has_touch else "WASD — движение  ·  Shift — бег  ·  Пробел — прыжок\nМышь — обзор  ·  V — вид  ·  ЛКМ — огонь  ·  ПКМ — прицел\nE — ремонт  ·  F — лагерь  ·  B — стройка  ·  N — ночь\nX — способность  ·  C — её характеристики"
 	label(controls, 13, MUTED, content).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 
 func build_pause(content: VBoxContainer, settings_page: bool) -> void:
@@ -1073,6 +1170,7 @@ func hide_menu() -> void:
 func refresh() -> void:
 	if not status.visible:
 		return
+	refresh_ability()
 	var is_day: bool = game.phase == "day"
 	phase_label.text = "%s %02d" % ["День" if is_day else "Ночь", game.night]
 	phase_icon.texture = Icons.texture("sun" if is_day else "moon")
@@ -1131,7 +1229,8 @@ func refresh() -> void:
 		if camp_fix:
 			building_label.text = "Лагерь  ·  %s   /   E ремонт · %d" % ["разрушен" if game.camp_hp <= 0 else "%d / %d HP" % [ceili(game.camp_hp), int(game.camp_max_hp)], game.camp_repair().y]
 		elif target != null:
-			building_label.text = "%s  ·  ур. %d  ·  %d HP   /   %s" % [Rules.BUILDINGS[target.kind].title, target.level, ceili(target.hp), "E ремонт" if target.hp < target.max_hp else "E улучшить"]
+			var action := "E ремонт · %d" % game.building_repair_cost(target) if target.hp < target.max_hp else "E улучшить"
+			building_label.text = "%s  ·  ур. %d  ·  %d HP   /   %s" % [Rules.BUILDINGS[target.kind].title, target.level, ceili(target.hp), action]
 		radar.queue_redraw()
 	reticle.queue_redraw()
 	night_view.refresh(game)
@@ -1212,6 +1311,7 @@ func adapt_layout() -> void:
 		night_view.layout(false)
 	if overlay.visible and overlay.get_child_count() > 0:
 		layout_menu(overlay.get_child(0) as Control)
+	place_ability_panel()
 
 func layout_touch() -> void:
 	wide_touch = root.size.x >= 870 and not portrait
@@ -1260,12 +1360,13 @@ func layout_touch() -> void:
 		place_round(shop_toggle, 31, 139, true)
 		place_round(view_toggle, 31, 181, true)
 		place_round(map_toggle, 31, 223, true)
+		place_round(ability_touch, 31, 271, true)
 		place_round(scope_button, 124, 232, true)
 		place_round(fire_button, 141, 130)
 		place_round(jump_button, 198, 101)
 		place_round(reload_button, 237, 77)
 		context_button.set_anchors_preset(Control.PRESET_TOP_LEFT)
-		set_offsets(context_button, Vector4(19, 116, 181, 145))
+		set_offsets(context_button, Vector4(19, 158, 181, 187))
 	else:
 		layout_compact_touch(edge)
 	build_bar.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
@@ -1286,6 +1387,7 @@ func layout_compact_touch(edge: float) -> void:
 	weapon_chip.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	set_offsets(weapon_chip, Vector4(-edge - 190, 66, -edge, 104))
 	place_round(view_toggle, edge + 224, 85, true)     # camera views: left of the weapon chip
+	place_round(ability_touch, edge + 29, 137, true)
 	# the thumb's arc around the fire button: jump below-left, reload left, aim above
 	place_round(fire_button, edge + 84, 96)
 	place_round(jump_button, edge + 222, 62)
@@ -1315,7 +1417,7 @@ func reset_touch() -> void:
 		stick.reset()
 	touch_fire = false
 	if fire_button != null:
-		for widget in [fire_button, jump_button, reload_button, scope_button]:
+		for widget in [fire_button, jump_button, reload_button, scope_button, ability_touch]:
 			widget.cancel()
 
 func announce(title: String, subtitle: String) -> void:
@@ -1350,6 +1452,7 @@ func hurt_flash(amount: float) -> void:
 		Input.vibrate_handheld(int(clampf(25 + amount * 3, 25, 90)))
 
 func _process(delta: float) -> void:
+	delta /= game.frame_time_scale
 	if signal_time > 0:
 		signal_time = maxf(0, signal_time - delta)
 		if signal_time == 0:

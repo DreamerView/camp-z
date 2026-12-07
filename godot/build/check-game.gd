@@ -9,6 +9,7 @@ func verify() -> void:
 	var game = load("res://main.tscn").instantiate()
 	root.add_child(game)
 	game.hero_id = "engineer"
+	game.settings.set_value("ability.engineer", "xp", 0.0)
 	# on its own (no start menu in front) "Начать игру" loads the rest and starts at once (check-menu covers the menu)
 	assert(not game.behind_menu and not game.streamed())
 	game.request_start()
@@ -117,9 +118,9 @@ func verify() -> void:
 	assert(game.camp_hp == 0 and game.gold == 2, "not enough gold")
 	game.gold = 100
 	var fix: Vector2i = game.camp_repair()
-	assert(fix == Vector2i(60, 3))
+	assert(fix == Vector2i(90, 4))
 	game.interact_nearby()
-	assert(game.camp_hp == 60 and game.gold == 97)
+	assert(game.camp_hp == 90 and game.gold == 96)
 	assert(game.ui.context_action().get("do", "") == "camp_repair")
 	while game.camp_hp < game.camp_max_hp:
 		game.contextual_action()

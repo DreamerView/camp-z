@@ -147,6 +147,19 @@ func show_bar(unit: Fighter) -> void:
 func active(unit: Fighter) -> bool:
 	return unit.down <= 0
 
+func heal_near(at: Vector2, radius: float, fraction: float) -> float:
+	var healed := 0.0
+	var reach := radius * radius
+	for unit in fighters:
+		if not active(unit) or unit.hp <= 0.0 or unit.at.distance_squared_to(at) > reach:
+			continue
+		var amount := minf(unit.max_hp - unit.hp, unit.max_hp * fraction)
+		if amount > 0.0:
+			unit.hp += amount
+			healed += amount
+			show_bar(unit)
+	return healed
+
 ## Follows the formation slot. The slot moves with the hero, usually slower than the fighter runs, so the
 ## fighter matches the slot's speed plus a catch-up term instead of sprinting, stopping and sprinting again.
 func keep_formation(game, unit: Fighter, home: Vector2, delta: float) -> void:

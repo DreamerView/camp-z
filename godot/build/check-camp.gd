@@ -56,6 +56,7 @@ func verify() -> void:
 		var cost := config.spec(target).cost
 		var fighters_before: int = game.squad.fighters.size()
 		var old_level: CampLevel = game.camp_level()
+		var fade_ms := (CampSite.FADE_OUT + CampSite.FADE_IN) * 1000.0 / float(game.ability.stats.construction)
 		game.upgrade_base()
 		assert(game.gold == 1000 - cost and game.controls_locked and game.camp_site.state == "fade_out", "started %d" % target)
 		game.upgrade_base()
@@ -76,7 +77,7 @@ func verify() -> void:
 				assert(game.camp_site.overlay.color.a >= 0.999, "the camp is swapped only under a black screen")
 			assert(Time.get_ticks_msec() - started < 6000, "transition hangs")
 		var took := Time.get_ticks_msec() - started
-		assert(saw_black and took >= 1100 and took < 4000, "fade out + in: %d ms" % took)
+		assert(saw_black and took >= fade_ms - 100 and took < 4000, "fade out + in: %d ms" % took)
 		assert(not game.controls_locked and game.camp_site.overlay.visible == false)
 		assert(game.base_level == target and game.camp_authority.level == target)
 		assert(game.camp_max_hp == config.spec(target).max_hp and game.camp_hp == game.camp_max_hp - 25, "health up, damage kept")

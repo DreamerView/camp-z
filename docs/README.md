@@ -28,3 +28,4 @@
 | [0006](adr/0006-shader-warm-up-stage.md) | сцена прогрева шейдеров |
 | [0007](adr/0007-bounded-arena-no-streaming.md) | одна арена без стриминга мира |
 | [0008](adr/0008-observer-enemy-knowledge.md) | локальные знания игрока и маркеры противников |
+| [0009](adr/0009-hero-abilities.md) | способности классов, время и сохранение |

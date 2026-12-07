@@ -576,7 +576,7 @@ func build_home() -> void:
 	note_rule.color = Style.ORANGE
 	note_rule.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	notes.add_child(note_rule)
-	var note := label("v%s  ·  Интерфейс лагеря\n• Главное меню по новому макету\n• Настройки доступны через навигацию" % HudScript.game_version(), 14, Style.LIGHT, notes)
+	var note := label("v%s  ·  Способности героев\n• У каждого класса своя способность\n• Пять уровней с сохранением опыта" % HudScript.game_version(), 14, Style.LIGHT, notes)
 	note.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 
@@ -742,7 +742,7 @@ func show_home() -> void:
 func show_controls() -> void:
 	show_utility("Обучение")
 	utility_text.show()
-	utility_text.text = "Левый палец — ходьба и бег. Правый — обзор. Кнопки справа — огонь, прыжок, перезарядка и прицел." if touch else "WASD — движение    Shift — бег    Пробел — прыжок\nМышь — обзор    ЛКМ — огонь    ПКМ — прицел\nR — перезарядка    V — камера    Esc — пауза\nE — ремонт    F — лагерь    B — стройка    N — ночь"
+	utility_text.text = "Левый палец — ходьба и бег. Правый — обзор. Кнопки справа — огонь, прыжок, перезарядка, прицел и способность." if touch else "WASD — движение    Shift — бег    Пробел — прыжок\nМышь — обзор    ЛКМ — огонь    ПКМ — прицел\nR — перезарядка    V — камера    Esc — пауза\nE — ремонт    F — лагерь    B — стройка    N — ночь\nX — способность    C — её характеристики"
 
 func show_equipment() -> void:
 	show_utility("Снаряжение")
@@ -759,7 +759,7 @@ func show_about() -> void:
 
 func show_updates() -> void:
 	show_utility("Что нового?")
-	utility_text.text = "v%s\n• Главное меню с нижней навигацией и колонкой лагеря.\n• Камера лагеря приближается к герою при выборе." % HudScript.game_version()
+	utility_text.text = "v%s\nЛесник замедляет время, Доктор лечит отряд, Инженер быстрее укрепляет лагерь, Тяжеловес снижает входящий урон. У каждой способности пять уровней. Опыт класса сохраняется между забегами." % HudScript.game_version()
 	utility_text.show()
 
 func show_settings() -> void:
