@@ -16,25 +16,34 @@ const HOUSES := [
 	["house_5", Vector2(-20.6, 23.1), -PI * 0.5 + 0.06, Vector2(4.42, 9.5), 3.87],
 	["house_6", Vector2(-1.6, 26.4), PI * 0.5 - 0.06, Vector2(5.66, 9.5), 6.52],
 ]
-# Two standing spots in the accessible interior of each house, in the model's X/Z coordinates.
+# Standing spots off the entry line, and the enclosed room beyond each porch or threshold.
 const RECRUIT_SPOTS := {
-	"house": [Vector2(0.55, 1.55), Vector2(0.10, 1.68)],
-	"house_1": [Vector2(-0.80, 2.02), Vector2(-1.25, 2.02)],
-	"house_2": [Vector2(-0.68, 0.90), Vector2(-0.68, 1.42)],
-	"house_3": [Vector2(1.36, -0.25), Vector2(1.36, 0.36)],
-	"house_4": [Vector2(-0.70, 0.12), Vector2(-0.70, 0.72)],
-	"house_5": [Vector2(-0.25, 3.37), Vector2(-0.70, 3.37)],
-	"house_6": [Vector2(-0.22, 1.40), Vector2(0.24, 1.40)],
+	"house": [Vector2(1.58, 1.27), Vector2(-1.57, 1.52)],
+	"house_1": [Vector2(0.15, -0.55), Vector2(0.95, 2.72)],
+	"house_2": [Vector2(1.45, -1.85), Vector2(-2.50, -1.21)],
+	"house_3": [Vector2(-2.20, -2.55), Vector2(3.30, -2.00)],
+	"house_4": [Vector2(0.57, -1.03), Vector2(0.52, -1.58)],
+	"house_5": [Vector2(-0.45, -2.52), Vector2(0.22, -0.25)],
+	"house_6": [Vector2(-1.52, -0.78), Vector2(-1.05, 3.12)],
+}
+const RECRUIT_ROOMS := {
+	"house": Rect2(-2.41, -0.65, 4.81, 3.33),
+	"house_1": Rect2(-1.91, -1.10, 3.44, 4.78),
+	"house_2": Rect2(-3.41, -3.75, 5.73, 5.71),
+	"house_3": Rect2(-4.09, -4.21, 8.04, 5.23),
+	"house_4": Rect2(-1.33, -3.43, 2.57, 4.77),
+	"house_5": Rect2(-0.94, -4.43, 2.55, 8.65),
+	"house_6": Rect2(-2.53, -2.31, 3.22, 6.68),
 }
 # Straight walkable segments from the waiting room to the exterior side of its doorway.
 const RECRUIT_EXITS := {
-	"house": [Vector2(0.52, 3.72), Vector2(0.52, 5.15)],
+	"house": [Vector2(0.32, 2.42), Vector2(0.33, 3.72), Vector2(0.52, 5.15)],
 	"house_1": [Vector2(-1.48, 2.02), Vector2(-4.30, 2.02)],
-	"house_2": [Vector2(-0.65, 3.21), Vector2(-0.65, 4.95)],
-	"house_3": [Vector2(1.36, 1.43), Vector2(1.36, 3.42)],
-	"house_4": [Vector2(-0.70, 2.24), Vector2(0, 2.78), Vector2(0, 5.13)],
-	"house_5": [Vector2(-1.02, 3.37), Vector2(-2.62, 3.37)],
-	"house_6": [Vector2(1.38, 1.40), Vector2(3.31, 1.40)],
+	"house_2": [Vector2(-0.72, 1.69), Vector2(-0.70, 3.11), Vector2(-0.65, 4.95)],
+	"house_3": [Vector2(1.36, 0.56), Vector2(1.36, 3.42)],
+	"house_4": [Vector2(-0.70, 1.02), Vector2(-0.70, 2.24), Vector2(0, 2.78), Vector2(0, 5.13)],
+	"house_5": [Vector2(-0.34, 3.38), Vector2(-2.62, 3.37)],
+	"house_6": [Vector2(0.05, 1.40), Vector2(1.38, 1.40), Vector2(3.31, 1.40)],
 }
 const POLICE := ["police_station", Vector2(59.8, -11.2), -PI * 0.5, Vector2(13.2, 11.4), 4.5]
 const STATIONS := [
@@ -102,6 +111,9 @@ const ENTRANCES := {
 
 static func site_point(site: Array, point: Vector2) -> Vector2:
 	return site[1] + (point * float(SCALES[site[0]])).rotated(-float(site[2]))
+
+static func local_point(site: Array, point: Vector2) -> Vector2:
+	return (point - Vector2(site[1])).rotated(float(site[2])) / float(SCALES[site[0]])
 
 static func roads() -> Array:
 	var segments: Array = []

@@ -55,17 +55,25 @@ func hide_recruits(game, run_seed: int) -> void:
 	else:
 		rng.seed = run_seed
 	var offset := rng.randi_range(0, Rules.FIGHTERS.size() - 1)
-	for site: Array in Homes.HOUSES:
+	var houses := Homes.HOUSES.duplicate()
+	for slot in Rules.SQUAD_MAX:
+		var index := rng.randi_range(0, houses.size() - 1)
+		var site: Array = houses.pop_at(index)
 		var spots: Array = Homes.RECRUIT_SPOTS[site[0]]
-		var at := Homes.site_point(site, spots[rng.randi_range(0, spots.size() - 1)])
-		var height := World.walk_height(at, 1.5, game.world.terrain_near(at, at, 1.6))
-		var door := Homes.site_point(site, Homes.ENTRANCES[site[0]][0])
-		var spec: Dictionary = Rules.FIGHTERS[(offset + waiting.size()) % Rules.FIGHTERS.size()]
-		var person := make_fighter(game, spec, at, height, at.direction_to(door))
-		person.home_plot = [site]
-		for waypoint: Vector2 in Homes.RECRUIT_EXITS[site[0]]:
-			person.exit_route.append(Homes.site_point(site, waypoint))
-		waiting.append(person)
+		var spec: Dictionary = Rules.FIGHTERS[(offset + slot) % Rules.FIGHTERS.size()]
+		place_recruit(game, site, spots[rng.randi_range(0, spots.size() - 1)], spec)
+
+func place_recruit(game, site: Array, spot: Vector2, spec: Dictionary) -> Fighter:
+	var at := Homes.site_point(site, spot)
+	var height := World.walk_height(at, 1.5, game.world.terrain_near(at, at, 1.6))
+	var door := Homes.site_point(site, Homes.ENTRANCES[site[0]][0])
+	var person := make_fighter(game, spec, at, height, at.direction_to(door))
+	person.home_plot = [site]
+	person.model.hide()
+	for waypoint: Vector2 in Homes.RECRUIT_EXITS[site[0]]:
+		person.exit_route.append(Homes.site_point(site, waypoint))
+	waiting.append(person)
+	return person
 
 func nearby_recruit(game) -> Fighter:
 	if not game.active or game.paused or game.hero_hp <= 0 or game.pinned_by != null or game.build_mode:
@@ -78,18 +86,27 @@ func nearby_recruit(game) -> Fighter:
 		var distance: float = game.hero_at.distance_squared_to(unit.at)
 		if distance > limit or absf(altitude - unit.floor_height) > 0.65:
 			continue
+		if not in_recruit_room(unit, game.hero_at):
+			continue
 		var chest := World.to_3d(unit.at, unit.floor_height + 1.22)
 		if game.obstacle_hit(eye, chest, null, 0.02) > 1.0:
 			nearest = unit
 			limit = distance
 	if nearest != null:
 		nearest.discovered = true
+		nearest.model.show()
 	return nearest
 
-func sign_recruit(unit: Fighter) -> bool:
-	if fighters.size() >= Rules.SQUAD_MAX or not waiting.has(unit):
+static func in_recruit_room(unit: Fighter, at: Vector2) -> bool:
+	var site: Array = unit.home_plot[0]
+	var room: Rect2 = Homes.RECRUIT_ROOMS[site[0]]
+	return room.has_point(Homes.local_point(site, at))
+
+func sign_recruit(game, unit: Fighter) -> bool:
+	if not game.camp_operational() or fighters.size() >= Rules.SQUAD_MAX or not waiting.has(unit):
 		return false
 	waiting.erase(unit)
+	unit.model.show()
 	unit.bar = StatusBar.attach(unit.model, 2.08)
 	show_bar(unit)
 	fighters.append(unit)
@@ -129,8 +146,13 @@ func reset() -> void:
 func step(game, delta: float) -> void:
 	if navigation_dirty:
 		update_navigation(game)
+	var altitude: float = game.hero_altitude()
 	for person in waiting:
-		if person.anim != null and person.at.distance_squared_to(game.hero_at) < 64.0:
+		var close: bool = person.at.distance_squared_to(game.hero_at) < 64.0
+		var visible := person.discovered or (close and absf(altitude - person.floor_height) <= 0.65 and in_recruit_room(person, game.hero_at))
+		if person.model.visible != visible:
+			person.model.visible = visible
+		if close and visible and person.anim != null:
 			person.anim.move(0.0, delta)
 	for slot in fighters.size():
 		var unit := fighters[slot]

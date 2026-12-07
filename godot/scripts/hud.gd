@@ -771,6 +771,8 @@ func make_touch() -> void:
 	context_button = pill("", touch_layer, use_context, true)
 	Style.button(context_button, "build", false, true, 6)
 	context_button.add_theme_stylebox_override("normal", Style.panel(Color("#211810ef"), Color("#df781f"), 4))
+	context_button.add_theme_stylebox_override("disabled", Style.panel(Color("#25221fee"), Color("#786652"), 4))
+	context_button.add_theme_color_override("font_disabled_color", Color("#e2d8c8"))
 	context_button.add_theme_font_size_override("font_size", 14)
 	context_button.hide()
 	# build mode: cards of the four buildings, the fire button places
@@ -963,8 +965,7 @@ func context_action() -> Dictionary:
 	if game.build_mode or not game.active:
 		return {}
 	if game.squad.nearby_recruit(game) != null:
-		var text := "Отряд полон" if game.squad.fighters.size() >= Rules.SQUAD_MAX else "Нанять · %d зол." % Rules.RECRUIT_COST
-		return {"text": text, "do": "recruit"}
+		return {"text": recruit_prompt(false), "do": "recruit", "disabled": not game.camp_operational()}
 	if game.can_repair_camp():
 		return {"text": "%s лагерь · %d" % ["Восстановить" if game.camp_hp <= 0 else "Починить", game.camp_repair().y], "do": "camp_repair"}
 	var b = game.nearby_building()
@@ -977,6 +978,13 @@ func context_action() -> Dictionary:
 			return {"text": "%s %d → %d · %d" % [spec.title, b.level, b.level + 1, int(spec.upgrade) + b.level * int(spec.upgrade_step)], "do": "building"}
 		return {}
 	return {}
+
+func recruit_prompt(key_hint: bool) -> String:
+	if not game.camp_operational():
+		return "Восстанови лагерь"
+	if game.squad.fighters.size() >= Rules.SQUAD_MAX:
+		return "Отряд полон"
+	return ("J  Нанять · %d золота" if key_hint else "Нанять · %d зол.") % Rules.RECRUIT_COST
 
 func use_context() -> void:
 	var action := context_action()
@@ -1303,8 +1311,7 @@ func refresh() -> void:
 		var recruit = game.squad.nearby_recruit(game) if not game.build_mode else null
 		building_info.visible = recruit != null or target != null or camp_fix
 		if recruit != null:
-			var prompt := "Отряд полон" if game.squad.fighters.size() >= Rules.SQUAD_MAX else "J  Нанять · %d золота" % Rules.RECRUIT_COST
-			building_label.text = "%s  /  %s" % [recruit.spec.name, prompt]
+			building_label.text = "%s  /  %s" % [recruit.spec.name, recruit_prompt(true)]
 		elif camp_fix:
 			building_label.text = "Лагерь  ·  %s   /   E ремонт · %d" % ["разрушен" if game.camp_hp <= 0 else "%d / %d HP" % [ceili(game.camp_hp), int(game.camp_max_hp)], game.camp_repair().y]
 		elif target != null:
@@ -1351,6 +1358,7 @@ func refresh_touch(is_day: bool, spec: Dictionary) -> void:
 		build_cards[id].set_pressed_no_signal(game.build_kind == id)
 	var action := context_action()
 	context_button.visible = not action.is_empty() and not shop_sheet.visible and not (wide_touch and ability_panel.expanded)
+	context_button.disabled = action.get("disabled", false)
 	if context_button.visible:
 		context_button.text = action.text
 	if shop_sheet.visible:

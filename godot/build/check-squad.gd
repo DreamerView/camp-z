@@ -10,7 +10,7 @@ static func add_fighters(game, count := 1) -> void:
 	for role in count:
 		var spec: Dictionary = Rules.FIGHTERS[role]
 		var unit: Squad.Fighter = game.squad.waiting.filter(func(person): return person.spec == spec)[0]
-		var joined: bool = game.squad.sign_recruit(unit)
+		var joined: bool = game.squad.sign_recruit(game, unit)
 		assert(joined)
 		game.squad.place(game, unit, game.resolve_ground_actor(Squad.slot_position(game, role), Squad.RADIUS, 0.0))
 
@@ -25,29 +25,44 @@ func verify() -> void:
 	game.start_game()
 	game.set_physics_process(false)
 	game.sound_on = false
-	assert(game.squad.fighters.is_empty() and game.squad.waiting.size() == Homes.HOUSES.size())
+	assert(game.squad.fighters.is_empty() and game.squad.waiting.size() == 3)
 	var initial_gold: int = game.gold
 	game.recruit_nearby()
 	assert(game.gold == initial_gold and game.squad.fighters.is_empty(), "camp is too far from the recruits")
 	var key := InputEventKey.new()
 	key.physical_keycode = KEY_J
 	key.pressed = true
+	var distributions := {}
+	for run_seed in [19, 24, 31, 43, 53, 77]:
+		game.run_seed = run_seed
+		game.start_game()
+		var houses := {}
+		for unit in game.squad.waiting:
+			var house: Array = unit.home_plot[0]
+			assert(not unit.discovered and not unit.model.visible and not houses.has(house[0]))
+			assert(Homes.RECRUIT_SPOTS[house[0]].any(func(spot): return Homes.site_point(house, spot).is_equal_approx(unit.at)))
+			houses[house[0]] = true
+		assert(houses.size() == 3)
+		var ordered := houses.keys()
+		ordered.sort()
+		distributions[str(ordered)] = true
+	assert(distributions.size() > 1, "the three occupied houses change with the run seed")
 	for site in Homes.HOUSES:
 		for point: Vector2 in Homes.RECRUIT_SPOTS[site[0]]:
 			game.start_game()
-			game.set_physics_process(false)
-			var index := Homes.HOUSES.find(site)
-			var person: Squad.Fighter = game.squad.waiting[index]
-			assert(not person.discovered)
-			assert(Homes.RECRUIT_SPOTS[site[0]].any(func(spot): return Homes.site_point(site, spot).is_equal_approx(person.at)))
-			person.at = Homes.site_point(site, point)
-			person.floor_height = World.walk_height(person.at, 1.5, game.world.terrain_near(person.at, person.at, 1.6))
-			person.model.position = World.to_3d(person.at, person.floor_height)
+			for generated in game.squad.waiting:
+				generated.model.queue_free()
+			game.squad.waiting.clear()
+			var person: Squad.Fighter = game.squad.place_recruit(game, site, point, Rules.FIGHTERS[0])
+			var porch := Homes.site_point(site, Homes.ENTRANCES[site[0]][0])
+			game.place_hero(porch)
+			game.hero_floor = person.floor_height
+			game.squad.step(game, 1.0 / 30.0)
+			assert(not person.discovered and not person.model.visible and game.squad.nearby_recruit(game) == null,
+				site[0] + " gives no recruit marker or model at the entrance")
 			assert(game.resolve_ground_actor(person.at, Squad.RADIUS, person.floor_height).distance_to(person.at) < 0.12,
 				site[0] + " has space for the waiting fighter")
-			var approach := person.at + Vector2(0.10, 0)
-			game.place_hero(approach)
-			game.hero_floor = person.floor_height
+			walk_inside(game, person, site[0])
 			game.gold = Rules.RECRUIT_COST - 1
 			assert(game.squad.nearby_recruit(game) == person and person.discovered, site[0] + " offers a recruit in the house")
 			game._unhandled_input(key)
@@ -63,19 +78,33 @@ func verify() -> void:
 				game.squad.step(game, 1.0 / 30.0)
 				if person.at.distance_to(outside) < 3.0:
 					break
-			assert(person.at.distance_to(outside) < 3.0, "%s follower exits the house: %s -> %s" % [site[0], person.at, outside])
+			assert(person.at.distance_to(outside) < 3.0, "%s fighter exits from %s: %s -> %s" % [site[0], point, person.at, outside])
 	game.start_game()
-	game.set_physics_process(false)
-	add_fighters(game, Rules.SQUAD_MAX)
-	var extra: Squad.Fighter = game.squad.waiting[0]
-	game.place_hero(extra.at + Vector2(0.10, 0))
-	game.hero_floor = extra.floor_height
-	game.gold = 100
+	var first: Squad.Fighter = game.squad.waiting[0]
+	var second: Squad.Fighter = game.squad.waiting[1]
+	game.gold = 200
+	move_inside(game, first)
 	game._unhandled_input(key)
-	assert(game.gold == 100 and game.squad.fighters.size() == Rules.SQUAD_MAX and game.squad.waiting.has(extra))
+	assert(game.squad.fighters == [first])
+	game.hurt_camp(400.0)
+	move_inside(game, second)
+	var before_repair: int = game.gold
+	game._unhandled_input(key)
+	assert(second.discovered and game.squad.waiting.has(second) and game.gold == before_repair)
+	assert(game.squad.fighters == [first] and game.squad.active(first), "fall of the camp keeps the current fighter")
+	assert(not game.squad.sign_recruit(game, second), "camp gate applies to the squad transaction as well")
+	game.place_hero(game.camp_level().interact_point())
+	game.repair_camp()
+	assert(game.camp_operational())
+	var before_second: int = game.gold
+	move_inside(game, second)
+	game._unhandled_input(key)
+	assert(game.squad.fighters == [first, second] and game.gold == before_second - Rules.RECRUIT_COST)
 	game.start_game()
-	game.set_physics_process(false)
-	assert(game.squad.fighters.is_empty() and game.squad.waiting.size() == Homes.HOUSES.size())
+	assert(game.squad.fighters.is_empty() and game.squad.waiting.size() == 3)
+	add_fighters(game, Rules.SQUAD_MAX)
+	assert(game.squad.fighters.size() == 3 and game.squad.waiting.is_empty())
+	game.start_game()
 	add_fighters(game)
 
 	game.hero_at = Vector2(0.0, 5.25)
@@ -83,7 +112,7 @@ func verify() -> void:
 	var scout = game.squad.fighters[0]
 	scout.at = game.squad.slot_position(game, 0)
 	var starting_at: Vector2 = scout.at
-	game.spawn_enemy()
+	game.spawn_enemy("zombie")
 	var enemy = game.enemies[0]
 	enemy.at = Vector2(9.4, 5.85)
 	enemy.hp = 40
@@ -111,7 +140,7 @@ func verify() -> void:
 			went_around = true
 	assert(went_around and scout.at.distance_to(nav_goal) < 0.40)
 
-	game.spawn_enemy()
+	game.spawn_enemy("zombie")
 	enemy = game.enemies[0]
 	var wall = game.buildings[0]
 	enemy.at = wall.at + Vector2(0, -0.625 - enemy.radius + 0.04)
@@ -119,23 +148,46 @@ func verify() -> void:
 	var wall_hp: float = wall.hp
 	game.resolve_enemy_hits(enemy)
 	assert(enemy.strike_kind == "building" and wall.hp == wall_hp)
-	game.advance_enemy_strike(enemy, 0.21)
+	game.advance_enemy_strike(enemy, float(enemy.strike_impact) - 0.04)
 	assert(wall.hp == wall_hp)
 	if enemy.anim != null:
 		assert(enemy.anim.is_playing("strike"))
 	else:
 		assert(enemy.pose.right_arm >= 0)
 		assert(not enemy.pose.skeleton.get_bone_pose_rotation(enemy.pose.right_arm).is_equal_approx(Quaternion.IDENTITY))
-	game.advance_enemy_strike(enemy, 0.09)
+	game.advance_enemy_strike(enemy, 0.05)
 	assert(wall.hp < wall_hp and wall.shake > 0)
 	wall_hp = wall.hp
-	game.advance_enemy_strike(enemy, 0.3)
+	game.advance_enemy_strike(enemy, enemy.strike_duration)
 	assert(enemy.strike_time < 0 and is_equal_approx(wall.hp, wall_hp))
 	enemy.at = Vector2(-0.1, 0.0)
 	enemy.attack = 0
 	game.resolve_enemy_hits(enemy)
 	assert(enemy.strike_kind == "camp" and game.camp_hp == 380)
-	game.advance_enemy_strike(enemy, 0.3)
+	game.advance_enemy_strike(enemy, float(enemy.strike_impact) + 0.01)
 	assert(game.camp_hp < 380)
-	print("PASS: seven houses, gold and keyboard recruitment, leaving each house, squad cap, fighter chase and return, navigation around a wall, windup and one impact on buildings and camp")
+	print("PASS squad: three random houses, concealment, all exits, camp outage and repair, gold and keyboard recruitment, combat and following")
 	quit()
+
+func move_inside(game, person: Squad.Fighter) -> void:
+	game.place_hero(person.at + Vector2(0.10, 0))
+	game.hero_floor = person.floor_height
+
+func walk_inside(game, person: Squad.Fighter, house: String) -> void:
+	var waypoints := person.exit_route.duplicate()
+	waypoints.reverse()
+	var entrance := waypoints[0]
+	game.place_hero(entrance)
+	game.hero_floor = World.walk_height(entrance, 1.5, game.world.terrain_near(entrance, entrance, 1.6))
+	waypoints.append(person.at + Vector2(0.10, 0))
+	for goal in waypoints:
+		var direction: Vector2 = game.hero_at.direction_to(goal)
+		game.move_local = Vector2.ZERO
+		game.world.camera.yaw = atan2(direction.x, -direction.y)
+		game.ui.touch_move = Vector2(0, -0.58)
+		for frame in 360:
+			if game.hero_at.distance_to(goal) < 0.18:
+				break
+			game.step_player(1.0 / 60.0)
+		game.ui.touch_move = Vector2.ZERO
+		assert(game.hero_at.distance_to(goal) < 0.18, "%s hero walks from the entrance to the survivor: %s -> %s" % [house, game.hero_at, goal])

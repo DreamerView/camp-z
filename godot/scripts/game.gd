@@ -704,7 +704,7 @@ func start_game() -> void:
 	world.light_for_night(false, 3)
 	roll_quest()
 	ui.hide_menu()
-	ui.announce("ДЕНЬ  01", "Ищи бойцов в домах и готовь оборону лагеря")
+	ui.announce("ДЕНЬ  01", "Трое выживших скрываются в домах")
 	prime_sounds()
 	capture_mouse()
 
@@ -806,6 +806,12 @@ func refresh_camp_status() -> void:
 	if camp_status.visible:
 		camp_status.set_values(camp_hp, camp_max_hp, squad.fighters.size())
 
+func camp_operational() -> bool:
+	return camp_hp > 0.0
+
+func camp_shelters(at: Vector2) -> bool:
+	return camp_operational() and camp_model.footprint.has_point(at)
+
 func recruit_nearby() -> void:
 	if not active or paused or ui.portrait or build_mode or hero_hp <= 0 or pinned_by != null:
 		return
@@ -813,13 +819,16 @@ func recruit_nearby() -> void:
 	if person == null:
 		ui.notice("Подойди к бойцу в доме")
 		return
+	if not camp_operational():
+		ui.notice("Восстанови лагерь, чтобы нанимать бойцов")
+		return
 	if squad.fighters.size() >= Rules.SQUAD_MAX:
 		ui.notice("Отряд уже полон")
 		return
 	if gold < Rules.RECRUIT_COST:
 		ui.notice("Для найма нужно %d золота" % Rules.RECRUIT_COST)
 		return
-	if squad.sign_recruit(person):
+	if squad.sign_recruit(self, person):
 		gold -= Rules.RECRUIT_COST
 		ui.notice("%s вступает в отряд" % person.spec.name)
 		play_sound("build", -7.0)
@@ -1694,6 +1703,8 @@ func hurt_hero(amount: float, protection := 0.42) -> void:
 
 ## Sound knowledge for an actual enemy hit, with unchanged damage/protection rules.
 func enemy_hurt_hero(e: Enemy, amount: float, protection := 0.42) -> void:
+	if camp_shelters(hero_at):
+		return
 	var audible := invincible <= 0
 	hurt_hero(amount, protection)
 	if audible:
@@ -1709,7 +1720,7 @@ func hurt_camp(amount: float) -> void:
 		detection.stop_target(&"camp")
 	camp_shake = 0.18
 	if camp_hp <= 0:
-		ui.notice("Лагерь разрушен! Почини его у костра за золото")
+		ui.notice("Лагерь разрушен. Найм закрыт до ремонта")
 		camp_warning = 3.2
 	elif camp_warning <= 0:
 		ui.notice("Лагерь под атакой")
@@ -2064,13 +2075,13 @@ func resolve_enemy_hits(e: Enemy) -> void:
 			e.at = safe
 			start_enemy_strike(e, "building", b)
 			break
-	if absf(hero_altitude() - e.floor_height) < 0.66 and e.at.distance_squared_to(hero_at) < pow(e.radius + PLAYER_RADIUS, 2):
+	if e.at.distance_squared_to(hero_at) < pow(e.radius + PLAYER_RADIUS, 2) and absf(hero_altitude() - e.floor_height) < 0.66 and not camp_shelters(hero_at):
 		e.at = push_circle(e.at, hero_at, e.radius + PLAYER_RADIUS)   # it stops at the hero, not inside him
 		start_enemy_strike(e, "hero")
 		return
 	var touch := pow(e.radius + Squad.RADIUS, 2)
 	for unit in squad.fighters:
-		if unit.down <= 0 and absf(unit.floor_height - e.floor_height) < 0.66 and e.at.distance_squared_to(unit.at) < touch:
+		if unit.down <= 0 and e.at.distance_squared_to(unit.at) < touch and absf(unit.floor_height - e.floor_height) < 0.66 and not camp_shelters(unit.at):
 			e.at = push_circle(e.at, unit.at, e.radius + Squad.RADIUS)
 			start_enemy_strike(e, "fighter")
 			if e.strike_kind == "fighter":
@@ -2201,7 +2212,7 @@ func land_enemy_jump(e: Enemy, jump: Dictionary) -> void:
 	if jump.has("pin") and can_pin(e, float(jump.reach)):
 		start_pin(e, jump)
 		return
-	if camp_level().plate_distance(e.at) < e.radius:
+	if camp_operational() and camp_level().plate_distance(e.at) < e.radius:
 		e.at = camp_level().push_off_plate(e.at, e.radius)
 	for b in buildings:
 		e.at = push_building(e.at, e.radius, b)
@@ -2233,11 +2244,11 @@ func land_enemy_jump(e: Enemy, jump: Dictionary) -> void:
 func hit_around(e: Enemy, reach: float, damage: float, push: float, front_only: bool) -> void:
 	var ahead := Vector2(sin(e.node.rotation.y), cos(e.node.rotation.y))
 	var hero_close := e.at.distance_squared_to(hero_at) <= pow(reach + PLAYER_RADIUS, 2)
-	if hero_close and absf(hero_altitude() - e.floor_height) < 0.66 and (not front_only or ahead.dot(e.at.direction_to(hero_at)) > -0.1):
+	if hero_close and not camp_shelters(hero_at) and absf(hero_altitude() - e.floor_height) < 0.66 and (not front_only or ahead.dot(e.at.direction_to(hero_at)) > -0.1):
 		hero_at = resolve_hero(hero_at + e.at.direction_to(hero_at) * push)
 		enemy_hurt_hero(e, damage)
 	for unit in squad.fighters:
-		if not squad.active(unit) or e.at.distance_squared_to(unit.at) > pow(reach + Squad.RADIUS, 2):
+		if not squad.active(unit) or e.at.distance_squared_to(unit.at) > pow(reach + Squad.RADIUS, 2) or camp_shelters(unit.at):
 			continue
 		if front_only and ahead.dot(e.at.direction_to(unit.at)) <= -0.1:
 			continue
@@ -2275,6 +2286,8 @@ func stalk(e: Enemy, target: Vector2) -> float:
 
 ## A pounce pins the hero when it comes down within reach of him, on the ground, and nobody holds him already.
 func can_pin(e: Enemy, reach: float) -> bool:
+	if camp_shelters(hero_at):
+		return false
 	return pinned_by == null and hero_hp > 0 and absf(hero_altitude() - e.floor_height) < 0.66 \
 		and e.at.distance_squared_to(hero_at) <= pow(reach + e.radius + PLAYER_RADIUS, 2)
 
@@ -2347,7 +2360,7 @@ func release_pin(alive := true) -> void:
 		var jump: Dictionary = Rules.ENEMIES[e.kind].moves.jump_attack
 		var away := hero_at.direction_to(e.at) if hero_at.distance_squared_to(e.at) > 0.0001 else Vector2.UP
 		e.at = bound(e.at + away * 1.1, e.radius)
-		if camp_level().plate_distance(e.at) < e.radius:
+		if camp_operational() and camp_level().plate_distance(e.at) < e.radius:
 			e.at = camp_level().push_off_plate(e.at, e.radius)
 		for b in buildings:
 			e.at = push_building(e.at, e.radius, b)
@@ -2371,13 +2384,13 @@ func land_enemy_strike(e: Enemy, target: Vector2) -> void:
 		hit_around(e, float(move.reach), e.damage * damage_scale, float(move.push), true)
 		return
 	if e.strike_kind == "hero":
-		if absf(hero_altitude() - e.floor_height) < 0.66 and e.at.distance_squared_to(hero_at) <= pow(e.radius + PLAYER_RADIUS + 0.22, 2):
+		if not camp_shelters(hero_at) and absf(hero_altitude() - e.floor_height) < 0.66 and e.at.distance_squared_to(hero_at) <= pow(e.radius + PLAYER_RADIUS + 0.22, 2):
 			hero_at = resolve_hero(hero_at + e.at.direction_to(hero_at) * float(move.get("push", p.get("push", 0.16))))
 			enemy_hurt_hero(e, e.damage * damage_scale)
 		return
 	if e.strike_kind == "fighter":
 		var unit = e.strike_fighter
-		if (unit != null and squad.active(unit) and absf(unit.floor_height - e.floor_height) < 0.66
+		if (unit != null and squad.active(unit) and not camp_shelters(unit.at) and absf(unit.floor_height - e.floor_height) < 0.66
 				and e.at.distance_squared_to(unit.at) <= pow(e.radius + Squad.RADIUS + 0.22, 2)):
 			squad.hurt(self, unit, e.damage * damage_scale)
 			spark(e.at.lerp(unit.at, 0.5), 1.0, 0.1)

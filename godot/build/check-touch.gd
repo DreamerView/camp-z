@@ -86,8 +86,9 @@ func verify() -> void:
 	game.hero_floor = candidate.floor_height
 	ui.root.size = Vector2(780, 420)
 	ui.adapt_layout()
+	game.hurt_camp(500.0)
 	ui.refresh()
-	assert(ui.context_button.visible and ui.context_button.text.begins_with("Нанять"), ui.context_button.text)
+	assert(ui.context_button.visible and ui.context_button.disabled and ui.context_button.text == "Восстанови лагерь")
 	for button in [ui.jump_button, ui.fire_button, ui.reload_button]:
 		assert(not ui.context_button.get_global_rect().intersects(button.get_global_rect()), "recruitment leaves the right thumb controls clear")
 	var before_recruit: int = game.gold
@@ -98,9 +99,22 @@ func verify() -> void:
 	ui.context_button._gui_input(recruit_tap)
 	recruit_tap.pressed = false
 	ui.context_button._gui_input(recruit_tap)
+	assert(game.gold == before_recruit and game.squad.fighters.is_empty() and candidate.discovered)
+	game.place_hero(game.camp_level().interact_point())
+	game.repair_camp()
+	game.place_hero(candidate.at + Vector2(0.14, 0))
+	game.hero_floor = candidate.floor_height
+	ui.refresh()
+	assert(ui.context_button.visible and not ui.context_button.disabled and ui.context_button.text.begins_with("Нанять"))
+	before_recruit = game.gold
+	recruit_tap.pressed = true
+	ui.context_button._gui_input(recruit_tap)
+	recruit_tap.pressed = false
+	ui.context_button._gui_input(recruit_tap)
 	assert(game.squad.fighters.has(candidate) and game.gold == before_recruit - game.Rules.RECRUIT_COST)
 	assert(not ui.context_button.visible)
 	game.place_hero(game.camp_level().interact_point())
+	game.camp_hp = game.camp_max_hp
 	ui.root.size = Vector2(863, 420)
 	ui.adapt_layout()
 	ui.refresh()
