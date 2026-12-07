@@ -9,6 +9,7 @@ const ActorPose = preload("res://scripts/actor_pose.gd")
 const Squad = preload("res://scripts/squad.gd")
 const HeroAbility = preload("res://scripts/hero_ability.gd")
 const PLAYER_RADIUS := 0.425
+const STEP_HEIGHT := 0.26
 const BASE_REACH := 3.8
 const STRIKE_DURATION := 0.58
 const STRIKE_IMPACT := 0.27
@@ -109,6 +110,7 @@ class Enemy:
 	var windup := false                 # screamed: the next jump check pounces
 	var pinning := false                # holding the hero down (see start_pin)
 	var height := 1.73
+	var floor_height := 0.0
 	var hold := 0.0
 	var step := 0.0
 	var golden := false                 # golden night's glowing zombie: tougher, pays much more
@@ -119,6 +121,7 @@ class Enemy:
 	var detour_path := PackedVector2Array()
 	var detour_goal := Vector2.ZERO
 	var detour_index := 0
+	var detour_distance := INF
 
 class Corpse:
 	var node: Node3D
@@ -209,6 +212,7 @@ var hero_at := Vector2(0, 2.85)
 var move_velocity := Vector2.ZERO
 var move_local := Vector2.ZERO          # the hero's velocity in the camera's frame (x right, y back)
 var hero_height := 0.0
+var hero_floor := 0.0
 var jump_speed := 0.0
 var hero_hp := 100.0
 var hero_speed := 6.625
@@ -286,7 +290,7 @@ var pack_left := 0                      # dogs still to come in the current pack
 var pack_from := Vector2.ZERO
 var spawn_sides: Array[int] = [0, 1, 2, 3]
 var group_left := 0                     # zombies still to come in the current group
-var group_edge := 0                     # its side of the map (0 east, 1 west, 2 south, 3 north)
+var group_edge := 0                     # its side of the siege (0 east, 1 west, 2 south, 3 north)
 var group_along := 0.0                  # and where along that side it comes out
 const GROUP_GAP := 3.6                  # seconds between two groups of a wave
 const GROUP_SPREAD := 11.0              # metres along the edge a group comes out over
@@ -321,6 +325,7 @@ func _ready() -> void:
 	camp_status.hide()
 	world.add_child(camp_status)
 	make_starting_camp()
+	squad.update_navigation(self)
 	warm_up()
 	world.frame_menu()
 	if behind_menu:
@@ -708,6 +713,7 @@ func start_game() -> void:
 	move_velocity = Vector2.ZERO
 	move_local = Vector2.ZERO
 	hero_height = 0
+	hero_floor = 0.0
 	jump_speed = 0
 	weapons = {"pistol": true}
 	magazines.clear()
@@ -788,6 +794,7 @@ func exit_to_menu() -> void:
 	make_starting_camp()
 	hero_at = Vector2(0, 2.85)
 	hero_height = 0.0
+	hero_floor = 0.0
 	world.frame_menu()
 	ui.reset_touch()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -957,6 +964,7 @@ func place_hero(at: Vector2) -> void:
 	move_local = Vector2.ZERO
 	jump_speed = 0.0
 	hero_height = 0.0
+	hero_floor = 0.0
 	firing = false
 	hero_model.position = World.to_3d(hero_at)
 	update_camera(0.0, true)
@@ -1290,7 +1298,7 @@ func start_night() -> void:
 func start_group() -> void:
 	group_left = mini(18, 5 + night)
 	group_edge = spawn_sides[randi() % spawn_sides.size()]
-	var half := Rules.BOUNDS.y if group_edge < 2 else Rules.BOUNDS.x
+	var half := Rules.WAVE_BOUNDS.y if group_edge < 2 else Rules.WAVE_BOUNDS.x
 	group_along = randf_range(-half * 0.8, half * 0.8)
 
 func start_day() -> void:
@@ -1522,13 +1530,22 @@ func step_player(delta: float) -> void:
 	var grip := 3.5 if ui.has_touch else 1.0
 	move_local = move_local.move_toward(input * speed, delta * grip * (24 if input.is_zero_approx() else 17))
 	move_velocity = world.camera.right_on_ground() * move_local.x - world.camera.forward_on_ground() * move_local.y
-	if hero_height > 0 or jump_speed > 0:
+	var grounded := hero_height <= 0.0 and jump_speed <= 0.0
+	var previous_height := hero_altitude()
+	var feet := previous_height
+	if not grounded:
 		jump_speed -= 14.8 * delta
-		hero_height = maxf(0, hero_height + jump_speed * delta)
-		if hero_height == 0:
-			jump_speed = 0
+		feet = maxf(0.0, feet + jump_speed * delta)
 	var previous := hero_at
-	hero_at = resolve_hero(hero_at + move_velocity * delta)
+	var reachable := maxf(previous_height, feet) + (STEP_HEIGHT if grounded else 0.0)
+	var movement := terrain_movement(hero_at + move_velocity * delta, PLAYER_RADIUS, feet, reachable, false)
+	hero_at = planar(movement)
+	hero_floor = movement.y
+	hero_height = maxf(0.0, feet - hero_floor)
+	if grounded and hero_height <= STEP_HEIGHT:
+		hero_height = 0.0
+	if hero_height == 0.0:
+		jump_speed = 0.0
 	update_camera(aim_delta)
 	if move.length_squared() > 0.04:
 		direction = move.normalized()
@@ -1573,7 +1590,7 @@ func step_player(delta: float) -> void:
 	hero_model.rotation.y = lerp_angle(hero_model.rotation.y, facing(direction), minf(1, aim_delta * (32 if strafing() else 17)))
 	if hero_animator != null:
 		# Clips carry their own bob and lean; the tree matches the stride to the real ground speed.
-		hero_model.position = World.to_3d(hero_at, hero_height)
+		hero_model.position = World.to_3d(hero_at, hero_altitude())
 		hero_animator.aim(shoulder_aim)
 		# Velocity in the hero's own frame: aiming keeps him facing the camera, so he backpedals and strafes.
 		var velocity := (hero_at - previous) / maxf(delta, 0.0001)
@@ -1582,7 +1599,7 @@ func step_player(delta: float) -> void:
 		var local := Vector2(velocity.dot(Vector2(-cos(yaw), sin(yaw))), velocity.dot(Vector2(sin(yaw), cos(yaw))))
 		hero_animator.move_local(local, hero_height == 0 and jump_speed <= 0, delta)
 		return
-	hero_model.position = World.to_3d(hero_at, hero_height + absf(sin(stepping)) * 0.038 * stride)
+	hero_model.position = World.to_3d(hero_at, hero_altitude() + absf(sin(stepping)) * 0.038 * stride)
 	hero_model.rotation.x = stride * (0.15 if sprinting else 0.046)
 	hero_pose.step(stepping, 0.55 * stride if hero_height == 0 else 0.13)
 
@@ -1608,7 +1625,7 @@ func jump() -> void:
 		stamina_breath = STAMINA_BREATH
 
 func update_camera(delta: float, immediate := false) -> void:
-	var at := World.to_3d(hero_at, hero_height)
+	var at := World.to_3d(hero_at, hero_altitude())
 	world.camera.track(at, shoulder_aim, delta, clip_camera, immediate)
 	world.aim_headlamp(at)
 	aiming_point = world.camera.reticle_ground(hero_at, BUILD_REACH)
@@ -1629,10 +1646,13 @@ func clip_camera(start: Vector3, end: Vector3) -> float:
 
 ## Height a shot is aimed at: chest height, lower for short enemies (a zombie dog) so bullets do not fly over.
 static func aim_height(e: Enemy, chest := 1.02) -> float:
-	return minf(chest, e.height * 0.6)
+	return e.floor_height + minf(chest, e.height * 0.6)
+
+func hero_altitude() -> float:
+	return hero_floor + hero_height
 
 func muzzle_height() -> float:
-	return 1.22 + hero_height
+	return 1.22 + hero_altitude()
 
 func set_weapon(id: String) -> void:
 	weapon = id
@@ -1733,7 +1753,7 @@ func reticle_target(reach: float) -> Vector3:
 	var to := from + ray * (reach + 1.5)
 	var best := obstacle_hit(from, to, null, 0.0)
 	for e in enemies:
-		best = minf(best, cylinder_hit(from, to, e.at, e.radius, e.height))
+		best = minf(best, cylinder_hit(from, to, e.at, e.radius, e.height, e.floor_height))
 	return from.lerp(to, minf(best, 1.0))
 
 ## The tip of the barrel of the gun in the hero's hand, in the world. Weapon models have the barrel along +Z
@@ -1872,7 +1892,7 @@ func spawn_enemy(kind := "") -> void:
 	e.golden = kind == "" and float(night_mods.golden_share) > 0.0 and night_roll() < float(night_mods.golden_share)
 	var p: Dictionary = Rules.ENEMIES[e.kind]
 	var edge: int = group_edge if spawn_sides.has(group_edge) else spawn_sides[randi() % spawn_sides.size()]
-	var bounds := Rules.BOUNDS - Vector2(0.6, 0.6)
+	var bounds := Rules.WAVE_BOUNDS - Vector2(0.6, 0.6)
 	var along := group_along + randf_range(-GROUP_SPREAD, GROUP_SPREAD)
 	e.at = Vector2(bounds.x * (1 if edge == 0 else -1), clampf(along, -bounds.y, bounds.y)) if edge < 2 else Vector2(clampf(along, -bounds.x, bounds.x), bounds.y * (1 if edge == 2 else -1))
 	if in_pack:
@@ -1890,6 +1910,8 @@ func spawn_enemy(kind := "") -> void:
 	e.armor = e.max_armor
 	e.damage = float(p.damage) * (1 + maxi(0, night - 3) * 0.045)
 	e.radius = float(p.radius) / 40.0
+	var terrain := world.terrain_near(e.at, e.at, 2.50)
+	e.at = clip_ground_actor(e.at, e.radius, 0.0, 0.0, terrain, true)
 	e.attack = randf_range(0, 0.45)
 	e.step = randf_range(0, TAU)
 	if randf() < FLANKERS:
@@ -1920,7 +1942,7 @@ func spawn_enemy(kind := "") -> void:
 	e.detection_id = detection.register(e)
 	enemies.append(e)
 	if p.get("boss", false):
-		# A boss stops at the edge of the map and roars before it walks in.
+		# A boss stops at the edge of the siege area and roars before it walks in.
 		if e.anim != null and e.anim.has_role("scream"):
 			e.hold = minf(BOSS_ROAR, e.anim.library.get_animation(e.anim.roles["scream"]).length)
 			e.anim.play("scream", e.hold)
@@ -1963,6 +1985,7 @@ func step_enemies(delta: float) -> void:
 			else:
 				while e.detour_index < e.detour_path.size() and e.at.distance_squared_to(e.detour_path[e.detour_index]) < 0.16:
 					e.detour_index += 1
+					e.detour_distance = INF
 				if e.detour_index == e.detour_path.size():
 					e.detour_path.clear()
 		var following_path := not e.detour_path.is_empty()
@@ -1973,22 +1996,27 @@ func step_enemies(delta: float) -> void:
 			heading = (heading + e.detour).normalized()
 		var speed := e.speed * ENEMY_MOVE_SCALE * stalk(e, target)
 		var previous := e.at
-		e.at = bound(e.at + heading * speed * delta, e.radius)
-		e.at = push_off_terrain(e.at, e.radius)
+		var movement := terrain_movement(e.at + heading * speed * delta, e.radius, e.floor_height, e.floor_height + STEP_HEIGHT, true)
+		e.at = planar(movement)
+		e.floor_height = movement.y
 		resolve_enemy_hits(e)
 		var stride := previous.distance_to(e.at)
 		# stuck is measured by ground gained on the target (jittering in a gap between two obstacles moves, but
 		# gets nowhere); while stepping round something, by ground covered at all
-		var gained := stride if e.detour_time > 0.0 else previous.distance_to(waypoint) - e.at.distance_to(waypoint)
+		var gained := (e.at - previous).dot(heading) if e.detour_time > 0.0 else previous.distance_to(waypoint) - e.at.distance_to(waypoint)
+		if following_path:
+			var remaining := e.at.distance_to(waypoint)
+			gained = minf(e.detour_distance, previous.distance_to(waypoint)) - remaining
+			e.detour_distance = minf(e.detour_distance, remaining)
 		watch_stuck(e, gained, speed * delta, target, heading, delta)
 		e.step += stride * 4.05
 		if e.anim != null:
-			e.node.position = World.to_3d(e.at)
+			e.node.position = World.to_3d(e.at, e.floor_height)
 			e.node.rotation.y = lerp_angle(e.node.rotation.y, facing(heading), minf(1.0, delta * 8.0))
 			if e.strike_time < 0:
 				e.anim.move(stride / maxf(delta, 0.0001), delta)
 			continue
-		e.node.position = World.to_3d(e.at, absf(sin(e.step)) * 0.024)
+		e.node.position = World.to_3d(e.at, e.floor_height + absf(sin(e.step)) * 0.024)
 		e.node.rotation = Vector3(0.086, facing(heading), 0.047 * cos(e.step))
 		e.pose.step(e.step, minf(0.56, stride / maxf(delta * 3.8, 0.001)), -0.67 if e.at.distance_squared_to(target) < 2.7 else -0.14)
 	targets_cached = false
@@ -2018,13 +2046,6 @@ func approach(e: Enemy, target: Vector2) -> Vector2:
 		var side := e.at.direction_to(target).orthogonal()
 		goal += side * e.flank * minf(FLANK_REACH, (distance - 4.0) * 0.6)
 	return goal
-
-## Trees, rocks, cabins and cars are solid for enemies too (the same round obstacles the hero bumps into).
-func push_off_terrain(at: Vector2, radius: float) -> Vector2:
-	for item in world.terrain_near(at, at, 2.5):
-		if float(item.height) > 0.3:
-			at = item.push_out(at, radius) if item is World.TerrainBox else push_circle(at, item.pos, float(item.radius) + radius)
-	return at
 
 ## Pressed against something while walking (well under STUCK_SHARE of its step for STUCK_TIME): it steps
 ## sideways for DETOUR_TIME. Stuck again soon after a detour, it keeps going the same way (a long wall);
@@ -2063,7 +2084,7 @@ func watch_stuck(e: Enemy, moved: float, wanted: float, target: Vector2, heading
 	var wall_tangent := Vector2.ZERO
 	var wall_alignment := INF
 	for item in world.terrain_near(e.at, e.at, 2.1):
-		if item is World.TerrainBox and item.overlaps(e.at, clearance):
+		if item is World.TerrainBox and not item.walkable and item.blocks_actor(e.at, e.floor_height, 0.0) and item.overlaps(e.at, clearance):
 			var tangent: Vector2 = item.wall_tangent(e.at)
 			var alignment := absf(tangent.dot(heading))
 			if alignment < wall_alignment:
@@ -2078,6 +2099,7 @@ func watch_stuck(e: Enemy, moved: float, wanted: float, target: Vector2, heading
 		e.detour_path = squad.path_between(e.at, target, false)
 		e.detour_goal = target
 		e.detour_index = 0
+		e.detour_distance = INF
 		if e.detour_path.size() > 1:
 			e.detour_time = 0.0
 			return
@@ -2212,13 +2234,13 @@ func resolve_enemy_hits(e: Enemy) -> void:
 			e.at = safe
 			start_enemy_strike(e, "building", b)
 			break
-	if hero_height < 0.66 and e.at.distance_squared_to(hero_at) < pow(e.radius + PLAYER_RADIUS, 2):
+	if absf(hero_altitude() - e.floor_height) < 0.66 and e.at.distance_squared_to(hero_at) < pow(e.radius + PLAYER_RADIUS, 2):
 		e.at = push_circle(e.at, hero_at, e.radius + PLAYER_RADIUS)   # it stops at the hero, not inside him
 		start_enemy_strike(e, "hero")
 		return
 	var touch := pow(e.radius + Squad.RADIUS, 2)
 	for unit in squad.fighters:
-		if unit.down <= 0 and e.at.distance_squared_to(unit.at) < touch:
+		if unit.down <= 0 and absf(unit.floor_height - e.floor_height) < 0.66 and e.at.distance_squared_to(unit.at) < touch:
 			e.at = push_circle(e.at, unit.at, e.radius + Squad.RADIUS)
 			start_enemy_strike(e, "fighter")
 			if e.strike_kind == "fighter":
@@ -2308,11 +2330,11 @@ func advance_enemy_strike(e: Enemy, delta: float) -> void:
 	var phase_fraction := e.strike_time / e.strike_duration
 	var drive := smoothstep(0.24, 0.48, phase_fraction) * (1.0 - smoothstep(0.52, 0.95, phase_fraction))
 	if e.anim != null:
-		e.node.position = World.to_3d(e.at + heading * (0.1 * drive))
+		e.node.position = World.to_3d(e.at + heading * (0.1 * drive), e.floor_height)
 		e.node.rotation.y = lerp_angle(e.node.rotation.y, facing(heading), minf(1.0, delta * 10.0))
 		e.anim.move(0.0, delta)
 	else:
-		e.node.position = World.to_3d(e.at + heading * (0.15 * drive), -0.05 * drive)
+		e.node.position = World.to_3d(e.at + heading * (0.15 * drive), e.floor_height - 0.05 * drive)
 		e.node.rotation = Vector3(0.06 + drive * 0.22, facing(heading), 0.0)
 		e.pose.strike(phase_fraction)
 	if before < e.strike_impact and e.strike_time >= e.strike_impact:
@@ -2330,7 +2352,7 @@ func advance_enemy_jump(e: Enemy, delta: float) -> void:
 	var flight := smoothstep(float(jump.takeoff), e.strike_impact, e.strike_time)
 	e.at = e.jump_from.lerp(e.jump_to, flight)
 	if e.anim != null:
-		e.node.position = World.to_3d(e.at)
+		e.node.position = World.to_3d(e.at, e.floor_height)
 		e.node.rotation.y = lerp_angle(e.node.rotation.y, facing(e.jump_from.direction_to(e.jump_to)), minf(1.0, delta * 10.0))
 		e.anim.move(0.0, delta)
 	if before < e.strike_impact and e.strike_time >= e.strike_impact:
@@ -2343,6 +2365,9 @@ func advance_enemy_jump(e: Enemy, delta: float) -> void:
 
 ## Landing: everything within reach takes the blow; a hero in the air dodges it.
 func land_enemy_jump(e: Enemy, jump: Dictionary) -> void:
+	var terrain := terrain_movement(e.at, e.radius, e.floor_height, e.floor_height + STEP_HEIGHT, true)
+	e.at = planar(terrain)
+	e.floor_height = terrain.y
 	if jump.has("pin") and can_pin(e, float(jump.reach)):
 		start_pin(e, jump)
 		return
@@ -2350,7 +2375,7 @@ func land_enemy_jump(e: Enemy, jump: Dictionary) -> void:
 		e.at = camp_level().push_off_plate(e.at, e.radius)
 	for b in buildings:
 		e.at = push_building(e.at, e.radius, b)
-	e.node.position = World.to_3d(e.at)
+	e.node.position = World.to_3d(e.at, e.floor_height)
 	var reach := float(jump.reach)
 	var damage := e.damage * float(jump.damage)
 	hit_around(e, reach, damage, float(jump.push), false)
@@ -2378,7 +2403,7 @@ func land_enemy_jump(e: Enemy, jump: Dictionary) -> void:
 func hit_around(e: Enemy, reach: float, damage: float, push: float, front_only: bool) -> void:
 	var ahead := Vector2(sin(e.node.rotation.y), cos(e.node.rotation.y))
 	var hero_close := e.at.distance_squared_to(hero_at) <= pow(reach + PLAYER_RADIUS, 2)
-	if hero_close and hero_height < 0.66 and (not front_only or ahead.dot(e.at.direction_to(hero_at)) > -0.1):
+	if hero_close and absf(hero_altitude() - e.floor_height) < 0.66 and (not front_only or ahead.dot(e.at.direction_to(hero_at)) > -0.1):
 		hero_at = resolve_hero(hero_at + e.at.direction_to(hero_at) * push)
 		enemy_hurt_hero(e, damage)
 	for unit in squad.fighters:
@@ -2420,7 +2445,7 @@ func stalk(e: Enemy, target: Vector2) -> float:
 
 ## A pounce pins the hero when it comes down within reach of him, on the ground, and nobody holds him already.
 func can_pin(e: Enemy, reach: float) -> bool:
-	return pinned_by == null and hero_hp > 0 and hero_height < 0.66 and not combat_paused() \
+	return pinned_by == null and hero_hp > 0 and absf(hero_altitude() - e.floor_height) < 0.66 and not combat_paused() \
 		and e.at.distance_squared_to(hero_at) <= pow(reach + e.radius + PLAYER_RADIUS, 2)
 
 ## The hunter knocks the hero down and gnaws at him: the hero lies on his death clip (kneels with the
@@ -2436,7 +2461,8 @@ func start_pin(e: Enemy, jump: Dictionary) -> void:
 	e.windup = false
 	var from := hero_at.direction_to(e.jump_from) if hero_at.distance_squared_to(e.jump_from) > 0.01 else Vector2.UP
 	e.at = hero_at + from * (e.radius + 0.12)
-	e.node.position = World.to_3d(e.at)
+	e.floor_height = hero_floor
+	e.node.position = World.to_3d(e.at, e.floor_height)
 	e.node.rotation.y = facing(e.at.direction_to(hero_at))
 	if e.anim != null:
 		e.anim.play("maul", pin_left + 0.4, MAUL_FROM, 1.0)
@@ -2456,7 +2482,7 @@ func start_pin(e: Enemy, jump: Dictionary) -> void:
 
 func advance_pin(e: Enemy, delta: float) -> void:
 	var jump: Dictionary = Rules.ENEMIES[e.kind].moves.jump_attack
-	e.node.position = World.to_3d(e.at)
+	e.node.position = World.to_3d(e.at, e.floor_height)
 	if e.anim != null:
 		e.anim.move(0.0, delta)
 	pin_left -= delta
@@ -2495,7 +2521,7 @@ func release_pin(alive := true) -> void:
 			e.at = camp_level().push_off_plate(e.at, e.radius)
 		for b in buildings:
 			e.at = push_building(e.at, e.radius, b)
-		e.node.position = World.to_3d(e.at)
+		e.node.position = World.to_3d(e.at, e.floor_height)
 		e.jump_cooldown = float(jump.cooldown)
 		e.attack = maxf(e.attack, 1.0)
 		if e.anim != null and e.anim.has_role("maul"):
@@ -2515,13 +2541,14 @@ func land_enemy_strike(e: Enemy, target: Vector2) -> void:
 		hit_around(e, float(move.reach), e.damage * damage_scale, float(move.push), true)
 		return
 	if e.strike_kind == "hero":
-		if hero_height < 0.66 and e.at.distance_squared_to(hero_at) <= pow(e.radius + PLAYER_RADIUS + 0.22, 2):
+		if absf(hero_altitude() - e.floor_height) < 0.66 and e.at.distance_squared_to(hero_at) <= pow(e.radius + PLAYER_RADIUS + 0.22, 2):
 			hero_at = resolve_hero(hero_at + e.at.direction_to(hero_at) * float(move.get("push", p.get("push", 0.16))))
 			enemy_hurt_hero(e, e.damage * damage_scale)
 		return
 	if e.strike_kind == "fighter":
 		var unit = e.strike_fighter
-		if unit != null and squad.active(unit) and e.at.distance_squared_to(unit.at) <= pow(e.radius + Squad.RADIUS + 0.22, 2):
+		if (unit != null and squad.active(unit) and absf(unit.floor_height - e.floor_height) < 0.66
+				and e.at.distance_squared_to(unit.at) <= pow(e.radius + Squad.RADIUS + 0.22, 2)):
 			squad.hurt(self, unit, e.damage * damage_scale)
 			spark(e.at.lerp(unit.at, 0.5), 1.0, 0.1)
 		return
@@ -2825,7 +2852,7 @@ func can_build(at: Vector2) -> bool:
 		return false
 	if camp_level().footprint.grow(1.0 if compact else 1.2).has_point(at):
 		return false
-	if World.near_building(at, 0.0, World.STATIONS):
+	if World.near_building(at, 0.0, World.SCENERY_BUILDINGS):
 		return false
 	for b in buildings:
 		if b.hp > 0:
@@ -2866,7 +2893,8 @@ func nearest_target(at: Vector2, radius: float, source: Building, clearance: flo
 	var near := in_range(at, radius)
 	for item in near:
 		var e := enemies[int(item.y)]
-		if solid_hit(at, e.at, source, clearance) > 1.0:
+		var muzzle := muzzle_height() if source == null else TURRET_HEIGHT
+		if obstacle_hit(World.to_3d(at, muzzle), World.to_3d(e.at, aim_height(e)), source, clearance) > 1.0:
 			return e
 	return null
 
@@ -2955,7 +2983,7 @@ func step_projectiles(delta: float) -> void:
 			var e := enemies[index]
 			if e == p.last_hit:
 				continue
-			var fraction := cylinder_hit(p.at, end, e.at, e.radius + 0.046, e.height)
+			var fraction := cylinder_hit(p.at, end, e.at, e.radius + 0.046, e.height, e.floor_height)
 			if fraction < best:
 				best = fraction
 				target = index
@@ -2987,7 +3015,7 @@ func solid_hit(a: Vector2, b: Vector2, ignore: Building, pad: float) -> float:
 	var height := muzzle_height() if ignore == null else TURRET_HEIGHT
 	return obstacle_hit(World.to_3d(a, height), World.to_3d(b, 1.02), ignore, pad)
 
-func obstacle_hit(a: Vector3, b: Vector3, ignore: Building, pad: float) -> float:
+func obstacle_hit(a: Vector3, b: Vector3, ignore: Building, pad: float, for_walking := false) -> float:
 	var best := a.y / (a.y - b.y) if a.y > 0 and b.y < 0 else NO_HIT
 	if camp_level() != null:
 		best = minf(best, camp_level().segment_hit(a, b, pad, NO_HIT))
@@ -3029,6 +3057,8 @@ func obstacle_hit(a: Vector3, b: Vector3, ignore: Building, pad: float) -> float
 						or item.pos.y + reach < low.y or item.pos.y - reach > high.y:
 					continue
 				if item is World.TerrainBox:
+					if for_walking and item.walkable:
+						continue
 					best = minf(best, item.segment_hit(a, b, pad, NO_HIT))
 				else:
 					best = minf(best, cylinder_hit(a, b, item.pos, float(item.radius) + pad, item.height))
@@ -3044,16 +3074,16 @@ static func building_height(item: Building) -> float:
 		return 1.52 if item.level >= 3 else 1.35
 	return (1.0 if item.kind == "turret" else 0.76) * (1.0 + (item.level - 1) * 0.055)
 
-static func cylinder_hit(a: Vector3, b: Vector3, center: Vector2, radius: float, height: float) -> float:
+static func cylinder_hit(a: Vector3, b: Vector3, center: Vector2, radius: float, height: float, base := 0.0) -> float:
 	var rise := b.y - a.y
 	var first := 0.0
 	var last := 1.0
 	if absf(rise) < 0.00001:
-		if a.y < 0 or a.y > height:
+		if a.y < base or a.y > base + height:
 			return NO_HIT
 	else:
-		var bottom := -a.y / rise
-		var top := (height - a.y) / rise
+		var bottom := (base - a.y) / rise
+		var top := (base + height - a.y) / rise
 		first = maxf(0, minf(bottom, top))
 		last = minf(1, maxf(bottom, top))
 		if last < first:
@@ -3087,17 +3117,30 @@ static func segment_building_rect(a: Vector3, b: Vector3, center: Vector2, footp
 	return a.distance_to(hit) / length if hit is Vector3 and length > 0 else NO_HIT
 
 func resolve_hero(at: Vector2) -> Vector2:
-	return resolve_ground_actor(at, PLAYER_RADIUS, hero_height)
+	return resolve_ground_actor(at, PLAYER_RADIUS, hero_altitude())
 
 func resolve_ground_actor(at: Vector2, radius: float, feet: float) -> Vector2:
-	if camp_level() != null:
-		at = camp_level().push_out(at, radius, feet)
-	for b in buildings:
-		if feet < building_height(b):
-			at = push_building(at, radius, b)
-	for item in world.terrain_near(at, at, 2.50):
-		if feet < float(item.height):
-			at = item.push_out(at, radius) if item is World.TerrainBox else push_circle(at, item.pos, float(item.radius) + radius)
+	return clip_ground_actor(at, radius, feet, feet, world.terrain_near(at, at, 2.50), false)
+
+## A ground move and its support share one terrain-cell lookup. Enemy attacks still resolve buildings separately.
+func terrain_movement(at: Vector2, radius: float, feet: float, reachable: float, enemy: bool) -> Vector3:
+	var items := world.terrain_near(at, at, 2.50)
+	var safe := clip_ground_actor(at, radius, feet, reachable, items, enemy)
+	return World.to_3d(safe, World.walk_height(safe, reachable, items))
+
+func clip_ground_actor(at: Vector2, radius: float, feet: float, reachable: float, items: Array, enemy: bool) -> Vector2:
+	if not enemy:
+		if camp_level() != null:
+			at = camp_level().push_out(at, radius, feet)
+		for b in buildings:
+			if feet < building_height(b):
+				at = push_building(at, radius, b)
+	for item in items:
+		if item is World.TerrainBox:
+			if item.blocks_actor(at, feet, maxf(0.0, reachable - feet)):
+				at = item.push_out(at, radius)
+		elif feet < float(item.height) and (not enemy or float(item.height) > 0.3):
+			at = push_circle(at, item.pos, float(item.radius) + radius)
 	return bound(at, radius)
 
 static func push_building(at: Vector2, radius: float, b: Building) -> Vector2:

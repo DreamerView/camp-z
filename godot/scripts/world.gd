@@ -2,6 +2,7 @@ extends Node3D
 
 const Rules = preload("res://scripts/rules.gd")
 const OrbitCamera = preload("res://scripts/orbit_camera.gd")
+const ResidenceLayout = preload("res://scripts/residence_layout.gd")
 const GROUND = preload("res://shaders/ground.gdshader")
 const GROUND_MARKER = preload("res://shaders/ground_marker.gdshader")
 const INFECTED = preload("res://shaders/infected.gdshader")
@@ -9,6 +10,7 @@ const SKY = preload("res://shaders/meadow_sky.gdshader")
 const SCENERY = preload("res://shaders/scenery.gdshader")
 const TRAIL_SURFACE = preload("res://assets/textures/forest_floor.jpg")
 const TURF_SURFACE = preload("res://assets/textures/meadow_turf.jpg")
+const SETTLEMENT_TRACKS = preload("res://assets/textures/settlement_tracks.png")
 # The same overcast sky and warm forest light frame the camp in the menu and during the day.
 const DAY_SKY := 0.55
 const DAY_AMBIENT := Color("#abb8d1")
@@ -23,7 +25,7 @@ const NIGHT_SUN := Color("#93a2e0")
 const FOLIAGE := ["pine", "maple", "brush", "grass", "flowers_cream", "flowers_coral"]
 const DECORATIONS := ["grass", "flowers_cream", "flowers_coral", "brush"]
 # Models that keep the textured materials from their GLB instead of the shared vertex-colour paint.
-const TEXTURED_MODELS := ["ranger", "doctor", "heavy", "woman_ranger", "woman_doctor", "woman_engineer", "woman_heavy", "tank", "gromila", "car", "car_1", "turret", "house", "house_1", "house_2", "house_3", "house_4", "house_5", "electro_station", "med_station", "police_station", "zombie_woman", "zombie_kas", "zombie_afr", "zombie_afr_woman", "zombie_chiness", "zombie_chiness_woman", "zombie_dal", "zombie_dog", "zombie_dog_1", "zombie_dog_2", "zombie_dog_3", "zombie_hunter", "engineer", "zombie", "follower_1", "follower_2", "follower_3", "pistol", "shotgun", "m4", "ak47", "m14"]
+const TEXTURED_MODELS := ["ranger", "doctor", "heavy", "woman_ranger", "woman_doctor", "woman_engineer", "woman_heavy", "tank", "gromila", "car", "car_1", "turret", "house", "house_1", "house_2", "house_3", "house_4", "house_5", "house_6", "electro_station", "med_station", "police_station", "zombie_woman", "zombie_kas", "zombie_afr", "zombie_afr_woman", "zombie_chiness", "zombie_chiness_woman", "zombie_dal", "zombie_dog", "zombie_dog_1", "zombie_dog_2", "zombie_dog_3", "zombie_hunter", "engineer", "zombie", "follower_1", "follower_2", "follower_3", "pistol", "shotgun", "m4", "ak47", "m14"]
 const CELL_SIZE := 4.0
 ## The forest: tools/build_foliage.py (Blender) makes these with painted textures - trees as trunks carrying
 ## spray and leaf cards, plants as crossed cards, rocks as meshes. They keep their own materials; see cut_out().
@@ -44,6 +46,10 @@ class TerrainBox extends TerrainObstacle:
 	var along: Vector2
 	var footprint: Rect2
 	var section: Rect2
+	var bottom := 0.0
+	var walkable := false
+	var surface_level := 0.0
+	var surface_gradient := Vector2.ZERO
 
 	func _init(at: Vector2, width_depth: Vector2, local_x: Vector2, local_z: Vector2, height_limit: float) -> void:
 		super(at, width_depth.length() * 0.5, height_limit)
@@ -59,6 +65,20 @@ class TerrainBox extends TerrainObstacle:
 	func overlaps(at: Vector2, clearance: float) -> bool:
 		var point := local_point(at)
 		return point.distance_squared_to(point.clamp(footprint.position, footprint.end)) < clearance * clearance
+
+	func supports(at: Vector2) -> bool:
+		return footprint.grow(0.005).has_point(local_point(at))
+
+	func surface_at(at: Vector2) -> float:
+		return surface_at_local(local_point(at))
+
+	func surface_at_local(point: Vector2) -> float:
+		return surface_level + (point.clamp(section.position, section.end) - section.get_center()).dot(surface_gradient)
+
+	func blocks_actor(at: Vector2, feet: float, step: float) -> bool:
+		if walkable:
+			return supports(at) and feet + 1.88 > bottom and feet + step + 0.005 < surface_at(at)
+		return feet + 1.88 > bottom and feet + 0.005 < height
 
 	func wall_tangent(at: Vector2) -> Vector2:
 		var point := local_point(at)
@@ -78,16 +98,39 @@ class TerrainBox extends TerrainObstacle:
 
 	func segment_hit(a: Vector3, b: Vector3, pad: float, none: float) -> float:
 		var rect := footprint.grow(pad)
-		var box := AABB(Vector3(rect.position.x, 0.0, rect.position.y), Vector3(rect.size.x, height, rect.size.y))
+		var box := AABB(Vector3(rect.position.x, bottom, rect.position.y), Vector3(rect.size.x, height - bottom, rect.size.y))
 		var start := local_point(Vector2(a.x, a.z))
 		var end := local_point(Vector2(b.x, b.z))
 		var local_start := Vector3(start.x, a.y, start.y)
 		var local_end := Vector3(end.x, b.y, end.y)
-		if box.has_point(local_start):
-			return 0.0
-		var hit: Variant = box.intersects_segment(local_start, local_end)
+		var hit: Variant = local_start if box.has_point(local_start) else box.intersects_segment(local_start, local_end)
 		var length := a.distance_to(b)
-		return local_start.distance_to(hit) / length if hit is Vector3 and length > 0.0 else none
+		if not hit is Vector3 or length <= 0.0:
+			return none
+		if surface_gradient != Vector2.ZERO:
+			var point := Vector2(hit.x, hit.z)
+			var gap := float(hit.y) - surface_at_local(point)
+			if gap > 0.0:
+				var direction := local_end - local_start
+				var closing := Vector2(direction.x, direction.z).dot(surface_gradient) - direction.y
+				if closing <= 0.0:
+					return none
+				var crossing: Vector3 = hit + direction * (gap / closing)
+				if not rect.has_point(Vector2(crossing.x, crossing.z)):
+					return none
+				hit = crossing
+		var share := local_start.distance_to(hit) / length
+		return share if share <= 1.0 else none
+
+## The highest supported tread or floor that the actor can reach from its current foot level.
+static func walk_height(at: Vector2, reachable: float, items: Array) -> float:
+	var support := 0.0
+	for item in items:
+		if item is TerrainBox and item.walkable and item.supports(at):
+			var top: float = item.surface_at(at)
+			if top <= reachable + 0.005:
+				support = maxf(support, top)
+	return support
 
 var model_cache: Dictionary = {}
 var terrain_cells: Dictionary = {}
@@ -389,9 +432,14 @@ func stage_spot() -> Vector3:
 ## car or a far kind of tree comes into view mid-game and the browser stalls on the compile; here it is done
 ## behind the loading screen.
 func stage_batches() -> void:
+	var staged := {}
 	for batch in get_children():
 		if not batch is MultiMeshInstance3D or batch.multimesh == null:
 			continue
+		var variant := [batch.multimesh.mesh, batch.material_override, batch.cast_shadow]
+		if staged.has(variant):
+			continue
+		staged[variant] = true
 		var one := MultiMesh.new()
 		one.transform_format = MultiMesh.TRANSFORM_3D
 		one.mesh = batch.multimesh.mesh
@@ -536,8 +584,10 @@ func make_ground() -> void:
 	ground_paint.shader = GROUND
 	ground_paint.set_shader_parameter("trail_surface", TRAIL_SURFACE)
 	ground_paint.set_shader_parameter("turf_surface", TURF_SURFACE)
+	ground_paint.set_shader_parameter("settlement_tracks", SETTLEMENT_TRACKS)
+	ground_paint.set_shader_parameter("track_extent", 2.0 * (Rules.BOUNDS + ResidenceLayout.ROAD_MARGIN))
 	var plane := PlaneMesh.new()
-	plane.size = Vector2(200, 152)
+	plane.size = 2.0 * (Rules.BOUNDS + Vector2.ONE * FAR)
 	plane.material = ground_paint
 	var ground := MeshInstance3D.new()
 	ground.mesh = plane
@@ -548,6 +598,16 @@ const CAMP_CLEAR := 5.3
 
 const TREE_CLEAR := 15.0
 const ROCK_CLEAR := 11.0
+const VILLAGE_GROVES := [
+	[Vector2(-91, -44), Vector2(38, 31), 48], [Vector2(-22, -59), Vector2(35, 23), 39],
+	[Vector2(82, -52), Vector2(43, 27), 51], [Vector2(-93, 54), Vector2(35, 31), 46],
+	[Vector2(1, 66), Vector2(43, 16), 38], [Vector2(90, 56), Vector2(36, 28), 47],
+]
+const STREET_VERGES := Rect2(-60.0, -3.0, 125.0, 21.0)
+const CAMP_FORECOURT := Rect2(-12.5, -9.0, 25.0, 29.0)
+const STREET_TREES := [Vector2(-51, 6.0), Vector2(-35.7, 4.0), Vector2(-17.7, 2.8),
+	Vector2(17.3, 4.4), Vector2(27.8, 2.0), Vector2(29.4, 16.6), Vector2(-32.7, 17.2)]
+
 static func in_arena(at: Vector2) -> bool:
 	return absf(at.x) < Rules.BOUNDS.x and absf(at.y) < Rules.BOUNDS.y
 
@@ -556,36 +616,40 @@ func make_forest() -> void:
 	rng.seed = 839971
 	var instances := {"pine": [], "maple": [], "rocks": [], "grass": [],
 		"flowers_cream": [], "flowers_coral": [], "brush": [], "car": [], "car_1": []}
+	var paths := ResidenceLayout.roads()
 	for house: Array in SCENERY_BUILDINGS:
 		instances[house[0]] = []
 		add_house(instances, house)
 	add_car(instances, CAR_AT, CAR_YAW)
 	add_car(instances, PICKUP_AT, PICKUP_YAW, "car_1")
 	for index in 1150:
-		var at := Vector2(rng.randf_range(-62, 62), rng.randf_range(-40, 40))
+		var at := Vector2(rng.randf_range(-77, 77), rng.randf_range(-43, 43))
 		var distance := at.length()
-		var road := absf(at.y - (sin(at.x * 0.12) * 1.7 + 3.4))
+		var yaw := rng.randf_range(0.0, TAU)
+		var variation := rng.randf()
 		var id := "grass"
-		var size := rng.randf_range(0.62, 1.38)
+		var size := lerpf(0.62, 1.38, variation)
 		var radius := 0.0
 		var height := 0.0
 		if index < 370:
 			# an open field round the camp (TREE_CLEAR) and a thinner wood on the rest of the arena, so the
 			# defenders see a wave coming and can shoot before it is at the fence
-			if distance < TREE_CLEAR or road < 1.65 or (in_arena(at) and index % 2 == 1):
+			if distance < TREE_CLEAR or STREET_VERGES.has_point(at) or CAMP_FORECOURT.has_point(at) \
+					or ResidenceLayout.clear_ground(at, 1.45, paths) \
+					or (absf(at.x) < 57.0 and absf(at.y) < 36.0 and index % 2 == 1):
 				continue
 			id = "maple" if index % 4 == 0 else "pine"
-			size = rng.randf_range(0.77, 1.44)
+			size = lerpf(0.77, 1.44, variation)
 			radius = 0.28
 			height = 5.4
 		elif index < 460:
-			if distance < ROCK_CLEAR or road < 1.4:
+			if distance < ROCK_CLEAR or CAMP_FORECOURT.has_point(at) or ResidenceLayout.clear_ground(at, 0.80, paths):
 				continue
 			id = "rocks"
-			size = rng.randf_range(0.50, 1.15)
+			size = lerpf(0.50, 1.15, variation)
 			radius = 0.49
 			height = 0.58
-		elif (absf(at.x) < CAMP_CLEAR and absf(at.y) < CAMP_CLEAR) or road < 0.65:
+		elif (absf(at.x) < CAMP_CLEAR and absf(at.y) < CAMP_CLEAR) or ResidenceLayout.clear_ground(at, -0.2, paths):
 			continue
 		elif index % 10 == 0:
 			id = "flowers_cream"
@@ -594,30 +658,49 @@ func make_forest() -> void:
 		elif index % 13 == 0:
 			id = "brush"
 		var yard := 4.0 if id in ["pine", "maple"] else (1.5 if id == "rocks" else 0.3)
-		if near_building(at, yard, HOUSES) or at.distance_squared_to(CAR_AT) < 7.5 \
+		if near_building(at, yard, SCENERY_BUILDINGS) or at.distance_squared_to(CAR_AT) < 7.5 \
 				or at.distance_squared_to(PICKUP_AT) < (30.0 if id in ["pine", "maple"] else 9.0):
 			continue
-		var yaw := rng.randf_range(0, TAU)
-		# Leave the seeded forest as it was outside the stations' clearings.
-		if not near_building(at, yard, STATIONS):
-			add_scenery(instances, id, at, yaw, size, radius, height)
+		add_scenery(instances, id, at, yaw, size, radius, height)
+	for at: Vector2 in STREET_TREES:
+		if not ResidenceLayout.clear_ground(at, 1.25, paths):
+			add_scenery(instances, "maple", at, rng.randf_range(0, TAU), rng.randf_range(0.92, 1.14), 0.28, 5.4)
 	for spot: Vector2 in [Vector2(-3.8, 2.0), Vector2(3.9, 2.13), Vector2(-2.8, -1.75), Vector2(2.7, -1.47),
 			Vector2(-5.3, 4.0), Vector2(4.4, 5.7), Vector2(-4.6, -3.7), Vector2(5.4, -2.7)]:
 		spot *= 1.75                              # around the camp's plate, not on it
+		if ResidenceLayout.clear_ground(spot, 0.40, paths):
+			continue
 		add_scenery(instances, "flowers_cream", spot, rng.randf_range(0, TAU), 1.17, 0.0, 0.0)
 		add_scenery(instances, "flowers_coral", spot + Vector2(0.61, -0.19), rng.randf_range(0, TAU), 1.24, 0.0, 0.0)
 		add_scenery(instances, "brush", spot + Vector2(-0.70, -0.52), rng.randf_range(0, TAU), 0.74, 0.0, 0.0)
 	for id in instances:
 		batch_props(id, instances[id])
+	add_outer_groves(rng, paths)
+
+## The small backdrop groves can be culled by the camera without redrawing the central forest per grove.
+func add_outer_groves(rng: RandomNumberGenerator, paths: Array) -> void:
+	for index in VILLAGE_GROVES.size():
+		var grove: Array = VILLAGE_GROVES[index]
+		var center: Vector2 = grove[0]
+		var radii: Vector2 = grove[1]
+		var instances := {"pine": [], "maple": []}
+		for sample in int(grove[2]):
+			var at := center + Vector2.from_angle(rng.randf_range(0.0, TAU)) * sqrt(rng.randf()) * radii
+			if ResidenceLayout.clear_ground(at, 1.4, paths) or near_building(at, 5.0, SCENERY_BUILDINGS):
+				continue
+			var id := "maple" if sample % 5 == 0 else "pine"
+			add_scenery(instances, id, at, rng.randf_range(0.0, TAU), rng.randf_range(0.78, 1.40), 0.28, 5.4)
+		for id: String in instances:
+			batch_props(id, instances[id], "%s_grove_%d" % [id, index])
 
 ## The car by the camp (tools/import_prop.py: 4.4 m long, 2.1 wide, 2.2 tall, length along its Z): two
 ## round obstacles along its length instead of one, so its nose and tail block too.
-const CAR_AT := Vector2(9.6, 0.9)
-const CAR_YAW := 1.10
+const CAR_AT := Vector2(12.5, 12.8)
+const CAR_YAW := 1.55
 
 ## The pickup (car_1.glb: 5.3 m long, 2.2 wide) on the road east of the camp.
-const PICKUP_AT := Vector2(17.5, 5.6)
-const PICKUP_YAW := 1.72
+const PICKUP_AT := Vector2(54.3, 4.5)
+const PICKUP_YAW := 1.50
 
 func add_car(instances: Dictionary, at: Vector2, yaw: float, id := "car") -> void:
 	add_scenery(instances, id, at, yaw, 1.0, 0.0, 0.0)
@@ -626,26 +709,9 @@ func add_car(instances: Dictionary, at: Vector2, yaw: float, id := "car") -> voi
 	for end in ends:
 		add_obstacle(at + along * end, 1.08, 2.0)
 
-## Abandoned cabins around the camp (tools/import_prop.py, 9.5 m along their Z): id, centre, yaw, footprint
-## (width x length, metres, before the yaw) and height. They stand off the road and outside the camp's clearing.
-const HOUSES := [
-	["house", Vector2(-19.0, -8.5), PI * 0.5, Vector2(7.3, 9.5), 4.9],
-	["house_1", Vector2(21.0, -8.5), -PI * 0.5 + 0.12, Vector2(7.3, 9.5), 4.1],
-	["house_2", Vector2(-31.0, 13.5), PI * 0.5 - 0.15, Vector2(7.4, 9.5), 6.0],
-	["house_3", Vector2(32.0, 14.0), -PI * 0.5, Vector2(7.4, 9.5), 5.4],
-	["house_4", Vector2(-3.0, -22.0), 0.08, Vector2(9.5, 9.5), 4.8],
-	["house_5", Vector2(9.0, 21.5), PI + 0.1, Vector2(6.5, 9.5), 4.1],
-]
+const HOUSES := ResidenceLayout.HOUSES
 
-## Measured from the clinic door (1.06 m) and the generator hall entrance (1.45 m).
-const BUILDING_SCALES := {"med_station": 1.98, "electro_station": 1.46}
-
-## Stations alongside the roads. Entrances point toward the open approaches.
-const STATIONS := [
-	["med_station", Vector2(-16.2, 12.85), PI * 0.5 - 0.14, Vector2(7.09, 8.0), 3.30],
-	["electro_station", Vector2(19.65, 16.15), PI, Vector2(9.13, 9.5), 6.81],
-	["police_station", Vector2(34.0, -6.7), PI, Vector2(9.50, 9.5), 5.41],
-]
+const STATIONS := ResidenceLayout.STATIONS
 const SCENERY_BUILDINGS := HOUSES + STATIONS
 
 ## Station-local X/Z footprints and heights measured from each model's base.
@@ -663,9 +729,19 @@ const STATION_LAYOUTS := {
 			[Rect2(2.50, -0.32, 0.37, 0.26), 0.96],
 			[Rect2(2.62, -1.77, 0.80, 0.15), 0.79],
 			[Rect2(2.62, -0.38, 0.84, 0.15), 0.79],
-			# The clinic shell, its entrance block, and equipment in the open yard.
-			[Rect2(-3.30, -2.88, 2.25, 6.14), 1.95],
-			[Rect2(-2.53, -0.85, 1.89, 1.74), 2.48],
+			# Clinic walls, the recessed doorway, and the equipment in the yard.
+			[Rect2(-3.30, -2.88, 0.16, 6.14), 1.95],
+			[Rect2(-3.23, -2.88, 2.24, 0.20), 1.95],
+			[Rect2(-3.23, 2.91, 2.24, 0.35), 1.95],
+			[Rect2(-1.12, -2.85, 0.34, 2.37), 1.95],
+			[Rect2(-1.12, 0.49, 0.34, 2.64), 1.95],
+			[Rect2(-1.12, -0.48, 0.43, 0.97), 2.48, 1.27],
+			[Rect2(-1.13, -0.88, 0.48, 0.40), 2.48],
+			[Rect2(-1.13, 0.49, 0.48, 0.40), 2.48],
+			[Rect2(-3.04, -2.39, 0.68, 1.13), 0.53, 0.071],
+			[Rect2(-3.03, 1.49, 0.68, 1.13), 0.53, 0.071],
+			[Rect2(-3.05, 0.63, 1.02, 0.34), 1.25, 0.071],
+			[Rect2(-2.02, 2.48, 0.97, 0.30), 1.26, 0.071],
 			[Rect2(-1.00, -2.54, 0.70, 0.43), 0.56],
 			[Rect2(-1.00, -1.69, 0.70, 0.45), 0.56],
 			[Rect2(-1.00, 1.31, 0.69, 0.45), 0.56],
@@ -685,11 +761,20 @@ const STATION_LAYOUTS := {
 			[Rect2(3.87, -0.80, 0.14, 5.51), 0.77],
 			[Rect2(3.84, -3.41, 0.23, 0.18), 1.03],
 			[Rect2(3.84, -2.53, 0.23, 0.18), 1.03],
-			# Generator hall and the raised part of the roof beneath the chimneys.
-			[Rect2(-4.23, -0.94, 4.34, 5.30), 2.21],
-			[Rect2(-4.20, 0.32, 3.89, 2.43), 3.14],
-			[Rect2(-1.94, 1.34, 0.89, 0.89), 6.81],
-			[Rect2(-0.78, 2.13, 0.90, 0.90), 6.15],
+			# Generator hall. Upper equipment leaves the service floor open under it.
+			[Rect2(-4.23, -0.94, 0.20, 5.30), 3.14],
+			[Rect2(-4.23, -0.94, 4.34, 0.16), 2.21],
+			[Rect2(-4.23, 4.14, 4.34, 0.22), 2.21],
+			[Rect2(-0.06, -0.94, 0.20, 2.04), 2.21],
+			[Rect2(-0.06, 2.02, 0.20, 2.34), 2.21],
+			[Rect2(-0.06, 1.10, 0.20, 0.92), 2.21, 1.61],
+			[Rect2(-4.20, 0.32, 3.89, 2.43), 3.14, 1.96],
+			[Rect2(-1.94, 1.34, 0.89, 0.89), 6.81, 3.00],
+			[Rect2(-0.78, 2.13, 0.90, 0.90), 6.15, 3.00],
+			[Rect2(-3.84, 3.22, 2.90, 0.47), 0.92, 0.036],
+			[Rect2(-2.84, -0.63, 1.25, 0.64), 0.66, 0.036],
+			[Rect2(-3.83, -0.59, 0.74, 0.56), 1.41, 0.036],
+			[Rect2(-3.58, 1.27, 1.02, 0.57), 0.92, 0.036],
 			# Tanks, electrical cabinets and the service booth.
 			[Rect2(-3.44, -4.15, 2.18, 0.75), 1.07],
 			[Rect2(-0.86, -3.80, 1.08, 0.75), 1.33],
@@ -697,36 +782,6 @@ const STATION_LAYOUTS := {
 			[Rect2(2.27, 2.54, 1.20, 1.15), 1.52],
 		],
 	},
-	"police_station": {
-		"floor": 0.01,
-		"sections": [
-			# The side gate and the rear fence are closed. The main entrance faces -Z.
-			[Rect2(-4.65, -4.53, 0.28, 9.21), 2.10],
-			[Rect2(4.18, -4.53, 0.27, 9.21), 2.10],
-			[Rect2(-4.62, 4.45, 9.06, 0.27), 2.10],
-			[Rect2(-4.62, -4.66, 3.54, 0.59), 2.17],
-			[Rect2(1.94, -4.61, 2.50, 0.46), 2.17],
-			[Rect2(-1.20, -5.91, 0.19, 1.57), 2.06],
-			[Rect2(1.85, -5.91, 0.19, 1.57), 2.06],
-			# Guard posts, crates and the rear equipment shelter.
-			[Rect2(-4.43, -1.10, 1.38, 1.68), 2.15],
-			[Rect2(-4.19, -2.36, 0.91, 1.04), 0.93],
-			[Rect2(-3.97, 1.69, 0.72, 0.68), 0.86],
-			[Rect2(-2.65, 2.38, 1.64, 1.15), 1.25],
-			[Rect2(0.59, 2.38, 1.39, 1.15), 1.25],
-			[Rect2(-3.08, 3.48, 5.50, 0.17), 0.54],
-		],
-	},
-}
-
-## Closed cabin bodies and the visible steps, porches and annexes (local X/Z).
-const CABIN_COLLISIONS := {
-	"house": [[Rect2(-3.43, -4.47, 5.82, 8.92), 3.35], [Rect2(2.37, -4.36, 1.00, 2.61), 1.14]],
-	"house_1": [[Rect2(-3.45, -4.60, 6.75, 7.10), 3.15], [Rect2(-3.45, 2.50, 6.82, 1.31), 1.14], [Rect2(-1.17, 3.81, 2.22, 0.66), 0.49]],
-	"house_2": [[Rect2(-3.13, -4.55, 6.25, 8.27), 4.10], [Rect2(-1.06, 3.72, 2.13, 0.82), 0.68]],
-	"house_3": [[Rect2(-3.32, -4.45, 6.64, 6.51), 4.20], [Rect2(-0.59, 2.06, 1.19, 2.68), 1.34]],
-	"house_4": [[Rect2(-4.05, -4.40, 8.12, 7.82), 3.42], [Rect2(-1.13, 3.42, 2.23, 1.14), 0.72]],
-	"house_5": [[Rect2(-2.98, -4.59, 5.18, 9.15), 3.02], [Rect2(2.20, 0.58, 0.97, 2.17), 1.15]],
 }
 
 ## Static buildings share the arena's terrain index and the existing actor and ray queries.
@@ -738,15 +793,30 @@ func add_house(instances: Dictionary, house: Array) -> void:
 	add_scenery(instances, id, at, yaw, scale, 0.0, 0.0)
 	var across := Vector2(cos(yaw), -sin(yaw))
 	var along := Vector2(sin(yaw), cos(yaw))
-	var layout: Dictionary = STATION_LAYOUTS.get(id, {})
-	var sections: Array = layout.get("sections", CABIN_COLLISIONS.get(id, []))
-	var floor_offset: float = layout.get("floor", 0.0)
-	for section in sections:
+	var layout: Dictionary = STATION_LAYOUTS.get(id, ResidenceLayout.LAYOUTS.get(id, {}))
+	var offset: float = layout.get("floor", layout.get("floor_offset", 0.0))
+	for section: Array in layout.sections:
 		var rect: Rect2 = section[0]
-		add_building_obstacle(at, across, along, Rect2(rect.position * scale, rect.size * scale), (float(section[1]) - floor_offset) * scale)
+		var bottom: float = section[2] if section.size() > 2 else 0.0
+		add_building_obstacle(at, across, along, Rect2(rect.position * scale, rect.size * scale),
+			(float(section[1]) - offset) * scale, maxf(0.0, (bottom - offset) * scale))
+	for floor: Array in layout.get("floors", []):
+		var rect: Rect2 = floor[0]
+		var top := float(floor[1]) * scale
+		add_building_obstacle(at, across, along, Rect2(rect.position * scale, rect.size * scale),
+			top, float(floor[2]) * scale, top)
+	for stair: Array in layout.get("stairs", []):
+		var rect: Rect2 = stair[0]
+		var low := float(stair[1]) * scale
+		var high := float(stair[2]) * scale
+		var uphill: Vector2 = stair[3]
+		var gradient := uphill * (high - low) / rect.size.dot(uphill.abs()) / scale
+		add_building_obstacle(at, across, along, Rect2(rect.position * scale, rect.size * scale),
+			high, 0.0, (low + high) * 0.5, gradient)
 
-## Keep each box within the terrain queries' search padding, even on wide foundations.
-func add_building_obstacle(at: Vector2, across: Vector2, along: Vector2, rect: Rect2, height: float) -> void:
+## Keep each box within the terrain query's search padding. Tiles share the shape of the original section.
+func add_building_obstacle(at: Vector2, across: Vector2, along: Vector2, rect: Rect2, height: float,
+		bottom := 0.0, floor_level := -1.0, gradient := Vector2.ZERO) -> void:
 	var count := Vector2i((rect.size / 2.35).ceil())
 	var part_size := rect.size / Vector2(count)
 	for x in count.x:
@@ -755,10 +825,14 @@ func add_building_obstacle(at: Vector2, across: Vector2, along: Vector2, rect: R
 			var center := at + across * point.x + along * point.y
 			var box := TerrainBox.new(center, part_size, across, along, height)
 			box.section = Rect2(rect.position - point, rect.size)
+			box.bottom = bottom
+			box.walkable = floor_level >= 0.0
+			box.surface_level = floor_level
+			box.surface_gradient = gradient
 			index_obstacle(box)
 
 static func building_scale(id: String) -> float:
-	return BUILDING_SCALES.get(id, 1.0)
+	return ResidenceLayout.SCALES.get(id, 1.0)
 
 static func building_footprint(house: Array) -> Vector2:
 	return house[3] * building_scale(house[0])
@@ -788,24 +862,24 @@ func add_scenery(instances: Dictionary, id: String, at: Vector2, yaw: float, siz
 	if radius > 0:
 		add_obstacle(at, radius * size, height * size)
 
-func batch_props(id: String, transforms: Array) -> void:
+func batch_props(id: String, transforms: Array, batch_name := "") -> void:
 	if transforms.is_empty():
 		return
 	var source := instance_model(id)
 	var geometry := source as MeshInstance3D
 	if geometry == null:
 		geometry = source.find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D
-	# textured models (the car) keep their own PBR material; one MultiMesh draw either way
+	# Textured models keep their PBR surfaces under the same scenery MultiMesh.
 	var real := REAL_FOLIAGE.has(id) and is_real(source)
 	var material: Material = null if TEXTURED_MODELS.has(id) or real else (grass_paint if id == "grass" else model_material(id))
 	if real:
 		cut_out(geometry.mesh)
 	var local := geometry.transform
-	if STATION_LAYOUTS.has(id):
-		# The actors stay on the arena's ground plane; seat the station floor just above it.
-		local.origin.y -= float(STATION_LAYOUTS[id].floor)
-	batch_mesh(id, geometry.mesh, transforms, local, material, id not in DECORATIONS)
-	if id not in DECORATIONS:
+	var layout: Dictionary = STATION_LAYOUTS.get(id, ResidenceLayout.LAYOUTS.get(id, {}))
+	local.origin.y -= float(layout.get("floor", layout.get("floor_offset", 0.0)))
+	var label := id if batch_name.is_empty() else batch_name
+	batch_mesh(label, geometry.mesh, transforms, local, material, id not in DECORATIONS)
+	if id not in DECORATIONS and batch_name.is_empty():
 		var size := Vector3(1.78, 1.0, 1.20)
 		if id == "car":
 			size = Vector3(2.6, 1.0, 5.0)

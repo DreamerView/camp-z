@@ -8,6 +8,7 @@ extends SceneTree
 #   godot --headless --path . -s build/check-crowd.gd
 const Rules = preload("res://scripts/rules.gd")
 const World = preload("res://scripts/world.gd")
+const Layout = preload("res://scripts/residence_layout.gd")
 
 func _initialize() -> void:
 	verify.call_deferred()
@@ -90,9 +91,14 @@ func verify() -> void:
 			var visual_scale := batch.multimesh.get_instance_transform(0).basis.x.length()
 			assert(is_equal_approx(visual_scale, World.building_scale(site[0])), site[0] + " visual scale matches terrain")
 		assert(game.obstacle_hit(center - across, center + across, null, 0.0) < 1.0, site[0])
-	for x in range(-40, 41):
-		var road := Vector2(x, sin(x * 0.12) * 1.7 + 3.4)
-		assert(not World.near_building(road, 1.35, World.STATIONS), "stations leave the road clear at %s" % road)
+	for street: Array in Layout.STREETS:
+		var points: Array = street[1]
+		for i in range(1, points.size()):
+			var span: float = points[i - 1].distance_to(points[i])
+			for sample in ceili(span):
+				var road: Vector2 = points[i - 1].lerp(points[i], float(sample) / span)
+				assert(game.obstacle_hit(World.to_3d(road, 0.49), World.to_3d(road, 1.82), null, 0.22) > 1.0,
+					"street is clear at %s" % road)
 	game.squad.update_navigation(game)
 	# Keep the hero as the pursuit target so the detour ends at the chosen approach.
 	var hero_focus: float = game.night_mods.hero_focus
@@ -100,22 +106,16 @@ func verify() -> void:
 	for site in World.SCENERY_BUILDINGS:
 		for offset in [-1.5, 0.0, 0.3, 2.0]:
 			var cabin: Vector2 = site[1]
-			var away := -cabin.normalized()
-			match site[0]:
-				"house_3":
-					# The electrical yard occupies this cabin's camp-side approach.
-					away = Vector2.UP
-				"med_station", "electro_station":
-					away = Vector2.RIGHT.rotated(-float(site[2]))
+			var away := Vector2.RIGHT.rotated(-float(site[2]))
 			var half := World.building_footprint(site) * 0.5
-			var back: float = away.rotated(site[2]).abs().dot(half) + 0.85
-			game.hero_at = cabin + away * maxf(8.5, back + 0.85)
+			var back := half.x + 0.95
+			game.hero_at = cabin + away * (back + 0.85)
 			game.spawn_enemy("zombie")
 			z = game.enemies[-1]
 			z.flank = 0.0
 			z.at = game.bound(cabin - away * back + away.orthogonal() * offset, z.radius)
 			reached = false
-			var detour_seconds := roundi(18.0 + (World.building_scale(site[0]) - 1.0) * 9.0) if site in World.STATIONS else 15
+			var detour_seconds := roundi(18.0 + (World.building_scale(site[0]) - 1.0) * 9.0)
 			for n in 30 * detour_seconds:
 				game.step_enemies(1.0 / 30.0)
 				if z.at.distance_to(game.hero_at) < 1.6 or (z.strike_time >= 0.0 and z.strike_kind == "hero"):
@@ -137,7 +137,8 @@ func verify() -> void:
 	for i in group:
 		game.spawn_enemy()
 		var at: Vector2 = game.enemies[-1].at
-		var edge := 0 if at.x > Rules.BOUNDS.x - 2 else (1 if at.x < -Rules.BOUNDS.x + 2 else (2 if at.y > 0 else 3))
+		var edge := 0 if at.x > Rules.WAVE_BOUNDS.x - 2 else (1 if at.x < -Rules.WAVE_BOUNDS.x + 2 else (2 if at.y > 0 else 3))
+		assert(World.in_arena(at) and at.abs().length() <= Rules.WAVE_BOUNDS.length() + 2.0, "waves arrive around the settlement")
 		edges[edge] = true
 	assert(edges.size() == 1, "one group, one side: %s" % str(edges.keys()))
 	game.remaining = 3
@@ -180,7 +181,7 @@ func check_station_access(game) -> void:
 	var routes := {
 		"med_station": [Vector2(4.85, -1.02), Vector2(0.53, -1.02), Vector2(1.58, -2.85), Vector2(-4.86, 0.40), Vector2(-2.26, 0.40)],
 		"electro_station": [Vector2(4.92, -1.54), Vector2(1.16, -1.54), Vector2(-0.30, -3.44), Vector2(-5.80, 1.12), Vector2(-3.80, 1.12)],
-		"police_station": [Vector2(0.43, -6.6), Vector2(0.43, -0.60), Vector2(-3.8, -0.25), Vector2(-5.8, 0.4), Vector2(-3.8, 0.4)],
+		"police_station": [Vector2(4.52, -0.60), Vector2(1.48, -0.60), Vector2(2.92, 2.51), Vector2(-4.65, 0.40), Vector2(-2.96, 0.40)],
 	}
 	var yard_rails := {
 		"med_station": [Vector2(4.05, 0.95), Vector2(1.95, 0.95)],

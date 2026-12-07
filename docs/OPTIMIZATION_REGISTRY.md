@@ -2,7 +2,7 @@
 
 Поддерживается всё время жизни проекта (`PERFORMANCE_POLICY.md`, раздел 14). Статусы: **PLANNED**, **IMPLEMENTED**, **VERIFIED** (эффект подтверждён замером), **PARTIAL**, **NOT_APPLICABLE**, **UNSUPPORTED**, **DEFERRED**, **REGRESSION** (внедрение ухудшило, откачено или не внедрено). WASM: «да» — работает в веб-сборке Godot 4.7 `nothreads` + WebGL 2; «нет» — не работает; «—» — не относится. P — приоритет (P0–P3). Пути — от `godot/`. Цифры замеров — `PERFORMANCE_BENCHMARK.md`.
 
-Арена одна и небольшая (102×58 м), Godot-физика не используется, транспорта и интерьеров нет — поэтому многие пункты помечены NOT_APPLICABLE с причиной; при появлении таких механик их нужно пересмотреть.
+Единая арена поселения занимает 240 × 160 м. Движение, опоры и укрытия используют собственные пространственные запросы игры. В таблицах отмечены причины статуса NOT_APPLICABLE для отсутствующих механик.
 
 ## 1. Игровой мир
 
@@ -11,7 +11,9 @@
 | World Streaming | загрузка/выгрузка участков | NOT_APPLICABLE | да | P3 | — | вся арена ~70 МБ RAM | — |
 | Chunk-Based World | карта из чанков | REGRESSION | да | P3 | scripts/world.gd (откачено) | примитивы +20%, draw calls ×2 (ADR-0002) | больше вызовов, двойной проход теней |
 | Spatial Partitioning | быстрый поиск ближайших | IMPLEMENTED | да | P1 | world.gd `terrain_cells`, `cell()`; game.gd `separation_grid` | клетки 4 м для ландшафта, 1,6 м для расталкивания зомби | — |
-| Коллизии зданий | движение и попадания у домов и станций | IMPLEMENTED | да | P1 | world.gd `TerrainBox`, `STATION_LAYOUTS` и `BUILDING_SCALES`, game.gd `watch_stuck`, squad.gd `path_between` | замеры в `PERFORMANCE_BENCHMARK.md` | модель, коллизии и основание используют один масштаб. Локальный поиск пути использует сетку отряда и общий интервал 0,15 с |
+| Коллизии зданий | движение, опора и попадания у домов и станций | IMPLEMENTED | да | P1 | `residence_layout.gd`, world.gd `TerrainBox`, game.gd `terrain_movement`, squad.gd `path_between` | замеры в `PERFORMANCE_BENCHMARK.md` | стены и поверхности используют сетку ландшафта. Поиск пути использует сетку отряда |
+| Расширенная арена поселения | грунтовые улицы, группы леса на окраинах, обновление временных препятствий | VERIFIED | да | P1 | `residence_layout.gd`, `world.gd`, `ground.gdshader`, `squad.gd` | `check-settlement.gd`, замеры 1.37.0 | одна маска дорог. Сетка постоянных препятствий готовится за меню. На окраинах небольшие группы деревьев отсекаются камерой |
+| Общий атлас интерьеров | материалы семи домов и трёх станций | VERIFIED | да | P1 | `assets/buildings/interior_atlas.jpg`, `check-models.gd` | замеры 1.36.0 в `PERFORMANCE_BENCHMARK.md` | один атлас для обоих наборов GLB, один дополнительный материал на здание в прежнем MultiMesh. До 1000 треугольников на интерьер |
 | Distance-Based Activation | активация по дистанции | PARTIAL | да | P2 | animation/crowd_animator.gd | анимации толпы по дистанции | — |
 | Simulation Radius | радиус полной симуляции | NOT_APPLICABLE | да | P3 | — | все зомби идут к лагерю, все важны | — |
 | Predictive Loading | загрузка по направлению движения | NOT_APPLICABLE | да | P3 | — | нет территории для подгрузки | — |

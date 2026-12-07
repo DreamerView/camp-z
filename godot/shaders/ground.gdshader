@@ -4,6 +4,8 @@ render_mode diffuse_lambert, specular_disabled;
 varying vec2 terrain_position;
 uniform sampler2D trail_surface : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D turf_surface : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
+uniform sampler2D settlement_tracks : repeat_disable, filter_linear_mipmap;
+uniform vec2 track_extent = vec2(280.0, 200.0);
 uniform float night : hint_range(0.0, 1.0) = 0.0;
 
 float field_hash(vec2 p) {
@@ -34,13 +36,9 @@ void fragment() {
 	float patches = noise_at(p * 0.21);
 	float wide = noise_at(p * 0.045 + 7.3);
 	float grit = noise_at(p * 3.7);
-	float road_center = sin(p.x * 0.12) * 1.7 + 3.4;
-	float road_edge = abs(p.y - road_center);
-	float clearing = length((p - vec2(-0.4, 0.6)) * vec2(0.82, 1.0));
-	float path = max(
-		1.0 - smoothstep(1.30, 1.64, road_edge + grit * 0.29),
-		1.0 - smoothstep(1.99, 3.46, clearing + patches * 0.77 + grit * 0.28)
-	);
+	vec2 tracks = texture(settlement_tracks, p / track_extent + 0.5).rg;
+	float erosion = (grit - 0.5) * 0.34 + (patches - 0.5) * 0.24;
+	float path = smoothstep(0.12, 0.86, tracks.r + erosion);
 	mat2 turn = mat2(vec2(0.64, -0.77), vec2(0.77, 0.64));
 	vec3 floor_near = texture(trail_surface, p * 0.42).rgb;
 	vec3 floor_far = texture(trail_surface, turn * p * 0.13 + vec2(0.37, 0.19)).rgb;
@@ -56,7 +54,7 @@ void fragment() {
 	meadow = mix(meadow, meadow_luma * vec3(1.18, 1.02, 0.66), 0.22 + 0.22 * smoothstep(0.4, 0.75, wide));
 	float soil_detail = dot(floor_near, vec3(0.32, 0.52, 0.16));
 	vec3 road = mix(vec3(0.30, 0.23, 0.16), vec3(0.52, 0.42, 0.31), soil_detail * 1.6 + patches * 0.25);
-	float trail_edge = (1.0 - smoothstep(0.12, 0.22, abs(road_edge - 1.27))) * path;
-	ALBEDO = mix(meadow, road * (1.0 - 0.1 * trail_edge), path) * mix(vec3(1.0), vec3(0.83, 0.84, 0.97), night);
+	road *= 0.97 - tracks.g * 0.20 + grit * 0.08;
+	ALBEDO = mix(meadow, road, path) * mix(vec3(1.0), vec3(0.83, 0.84, 0.97), night);
 	ROUGHNESS = 0.97;
 }

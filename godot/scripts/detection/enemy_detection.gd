@@ -248,7 +248,7 @@ func step(game, delta: float) -> void:
 		var visible: bool = offset.length_squared() <= config.view_distance * config.view_distance and (offset.length_squared() < 0.0001 or facing.dot(offset.normalized()) >= cosine)
 		if visible:
 			last_rays += 1
-			var from := Vector3(game.hero_at.x, config.eye_height + game.hero_height, game.hero_at.y)
+			var from := Vector3(game.hero_at.x, config.eye_height + game.hero_altitude(), game.hero_at.y)
 			var to := Vector3(e.at.x, minf(config.target_height, e.height * 0.7), e.at.y)
 			visible = game.obstacle_hit(from, to, null, 0.02) > 1.0
 		if visible:

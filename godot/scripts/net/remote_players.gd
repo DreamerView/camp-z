@@ -68,7 +68,7 @@ func own_state() -> PackedByteArray:
 	var out := StreamPeerBuffer.new()
 	out.put_float(game.hero_at.x)
 	out.put_float(game.hero_at.y)
-	out.put_float(game.hero_height)
+	out.put_float(game.hero_altitude())
 	out.put_float(game.hero_model.rotation.y if is_instance_valid(game.hero_model) else 0.0)
 	out.put_float(game.move_velocity.x)
 	out.put_float(game.move_velocity.y)

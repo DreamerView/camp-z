@@ -226,7 +226,7 @@ func check_crawlers(game) -> void:
 		var e = game.enemies[-1]
 		var anim: CrowdAnimator = e.anim
 		assert(anim.library == game.library_at(game.ZOMBIE_LIBRARY), "shares the stock animation library")
-		var start := Vector2(12, -6)
+		var start := Vector2(10, -4.3)
 		e.at = start
 		e.flank = 0.0
 		game.hero_at = start + Vector2(8, 0)

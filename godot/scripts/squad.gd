@@ -11,6 +11,7 @@ const LEASH := 23.0
 class Fighter:
 	var spec: Dictionary
 	var at: Vector2
+	var floor_height := 0.0
 	var model: Node3D
 	var pose: ActorPose          # fallback when the model has no humanoid rig or there is no library
 	var anim: CrowdAnimator
@@ -38,6 +39,7 @@ class Fighter:
 var fighters: Array[Fighter] = []
 var navigation := AStarGrid2D.new()
 var navigation_dirty := true
+var occupied_navigation_cells: Dictionary[Vector2i, bool] = {}
 
 func recruit(game) -> String:
 	var unit := Fighter.new()
@@ -95,10 +97,10 @@ func step(game, delta: float) -> void:
 		unit.phase += stride * 4.05
 		unit.model.rotation.y = lerp_angle(unit.model.rotation.y, game.facing(unit.heading), minf(1, delta * 17))
 		if unit.anim != null:
-			unit.model.position = World.to_3d(unit.at)
+			unit.model.position = World.to_3d(unit.at, unit.floor_height)
 			unit.anim.move(stride / maxf(delta, 0.0001), delta)
 			continue
-		unit.model.position = World.to_3d(unit.at, absf(sin(unit.phase)) * minf(0.03, stride))
+		unit.model.position = World.to_3d(unit.at, unit.floor_height + absf(sin(unit.phase)) * minf(0.03, stride))
 		unit.model.rotation.x = minf(stride * 1.65, 0.12) - unit.recoil * 0.32
 		unit.pose.step(unit.phase, minf(0.53, stride / maxf(delta * 3.5, 0.002)))
 		if unit.strike >= 0:
@@ -134,6 +136,7 @@ func rejoin(game, unit: Fighter, home: Vector2) -> void:
 	unit.hp = unit.max_hp
 	unit.armor = unit.max_armor
 	unit.at = home
+	unit.floor_height = 0.0
 	unit.returning = false
 	unit.path.clear()
 	unit.model.position = World.to_3d(home)
@@ -183,7 +186,7 @@ func keep_formation(game, unit: Fighter, home: Vector2, delta: float) -> void:
 	# nearest first, sight lines only until one is clear (Game.nearest_target)
 	for item in game.in_range(unit.at, float(unit.spec.sight)):
 		var enemy = game.enemies[int(item.y)]
-		if enemy.hp > 0 and game.hero_at.distance_squared_to(enemy.at) < LEASH * LEASH and can_see(game, unit, enemy.at):
+		if enemy.hp > 0 and game.hero_at.distance_squared_to(enemy.at) < LEASH * LEASH and can_see(game, unit, enemy.at, game.aim_height(enemy, 1.05)):
 			unit.enemy = enemy
 			return
 
@@ -192,7 +195,7 @@ func handle_target(game, unit: Fighter, home: Vector2, delta: float) -> void:
 	if enemy.hp <= 0 or game.hero_at.distance_squared_to(enemy.at) > LEASH * LEASH:
 		order_return(unit)
 		return
-	var visible := can_see(game, unit, enemy.at)
+	var visible := can_see(game, unit, enemy.at, game.aim_height(enemy, 1.05))
 	unit.obscured = 0.0 if visible else unit.obscured + delta
 	if unit.obscured > 2.35:
 		order_return(unit)
@@ -220,7 +223,7 @@ func handle_target(game, unit: Fighter, home: Vector2, delta: float) -> void:
 	if unit.spec.pellets == 0:
 		unit.strike = 0.0
 		return
-	var muzzle := 1.18
+	var muzzle := 1.18 + unit.floor_height
 	for i in int(unit.spec.pellets):
 		if game.projectiles.size() >= Rules.MAX_PROJECTILES:
 			break
@@ -243,7 +246,7 @@ func order_return(unit: Fighter) -> void:
 
 func move_toward_goal(game, unit: Fighter, goal: Vector2, delta: float, speed := -1.0) -> void:
 	var target := goal
-	if game.obstacle_hit(World.to_3d(unit.at, 0.31), World.to_3d(goal, 0.31), null, RADIUS * 0.72) <= 1.0:
+	if game.obstacle_hit(World.to_3d(unit.at, 0.31), World.to_3d(goal, 0.31), null, RADIUS * 0.72, true) <= 1.0:
 		if unit.path_delay <= 0 or unit.path_goal.distance_squared_to(goal) > 1.25:
 			unit.path_delay = 0.37
 			unit.path_goal = goal
@@ -265,37 +268,45 @@ func move_toward_goal(game, unit: Fighter, goal: Vector2, delta: float, speed :=
 	for other in fighters:
 		if other != unit and other.down <= 0:
 			next = game.push_circle(next, other.at, RADIUS * 2.0)
-	unit.at = game.resolve_ground_actor(next, RADIUS, 0.0)
+	var movement: Vector3 = game.terrain_movement(next, RADIUS, unit.floor_height, unit.floor_height + game.STEP_HEIGHT, false)
+	unit.at = Vector2(movement.x, movement.z)
+	unit.floor_height = movement.y
 
-static func can_see(game, unit: Fighter, target: Vector2) -> bool:
-	return game.obstacle_hit(World.to_3d(unit.at, 1.18), World.to_3d(target, 1.05), null, 0.065) > 1.0
+static func can_see(game, unit: Fighter, target: Vector2, height := 1.05) -> bool:
+	return game.obstacle_hit(World.to_3d(unit.at, 1.18 + unit.floor_height), World.to_3d(target, height), null, 0.065) > 1.0
 
 static func slot_position(game, slot: int) -> Vector2:
 	return game.hero_at + game.direction.rotated(2.02 + float(slot) * 2.39996) * (1.68 + float(slot) * 0.25)
 
 func update_navigation(game) -> void:
 	var edge := Vector2i((Rules.BOUNDS / CELL).floor())
-	navigation.region = Rect2i(-edge, edge * 2 + Vector2i.ONE)
-	navigation.cell_size = Vector2.ONE * CELL
-	navigation.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
-	navigation.update()
-	navigation.fill_solid_region(navigation.region, false)
+	var region := Rect2i(-edge, edge * 2 + Vector2i.ONE)
+	if navigation.region != region:
+		navigation.region = region
+		navigation.cell_size = Vector2.ONE * CELL
+		navigation.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
+		navigation.update()
+		for cell in game.world.terrain_cells.values():
+			for obstacle in cell:
+				var box: World.TerrainBox = obstacle if obstacle is World.TerrainBox else null
+				if box == null or box.bottom < 1.88:
+					mark_obstacle(obstacle.pos, float(obstacle.radius) + RADIUS, false, box)
+	else:
+		for id in occupied_navigation_cells:
+			navigation.set_point_solid(id, occupied_navigation_cells[id])
+	occupied_navigation_cells.clear()
 	var camp: CampLevel = game.camp_level()
 	if camp != null:
 		for index in camp.box_count():
 			mark_rect(camp.box_rect(index).grow(RADIUS))
-	for cell in game.world.terrain_cells.values():
-		for obstacle in cell:
-			var box: World.TerrainBox = obstacle if obstacle is World.TerrainBox else null
-			mark_obstacle(obstacle.pos, float(obstacle.radius) + RADIUS, false, box)
 	for building in game.buildings:
 		if building.kind != "gate" and building.hp > 0:
-			mark_obstacle(building.at, 0.65 + RADIUS, building.kind == "wall")
+			mark_obstacle(building.at, 0.65 + RADIUS, building.kind == "wall", null, true)
 	for unit in fighters:
 		unit.path_delay = 0
 	navigation_dirty = false
 
-func mark_obstacle(at: Vector2, size: float, square: bool, box: World.TerrainBox = null) -> void:
+func mark_obstacle(at: Vector2, size: float, square: bool, box: World.TerrainBox = null, temporary := false) -> void:
 	var span := Vector2.ONE * size
 	var start := Vector2i(((at - span) / CELL).floor())
 	var end := Vector2i(((at + span) / CELL).ceil())
@@ -305,11 +316,19 @@ func mark_obstacle(at: Vector2, size: float, square: bool, box: World.TerrainBox
 			if not navigation.region.has_point(id):
 				continue
 			var point := navigation.get_point_position(id)
+			if box != null and box.walkable:
+				# Prefer a route around elevated walkways when the destination is on the ground.
+				if box.overlaps(point, RADIUS) and box.surface_at(point) > 0.26:
+					navigation.set_point_weight_scale(id, 8.0)
+				continue
 			var offset := (point - at).abs()
 			var occupied := box.overlaps(point, RADIUS) if box != null else (
 				maxf(offset.x, offset.y) < size if square else offset.length_squared() < size * size)
 			if occupied:
-				navigation.set_point_solid(id)
+				if temporary:
+					occupy_navigation_cell(id)
+				else:
+					navigation.set_point_solid(id)
 
 func mark_rect(rect: Rect2) -> void:
 	var start := Vector2i((rect.position / CELL).floor())
@@ -318,11 +337,17 @@ func mark_rect(rect: Rect2) -> void:
 		for y in range(start.y, end.y + 1):
 			var id := Vector2i(x, y)
 			if navigation.region.has_point(id) and rect.has_point(navigation.get_point_position(id)):
-				navigation.set_point_solid(id)
+				occupy_navigation_cell(id)
+
+func occupy_navigation_cell(id: Vector2i) -> void:
+	if not occupied_navigation_cells.has(id):
+		occupied_navigation_cells[id] = navigation.is_point_solid(id)
+	navigation.set_point_solid(id)
 
 ## Put a fighter somewhere at once (camp upgrade): no path, no pace, standing.
 func place(game, unit: Fighter, at: Vector2) -> void:
 	unit.at = at
+	unit.floor_height = 0.0
 	unit.path.clear()
 	unit.path_goal = Vector2.INF
 	unit.pace = 0.0

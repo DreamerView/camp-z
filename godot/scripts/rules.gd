@@ -1,7 +1,9 @@
 extends RefCounted
 
 const GRID := 1.4
-const BOUNDS := Vector2(51.2, 28.8)
+const BOUNDS := Vector2(120.0, 80.0)
+# Reinforcements emerge from the woods around the settlement while the hero can explore further.
+const WAVE_BOUNDS := Vector2(49.0, 35.0)
 const DAY_TIME := 48.0
 const NIGHT_END_THRESHOLD := 30.0
 ## On the field at once (what the browser has to draw and animate) and in one night's wave in all. A wave larger

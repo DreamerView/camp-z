@@ -1,0 +1,61 @@
+extends SceneTree
+
+const Rules = preload("res://scripts/rules.gd")
+const Layout = preload("res://scripts/residence_layout.gd")
+const World = preload("res://scripts/world.gd")
+const Squad = preload("res://scripts/squad.gd")
+
+func _initialize() -> void:
+	verify.call_deferred()
+
+func verify() -> void:
+	var game = load("res://main.tscn").instantiate()
+	root.add_child(game)
+	game.start_game()
+	game.sound_on = false
+	game.set_physics_process(false)
+	var bounds := Rules.BOUNDS
+	assert(bounds.x >= 110.0 and bounds.y >= 70.0, "the full expansion is playable")
+	for corner: Vector2 in [Vector2.ONE, Vector2(-1, 1), Vector2(1, -1), -Vector2.ONE]:
+		var limit: Vector2 = game.bound(bounds * corner * 2, 0.3)
+		assert(limit.abs().is_equal_approx(bounds - Vector2.ONE * 0.9), "movement is bounded on each corner")
+	for road: Array in Layout.roads():
+		var from: Vector2 = road[0]
+		var to: Vector2 = road[1]
+		var length := from.distance_to(to)
+		for step in ceili(length * 2.0):
+			var at := from.lerp(to, step / (length * 2.0))
+			assert(game.obstacle_hit(World.to_3d(at, 0.40), World.to_3d(at, 1.82), null, 0.18) > 1.0,
+				"open street and paths to doors at %s" % at)
+	for site: Array in World.SCENERY_BUILDINGS:
+		assert(World.in_arena(site[1]), "plot inside the play area")
+		var entry: Array = Layout.ENTRANCES[site[0]]
+		var actual: Vector2 = Layout.site_point(site, entry[0])
+		assert(game.resolve_ground_actor(actual, 0.31, 0.0).distance_to(actual) < 0.05, site[0] + " approach is open")
+
+	game.squad.update_navigation(game)
+	var grid: AStarGrid2D = game.squad.navigation
+	var far_corner := Vector2(108.0, 73.0)
+	assert(grid.region.has_point(Vector2i(far_corner / Squad.CELL)), "fighter navigation reaches the expanded map")
+	assert(not game.squad.path_between(far_corner, Vector2(42, 19)).is_empty(), "a route crosses the new terrain")
+	var plot := Vector2(88.2, 1.4)
+	var wall_at := Vector2i((plot / Squad.CELL).round())
+	assert(not grid.is_point_solid(wall_at), "a building can use the new terrain")
+	game.place_hero(plot + Vector2(0, 2.8))
+	game.aiming_point = plot
+	game.choose_building("wall")
+	assert(game.can_build(plot), "the expanded playing field supports construction")
+	var old_count: int = game.buildings.size()
+	game.try_build()
+	assert(game.buildings.size() == old_count + 1, "the wall is placed through the usual controls")
+	game.squad.update_navigation(game)
+	assert(grid.is_point_solid(wall_at), "a new wall affects routing")
+	game.buildings[-1].hp = 0
+	game.step_buildings(0.0)
+	game.squad.update_navigation(game)
+	assert(not grid.is_point_solid(wall_at), "destroying the wall restores the original routing")
+	game.clear_run()
+	game.queue_free()
+	await process_frame
+	print("PASS settlement: expanded moving and navigation, clear streets and arrivals, build and destroy outside the original map")
+	quit()

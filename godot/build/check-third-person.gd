@@ -1,5 +1,7 @@
 extends SceneTree
 
+const World = preload("res://scripts/world.gd")
+
 func _initialize() -> void:
 	verify.call_deferred()
 
@@ -37,7 +39,8 @@ func verify() -> void:
 	assert(maximum > 0.64 and game.hero_height == 0)
 	assert(game.cylinder_hit(Vector3(-2, 1, 0), Vector3(2, 1, 0), Vector2.ZERO, 0.5, 1.7) < 1)
 	assert(game.cylinder_hit(Vector3(-2, 3, 0), Vector3(2, 3, 0), Vector2.ZERO, 0.5, 1.7) > 1)
-	assert(game.clip_camera(Vector3(5, 1, 1), Vector3(11, 1, 1)) < 0.9)
+	var car := World.to_3d(World.CAR_AT, 1.0)
+	assert(game.clip_camera(car - Vector3.RIGHT * 5.0, car + Vector3.RIGHT * 5.0) < 0.9)
 	game.start_night()
 	game.step_phase(0.7)
 	assert(game.enemies.size() == 1 and (game.enemies[0].anim != null or game.enemies[0].pose.skeleton != null))
