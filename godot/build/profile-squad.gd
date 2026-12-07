@@ -10,8 +10,7 @@ func go() -> void:
 	game.sound_on = false
 	game.gold = 5000
 	game.hero_at = Vector2(0, 3.3)
-	for i in 7:
-		game.upgrade_base()
+	preload("res://build/check-squad.gd").add_fighters(game, game.Rules.SQUAD_MAX)
 	game.start_night()
 	for i in 40:
 		game.spawn_enemy()

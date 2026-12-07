@@ -94,6 +94,7 @@ func verify() -> void:
 	var outside := site_point(white, ROUTES.house_1[0])
 	var room := site_point(white, ROUTES.house_1[1])
 	game.squad.update_navigation(game)
+	preload("res://build/check-squad.gd").add_fighters(game)
 	var fighter = game.squad.fighters[0]
 	var fighter_home: Vector2 = fighter.at
 	game.squad.place(game, fighter, outside)

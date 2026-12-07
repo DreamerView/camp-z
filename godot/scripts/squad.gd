@@ -3,7 +3,9 @@ extends RefCounted
 const Rules = preload("res://scripts/rules.gd")
 const World = preload("res://scripts/world.gd")
 const ActorPose = preload("res://scripts/actor_pose.gd")
+const Homes = preload("res://scripts/residence_layout.gd")
 const RADIUS := 0.32
+const RECRUIT_REACH := 2.8
 const CELL := 0.82
 const STRIKE_TIME := 0.50
 const LEASH := 23.0
@@ -12,6 +14,7 @@ class Fighter:
 	var spec: Dictionary
 	var at: Vector2
 	var floor_height := 0.0
+	var discovered := false
 	var model: Node3D
 	var pose: ActorPose          # fallback when the model has no humanoid rig or there is no library
 	var anim: CrowdAnimator
@@ -35,23 +38,75 @@ class Fighter:
 	var path := PackedVector2Array()
 	var path_goal := Vector2.INF
 	var path_delay := 0.0
+	var exit_route := PackedVector2Array()
+	var exit_index := 0
+	var home_plot: Array
 
 var fighters: Array[Fighter] = []
+var waiting: Array[Fighter] = []
 var navigation := AStarGrid2D.new()
 var navigation_dirty := true
 var occupied_navigation_cells: Dictionary[Vector2i, bool] = {}
 
-func recruit(game) -> String:
+func hide_recruits(game, run_seed: int) -> void:
+	var rng := RandomNumberGenerator.new()
+	if run_seed == 0:
+		rng.randomize()
+	else:
+		rng.seed = run_seed
+	var offset := rng.randi_range(0, Rules.FIGHTERS.size() - 1)
+	for site: Array in Homes.HOUSES:
+		var spots: Array = Homes.RECRUIT_SPOTS[site[0]]
+		var at := Homes.site_point(site, spots[rng.randi_range(0, spots.size() - 1)])
+		var height := World.walk_height(at, 1.5, game.world.terrain_near(at, at, 1.6))
+		var door := Homes.site_point(site, Homes.ENTRANCES[site[0]][0])
+		var spec: Dictionary = Rules.FIGHTERS[(offset + waiting.size()) % Rules.FIGHTERS.size()]
+		var person := make_fighter(game, spec, at, height, at.direction_to(door))
+		person.home_plot = [site]
+		for waypoint: Vector2 in Homes.RECRUIT_EXITS[site[0]]:
+			person.exit_route.append(Homes.site_point(site, waypoint))
+		waiting.append(person)
+
+func nearby_recruit(game) -> Fighter:
+	if not game.active or game.paused or game.hero_hp <= 0 or game.pinned_by != null or game.build_mode:
+		return null
+	var nearest: Fighter
+	var limit := RECRUIT_REACH * RECRUIT_REACH
+	var altitude: float = game.hero_altitude()
+	var eye := World.to_3d(game.hero_at, altitude + 1.22)
+	for unit in waiting:
+		var distance: float = game.hero_at.distance_squared_to(unit.at)
+		if distance > limit or absf(altitude - unit.floor_height) > 0.65:
+			continue
+		var chest := World.to_3d(unit.at, unit.floor_height + 1.22)
+		if game.obstacle_hit(eye, chest, null, 0.02) > 1.0:
+			nearest = unit
+			limit = distance
+	if nearest != null:
+		nearest.discovered = true
+	return nearest
+
+func sign_recruit(unit: Fighter) -> bool:
+	if fighters.size() >= Rules.SQUAD_MAX or not waiting.has(unit):
+		return false
+	waiting.erase(unit)
+	unit.bar = StatusBar.attach(unit.model, 2.08)
+	show_bar(unit)
+	fighters.append(unit)
+	return true
+
+func make_fighter(game, spec: Dictionary, at: Vector2, height: float, heading: Vector2) -> Fighter:
 	var unit := Fighter.new()
-	var slot := fighters.size()
-	unit.spec = Rules.FIGHTERS[slot % Rules.FIGHTERS.size()]
-	unit.heading = game.direction
-	unit.at = game.resolve_ground_actor(slot_position(game, slot), RADIUS, 0.0)
+	unit.spec = spec
+	unit.heading = heading
+	unit.at = at
+	unit.floor_height = height
 	unit.max_hp = float(unit.spec.get("hp", 100))
 	unit.hp = unit.max_hp
 	unit.max_armor = float(unit.spec.get("armor", 0))
 	unit.armor = unit.max_armor
 	unit.model = game.place_model(unit.spec.model, unit.at)
+	unit.model.position.y = height
 	unit.model.rotation.y = game.facing(unit.heading)
 	# The clip pack of the fighter's weapon (rifles: Shooter Pack), one clip at a time, exactly as authored.
 	var gun: Dictionary = Rules.WEAPONS[unit.spec.weapon]
@@ -64,18 +119,19 @@ func recruit(game) -> String:
 			mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	game.world.add_shadow(unit.model, Vector2(0.84, 0.69))
 	game.world.hold_weapon(unit.model, game.world.instance_model(unit.spec.weapon), bool(gun.get("two_handed", false)))
-	unit.bar = StatusBar.attach(unit.model, 2.08)
-	unit.bar.show_values(1.0, unit.armor / maxf(unit.max_armor, 1.0) if unit.max_armor > 0 else 0.0)
-	fighters.append(unit)
-	return unit.spec.name
+	return unit
 
 func reset() -> void:
 	fighters.clear()
+	waiting.clear()
 	navigation_dirty = true
 
 func step(game, delta: float) -> void:
 	if navigation_dirty:
 		update_navigation(game)
+	for person in waiting:
+		if person.anim != null and person.at.distance_squared_to(game.hero_at) < 64.0:
+			person.anim.move(0.0, delta)
 	for slot in fighters.size():
 		var unit := fighters[slot]
 		var home: Vector2 = game.resolve_ground_actor(slot_position(game, slot), RADIUS, 0.0)
@@ -89,10 +145,11 @@ func step(game, delta: float) -> void:
 		unit.recoil = maxf(0, unit.recoil - delta)
 		unit.path_delay -= delta
 		var previous := unit.at
-		if unit.enemy != null:
-			handle_target(game, unit, home, delta)
-		else:
-			keep_formation(game, unit, home, delta)
+		if not follow_through_door(game, unit, delta):
+			if unit.enemy != null:
+				handle_target(game, unit, home, delta)
+			else:
+				keep_formation(game, unit, home, delta)
 		var stride := unit.at.distance_to(previous)
 		unit.phase += stride * 4.05
 		unit.model.rotation.y = lerp_angle(unit.model.rotation.y, game.facing(unit.heading), minf(1, delta * 17))
@@ -139,6 +196,7 @@ func rejoin(game, unit: Fighter, home: Vector2) -> void:
 	unit.floor_height = 0.0
 	unit.returning = false
 	unit.path.clear()
+	unit.exit_route.clear()
 	unit.model.position = World.to_3d(home)
 	unit.model.visible = true
 	show_bar(unit)
@@ -244,9 +302,32 @@ func order_return(unit: Fighter) -> void:
 	unit.path.clear()
 	unit.path_delay = 0
 
-func move_toward_goal(game, unit: Fighter, goal: Vector2, delta: float, speed := -1.0) -> void:
+## The formation target can cut across a wall on the first walk out of a narrow room.
+## Use its measured doorway while the hero is outside, then let the usual formation take over.
+func follow_through_door(game, unit: Fighter, delta: float) -> bool:
+	if unit.exit_route.is_empty():
+		return false
+	var last := unit.exit_route.size() - 1
+	var door := unit.exit_route[last]
+	var outward := unit.exit_route[last - 1].direction_to(door)
+	var cleared_door := (unit.at - door).dot(outward) > 0.20 or unit.at.distance_squared_to(door) < 0.0625
+	if cleared_door or not World.near_building(unit.at, 0.12, unit.home_plot):
+		unit.exit_route.clear()
+		unit.path.clear()
+		return false
+	if (game.hero_at - door).dot(outward) < 0.0 and World.near_building(game.hero_at, 0.0, unit.home_plot):
+		unit.exit_index = 0
+		return false
+	var goal := unit.exit_route[unit.exit_index]
+	if unit.exit_index < last and unit.at.distance_squared_to(goal) < 0.0225:
+		unit.exit_index += 1
+		goal = unit.exit_route[unit.exit_index]
+	move_toward_goal(game, unit, goal, delta, -1.0, unit.exit_index == 0)
+	return true
+
+func move_toward_goal(game, unit: Fighter, goal: Vector2, delta: float, speed := -1.0, use_navigation := true) -> void:
 	var target := goal
-	if game.obstacle_hit(World.to_3d(unit.at, 0.31), World.to_3d(goal, 0.31), null, RADIUS * 0.72, true) <= 1.0:
+	if use_navigation and game.obstacle_hit(World.to_3d(unit.at, 0.31), World.to_3d(goal, 0.31), null, RADIUS * 0.72, true) <= 1.0:
 		if unit.path_delay <= 0 or unit.path_goal.distance_squared_to(goal) > 1.25:
 			unit.path_delay = 0.37
 			unit.path_goal = goal
@@ -344,11 +425,12 @@ func occupy_navigation_cell(id: Vector2i) -> void:
 		occupied_navigation_cells[id] = navigation.is_point_solid(id)
 	navigation.set_point_solid(id)
 
-## Put a fighter somewhere at once (camp upgrade): no path, no pace, standing.
+## Put a fighter somewhere at once: no path, no pace, standing.
 func place(game, unit: Fighter, at: Vector2) -> void:
 	unit.at = at
 	unit.floor_height = 0.0
 	unit.path.clear()
+	unit.exit_route.clear()
 	unit.path_goal = Vector2.INF
 	unit.pace = 0.0
 	unit.last_home = Vector2.INF

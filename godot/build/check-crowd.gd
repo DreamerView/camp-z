@@ -187,7 +187,10 @@ func check_station_access(game) -> void:
 		"med_station": [Vector2(4.05, 0.95), Vector2(1.95, 0.95)],
 		"electro_station": [Vector2(11.35, 4.95), Vector2(9.37, 4.95)],
 	}
+	preload("res://build/check-squad.gd").add_fighters(game)
 	var fighter = game.squad.fighters[0]
+	# Keep the test fighter away from the stations except while testing its own route.
+	game.squad.place(game, fighter, Vector2(2.0, 4.0))
 	var fighter_home: Vector2 = fighter.at
 	game.squad.update_navigation(game)
 	for station in World.STATIONS:

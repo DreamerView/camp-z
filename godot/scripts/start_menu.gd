@@ -297,7 +297,7 @@ func probe_start() -> void:
 	game.spawn_enemy()
 	for i in 30:
 		await get_tree().process_frame
-	print("PROBE zombie on the field: %s, camp level 2: %s" % [not game.enemies.is_empty() and game.enemies[0].node != null, ResourceLoader.exists(game.camp_config.spec(2).scene)])
+	print("PROBE zombie on the field: %s, waiting recruits: %d" % [not game.enemies.is_empty() and game.enemies[0].node != null, game.squad.waiting.size()])
 	get_tree().quit()
 
 # ---------------------------------------------------------------- options (same keys as Game.save_options)
@@ -442,7 +442,7 @@ func build_home() -> void:
 	home.add_child(accent)
 	accent.rotation = 0.12
 	place(accent, Rect2(59, 230, 4, 39), Rect2(20, 261, 3, 44))
-	var tagline := label("Улучшай лагерь, собирай отряд и держи\nоборону до рассвета.", 17, Style.LIGHT, home)
+	var tagline := label("Ищи бойцов в домах, собирай отряд\nи держи оборону до рассвета.", 17, Style.LIGHT, home)
 	tagline.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	place(tagline, Rect2(74, 222, 377, 55), Rect2(35, 255, 470, 54))
 	start_button = button("Начать игру", home, open_heroes, true, "play")
@@ -576,7 +576,7 @@ func build_home() -> void:
 	note_rule.color = Style.ORANGE
 	note_rule.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	notes.add_child(note_rule)
-	var note := label("v%s  ·  Машины поселения\n• Служебные машины у станций\n• Три машины в жилых кварталах" % HudScript.game_version(), 14, Style.LIGHT, notes)
+	var note := label("v%s  ·  Поиск бойцов\n• Нанимай бойцов в домах\n• Защищай и ремонтируй лагерь" % HudScript.game_version(), 14, Style.LIGHT, notes)
 	note.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 
@@ -742,7 +742,7 @@ func show_home() -> void:
 func show_controls() -> void:
 	show_utility("Обучение")
 	utility_text.show()
-	utility_text.text = "Левый палец — ходьба и бег. Правый — обзор. Кнопки справа — огонь, прыжок, перезарядка, прицел и способность." if touch else "WASD — движение    Shift — бег    Пробел — прыжок\nМышь — обзор    ЛКМ — огонь    ПКМ — прицел\nR — перезарядка    V — камера    Esc — пауза\nE — ремонт    F — лагерь    B — стройка    N — ночь\nX — способность    C — её характеристики"
+	utility_text.text = "Левый палец — ходьба и бег. Правый — обзор. Рядом с бойцом в доме нажми «Нанять»." if touch else "WASD — движение    Shift — бег    Пробел — прыжок\nМышь — обзор    ЛКМ — огонь    ПКМ — прицел\nR — перезарядка    V — камера    Esc — пауза\nE — ремонт    J — нанять бойца    B — стройка    N — ночь\nX — способность    C — её характеристики"
 
 func show_equipment() -> void:
 	show_utility("Снаряжение")

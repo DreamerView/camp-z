@@ -1,4 +1,4 @@
-## Camp levels, in order. Adding a level = one more entry here + its scene (see README, "Развитие лагеря").
+## The first camp scene and its maximum health.
 class_name CampConfig
 extends Resource
 
@@ -19,6 +19,3 @@ func count() -> int:
 ## Level numbers start at 1.
 func spec(level: int) -> CampLevelSpec:
 	return levels[clampi(level, 1, levels.size()) - 1]
-
-func is_max(level: int) -> bool:
-	return level >= levels.size()

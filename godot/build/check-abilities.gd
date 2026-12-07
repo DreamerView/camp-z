@@ -7,7 +7,6 @@ const COOLDOWN := [60, 55, 50, 45, 40]
 const RANGER_SPEED := [0.6, 0.55, 0.5, 0.45, 0.4]
 const RANGER_DURATION := [3, 4, 5, 6, 8]
 const HEAL := [0.15, 0.2, 0.3, 0.4, 0.5]
-const CONSTRUCTION := [1.2, 1.4, 1.6, 1.8, 2.0]
 const REPAIR := [1.5, 1.8, 2.0, 2.5, 3.0]
 const DISCOUNT := [0.2, 0.3, 0.4, 0.5, 0.7]
 const TANK_DURATION := [5, 6, 7, 8, 10]
@@ -27,7 +26,7 @@ func verify() -> void:
 	check_thresholds()
 	check_ranger(game)
 	check_medic(game)
-	await check_engineer(game)
+	check_engineer(game)
 	check_tank(game)
 	game.ui.ability_header.pressed.emit()
 	await process_frame
@@ -134,6 +133,7 @@ func check_ranger(game) -> void:
 func check_medic(game) -> void:
 	start(game, "doctor")
 	assert(game.ability.xp == 0)
+	preload("res://build/check-squad.gd").add_fighters(game)
 	var ally = game.squad.fighters[0]
 	game.activate_ability()
 	assert(game.ability.ready_at == 0.0)
@@ -189,7 +189,6 @@ func check_engineer(game) -> void:
 		hp = wall.hp
 		game.interact(wall)
 		assert(is_equal_approx(wall.hp - hp, minf(70.0, 45.0 * REPAIR[index])))
-		assert(is_equal_approx(game.ability.stats.construction, CONSTRUCTION[index]))
 		assert(not game.ability.can_activate(game.ability.now()))
 	set_level(game, 0)
 	wall.hp = wall.max_hp
@@ -202,12 +201,7 @@ func check_engineer(game) -> void:
 	game.try_build()
 	game.try_build()
 	assert(game.ability.xp == 100.0)
-	game.hero_at = game.camp_level().interact_point()
-	game.upgrade_base()
-	assert(is_equal_approx(game.camp_site.upgrade_speed, 1.2) and game.ability.xp == 100.0)
-	while game.controls_locked:
-		await process_frame
-	assert(game.base_level == 2 and game.ability.xp == 150.0)
+
 
 func check_tank(game) -> void:
 	start(game, "heavy")

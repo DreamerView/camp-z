@@ -126,7 +126,13 @@ func run() -> void:
 				game.make_building(kind, game.hero_at + Vector2(randf_range(-4, 4), randf_range(2.5, 4.5)))
 				await hold(0.6), 0.5)
 	game.set_build_mode(false)
-	await scenario("camp upgrade", func(): game.upgrade_base(), 5.0)
+	var before_recruit: Vector2 = game.hero_at
+	var candidate = game.squad.waiting[0]
+	game.place_hero(candidate.at + Vector2(0.12, 0))
+	game.hero_floor = candidate.floor_height
+	await scenario("recruit fighter", func(): game.recruit_nearby(), 1.0)
+	game.place_hero(before_recruit)
+	game.squad.place(game, candidate, before_recruit + Vector2(-1, 1))
 	await scenario("nightfall", func(): game.phase_time = 0.0, 3.0)
 	game.night = 6
 	game.remaining = 60

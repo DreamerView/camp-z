@@ -9,8 +9,7 @@ func capture() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	game.gold = 1000
 	game.hero_at = Vector2(0, 3.3)
-	for i in 3:
-		game.upgrade_base()
+	preload("res://build/check-squad.gd").add_fighters(game, game.Rules.SQUAD_MAX)
 	game.hero_at = Vector2(0, 5.0)
 	for i in 4:
 		game.spawn_enemy()

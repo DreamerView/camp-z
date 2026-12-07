@@ -1,6 +1,19 @@
 extends SceneTree
 
 const Rules = preload("res://scripts/rules.gd")
+const Homes = preload("res://scripts/residence_layout.gd")
+const World = preload("res://scripts/world.gd")
+const Squad = preload("res://scripts/squad.gd")
+
+# Set up existing combat checks with a squad at the camp without playing the search again.
+static func add_fighters(game, count := 1) -> void:
+	for role in count:
+		var spec: Dictionary = Rules.FIGHTERS[role]
+		var unit: Squad.Fighter = game.squad.waiting.filter(func(person): return person.spec == spec)[0]
+		var joined: bool = game.squad.sign_recruit(unit)
+		assert(joined)
+		game.squad.place(game, unit, game.resolve_ground_actor(Squad.slot_position(game, role), Squad.RADIUS, 0.0))
+
 
 func _initialize() -> void:
 	verify.call_deferred()
@@ -12,35 +25,58 @@ func verify() -> void:
 	game.start_game()
 	game.set_physics_process(false)
 	game.sound_on = false
-	assert(game.base_level == 1 and game.squad.fighters.size() == 1)
-	var camp = game.camp_model
-	var config := CampConfig.get_shared()
-	game.hero_at = Vector2(20, 20)
-	game.upgrade_base()
-	assert(game.base_level == 1 and game.gold == 95)
-	game.hero_at = game.camp_level().interact_point() + Vector2(0.8, 0)
-	game.gold = 0
-	game.upgrade_base()
-	assert(game.base_level == 1)
-	game.camp_hp -= 11
-	game.gold = 1000
-	for rank in range(2, config.count() + 1):
-		var before: int = game.gold
-		game.hero_at = game.camp_level().interact_point() + Vector2(0.8, 0)
-		game.upgrade_base()
-		while game.camp_site.transitioning():
-			await process_frame
-		assert(game.base_level == rank and game.squad.fighters.size() == mini(rank, Rules.SQUAD_MAX))
-		assert(game.camp_hp == game.camp_max_hp - 11 and game.camp_hp == config.spec(rank).max_hp - 11)
-		assert(game.gold == before - config.spec(rank).cost)
-		assert(game.squad.fighters[-1].spec.name == Rules.FIGHTERS[mini(rank, Rules.SQUAD_MAX) - 1].name)
-		assert(game.squad.fighters[-1].spec.model == "follower_%d" % mini(rank, Rules.SQUAD_MAX))
-	assert(game.camp_model != camp and game.base_upgrade_cost() == 0)
-	game.upgrade_base()
-	assert(game.squad.fighters.size() == Rules.SQUAD_MAX, "three followers at most")
+	assert(game.squad.fighters.is_empty() and game.squad.waiting.size() == Homes.HOUSES.size())
+	var initial_gold: int = game.gold
+	game.recruit_nearby()
+	assert(game.gold == initial_gold and game.squad.fighters.is_empty(), "camp is too far from the recruits")
+	var key := InputEventKey.new()
+	key.physical_keycode = KEY_J
+	key.pressed = true
+	for site in Homes.HOUSES:
+		for point: Vector2 in Homes.RECRUIT_SPOTS[site[0]]:
+			game.start_game()
+			game.set_physics_process(false)
+			var index := Homes.HOUSES.find(site)
+			var person: Squad.Fighter = game.squad.waiting[index]
+			assert(not person.discovered)
+			assert(Homes.RECRUIT_SPOTS[site[0]].any(func(spot): return Homes.site_point(site, spot).is_equal_approx(person.at)))
+			person.at = Homes.site_point(site, point)
+			person.floor_height = World.walk_height(person.at, 1.5, game.world.terrain_near(person.at, person.at, 1.6))
+			person.model.position = World.to_3d(person.at, person.floor_height)
+			assert(game.resolve_ground_actor(person.at, Squad.RADIUS, person.floor_height).distance_to(person.at) < 0.12,
+				site[0] + " has space for the waiting fighter")
+			var approach := person.at + Vector2(0.10, 0)
+			game.place_hero(approach)
+			game.hero_floor = person.floor_height
+			game.gold = Rules.RECRUIT_COST - 1
+			assert(game.squad.nearby_recruit(game) == person and person.discovered, site[0] + " offers a recruit in the house")
+			game._unhandled_input(key)
+			assert(game.gold == Rules.RECRUIT_COST - 1 and game.squad.fighters.is_empty())
+			game.gold = Rules.RECRUIT_COST
+			game._unhandled_input(key)
+			assert(game.gold == 0 and game.squad.fighters == [person] and not game.squad.waiting.has(person))
+			game._unhandled_input(key)
+			assert(game.squad.fighters.size() == 1, "the same fighter cannot be bought twice")
+			var outside: Vector2 = Homes.ENTRANCES[site[0]][1]
+			game.place_hero(outside)
+			for frame in 480:
+				game.squad.step(game, 1.0 / 30.0)
+				if person.at.distance_to(outside) < 3.0:
+					break
+			assert(person.at.distance_to(outside) < 3.0, "%s follower exits the house: %s -> %s" % [site[0], person.at, outside])
 	game.start_game()
 	game.set_physics_process(false)
-	assert(game.squad.fighters.size() == 1 and game.base_level == 1)
+	add_fighters(game, Rules.SQUAD_MAX)
+	var extra: Squad.Fighter = game.squad.waiting[0]
+	game.place_hero(extra.at + Vector2(0.10, 0))
+	game.hero_floor = extra.floor_height
+	game.gold = 100
+	game._unhandled_input(key)
+	assert(game.gold == 100 and game.squad.fighters.size() == Rules.SQUAD_MAX and game.squad.waiting.has(extra))
+	game.start_game()
+	game.set_physics_process(false)
+	assert(game.squad.fighters.is_empty() and game.squad.waiting.size() == Homes.HOUSES.size())
+	add_fighters(game)
 
 	game.hero_at = Vector2(0.0, 5.25)
 	game.direction = Vector2.UP
@@ -101,5 +137,5 @@ func verify() -> void:
 	assert(enemy.strike_kind == "camp" and game.camp_hp == 380)
 	game.advance_enemy_strike(enemy, 0.3)
 	assert(game.camp_hp < 380)
-	print("PASS: four camp levels, recruitment, fighter chase and return, navigation around a wall, windup and one impact on buildings and camp")
+	print("PASS: seven houses, gold and keyboard recruitment, leaving each house, squad cap, fighter chase and return, navigation around a wall, windup and one impact on buildings and camp")
 	quit()

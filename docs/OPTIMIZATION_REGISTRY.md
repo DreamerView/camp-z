@@ -15,6 +15,7 @@
 | Расширенная арена поселения | грунтовые улицы, группы леса на окраинах, обновление временных препятствий | VERIFIED | да | P1 | `residence_layout.gd`, `world.gd`, `ground.gdshader`, `squad.gd` | `check-settlement.gd`, замеры 1.37.0 | одна маска дорог. Сетка постоянных препятствий готовится за меню. На окраинах небольшие группы деревьев отсекаются камерой |
 | Общие атласы зданий | фасады и интерьеры семи домов и трёх станций | VERIFIED | да | P1 | `assets/buildings/exterior_atlas.jpg`, `assets/buildings/interior_atlas.jpg`, `check-models.gd` | замеры 1.38.0 в `PERFORMANCE_BENCHMARK.md` | два материала на здание в прежнем MultiMesh. До 1000 треугольников на интерьер дома или медпункта, до 2500 на интерьер завода или участка |
 | Парковки транспорта | девять статических машин и их укрытия | VERIFIED | да | P1 | `tools/import_prop.py`, `world.gd`, `residence_layout.gd` | GLB 830 → 3,9 МБ, замеры 1.39.0 в `PERFORMANCE_BENCHMARK.md` | один материал на машину, общая партия контактных теней и типовые коллизии в сетке ландшафта |
+| Ожидающие бойцы | размещение и найм бойцов в домах | VERIFIED | да | P1 | `squad.gd`, `residence_layout.gd` | первый найм 0,63 мс в нативном замере 1.40.0 | максимум семь ожидающих, движение и бой начинаются после найма |
 | Distance-Based Activation | активация по дистанции | PARTIAL | да | P2 | animation/crowd_animator.gd | анимации толпы по дистанции | — |
 | Simulation Radius | радиус полной симуляции | NOT_APPLICABLE | да | P3 | — | все зомби идут к лагерю, все важны | — |
 | Predictive Loading | загрузка по направлению движения | NOT_APPLICABLE | да | P3 | — | нет территории для подгрузки | — |
@@ -66,7 +67,7 @@
 | Ambient World Simulation | ощущение живого мира | PLANNED | да | P3 | — | — | — |
 | Ambient Sound Illusion | далёкие звуки | PLANNED | да | P3 | — | — | — |
 | Fake Distant Events | имитация далёких событий | PLANNED | да | P3 | — | — | — |
-| Transition Masking | маскировка загрузки | VERIFIED | да | P0 | camp/camp_site.gd (затемнение), game.gd `preload_camp` | загрузка уровня лагеря только под чёрным экраном | затемнение на ~0,3 с дольше в вебе |
+| Transition Masking | маскировка загрузки | IMPLEMENTED | да | P0 | меню загрузки | одна сцена лагеря загружается за меню | — |
 | Camera-Aware Activation | учёт направления камеры | IMPLEMENTED | да | P1 | world.gd `stage_spot` (прогрев в кадре), crowd_animator.gd (видимость) | — | — |
 
 ## 4. Освещение
@@ -159,11 +160,11 @@ Godot-физика не используется: столкновения и л
 | Particle Pooling | пул эффектов | IMPLEMENTED | да | P1 | game.gd `effect_pool` (≤ 90) | пул стабилен (62) за 7 ночей; с 1.18.0 монет на земле нет — узлы после 4 ночей 227–230 при 202 днём | — |
 | Audio Pooling | пул звука | IMPLEMENTED | да | P1 | game.gd `audio_players` (8) | — | — |
 | Decal Pooling | пул декалей | NOT_APPLICABLE | — | — | — | декалей нет | — |
-| Resource Caching | кэш ресурсов | IMPLEMENTED | да | P1 | world.gd `model_cache`, game.gd `camp_ahead` | — | — |
+| Resource Caching | кэш ресурсов | IMPLEMENTED | да | P1 | world.gd `model_cache`, CampConfig | — | — |
 | Resource Deduplication | без дублей | IMPLEMENTED | да | P1 | загрузчик Godot | — | — |
-| Lazy Loading | загрузка при необходимости | IMPLEMENTED | да | P1 | уровни лагеря 3–4 по мере улучшения | — | — |
+| Lazy Loading | загрузка при необходимости | IMPLEMENTED | да | P1 | ресурсы забега в content.pck | — | — |
 | Lazy Instantiation | создание при необходимости | IMPLEMENTED | да | P1 | панель F3 строится при первом показе | — | — |
-| Memory Budget Management | бюджет памяти | PARTIAL | да | P1 | tools/texture_budget.py (размеры текстур); один уровень лагеря вперёд | видеопамять ~300 МБ | — |
+| Memory Budget Management | бюджет памяти | PARTIAL | да | P1 | tools/texture_budget.py и одна сцена лагеря | видеопамять ~300 МБ | — |
 | LRU Cache | вытеснение | NOT_APPLICABLE | — | — | — | набор ресурсов ограничен | — |
 | Allocation Reduction | меньше выделений | VERIFIED | да | P1 | game.gd `obstacle_hit` без массива `terrain_near` | — | — |
 | Node Count Optimization | меньше узлов | IMPLEMENTED | да | P1 | MultiMesh вместо узлов окружения | день: 202 узла | — |
@@ -181,15 +182,15 @@ Godot-физика не используется: столкновения и л
 | Priority Task Queue | по важности | PARTIAL | да | P2 | порядок `stream_queue` | — | — |
 | Deferred Execution | перенос на потом | IMPLEMENTED | да | P2 | `call_deferred`, загрузка под затемнением | — | — |
 | Incremental Processing | частями | IMPLEMENTED | да | P1 | `stream`, прогрев по кадрам | — | — |
-| Event-Driven Architecture | события | PARTIAL | да | P2 | сигналы CampSite, CoopClient | — | — |
-| Process Culling | без лишних `_process` | IMPLEMENTED | да | P2 | панель F3 (`set_process` только видимой), CampSite | — | — |
+| Event-Driven Architecture | события | PARTIAL | да | P2 | сигналы CoopClient | — | — |
+| Process Culling | без лишних `_process` | IMPLEMENTED | да | P2 | панель F3 (`set_process` только видимой) | — | — |
 | Tick Rate Optimization | своя частота подсистем | IMPLEMENTED | да | P1 | HUD 10 Гц, сеть 15 Гц, поиск отряда 4,5 Гц | — | — |
 | Hot Path Optimization | горячие участки | VERIFIED | да | P0 | game.gd, squad.gd, camp_level.gd, crowd_animator.gd | бой 6,3 → 3,2 мс/кадр | — |
 | Computation Caching | кэш вычислений | VERIFIED | да | P1 | `cache_targets`, `cache_bounds`, `Enemy.moves/hunts` | — | — |
 | Data-Oriented Design | данные для массовой обработки | PARTIAL | да | P2 | `Enemy`, `Projectile` — классы данных | — | — |
 | Main Thread Load Reduction | разгрузка главного потока | VERIFIED | да | P0 | см. Hot Path | — | — |
 | Threaded Processing | фоновые потоки | UNSUPPORTED | нет (`nothreads`) | — | camp_site.gd использует потоки на десктопе | — | — |
-| Frame Spike Prevention | без скачков | VERIFIED | да | P0 | прогрев, `preload_camp` | худший кадр боя 41 → 23 мс | — |
+| Frame Spike Prevention | без скачков | VERIFIED | да | P0 | прогрев ресурсов | худший кадр боя 41 → 23 мс | — |
 | Frame Pacing | равномерность | IMPLEMENTED | да | P1 | шаг игры раз в отрисованный кадр (`Game._process`) | — | — |
 | Fixed Timestep Simulation | стабильная симуляция | PARTIAL | да | P2 | шаги ≤ 1/30 с, ограничение 0,1 с | — | при < 10 FPS игра замедляется, а не прыгает |
 | Physics Interpolation | плавность между шагами | NOT_APPLICABLE | — | — | — | шаг идёт с каждым кадром | — |
@@ -244,7 +245,7 @@ Godot-физика не используется: столкновения и л
 | Технология | Назначение | Статус | WASM | P | Файлы | Замеры | Побочные эффекты |
 |---|---|---|---|---|---|---|---|
 | Compatibility Renderer Optimization | настройки под WebGL 2 | IMPLEMENTED | да | P0 | project.godot `gl_compatibility` | — | — |
-| WASM Memory Management | память WASM | PARTIAL | да | P1 | один уровень лагеря вперёд, бюджет текстур | RAM 70–81 МБ (десктоп) | — |
+| WASM Memory Management | память WASM | PARTIAL | да | P1 | одна сцена лагеря, бюджет текстур | RAM 70–81 МБ (десктоп) | — |
 | WebAssembly Initialization Optimization | быстрый старт | IMPLEMENTED | да | P1 | tools/pack_web.py, web_shell.html (меню раньше контента) | — | — |
 | Asset Compression | сжатие ресурсов | IMPLEMENTED | да | P1 | lossy WebP текстуры, gzip-файлы | WASM 39,5 → 10,1 МБ | — |
 | Brotli Compression | Brotli | UNSUPPORTED | — | P3 | — | GitHub Pages не даёт заголовков | — |
@@ -271,12 +272,12 @@ Godot-физика не используется: столкновения и л
 | Shader Precompilation | компиляция заранее | UNSUPPORTED | нет | — | — | WebGL компилирует при использовании | — |
 | Shader Warmup | прогрев материалов | VERIFIED | да | P0 | world.gd `begin_warm_up/draw_stage` | компиляций в игре 0 | дольше загрузка за меню |
 | Material Warmup | основные материалы | VERIFIED | да | P0 | то же | — | — |
-| Scene Preloading | сцены заранее | VERIFIED | да | P0 | game.gd `preload_camp` | старт 347 → 76 мс | +1 уровень лагеря в памяти |
+| Scene Preloading | сцены заранее | VERIFIED | да | P0 | camp/camp_site.gd | одна сцена лагеря за меню | — |
 | Texture Preloading | текстуры заранее | VERIFIED | да | P0 | модель 2-го уровня на сцене прогрева | — | — |
 | Object Pool Warmup | пулы заранее | PARTIAL | да | P2 | пулы растут по ходу | — | — |
 | Navigation Warmup | навигация заранее | IMPLEMENTED | да | P2 | squad.gd `update_navigation` при смене построек | — | — |
 | Physics Warmup | физика заранее | NOT_APPLICABLE | — | — | — | — | — |
-| First-Use Stall Prevention | без фризов первого действия | VERIFIED | да | P0 | прогрев, `prime_sounds`, `preload_camp` | старт, стройка, ночь, зомби, выстрел, перезарядка — 0 компиляций | — |
+| First-Use Stall Prevention | без фризов первого действия | VERIFIED | да | P0 | прогрев, `prime_sounds` | старт, стройка, ночь, зомби, выстрел, перезарядка — 0 компиляций | — |
 | Loading Screen Task Scheduler | работа за экраном загрузки | IMPLEMENTED | да | P1 | game.gd `stream`, `stream_progress` (реальная доля) | — | — |
 
 ## 15. Адаптивная производительность
@@ -330,11 +331,11 @@ Godot-физика не используется: столкновения и л
 | Simulation and Rendering Separation | логика отдельно от вида | PARTIAL | да | P2 | `Enemy`/`Projectile` — данные, узлы — вид; `CampAuthority` | — | — |
 | Interest Management | что актуально игроку | PLANNED | да | P3 | сервер | — | — |
 | Area of Interest | пространственный фильтр | PLANNED | да | P3 | сервер | — | — |
-| Authoritative State Separation | авторитетное состояние | PARTIAL | да | P2 | camp/camp_authority.gd | — | — |
+| Authoritative State Separation | авторитетное состояние | PLANNED | да | P2 | — | — | игровой мир клиента пока локальный |
 | Entity State Serialization | сериализация | PARTIAL | да | P2 | scripts/net/remote_players.gd (27 байт состояния) | — | — |
 | Snapshot Interpolation | плавность снимков | IMPLEMENTED | да | P2 | remote_players.gd (`FOLLOW`, `EXTRAPOLATE`) | — | — |
 | Client-Side Visual Optimization | графика каждого клиента своя | IMPLEMENTED | да | P1 | quality.gd не влияет на правила | check-perf | — |
-| Network-Ready Entity Lifecycle | жизненный цикл с учётом сети | PARTIAL | да | P2 | comnaты, `CampSite` по событиям авторитета | — | — |
+| Network-Ready Entity Lifecycle | жизненный цикл с учётом сети | PARTIAL | да | P2 | CoopClient, RemotePlayers | — | — |
 
 Шкала выносливости (1.30.1): обновляется в общем цикле HUD только при активном отображении ниже 100%. Убраны 3D-узел героя, обновление позиции относительно головы и ветка шейдера. Используется одна существующая текстура молнии. Статус IMPLEMENTED, отдельный замер GPU не проводился.
 

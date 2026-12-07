@@ -114,13 +114,7 @@ d3da5eb712e7afcd0bcea76984b4665e7a73681397ad34d007d24c6d9ae1ba70  res://assets/a
 9449902d3e89856c47766ba0fb11693719903641e0d56e499ec6f0de3bc2d854  res://assets/animations/zombie_source/zombie_scream.glb
 66fc39173f908efb19adca797629f61ce20484180b5c5f6365de49bbf1594046  res://assets/animations/zombie_source/zombie_walk.glb
 4b82434bb33e768fd091eeb42e3c1ea8eed968d7e3d76160c7735e699a08eedd  res://assets/camp-optimized/level_1.glb
-8a5fe8cd8f34d0ea5c0e0012582ed097d851c224ea23f7067a2526cf4cba77fe  res://assets/camp-optimized/level_2.glb
-92c4009ed967e3fc574e9486d5eeda772463ef277df12048c40429d261ce56e3  res://assets/camp-optimized/level_3.glb
-6af33cd760d72cf2a7eba308688004a1987c545f842bf84e6af9adb25fe4e8dc  res://assets/camp-optimized/level_4.glb
 9957e348a7a0d1434587151681ff9296707b955063758f6e673ab469e63b4056  res://assets/camp/level_1.glb
-ddc37875a8bbc41e5051408818431841c212bdf4f3ba5fbd88aa508c2ae616c4  res://assets/camp/level_2.glb
-cff6f72440382e23d5769b1a23c9daa0e71418401b86174cf25daa75ea80dba4  res://assets/camp/level_3.glb
-79895e20d5ed46efb3d5a1a566fdc5988a636a57b2dc65d00f4788a182a34938  res://assets/camp/level_4.glb
 9023c17564c740b4aae29d86c78cfc79d19a2d6957f01772d751eb508fe5e389  res://assets/models-optimized/ak47.glb
 c703d753ab97ad89dbf5b30dfbfa5e0e42200bfe0b9c6add5473eb9462cb1c55  res://assets/models-optimized/ally_breach.glb
 823c6bb8987e9572b0867912ae013f33b37706ca26a69b105099c6d515efacc7  res://assets/models-optimized/ally_guard.glb

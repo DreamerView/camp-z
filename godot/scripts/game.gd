@@ -54,7 +54,6 @@ const TURRET_HEIGHT := 1.0
 ## does. At the fire the hero mends it for gold: up to CAMP_REPAIR_HP (+ per camp level) a press, one gold
 ## per CAMP_REPAIR_PER_GOLD HP.
 const CAMP_REPAIR_HP := 60.0
-const CAMP_REPAIR_LEVEL_HP := 20.0
 const CAMP_REPAIR_PER_GOLD := 20.0
 const GATE_POSTS := [Rect2(-0.66, -0.17, 0.19, 0.34), Rect2(0.47, -0.17, 0.19, 0.34)]
 const GATE_HEIGHT := 1.62
@@ -149,11 +148,9 @@ var settings := ConfigFile.new()
 var profile_path := SAVE_PATH
 var ability := HeroAbility.new()
 var frame_time_scale := 1.0
-var camp_model: Node3D                # the current CampLevel (camp_site.current)
+var camp_model: CampLevel
 var camp_status := preload("res://scripts/camp_status.gd").new()
 var camp_config: CampConfig
-var camp_authority: CampAuthority     # host-side camp state (see scripts/camp/camp_authority.gd)
-var camp_site := CampSite.new()       # client side: level in the world, preload, transition
 ## Built behind the start menu's card (scripts/start_menu.gd) once menu.pck is in: the live camp with the chosen
 ## hero is the menu's background, the HUD stays hidden, the run's models load behind the menu once content.pck is
 ## in (content_arrived), and the menu's loading screen covers "Начать игру" until loaded().
@@ -162,9 +159,7 @@ var behind_menu := false
 ## content.pck (zombies, rifles, the squad...) is mounted; the start menu sets it false while it is on its way.
 var content_ready := true
 var camp_holder := Node3D.new()
-## Name of the fighter the last camp upgrade recruited ("" = none: the squad is full).
-var camp_recruit := ""
-var controls_locked := false          # true while the camp upgrade transition plays
+
 var hero_model: Node3D
 var hero_pose: ActorPose
 var hero_animator: CharacterAnimator
@@ -202,7 +197,7 @@ var built := 0
 var repaired := 0
 var upgraded := 0
 var gold := 0
-var base_level := 1
+const BASE_LEVEL := 1
 var camp_max_hp := 380.0
 var camp_hp := camp_max_hp
 var camp_enemy_damage := 0.0
@@ -388,7 +383,6 @@ func warm_up() -> void:
 	for fighter in Rules.FIGHTERS:
 		ids.append(fighter.model)
 	stream_queue.append_array(ids)
-	stream_queue.append("camp")
 	stream_queue.append("glow")
 	stream_total = stream_queue.size()
 	var tag := Label3D.new()              # co-op names over the other players' heroes (RemotePlayers)
@@ -406,8 +400,6 @@ func stream(budget_ms: int) -> void:
 		var item: String = stream_queue.pop_front()
 		if item.begins_with("lib:"):
 			library_at(item.substr(4))
-		elif item == "camp":
-			preload_camp()
 		elif item == "glow" and world.staging():
 			# golden zombies and the mutant glow (material_overlay): compile the overlay on a skinned model now,
 			# not when the first golden zombie walks in
@@ -424,30 +416,6 @@ func stream(budget_ms: int) -> void:
 			world.stage_model(item)
 	if stream_queue.is_empty() and world.staging():
 		world.end_warm_up()
-
-## The second camp level, loaded behind the menu and kept: CampSite asks for the level after the current one
-## as a run starts, and on the web (no threads) that load decodes the camp's textures in a single frame, a
-## quarter of a second just as the run begins. Loaded here it is already in memory then. Its model is drawn on
-## the warm-up stage too, so its textures and shaders are on the GPU before the first upgrade. Later levels
-## load during the upgrade itself, under the black screen; only one level ahead is ever held.
-var camp_ahead: PackedScene
-
-func preload_camp() -> void:
-	if camp_config == null or camp_config.count() < 2:
-		return
-	var path := camp_config.spec(2).scene
-	if path == "" or not ResourceLoader.exists(path):
-		return
-	camp_ahead = load(path) as PackedScene
-	if camp_ahead == null or not world.staging():
-		return
-	var level := camp_ahead.instantiate()
-	var model := level.get_node_or_null("Model") as Node3D
-	if model != null:
-		model.owner = null
-		level.remove_child(model)
-		world.stage(model)
-	level.free()
 
 func streamed() -> bool:
 	return stream_queue.is_empty()
@@ -572,7 +540,7 @@ func abilities_enabled() -> bool:
 	return coop_players == null or not coop_players.client.in_room()
 
 func activate_ability() -> void:
-	if not active or paused or ui.portrait or controls_locked or hero_hp <= 0 or not abilities_enabled():
+	if not active or paused or ui.portrait or hero_hp <= 0 or not abilities_enabled():
 		return
 	var at := ability.now()
 	if not ability.can_activate(at):
@@ -676,13 +644,9 @@ func start_game() -> void:
 	hero_speed = hero.speed
 	gold = hero.gold
 	armor = 0
-	base_level = 1
-	camp_authority.reset()
-	camp_max_hp = float(camp_config.spec(1).max_hp)
+	camp_max_hp = float(camp_config.spec(BASE_LEVEL).max_hp)
 	camp_hp = camp_max_hp
-	controls_locked = false
 	camp_shake = 0
-	squad.reset()
 	night = 1
 	reset_nights()
 	nights.new_run(run_seed)
@@ -733,20 +697,21 @@ func start_game() -> void:
 		animation_library = load(ANIMATION_LIBRARY) as AnimationLibrary
 	hero_animator = null
 	world.add_shadow(hero_model, Vector2(0.93, 0.78))
-	squad.recruit(self)
+	squad.hide_recruits(self, run_seed)
 	update_weapon_model()
 	world.camera.reset()
 	update_camera(0, true)
 	world.light_for_night(false, 3)
 	roll_quest()
 	ui.hide_menu()
-	ui.announce("ДЕНЬ  01", "Подготовь оборону лагеря")
+	ui.announce("ДЕНЬ  01", "Ищи бойцов в домах и готовь оборону лагеря")
 	prime_sounds()
 	capture_mouse()
 
 ## Everything a run left on the field: models, buildings, bullets, effects and their pools.
 func clear_run() -> void:
 	stop_ability()
+	squad.reset()
 	camp_enemy_damage = 0.0
 	detection.reset()
 	separation_grid.clear()
@@ -779,17 +744,13 @@ func exit_to_menu() -> void:
 	firing = false
 	shoulder_aim = false
 	build_mode = false
-	controls_locked = false
 	reset_nights()
 	clear_run()
-	squad.reset()
 	remaining = 0
 	bosses_left = 0
 	phase = "day"
 	night = 1
-	base_level = 1
-	camp_authority.reset()
-	camp_max_hp = float(camp_config.spec(1).max_hp)
+	camp_max_hp = float(camp_config.spec(BASE_LEVEL).max_hp)
 	camp_hp = camp_max_hp
 	make_starting_camp()
 	hero_at = Vector2(0, 2.85)
@@ -820,31 +781,17 @@ func make_starting_camp() -> void:
 	buildings.back().node.visible = active
 	make_building("medic", Vector2(east, 0))
 
-# --- camp levels ---------------------------------------------------------------------------------------
-# The camp is one upgradable object: CampConfig (assets/camp/camp_levels.tres) holds every level's scene,
-# cost and health; CampAuthority decides upgrades for the room; CampSite swaps the level under a fade.
+# --- camp ----------------------------------------------------------------------------------------------
 
 func set_up_camp() -> void:
 	camp_config = CampConfig.get_shared()
-	camp_authority = CampAuthority.new(camp_config, self)
-	camp_authority.upgrade_started.connect(on_camp_upgrade_started)
-	camp_site.name = "CampSite"
-	add_child(camp_site)
-	camp_site.setup(camp_config, camp_authority, camp_holder, self)
-	camp_site.swapped.connect(on_camp_swapped)
-	camp_site.confirmed.connect(on_camp_confirmed)
-	camp_site.transition_done.connect(on_camp_transition_done)
+	camp_model = CampSite.new().setup(camp_config.spec(BASE_LEVEL), camp_holder)
 
 func camp_level() -> CampLevel:
-	return camp_site.current
+	return camp_model
 
-## Show the camp of the current level at once (new game; a player joining a room would use the
-## authority's snapshot level here).
 func update_camp_model() -> void:
-	if not camp_site.show_level(base_level):
-		push_error("camp level %d cannot be loaded" % base_level)
-		return
-	camp_model = camp_site.current
+	camp_model.rotation.z = 0.0
 	sync_camp_fire()
 	squad.navigation_dirty = true
 
@@ -859,104 +806,24 @@ func refresh_camp_status() -> void:
 	if camp_status.visible:
 		camp_status.set_values(camp_hp, camp_max_hp, squad.fighters.size())
 
-# The room's bank for CampAuthority (shared resources; in this single-player build the hero's gold).
-func gold_amount() -> int:
-	return gold
-
-func spend(amount: int) -> void:
-	gold -= amount
-
-func refund(amount: int) -> void:
-	gold += amount
-
-## Everyone the upgrade moves: the hero (player 1) and the squad (1000 + slot); the knocked-out stay down.
-func camp_players() -> Array:
-	var players := [{"id": 1, "at": hero_at, "alive": hero_hp > 0}]
-	for slot in squad.fighters.size():
-		var unit = squad.fighters[slot]
-		players.append({"id": 1000 + slot, "at": unit.at, "alive": unit.down <= 0})
-	return players
-
-func base_upgrade_cost() -> int:
-	return camp_authority.next_cost()
-
-func upgrade_base() -> void:
-	if struggle():
+func recruit_nearby() -> void:
+	if not active or paused or ui.portrait or build_mode or hero_hp <= 0 or pinned_by != null:
 		return
-	if not active or paused or controls_locked:
+	var person = squad.nearby_recruit(self)
+	if person == null:
+		ui.notice("Подойди к бойцу в доме")
 		return
-	var players := camp_players()
-	var spot := camp_level().interact_point()
-	var refusal := camp_authority.check(1, players, spot, BASE_REACH)
-	if refusal == "":
-		camp_site.upgrade_speed = ability.stats.construction if engineer_in_run() else 1.0
-		refusal = camp_authority.request_upgrade(1, players, spot, BASE_REACH, camp_site.next_spawn_points(), [camp_site.client_id])
-	match refusal:
-		"":
-			play_sound("build")
-		"max":
-			ui.notice("Лагерь достиг максимального уровня")
-		"far":
-			ui.notice("Подойди к костру в лагере")
-		"gold":
-			ui.notice("Для улучшения лагеря нужно %d золота" % base_upgrade_cost())
-
-func on_camp_upgrade_started(_event: Dictionary) -> void:
-	release_pin()
-	controls_locked = true
-	firing = false
-	shoulder_aim = false
-	move_velocity = Vector2.ZERO
-	move_local = Vector2.ZERO
-	set_build_mode(false)
-	ui.reset_touch()
-
-## Screen black, the new camp in place: everything that was on its plate moves out of the way, players go
-## to their spawn points, paths and collision are rebuilt.
-func on_camp_swapped(event: Dictionary) -> void:
-	camp_model = camp_site.current
-	sync_camp_fire()
-	squad.navigation_dirty = true
-	clear_camp_plate()
-	var spawns: Dictionary = event.spawns
-	if spawns.has(1):
-		place_hero(safe_spot(Vector2(spawns[1][0], spawns[1][1]), PLAYER_RADIUS))
-	for slot in squad.fighters.size():
-		if spawns.has(1000 + slot):
-			squad.place(self, squad.fighters[slot], safe_spot(Vector2(spawns[1000 + slot][0], spawns[1000 + slot][1]), Squad.RADIUS))
-
-## The room confirmed the upgrade (still dark): the camp's new health and the recruit of this level.
-func on_camp_confirmed(level: int) -> void:
-	var upgraded_camp := level > base_level
-	var spec := camp_config.spec(level)
-	camp_hp += float(spec.max_hp) - camp_max_hp       # the damage taken so far stays
-	camp_max_hp = float(spec.max_hp)
-	base_level = level
-	if upgraded_camp:
-		award_construction()
-	camp_recruit = ""
-	if spec.recruits and squad.fighters.size() < Rules.SQUAD_MAX:
-		squad.recruit(self)
-		camp_recruit = squad.fighters[-1].spec.name
-		var spots := camp_level().spawn_points()
-		var slot := squad.fighters.size()             # spawn 0 is the hero's, then the squad in order
-		if slot < spots.size():
-			squad.place(self, squad.fighters[-1], safe_spot(spots[slot], Squad.RADIUS))
-	ui.refresh()
-
-func on_camp_transition_done(level: int, ok: bool) -> void:
-	controls_locked = false
-	camp_model = camp_site.current
-	sync_camp_fire()
-	if ok:
-		var joined := ""
-		if camp_recruit != "":
-			joined = " · %s вступает в отряд" % camp_recruit
-		ui.announce("Лагерь улучшен! Уровень %d" % level, camp_config.spec(level).title + joined)
-	else:
-		ui.notice("Улучшение не удалось: лагерь не загрузился, золото возвращено")
-		hero_at = resolve_hero(hero_at)
-	ui.refresh()
+	if squad.fighters.size() >= Rules.SQUAD_MAX:
+		ui.notice("Отряд уже полон")
+		return
+	if gold < Rules.RECRUIT_COST:
+		ui.notice("Для найма нужно %d золота" % Rules.RECRUIT_COST)
+		return
+	if squad.sign_recruit(person):
+		gold -= Rules.RECRUIT_COST
+		ui.notice("%s вступает в отряд" % person.spec.name)
+		play_sound("build", -7.0)
+		ui.refresh()
 
 func place_hero(at: Vector2) -> void:
 	hero_at = at
@@ -968,40 +835,6 @@ func place_hero(at: Vector2) -> void:
 	firing = false
 	hero_model.position = World.to_3d(hero_at)
 	update_camera(0.0, true)
-
-## The spot itself if a body of `radius` fits there, else the nearest free spot on rings around it.
-func safe_spot(at: Vector2, radius: float) -> Vector2:
-	var level := camp_level()
-	if level == null or not level.blocked(at, radius + 0.05):
-		return at
-	for ring in range(1, 6):
-		for step in 12:
-			var test := at + Vector2(0.4 * ring, 0.0).rotated(step * TAU / 12.0)
-			if not level.blocked(test, radius + 0.05):
-				return test
-	return resolve_hero(at)
-
-## Buildings standing on the new plate are returned (their price refunded), enemies pushed off it,
-## shots in flight dropped.
-func clear_camp_plate() -> void:
-	var plate := camp_level().footprint.grow(0.7)
-	for i in range(buildings.size() - 1, -1, -1):
-		var b := buildings[i]
-		if plate.has_point(b.at):
-			gold += int(Rules.BUILDINGS[b.kind].cost)
-			b.node.queue_free()
-			buildings.remove_at(i)
-	for e in enemies:
-		if camp_level().plate_distance(e.at) < e.radius:
-			e.at = camp_level().push_off_plate(e.at, e.radius)
-			e.node.position = World.to_3d(e.at)
-	for shot in projectiles:
-		shot.node.queue_free()
-	projectiles.clear()
-
-## Fights are suspended for the whole room during an upgrade transition.
-func combat_paused() -> bool:
-	return camp_site.transitioning() or camp_authority.combat_paused()
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
@@ -1029,7 +862,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
-		if not active or controls_locked:
+		if not active:
 			return
 		if event.physical_keycode in [KEY_ESCAPE, KEY_P]:
 			if build_mode and event.physical_keycode == KEY_ESCAPE:
@@ -1040,7 +873,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif not paused:
 			match event.physical_keycode:
 				KEY_E: interact_nearby()
-				KEY_F: upgrade_base()
+				KEY_F: struggle()
+				KEY_J:
+					recruit_nearby()
+					get_viewport().set_input_as_handled()
 				KEY_B: set_build_mode(not build_mode)
 				KEY_SPACE: jump()
 				KEY_TAB:
@@ -1075,8 +911,6 @@ func _unhandled_input(event: InputEvent) -> void:
 					var index: int = 4 if event.physical_keycode == KEY_0 else event.physical_keycode - KEY_6
 					if build_mode and index < Rules.WEAPONS.size():
 						equip(Rules.WEAPONS.keys()[index])
-	elif controls_locked:
-		return
 	elif event is InputEventJoypadButton and event.pressed and active:
 		match event.button_index:
 			JOY_BUTTON_START: set_pause(not paused)
@@ -1085,7 +919,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			JOY_BUTTON_Y:
 				if not paused: contextual_action()
 			JOY_BUTTON_DPAD_UP:
-				if not paused: upgrade_base()
+				if not paused: recruit_nearby()
 			JOY_BUTTON_BACK:
 				if not paused: cycle_view()
 			JOY_BUTTON_DPAD_RIGHT: activate_ability()
@@ -1161,7 +995,7 @@ const MAX_STEP := 1.0 / 30.0
 func _process(delta: float) -> void:
 	frame_time_scale = Engine.time_scale
 	var real_delta := delta / frame_time_scale
-	quality.observe(real_delta, active and not paused and not controls_locked and is_physics_processing())
+	quality.observe(real_delta, active and not paused and is_physics_processing())
 	if not stream_queue.is_empty() and (start_waiting or behind_menu):
 		stream(STREAM_LOADING_MS if start_waiting else STREAM_BEHIND_MENU_MS)
 	if start_waiting and loaded() and not ui.portrait:
@@ -1179,24 +1013,22 @@ func _process(delta: float) -> void:
 		var step := minf(left, MAX_STEP)
 		tick(step)
 		left -= step
-	if active and not paused and not ui.portrait and not combat_paused():
+	if active and not paused and not ui.portrait:
 		detection.step(self, minf(delta, MAX_FRAME))
 
 func tick(delta: float) -> void:
 	if not active or paused or ui.portrait:
 		return
-	camp_authority.step(delta)
 	step_player(delta)
-	if not combat_paused():
-		if kill_streak_left > 0.0:
-			kill_streak_left = maxf(0.0, kill_streak_left - delta / frame_time_scale)
-			if kill_streak_left == 0.0:
-				kill_streak = 0
-		step_phase(delta)
-		step_buildings(delta)
-		step_projectiles(delta)
-		step_enemies(delta)
-		squad.step(self, delta)
+	if kill_streak_left > 0.0:
+		kill_streak_left = maxf(0.0, kill_streak_left - delta / frame_time_scale)
+		if kill_streak_left == 0.0:
+			kill_streak = 0
+	step_phase(delta)
+	step_buildings(delta)
+	step_projectiles(delta)
+	step_enemies(delta)
+	squad.step(self, delta)
 	gold_sound = maxf(0.0, gold_sound - delta)
 	step_effects(delta)
 	world.light_for_night(phase == "night", delta)
@@ -1310,7 +1142,7 @@ func start_day() -> void:
 	phase = "day"
 	phase_time = Rules.DAY_TIME
 	hero_hp = minf(hero_max_hp, hero_hp + 14)
-	if camp_hp > 0:                 # a broken camp stands up only by repairs at the fire (or an upgrade)
+	if camp_hp > 0:                 # a broken camp stands up only by repairs at the fire
 		var restored := minf(18.0, camp_max_hp - camp_hp)
 		camp_hp += restored
 		camp_enemy_damage = maxf(0.0, camp_enemy_damage - restored)
@@ -1510,7 +1342,7 @@ func step_player(delta: float) -> void:
 		if look.length() > 0.20:
 			world.camera.orbit(look * aim_delta * 510)
 	input = (input + ui.touch_move).limit_length()
-	if controls_locked or pinned_by != null:
+	if pinned_by != null:
 		input = Vector2.ZERO
 		joy_fire = false
 	var move := world.camera.right_on_ground() * input.x - world.camera.forward_on_ground() * input.y
@@ -1567,7 +1399,7 @@ func step_player(delta: float) -> void:
 	for b in buildings:
 		if b.kind == "medic" and b.at.distance_squared_to(hero_at) < pow(2.05 + b.level * 0.4, 2):
 			hero_hp = minf(hero_max_hp, hero_hp + (1.3 + b.level * 0.95) * delta)
-	if not build_mode and not controls_locked and pinned_by == null:
+	if not build_mode and pinned_by == null:
 		aim_search = maxf(0.0, aim_search - delta)
 		if auto_aim and fire_delay <= 0 and reload_time <= 0 and aim_search <= 0:
 			var target := nearest_target(hero_at, float(Rules.WEAPONS[weapon].range), null, 0.15)
@@ -1619,7 +1451,7 @@ func step_stamina(delta: float, sprinting: bool, moving: bool) -> void:
 func jump() -> void:
 	if struggle():
 		return
-	if active and not paused and not controls_locked and hero_height == 0 and jump_speed <= 0 			and not winded and stamina >= STAMINA_JUMP:
+	if active and not paused and hero_height == 0 and jump_speed <= 0 			and not winded and stamina >= STAMINA_JUMP:
 		jump_speed = 4.7
 		stamina -= STAMINA_JUMP
 		stamina_breath = STAMINA_BREATH
@@ -1842,7 +1674,7 @@ func buy_armor() -> void:
 	play_sound("build", -9.0)
 
 func hurt_hero(amount: float, protection := 0.42) -> void:
-	if amount <= 0.0 or hero_hp <= 0.0 or invincible > 0 or combat_paused():
+	if amount <= 0.0 or hero_hp <= 0.0 or invincible > 0:
 		return
 	if ability.id == "heavy" and ability.is_running():
 		var before := minf(amount, armor + hero_hp)
@@ -1862,14 +1694,12 @@ func hurt_hero(amount: float, protection := 0.42) -> void:
 
 ## Sound knowledge for an actual enemy hit, with unchanged damage/protection rules.
 func enemy_hurt_hero(e: Enemy, amount: float, protection := 0.42) -> void:
-	var audible := invincible <= 0 and not combat_paused()
+	var audible := invincible <= 0
 	hurt_hero(amount, protection)
 	if audible:
 		detection.hear(e.detection_id, e.at, hero_at)
 
 func hurt_camp(amount: float) -> void:
-	if combat_paused():
-		return
 	if camp_hp <= 0:
 		return
 	var lost := minf(camp_hp, amount)
@@ -1902,7 +1732,7 @@ func spawn_enemy(kind := "") -> void:
 	var index := night - 1
 	e.hp = roundf((float(p.hp) + index * float(p.hp_step)) * (1.0 + index * 0.06 + maxi(0, night - 5) * 0.035))
 	if e.kind == "mutant":
-		e.hp = roundf(NightContext.mutant_hp(float(p.hp), night, base_level, weapons.size()))
+		e.hp = roundf(NightContext.mutant_hp(float(p.hp), night, BASE_LEVEL, weapons.size()))
 	e.hp = roundf(e.hp * float(night_mods.enemy_hp) * (1.3 if e.golden else 1.0))
 	e.speed = (float(p.speed) + index * float(p.speed_step)) * (1 + minf(0.28, index * 0.018)) / 40.0 * float(night_mods.enemy_speed)
 	e.max_hp = e.hp
@@ -2445,7 +2275,7 @@ func stalk(e: Enemy, target: Vector2) -> float:
 
 ## A pounce pins the hero when it comes down within reach of him, on the ground, and nobody holds him already.
 func can_pin(e: Enemy, reach: float) -> bool:
-	return pinned_by == null and hero_hp > 0 and absf(hero_altitude() - e.floor_height) < 0.66 and not combat_paused() \
+	return pinned_by == null and hero_hp > 0 and absf(hero_altitude() - e.floor_height) < 0.66 \
 		and e.at.distance_squared_to(hero_at) <= pow(reach + e.radius + PLAYER_RADIUS, 2)
 
 ## The hunter knocks the hero down and gnaws at him: the hero lies on his death clip (kneels with the
@@ -2504,7 +2334,7 @@ func struggle() -> bool:
 		release_pin()
 	return true
 
-## Ends a pin (the hunter died, the time ran out, the hero broke free, the camp upgrade started). A living
+## Ends a pin (the hunter died, the time ran out, the hero broke free). A living
 ## hunter is thrown off and gets up on the end of its biting clip; the hero gets up, briefly untouchable.
 func release_pin(alive := true) -> void:
 	var e := pinned_by
@@ -2730,12 +2560,12 @@ func interact_nearby() -> void:
 
 ## At the fire with the camp damaged (or broken): E, the gamepad's Y and the touch button mend it first.
 func can_repair_camp() -> bool:
-	return camp_hp < camp_max_hp and not controls_locked and camp_level() != null 		and hero_at.distance_to(camp_level().interact_point()) <= BASE_REACH
+	return camp_hp < camp_max_hp and camp_level() != null 		and hero_at.distance_to(camp_level().interact_point()) <= BASE_REACH
 
 ## HP one press mends and what it costs.
 func camp_repair() -> Vector2i:
 	var rate: float = ability.stats.repair if engineer_in_run() else 1.0
-	var amount := minf(camp_max_hp - camp_hp, (CAMP_REPAIR_HP + CAMP_REPAIR_LEVEL_HP * (base_level - 1)) * rate)
+	var amount := minf(camp_max_hp - camp_hp, CAMP_REPAIR_HP * rate)
 	return Vector2i(ceili(amount), repair_cost(amount / CAMP_REPAIR_PER_GOLD))
 
 func repair_cost(price: float) -> int:
@@ -2773,7 +2603,7 @@ func building_near(at: Vector2, radius: float) -> Building:
 	return result
 
 func interact(b: Building) -> void:
-	if not active or paused or controls_locked or b.hp <= 0.0:
+	if not active or paused or b.hp <= 0.0:
 		return
 	var spec: Dictionary = Rules.BUILDINGS[b.kind]
 	var missing := b.max_hp - b.hp
@@ -2868,7 +2698,7 @@ func can_build(at: Vector2) -> bool:
 	return true
 
 func try_build() -> void:
-	if not active or paused or controls_locked or not build_mode:
+	if not active or paused or not build_mode:
 		return
 	var at := aiming_point.snapped(Vector2.ONE * Rules.GRID)
 	var cost := int(Rules.BUILDINGS[build_kind].cost)

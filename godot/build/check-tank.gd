@@ -74,6 +74,7 @@ func verify() -> void:
 	tank.node.rotation.y = 0.0                     # facing +Z (game +Y)
 	game.hero_at = tank.at + Vector2(0, 1.2)
 	game.invincible = 0.0
+	preload("res://build/check-squad.gd").add_fighters(game)
 	var unit = game.squad.fighters[0]
 	unit.at = tank.at + Vector2(0.9, 1.0)
 	var unit_hp: float = unit.hp + unit.armor

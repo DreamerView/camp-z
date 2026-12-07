@@ -13,7 +13,6 @@ func capture() -> void:
 	game.set_physics_process(false)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	game.sound_on = false
-	game.upgrade_base()
 	game.ui.signal_panel.hide()
 	await save("camp-z-meadow-day")
 	game.start_night()

@@ -10,9 +10,8 @@ func go() -> void:
 	game.set_process(false)
 	game.gold = 1000
 	game.hero_at = Vector2(0, 3.3)
-	for i in 3:
-		game.upgrade_base()
-	var unit = game.squad.fighters[3]
+	preload("res://build/check-squad.gd").add_fighters(game, game.Rules.SQUAD_MAX)
+	var unit = game.squad.fighters[2]
 	var out := []
 	var last := ""
 	var prev := 0.0

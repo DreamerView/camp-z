@@ -13,6 +13,7 @@ func verify() -> void:
 	game.set_physics_process(false)
 	game.sound_on = false
 	game.quest = {}         # a "buy a weapon" quest would pay out and skew the gold checks
+	preload("res://build/check-squad.gd").add_fighters(game)
 	var unit = game.squad.fighters[0]
 	assert(unit.anim != null and unit.pose == null and unit.anim.profile == AnimationProfile.named("assault"), "recruit plays the Shooter Pack")
 	assert(unit.anim.has_role("fire") and unit.anim.has_role("walk_left") and unit.anim.has_role("dead"))

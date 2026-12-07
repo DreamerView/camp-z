@@ -16,11 +16,12 @@ const MAX_LOOT := 180
 
 # Camp levels (cost, health, model) live in assets/camp/camp_levels.tres (CampConfig).
 
-# The hero's followers: at most SQUAD_MAX, one per role, each with a model of its own (follower_N.glb) and a
+# The hero's followers: at most SQUAD_MAX. Each role has its own model (follower_N.glb) and a
 # rifle of its own ("weapon": the model, the sound and the clip pack of Rules.WEAPONS); the role's numbers
 # below are its tactics and damage, not the rifle's.
 # hp / armor: like the hero, armour soaks damage first. A downed fighter rejoins after RESPAWN seconds.
 const SQUAD_MAX := 3
+const RECRUIT_COST := 30
 const FIGHTERS := [
 	{"name": "Следопыт", "model": "follower_1", "weapon": "m4", "hp": 80, "armor": 25, "speed": 5.15, "sight": 13.2, "range": 6.1, "damage": 22.0, "interval": 0.74, "pellets": 1},
 	{"name": "Штурмовик", "model": "follower_2", "weapon": "ak47", "hp": 95, "armor": 50, "speed": 4.65, "sight": 12.0, "range": 3.9, "damage": 15.0, "interval": 1.05, "pellets": 3},

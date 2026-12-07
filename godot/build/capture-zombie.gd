@@ -10,7 +10,6 @@ func capture() -> void:
 	game.set_physics_process(false)
 	game.sound_on = false
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	game.upgrade_base()
 	game.ui.status.hide()
 	game.ui.signal_panel.hide()
 	game.world.light_for_night(true, 4)

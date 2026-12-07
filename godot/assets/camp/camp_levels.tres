@@ -1,4 +1,4 @@
-[gd_resource type="Resource" script_class="CampConfig" load_steps=7 format=3]
+[gd_resource type="Resource" script_class="CampConfig" load_steps=4 format=3]
 
 [ext_resource type="Script" path="res://scripts/camp/camp_config.gd" id="1_config"]
 [ext_resource type="Script" path="res://scripts/camp/camp_level_spec.gd" id="2_spec"]
@@ -7,34 +7,8 @@
 script = ExtResource("2_spec")
 title = "Временный лагерь"
 scene = "res://assets/camp/level_1.tscn"
-cost = 0
 max_hp = 380
-recruits = true
-
-[sub_resource type="Resource" id="Level2"]
-script = ExtResource("2_spec")
-title = "Укреплённый лагерь"
-scene = "res://assets/camp/level_2.tscn"
-cost = 60
-max_hp = 520
-recruits = true
-
-[sub_resource type="Resource" id="Level3"]
-script = ExtResource("2_spec")
-title = "Деревянная база"
-scene = "res://assets/camp/level_3.tscn"
-cost = 95
-max_hp = 700
-recruits = true
-
-[sub_resource type="Resource" id="Level4"]
-script = ExtResource("2_spec")
-title = "Металлическая база"
-scene = "res://assets/camp/level_4.tscn"
-cost = 140
-max_hp = 920
-recruits = false
 
 [resource]
 script = ExtResource("1_config")
-levels = Array[ExtResource("2_spec")]([SubResource("Level1"), SubResource("Level2"), SubResource("Level3"), SubResource("Level4")])
+levels = Array[ExtResource("2_spec")]([SubResource("Level1")])

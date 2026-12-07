@@ -28,10 +28,7 @@ func run() -> void:
 	game.camp_hp = 99999.0
 	game.gold = 99999
 	game.equip("m4")
-	for i in 3:
-		game.upgrade_base()
-		for f in 240:
-			await process_frame
+	preload("res://build/check-squad.gd").add_fighters(game, game.Rules.SQUAD_MAX)
 	for spot in [Vector2(4, 4), Vector2(-4, 4), Vector2(4, -4), Vector2(-4, -4)]:
 		game.make_building("turret", spot)
 	for spot in [Vector2(0, 6), Vector2(2, 6), Vector2(-2, 6)]:

@@ -179,6 +179,9 @@ class Radar:
 		marker_view.update_from(self, game.detection)
 		for unit in game.squad.fighters:
 			draw_circle(project(unit.at), 2.3, MOSS)
+		for person in game.squad.waiting:
+			if person.discovered:
+				draw_circle(project(person.at), 3.0, MOSS, false, 1.2, true)
 		draw_circle(project(Vector2.ZERO), 4, EMBER, false, 1.5)
 		var facing: Vector2 = game.world.camera.forward_on_ground()
 		var across := Vector2(-facing.y, facing.x)
@@ -360,7 +363,6 @@ var bag_panel: PanelContainer
 var quest_panel: PanelContainer
 var action_panel: PanelContainer
 var stamina_panel: PanelContainer
-var base_button: Button
 var ability_panel: AbilityPanel
 var ability_header: TapButton
 var ability_close: TapButton
@@ -483,11 +485,6 @@ func make_status() -> void:
 		glyph.set_anchors_and_offsets_preset(Control.PRESET_CENTER_LEFT)
 		set_offsets(glyph, Vector4(3, -7, 17, 7))
 
-	base_button = button("Улучшить базу", status, game.upgrade_base)
-	Style.button(base_button, "build", false, true)
-	base_button.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
-	base_button.tooltip_text = "Улучшение лагеря и найм бойца у костра"
-	vital_panel.resized.connect(place_base_button)
 	clock_panel = stack_at(status, Control.PRESET_CENTER_TOP, Vector4(-87, 12, 87, 0))
 	var clock_skin := StyleBoxTexture.new()
 	clock_skin.texture = CLOCK_PLATE
@@ -826,8 +823,7 @@ func ability_control(area: Rect2, hint: String, handler: Callable) -> TapButton:
 	return hotspot
 
 func place_ability_panel() -> void:
-	var separation := 5.0 if has_touch else base_button.size.y + 11.0
-	ability_panel.position = vital_panel.position + Vector2(0, vital_panel.size.y + separation)
+	ability_panel.position = vital_panel.position + Vector2(0, vital_panel.size.y + 5.0)
 	ability_panel.scale = Vector2.ONE * (vital_panel.size.x / ability_panel.size.x)
 
 func toggle_ability_details() -> void:
@@ -962,10 +958,13 @@ func cycle_weapon() -> void:
 	game.equip(owned[(owned.find(game.weapon) + 1) % owned.size()])
 	refresh()
 
-## What the context button does here: repair / upgrade the building at hand, or upgrade the camp at the fire.
+## Touch action for a nearby fighter, building or campfire.
 func context_action() -> Dictionary:
 	if game.build_mode or not game.active:
 		return {}
+	if game.squad.nearby_recruit(game) != null:
+		var text := "Отряд полон" if game.squad.fighters.size() >= Rules.SQUAD_MAX else "Нанять · %d зол." % Rules.RECRUIT_COST
+		return {"text": text, "do": "recruit"}
 	if game.can_repair_camp():
 		return {"text": "%s лагерь · %d" % ["Восстановить" if game.camp_hp <= 0 else "Починить", game.camp_repair().y], "do": "camp_repair"}
 	var b = game.nearby_building()
@@ -977,18 +976,14 @@ func context_action() -> Dictionary:
 		if b.level < int(spec.level_cap):
 			return {"text": "%s %d → %d · %d" % [spec.title, b.level, b.level + 1, int(spec.upgrade) + b.level * int(spec.upgrade_step)], "do": "building"}
 		return {}
-	if game.camp_level() != null and game.hero_at.distance_to(game.camp_level().interact_point()) <= game.BASE_REACH:
-		var cost: int = game.base_upgrade_cost()
-		if cost > 0:
-			return {"text": "Улучшить лагерь · %d" % cost, "do": "camp"}
 	return {}
 
 func use_context() -> void:
 	var action := context_action()
 	if action.get("do", "") in ["building", "camp_repair"]:
 		game.interact_nearby()
-	elif action.get("do", "") == "camp":
-		game.upgrade_base()
+	elif action.get("do", "") == "recruit":
+		game.recruit_nearby()
 	refresh()
 
 func pill(title: String, parent: Control, action: Callable, strong := false) -> TapButton:
@@ -1075,10 +1070,10 @@ func show_menu(mode: String) -> void:
 		label("Герой погиб", 19, EMBER, content, false, true)
 		var summary := "%d ночей  ·  %d очков  ·  %d убито" % [game.night - 1, game.score, game.kills]
 		label(summary, 17, PAPER, content)
-		label("Уровень лагеря %d  ·  Бойцов в отряде %d" % [game.base_level, game.squad.fighters.size()], 14, KHAKI, content)
+		label("Бойцов в отряде %d / %d" % [game.squad.fighters.size(), Rules.SQUAD_MAX], 14, KHAKI, content)
 		label("Построено %d  ·  Починено %d  ·  Улучшено %d" % [game.built, game.repaired, game.upgraded], 14, KHAKI, content).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	else:
-		label("Улучшай лагерь, собирай отряд и держи оборону до рассвета.", 17, KHAKI, content).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		label("Ищи бойцов в домах, собирай отряд и держи оборону до рассвета.", 17, KHAKI, content).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	if Rules.heroes().size() > 1:
 		var heroes := GridContainer.new()
 		heroes.columns = 4 if big and root.size.x > 700 else 2
@@ -1101,7 +1096,7 @@ func show_menu(mode: String) -> void:
 	var best := int(game.settings.get_value("records", "nights", 0))
 	var points := int(game.settings.get_value("records", "score", 0))
 	label("Рекорд   %d ночей  ·  %d очков" % [best, points], 13, EMBER, content, false, true)
-	var controls := "Левый палец — ходьба (до упора — бег) · правый — обзор · кнопки справа — огонь, прыжок, перезарядка, прицел и способность" if has_touch else "WASD — движение  ·  Shift — бег  ·  Пробел — прыжок\nМышь — обзор  ·  V — вид  ·  ЛКМ — огонь  ·  ПКМ — прицел\nE — ремонт  ·  F — лагерь  ·  B — стройка  ·  N — ночь\nX — способность  ·  C — её характеристики"
+	var controls := "Левый палец — ходьба (до упора — бег) · правый — обзор · рядом с бойцом в доме нажми «Нанять»" if has_touch else "WASD — движение  ·  Shift — бег  ·  Пробел — прыжок\nМышь — обзор  ·  V — вид  ·  ЛКМ — огонь  ·  ПКМ — прицел\nE — ремонт  ·  J — нанять бойца  ·  B — стройка  ·  N — ночь\nX — способность  ·  C — её характеристики"
 	label(controls, 13, MUTED, content).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 
 func build_pause(content: VBoxContainer, settings_page: bool) -> void:
@@ -1285,9 +1280,6 @@ func refresh() -> void:
 		hero_emblem.texture = Style.hero_emblem(emblem_id)
 	hero_value.text = "%d / %d" % [ceili(game.hero_hp), int(game.hero_max_hp)]
 	game.refresh_camp_status()
-	var cost: int = game.base_upgrade_cost()
-	base_button.text = "F  Лагерь +1 · %d" % cost if cost > 0 else "Макс. уровень"
-	base_button.disabled = cost == 0
 	armor_value.text = "%d / 100" % ceili(game.armor)
 	health.value = game.hero_hp / game.hero_max_hp * 100
 	armor.value = game.armor
@@ -1308,8 +1300,12 @@ func refresh() -> void:
 		quest_panel.visible = not game.quest.is_empty() and not (game.build_mode and root.size.x < 760)
 		var target = game.nearby_building() if not game.build_mode else null
 		var camp_fix: bool = not game.build_mode and game.can_repair_camp()
-		building_info.visible = target != null or camp_fix
-		if camp_fix:
+		var recruit = game.squad.nearby_recruit(game) if not game.build_mode else null
+		building_info.visible = recruit != null or target != null or camp_fix
+		if recruit != null:
+			var prompt := "Отряд полон" if game.squad.fighters.size() >= Rules.SQUAD_MAX else "J  Нанять · %d золота" % Rules.RECRUIT_COST
+			building_label.text = "%s  /  %s" % [recruit.spec.name, prompt]
+		elif camp_fix:
 			building_label.text = "Лагерь  ·  %s   /   E ремонт · %d" % ["разрушен" if game.camp_hp <= 0 else "%d / %d HP" % [ceili(game.camp_hp), int(game.camp_max_hp)], game.camp_repair().y]
 		elif target != null:
 			var action := "E ремонт · %d" % game.building_repair_cost(target) if target.hp < target.max_hp else "E улучшить"
@@ -1384,7 +1380,6 @@ func adapt_layout() -> void:
 	else:
 		var vital_bounds := Vector4(9, 9, 172, 0) if narrow else Vector4(14, 12, 246, 0)
 		set_offsets(vital_panel, vital_bounds)
-		place_base_button()
 		set_offsets(clock_panel, Vector4(-62, 9, 62, 0) if narrow else Vector4(-87, 12, 87, 0))
 		var combat_scale := (vital_bounds.z - vital_bounds.x) / COMBAT_PANEL_WIDTH
 		place_combat_status(combat_scale, vital_bounds.x, vital_bounds.y)
@@ -1414,7 +1409,6 @@ func layout_touch() -> void:
 	wide_touch = root.size.x >= 870 and not portrait
 	for panel in [palette, building_info]:
 		panel.hide()
-	base_button.hide()
 	var edge := 11.0 if wide_touch else 18.0
 	bag_panel.visible = wide_touch
 	action_panel.visible = wide_touch
@@ -1485,12 +1479,10 @@ func layout_compact_touch(edge: float) -> void:
 	place_round(jump_button, edge + 222, 62)
 	place_round(reload_button, edge + 210, 178)
 	place_round(scope_button, edge + 86, 236)
-	context_button.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	set_offsets(context_button, Vector4(-132, -70, 132, -14))
-
-func place_base_button() -> void:
-	base_button.position = vital_panel.position + Vector2(0, vital_panel.size.y + 6)
-	base_button.size.x = vital_panel.size.x
+	var context_width := 200.0
+	var context_right := minf((root.size.x + context_width) * 0.5, root.size.x + jump_button.offset_left - 8.0)
+	context_button.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	set_offsets(context_button, Vector4(context_right - context_width, -70, context_right, -14))
 
 func layout_menu(section: Control) -> void:
 	var pause_mode := menu_mode in ["pause", "settings"]

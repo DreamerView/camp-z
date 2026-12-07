@@ -16,6 +16,26 @@ const HOUSES := [
 	["house_5", Vector2(-20.6, 23.1), -PI * 0.5 + 0.06, Vector2(4.42, 9.5), 3.87],
 	["house_6", Vector2(-1.6, 26.4), PI * 0.5 - 0.06, Vector2(5.66, 9.5), 6.52],
 ]
+# Two standing spots in the accessible interior of each house, in the model's X/Z coordinates.
+const RECRUIT_SPOTS := {
+	"house": [Vector2(0.55, 1.55), Vector2(0.10, 1.68)],
+	"house_1": [Vector2(-0.80, 2.02), Vector2(-1.25, 2.02)],
+	"house_2": [Vector2(-0.68, 0.90), Vector2(-0.68, 1.42)],
+	"house_3": [Vector2(1.36, -0.25), Vector2(1.36, 0.36)],
+	"house_4": [Vector2(-0.70, 0.12), Vector2(-0.70, 0.72)],
+	"house_5": [Vector2(-0.25, 3.37), Vector2(-0.70, 3.37)],
+	"house_6": [Vector2(-0.22, 1.40), Vector2(0.24, 1.40)],
+}
+# Straight walkable segments from the waiting room to the exterior side of its doorway.
+const RECRUIT_EXITS := {
+	"house": [Vector2(0.52, 3.72), Vector2(0.52, 5.15)],
+	"house_1": [Vector2(-1.48, 2.02), Vector2(-4.30, 2.02)],
+	"house_2": [Vector2(-0.65, 3.21), Vector2(-0.65, 4.95)],
+	"house_3": [Vector2(1.36, 1.43), Vector2(1.36, 3.42)],
+	"house_4": [Vector2(-0.70, 2.24), Vector2(0, 2.78), Vector2(0, 5.13)],
+	"house_5": [Vector2(-1.02, 3.37), Vector2(-2.62, 3.37)],
+	"house_6": [Vector2(1.38, 1.40), Vector2(3.31, 1.40)],
+}
 const POLICE := ["police_station", Vector2(59.8, -11.2), -PI * 0.5, Vector2(13.2, 11.4), 4.5]
 const STATIONS := [
 	["med_station", Vector2(36.0, -10.2), -PI * 0.5 - 0.08, Vector2(7.09, 8.0), 3.30],

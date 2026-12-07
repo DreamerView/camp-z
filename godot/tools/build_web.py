@@ -24,7 +24,6 @@ WEB = PROJECT / "build" / "web"
 # NOT_IN_START: what index.pck leaves out (menu.pck and content.pck); NOT_IN_MENU: what menu.pck leaves out.
 NOT_IN_START = ["assets/models/*", "assets/camp/*", "assets/animations/*", "assets/audio/*"]
 NOT_IN_MENU = [
-    "assets/camp/level_2*", "assets/camp/level_3*", "assets/camp/level_4*",
     "assets/animations/zombie_library.res", "assets/animations/tank_library.res", "assets/animations/dog_library.res",
     "assets/animations/zombie_dog_*", "assets/animations/hunter_library.res",
     "assets/animations/rifle_library.res", "assets/animations/assault_library.res",

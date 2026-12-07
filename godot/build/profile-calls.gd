@@ -47,7 +47,13 @@ func run() -> void:
 	game.set_build_mode(false)
 	await timed("make wall", func(): game.make_building("wall", game.hero_at + Vector2(3, 3)))
 	await timed("make turret", func(): game.make_building("turret", game.hero_at + Vector2(-3, 3)))
-	await timed("upgrade_base", func(): game.upgrade_base())
+	var before_recruit: Vector2 = game.hero_at
+	var candidate = game.squad.waiting[0]
+	game.place_hero(candidate.at + Vector2(0.12, 0))
+	game.hero_floor = candidate.floor_height
+	await timed("recruit_nearby", func(): game.recruit_nearby())
+	game.place_hero(before_recruit)
+	game.squad.place(game, candidate, before_recruit + Vector2(-1, 1))
 	for i in 300:
 		await process_frame
 	await timed("start_night", func(): game.phase_time = 0.0)

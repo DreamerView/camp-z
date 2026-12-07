@@ -10,8 +10,7 @@ func go() -> void:
 	game.set_process(false)
 	game.gold = 1000
 	game.hero_at = Vector2(0, 3.3)
-	for i in 3:
-		game.upgrade_base()
+	preload("res://build/check-squad.gd").add_fighters(game, game.Rules.SQUAD_MAX)
 	var phases := [["walk", Vector2(0, 1), 3.9, 180], ["run", Vector2(0, 1), 6.4, 120], ["turn", Vector2(1, 0), 3.9, 150], ["diag", Vector2(-1, -1).normalized(), 3.9, 150], ["stop", Vector2.ZERO, 0.0, 120]]
 	for ph in phases:
 		var switches := {}

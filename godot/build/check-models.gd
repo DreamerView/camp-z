@@ -73,11 +73,11 @@ func verify() -> void:
 			count += 1
 			original.free()
 			light.free()
-	for level in range(1, 5):
+	for level in [1]:
 		var scene: Node = load("res://assets/camp-optimized/level_%d.tscn" % level).instantiate()
 		assert(scene.get("footprint") != null and triangles(scene) <= BUDGET, "camp level %d scene" % level)
 		scene.free()
 	var config := load("res://assets/camp-optimized/camp_levels.tres")
-	assert(config.levels.size() == 4 and config.levels[0].scene.begins_with("res://assets/camp-optimized/"))
+	assert(config.levels.size() == 1 and config.levels[0].scene.begins_with("res://assets/camp-optimized/"))
 	print("PASS models: %d optimized GLBs within exterior and interior budgets (%d -> %d triangles), same bones, skeleton paths, clips and materials, camp scenes and config" % [count, before, after])
 	quit()

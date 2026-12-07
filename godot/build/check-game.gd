@@ -178,7 +178,7 @@ func verify() -> void:
 	assert(leave != null, "the pause menu has «Выйти в меню»")
 	leave.pressed.emit()
 	assert(not game.active and not game.paused and game.ui.menu_mode == "start" and game.ui.overlay.visible)
-	assert(game.base_level == 1 and game.camp_site.level == 1 and game.enemies.is_empty() and game.squad.fighters.is_empty())
+	assert(game.camp_config.count() == 1 and game.squad.waiting.is_empty() and game.enemies.is_empty() and game.squad.fighters.is_empty())
 	assert(int(game.settings.get_value("records", "nights", 0)) == records, "leaving writes no record")
 	var menu_heroes := 0
 	for child in game.field.get_children():

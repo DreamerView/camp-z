@@ -182,7 +182,7 @@ static func _effect_columns(id: String, level: int) -> PackedStringArray:
 		"ranger": return PackedStringArray(["Мир %d%% · %d с" % [roundi(spec.world_speed * 100), spec.duration], cooldown])
 		"doctor": return PackedStringArray(["Лечит %d%% · %d м" % [roundi(spec.heal * 100), int(spec.radius)], cooldown])
 		"heavy": return PackedStringArray(["−%d%% урона · %d с" % [roundi(spec.reduction * 100), spec.duration], cooldown])
-		_: return PackedStringArray(["Лагерь ×%.1f" % spec.construction, "Ремонт ×%.1f · −%d%%" % [spec.repair, roundi(spec.discount * 100)]])
+		_: return PackedStringArray(["Ремонт ×%.1f" % spec.repair, "Цена ремонта −%d%%" % roundi(spec.discount * 100)])
 
 static func _fit(font: Font, value: String, size_px: int, width: int) -> int:
 	var measured := font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, size_px).x

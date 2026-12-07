@@ -19,12 +19,12 @@ func verify() -> void:
 	ui.root.size = Vector2(863, 420)
 	ui.adapt_layout()
 	ui.refresh()
-	assert(not ui.rotate_screen.visible and not ui.bag_panel.visible and not ui.quest_panel.visible and not ui.base_button.visible)
+	assert(not ui.rotate_screen.visible and not ui.bag_panel.visible and not ui.quest_panel.visible)
 	for widget in [ui.fire_button, ui.jump_button, ui.reload_button, ui.scope_button, ui.menu_toggle, ui.shop_toggle, ui.build_toggle]:
 		assert(widget.visible and widget.size.x >= 54, "big round buttons")
 	assert(ui.fire_button.size.x >= 150 and ui.jump_button.size.x >= 96 and ui.reload_button.size.x >= 80, "thumb-sized fire, jump, reload")
 	assert(ui.stick.RADIUS >= 90.0, "big stick")
-	assert(game.camp_status.visible and game.camp_status.squad_label.text == "1 / 3", "the squad count is in the world")
+	assert(game.camp_status.visible and game.camp_status.squad_label.text == "0 / 3", "the squad count is in the world")
 	# no button overlaps another
 	var boxes := []
 	assert(ui.map_position_panel.visible and not ui.radar.visible, "position stays visible on a compact touch screen")
@@ -80,10 +80,31 @@ func verify() -> void:
 	game.jump_speed = 0.0
 	assert(ui.weapon_chip.text.begins_with("Пистолет"), "a slide over the weapon chip does not switch weapons")
 	look_cam.look_pending = Vector2.ZERO
-	# context: the campfire offers the camp upgrade
-	game.hero_at = game.camp_level().interact_point()
+	# The touch context offers recruitment inside the house and disappears after a successful tap.
+	var candidate = game.squad.waiting[0]
+	game.place_hero(candidate.at + Vector2(0.14, 0))
+	game.hero_floor = candidate.floor_height
+	ui.root.size = Vector2(780, 420)
+	ui.adapt_layout()
 	ui.refresh()
-	assert(ui.context_button.visible and ui.context_button.text.begins_with("Улучшить лагерь"), ui.context_button.text)
+	assert(ui.context_button.visible and ui.context_button.text.begins_with("Нанять"), ui.context_button.text)
+	for button in [ui.jump_button, ui.fire_button, ui.reload_button]:
+		assert(not ui.context_button.get_global_rect().intersects(button.get_global_rect()), "recruitment leaves the right thumb controls clear")
+	var before_recruit: int = game.gold
+	var recruit_tap := InputEventScreenTouch.new()
+	recruit_tap.index = 4
+	recruit_tap.position = ui.context_button.size * 0.5
+	recruit_tap.pressed = true
+	ui.context_button._gui_input(recruit_tap)
+	recruit_tap.pressed = false
+	ui.context_button._gui_input(recruit_tap)
+	assert(game.squad.fighters.has(candidate) and game.gold == before_recruit - game.Rules.RECRUIT_COST)
+	assert(not ui.context_button.visible)
+	game.place_hero(game.camp_level().interact_point())
+	ui.root.size = Vector2(863, 420)
+	ui.adapt_layout()
+	ui.refresh()
+	assert(not ui.context_button.visible, "a healthy camp has no upgrade button")
 	# build mode: bar, the fire button places
 	ui.build_toggle.press()
 	ui.refresh()
@@ -228,5 +249,5 @@ func verify() -> void:
 	lift.index = 0
 	game._input(lift)
 	assert(game.touch_points.is_empty())
-	print("PASS touch: big round controls without overlaps, floating stick, fire / aim / jump, smooth swipe look, context camp and building, build bar, shop, weapon chip, portrait lock, hurt flash, Free Fire facing, two-thumb drags, quick reversal")
+	print("PASS touch: big round controls without overlaps, floating stick, fire / aim / jump, smooth swipe look, touch recruitment and building context, build bar, shop, weapon chip, portrait lock, hurt flash, Free Fire facing, two-thumb drags, quick reversal")
 	quit()

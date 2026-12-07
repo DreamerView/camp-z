@@ -19,11 +19,11 @@ const LEVELS := {
 		{"heal": 0.50, "radius": 6.0},
 	],
 	"engineer": [
-		{"construction": 1.2, "repair": 1.5, "discount": 0.20},
-		{"construction": 1.4, "repair": 1.8, "discount": 0.30},
-		{"construction": 1.6, "repair": 2.0, "discount": 0.40},
-		{"construction": 1.8, "repair": 2.5, "discount": 0.50},
-		{"construction": 2.0, "repair": 3.0, "discount": 0.70},
+		{"repair": 1.5, "discount": 0.20},
+		{"repair": 1.8, "discount": 0.30},
+		{"repair": 2.0, "discount": 0.40},
+		{"repair": 2.5, "discount": 0.50},
+		{"repair": 3.0, "discount": 0.70},
 	],
 	"heavy": [
 		{"reduction": 0.20, "duration": 5},

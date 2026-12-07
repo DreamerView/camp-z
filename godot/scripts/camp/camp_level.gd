@@ -4,8 +4,8 @@
 ##
 ##   CampLevel (this script)       footprint, obstacle boxes, gate, fire - data for collision and paths
 ##     Model                       the optimised GLB, already at the shared scale with its floor at y = 0
-##     Spawns/Spawn1..N  Marker3D  where players land after an upgrade (open floor, apart, clear of walls)
-##     Interact          Marker3D  the camp fire: stand here to upgrade the camp
+##     Spawns/Spawn1..N  Marker3D  where players start the run (open floor, apart, clear of walls)
+##     Interact          Marker3D  the camp fire: stand here to repair the camp
 ##     FireLight         OmniLight3D  the fire's light (the world drives its night glow)
 ##     Embers            CPUParticles3D
 ##
@@ -41,7 +41,7 @@ func spawn_points() -> Array[Vector2]:
 				points.append(Vector2(marker.position.x, marker.position.z))
 	return points
 
-## Where a player stands to upgrade the camp (the fire).
+## Where a player stands to repair the camp (the fire).
 func interact_point() -> Vector2:
 	var marker := get_node_or_null("Interact") as Marker3D
 	return Vector2(marker.position.x, marker.position.z) if marker != null else Vector2.ZERO
