@@ -48,7 +48,7 @@ func verify() -> void:
 	assert(game.upgraded == 1 and wall.level == 2)
 	assert(game.segment_box(Vector3(-2, 0.5, 0), Vector3(2, 0.5, 0), Vector2.ZERO, 0.6, 1.0) < 1.0)
 	game.gold = 200
-	assert(Rules.WEAPONS.keys().slice(0, 5) == ["pistol", "shotgun", "m4", "ak47", "m14"] and Rules.HEROES.keys() == ["engineer", "ranger", "doctor", "heavy"] and Rules.heroes().size() == 8)
+	assert(Rules.WEAPONS.keys() == ["pistol", "shotgun", "m4", "ak47", "m14"] and Rules.HEROES.keys() == ["engineer", "ranger", "doctor", "heavy"] and Rules.heroes().size() == 8)
 	assert(game.hero_animator.profile == AnimationProfile.named("shooter"))
 	game.ammo = 3
 	game.equip("shotgun")

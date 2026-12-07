@@ -7,7 +7,6 @@ const World = preload("res://scripts/world.gd")
 const Hud = preload("res://scripts/hud.gd")
 const ActorPose = preload("res://scripts/actor_pose.gd")
 const Squad = preload("res://scripts/squad.gd")
-const Infrastructure = preload("res://scripts/infrastructure.gd")
 const HeroAbility = preload("res://scripts/hero_ability.gd")
 const PLAYER_RADIUS := 0.425
 const STEP_HEIGHT := 0.26
@@ -99,7 +98,6 @@ class Enemy:
 	var attack := 0.0
 	var strike_time := -1.0
 	var strike_kind := ""
-	var strike_site: Infrastructure.Site
 	var strike_building: Building
 	var strike_fighter
 	var strike_duration := STRIKE_DURATION
@@ -145,7 +143,6 @@ var detection := preload("res://scripts/detection/enemy_detection.gd").new()
 var world := World.new()
 var ui := Hud.new()
 var squad := Squad.new()
-var infrastructure := Infrastructure.new()
 var field := Node3D.new()
 var settings := ConfigFile.new()
 var profile_path := SAVE_PATH
@@ -288,7 +285,6 @@ var pack_left := 0                      # dogs still to come in the current pack
 var pack_from := Vector2.ZERO
 var spawn_sides: Array[int] = [0, 1, 2, 3]
 var group_left := 0                     # zombies still to come in the current group
-var group_station: Infrastructure.Site
 var group_edge := 0                     # its side of the siege (0 east, 1 west, 2 south, 3 north)
 var group_along := 0.0                  # and where along that side it comes out
 const GROUP_GAP := 3.6                  # seconds between two groups of a wave
@@ -381,15 +377,11 @@ func warm_up() -> void:
 	for kind in Rules.ENEMIES:
 		if not ids.has(Rules.ENEMIES[kind].model):
 			ids.append(Rules.ENEMIES[kind].model)
-	for id: String in Rules.WEAPONS:
-		var model: String = Rules.WEAPONS[id].get("model", id)
-		if not ids.has(model):
-			ids.append(model)
+	ids.append_array(Rules.WEAPONS.keys())
 	for level in range(1, 4):
 		ids.append_array(["wall_%d" % level, "gate_%d" % level])
 	for fighter in Rules.FIGHTERS:
 		ids.append(fighter.model)
-	ids.append_array(Infrastructure.STAFF_MODELS)
 	stream_queue.append_array(ids)
 	stream_queue.append("glow")
 	stream_total = stream_queue.size()
@@ -491,7 +483,7 @@ func set_up_visuals() -> void:
 	add_child(preview)
 
 func set_up_audio() -> void:
-	for id in ["pistol", "shotgun", "m4", "ak47", "m14", "turret", "hit", "gold", "phase", "build"]:
+	for id in Rules.WEAPONS.keys() + ["turret", "hit", "gold", "phase", "build"]:
 		sounds[id] = load("res://assets/audio/%s.wav" % id)
 	for i in 8:
 		var voice := AudioStreamPlayer.new()
@@ -706,22 +698,19 @@ func start_game() -> void:
 	hero_animator = null
 	world.add_shadow(hero_model, Vector2(0.93, 0.78))
 	squad.hide_recruits(self, run_seed)
-	infrastructure.start(self, run_seed)
 	update_weapon_model()
 	world.camera.reset()
 	update_camera(0, true)
 	world.light_for_night(false, 3)
 	roll_quest()
 	ui.hide_menu()
-	ui.announce("ДЕНЬ  01", "Найди двух врачей в жилых домах, чтобы открыть больницу")
+	ui.announce("ДЕНЬ  01", "Трое выживших скрываются в домах")
 	prime_sounds()
 	capture_mouse()
 
 ## Everything a run left on the field: models, buildings, bullets, effects and their pools.
 func clear_run() -> void:
 	stop_ability()
-	group_station = null
-	infrastructure.reset()
 	squad.reset()
 	camp_enemy_damage = 0.0
 	detection.reset()
@@ -815,11 +804,7 @@ func sync_camp_fire() -> void:
 
 func refresh_camp_status() -> void:
 	if camp_status.visible:
-		camp_status.set_values(camp_hp, camp_max_hp, squad.fighters.size(), squad_capacity())
-
-func squad_capacity() -> int:
-	var camp: Infrastructure.Site = infrastructure.sites.get("camp")
-	return Rules.SQUAD_MAX * (mini(3, camp.level) if camp != null else 1)
+		camp_status.set_values(camp_hp, camp_max_hp, squad.fighters.size())
 
 func camp_operational() -> bool:
 	return camp_hp > 0.0
@@ -837,7 +822,7 @@ func recruit_nearby() -> void:
 	if not camp_operational():
 		ui.notice("Восстанови лагерь, чтобы нанимать бойцов")
 		return
-	if squad.fighters.size() >= squad_capacity():
+	if squad.fighters.size() >= Rules.SQUAD_MAX:
 		ui.notice("Отряд уже полон")
 		return
 	if gold < Rules.RECRUIT_COST:
@@ -1053,7 +1038,6 @@ func tick(delta: float) -> void:
 	step_projectiles(delta)
 	step_enemies(delta)
 	squad.step(self, delta)
-	infrastructure.step(self, delta)
 	gold_sound = maxf(0.0, gold_sound - delta)
 	step_effects(delta)
 	world.light_for_night(phase == "night", delta)
@@ -1157,11 +1141,6 @@ func start_group() -> void:
 	group_edge = spawn_sides[randi() % spawn_sides.size()]
 	var half := Rules.WAVE_BOUNDS.y if group_edge < 2 else Rules.WAVE_BOUNDS.x
 	group_along = randf_range(-half * 0.8, half * 0.8)
-	group_station = null
-	if night >= 3 and infrastructure.stations.size() == 3 and infrastructure.rng.randf() < 0.30:
-		var site := infrastructure.stations[infrastructure.rng.randi_range(0, 2)]
-		if infrastructure.operational(site.id):
-			group_station = site
 
 func start_day() -> void:
 	var reward := nights.context.reward if nights.context != null else 1.0
@@ -1530,7 +1509,7 @@ func update_weapon_model() -> void:
 		weapon_model.queue_free()
 	var spec: Dictionary = Rules.WEAPONS[weapon]
 	animate_hero(String(spec.get("animation", "pistol")))
-	weapon_model = world.instance_model(spec.get("model", weapon))
+	weapon_model = world.instance_model(weapon)
 	world.hold_weapon(hero_model, weapon_model, bool(spec.get("two_handed", false)))
 
 ## Gives the hero the clip pack of his weapon (pistol pack, rifle pack ...); keeps the animator when it already
@@ -1577,14 +1556,10 @@ func equip(id: String) -> void:
 		set_weapon(id)
 		ammo = int(magazines.get(id, ammo))
 	else:
-		if not infrastructure.can_buy(id):
-			ui.notice("Нужен действующий участок · ур. %d" % Infrastructure.RARE_LEVELS[id])
+		if gold < int(spec.cost):
+			ui.notice("Для покупки нужно %d золота" % spec.cost)
 			return
-		var cost := infrastructure.weapon_price(id)
-		if gold < cost:
-			ui.notice("Для покупки нужно %d золота" % cost)
-			return
-		gold -= cost
+		gold -= int(spec.cost)
 		weapons[id] = true
 		magazines[weapon] = ammo
 		set_weapon(id)
@@ -1686,7 +1661,7 @@ func shoot(elevation := 0.0, aim := Vector3.INF) -> void:
 	if fired:
 		ammo -= 1
 		fire_delay = float(spec.cooldown) / (1.0 + perk_value("trigger"))
-		play_sound(spec.get("model", weapon), -7.0)
+		play_sound(weapon, -7.0)
 		flash(muzzle, ray, 1.0 if int(spec.pellets) == 1 else 1.4)
 		world.camera.kick(float(spec.get("kick", 0.012)))
 		if hero_animator != null:
@@ -1761,9 +1736,6 @@ func spawn_enemy(kind := "") -> void:
 	var bounds := Rules.WAVE_BOUNDS - Vector2(0.6, 0.6)
 	var along := group_along + randf_range(-GROUP_SPREAD, GROUP_SPREAD)
 	e.at = Vector2(bounds.x * (1 if edge == 0 else -1), clampf(along, -bounds.y, bounds.y)) if edge < 2 else Vector2(clampf(along, -bounds.x, bounds.x), bounds.y * (1 if edge == 2 else -1))
-	if kind.is_empty() and group_station != null and group_station.hp > 0.0:
-		var offset := Vector2.from_angle(float(edge) * PI * 0.5) * (group_station.local_half.length() + 13.0)
-		e.at = bound(group_station.at + offset + offset.normalized().orthogonal() * (along - group_along), 0.6)
 	if in_pack:
 		e.at = bound(pack_from + Vector2(randf_range(-1.6, 1.6), randf_range(-1.6, 1.6)), 0.6)
 	elif pack_left > 0:
@@ -2052,9 +2024,7 @@ func cache_targets() -> void:
 	hero_focus = float(night_mods.hero_focus)
 	camp_focus = float(night_mods.camp_focus)
 	camp_now = camp_level()
-	hunt_fighters.clear()
-	hunt_fighters.append_array(squad.fighters)
-	hunt_fighters.append_array(squad.guards)
+	hunt_fighters = squad.fighters.duplicate()
 	hunt_buildings.clear()
 	hunt_pull.clear()
 	for b in buildings:
@@ -2076,14 +2046,6 @@ func enemy_target(at: Vector2) -> Vector2:
 	if camp_hp > 0 and camp_distance < minf(best, 324.0 * camp_focus):
 		best = camp_distance
 		target = Vector2.ZERO
-	for site in infrastructure.stations:
-		if site.hp <= 0.0 or site.residents < 2 or at.distance_squared_to(site.center) > 41.0 * 41.0:
-			continue
-		var point := site.edge(at)
-		var distance := at.distance_squared_to(point) * 0.60 / camp_focus
-		if distance < minf(best, 155.0 * camp_focus):
-			best = distance
-			target = point
 	var building_cap := 110.25 * camp_focus
 	for i in hunt_buildings.size():
 		var b := hunt_buildings[i]
@@ -2118,22 +2080,13 @@ func resolve_enemy_hits(e: Enemy) -> void:
 		start_enemy_strike(e, "hero")
 		return
 	var touch := pow(e.radius + Squad.RADIUS, 2)
-	if not targets_cached:
-		cache_targets()
-	for unit in hunt_fighters:
+	for unit in squad.fighters:
 		if unit.down <= 0 and e.at.distance_squared_to(unit.at) < touch and absf(unit.floor_height - e.floor_height) < 0.66 and not camp_shelters(unit.at):
 			e.at = push_circle(e.at, unit.at, e.radius + Squad.RADIUS)
 			start_enemy_strike(e, "fighter")
 			if e.strike_kind == "fighter":
 				e.strike_fighter = unit
 			break
-	if e.attack > 0.0 or e.strike_time >= 0.0:
-		return
-	for site in infrastructure.stations:
-		if site.hp > 0.0 and site.residents >= 2 and e.at.distance_squared_to(site.center) < 24.0 * 24.0 and e.at.distance_squared_to(site.edge(e.at)) < pow(e.radius + 0.65, 2):
-			start_enemy_strike(e, "site")
-			e.strike_site = site
-			return
 
 func start_enemy_strike(e: Enemy, kind: String, building: Building = null) -> void:
 	if e.attack > 0 or e.strike_time >= 0:
@@ -2163,9 +2116,7 @@ func try_enemy_jump(e: Enemy, target: Vector2) -> bool:
 		return false
 	var jump: Dictionary = moves.jump_attack
 	var is_living := target == hero_at
-	if not targets_cached:
-		cache_targets()
-	for unit in hunt_fighters:
+	for unit in squad.fighters:
 		if squad.active(unit) and unit.at == target:
 			is_living = true
 	var distance := e.at.distance_to(target)
@@ -2212,8 +2163,6 @@ func advance_enemy_strike(e: Enemy, delta: float) -> void:
 		target = hero_at
 	elif e.strike_kind == "fighter" and e.strike_fighter != null:
 		target = e.strike_fighter.at
-	elif e.strike_site != null:
-		target = e.strike_site.edge(e.at)
 	elif e.strike_building != null:
 		target = e.strike_building.at
 	var heading := e.at.direction_to(target)
@@ -2236,7 +2185,6 @@ func advance_enemy_strike(e: Enemy, delta: float) -> void:
 		e.strike_time = -1.0
 		e.strike_building = null
 		e.strike_fighter = null
-		e.strike_site = null
 
 func advance_enemy_jump(e: Enemy, delta: float) -> void:
 	var jump: Dictionary = Rules.ENEMIES[e.kind].moves.jump_attack
@@ -2287,9 +2235,6 @@ func land_enemy_jump(e: Enemy, jump: Dictionary) -> void:
 			detection.attack(e.detection_id, &"camp", Vector2.ZERO, e.at)
 		else:
 			detection.stop_target(&"camp")
-	for site in infrastructure.stations:
-		if site.hp > 0.0 and site.residents >= 2 and e.at.distance_squared_to(site.center) < 24.0 * 24.0 and e.at.distance_squared_to(site.edge(e.at)) <= reach * reach:
-			infrastructure.hurt(self, site, damage * float(p.building) * 0.5, e)
 	spark(e.at, 0.15, 0.5)
 	if e.at.distance_squared_to(hero_at) < 196:
 		play_sound("hit", -8.0)
@@ -2302,9 +2247,7 @@ func hit_around(e: Enemy, reach: float, damage: float, push: float, front_only: 
 	if hero_close and not camp_shelters(hero_at) and absf(hero_altitude() - e.floor_height) < 0.66 and (not front_only or ahead.dot(e.at.direction_to(hero_at)) > -0.1):
 		hero_at = resolve_hero(hero_at + e.at.direction_to(hero_at) * push)
 		enemy_hurt_hero(e, damage)
-	if not targets_cached:
-		cache_targets()
-	for unit in hunt_fighters:
+	for unit in squad.fighters:
 		if not squad.active(unit) or e.at.distance_squared_to(unit.at) > pow(reach + Squad.RADIUS, 2) or camp_shelters(unit.at):
 			continue
 		if front_only and ahead.dot(e.at.direction_to(unit.at)) <= -0.1:
@@ -2323,7 +2266,7 @@ func hunt_target(e: Enemy) -> Vector2:
 	if pinned_by == null and e.at.distance_squared_to(hero_at) < best:
 		best = e.at.distance_squared_to(hero_at)
 		target = hero_at
-	for unit in hunt_fighters:
+	for unit in squad.fighters:
 		if squad.active(unit) and e.at.distance_squared_to(unit.at) < best:
 			best = e.at.distance_squared_to(unit.at)
 			target = unit.at
@@ -2453,9 +2396,7 @@ func land_enemy_strike(e: Enemy, target: Vector2) -> void:
 			spark(e.at.lerp(unit.at, 0.5), 1.0, 0.1)
 		return
 	var damage := e.damage * damage_scale * float(p.building)
-	if e.strike_site != null and e.strike_site.hp > 0.0 and e.at.distance_squared_to(target) < pow(e.radius + 0.87, 2):
-		infrastructure.hurt(self, e.strike_site, damage, e)
-	elif e.strike_kind == "camp" and camp_hp > 0 and camp_level().plate_distance(e.at) <= e.radius + 0.22:
+	if e.strike_kind == "camp" and camp_hp > 0 and camp_level().plate_distance(e.at) <= e.radius + 0.22:
 		hurt_camp(damage * 0.82)
 		if camp_hp > 0:
 			detection.attack(e.detection_id, &"camp", Vector2.ZERO, e.at)
@@ -2592,7 +2533,7 @@ func step_buildings(delta: float) -> void:
 				continue
 			var heading := b.at.direction_to(target.at)
 			b.model.rotation.y = facing(heading)
-			b.cooldown = maxf(0.52, 1.18 - b.level * 0.13) / (1.0 + infrastructure.power_support() * 0.18)
+			b.cooldown = maxf(0.52, 1.18 - b.level * 0.13)
 			# Turrets fire level from the barrel; at an enemy lower than that they tilt down onto it.
 			var tilt := minf(0.0, (aim_height(target, TURRET_HEIGHT) - TURRET_HEIGHT) / maxf(0.4, b.at.distance_to(target.at)))
 			make_projectile(b.at, heading, (520 + b.level * 45) / 40.0, 1.05, 10 + b.level * 8, b, tilt)
@@ -2613,8 +2554,6 @@ func contextual_action() -> void:
 	var b := nearby_building()
 	if b != null:
 		interact(b)
-	elif interact_infrastructure():
-		return
 	else:
 		set_build_mode(true)
 
@@ -2627,17 +2566,10 @@ func interact_nearby() -> void:
 		repair_camp()
 		return
 	var b := nearby_building()
-	if b != null:
-		interact(b)
-	elif not interact_infrastructure():
+	if b == null:
 		ui.notice("Подойди ближе к постройке")
-
-func interact_infrastructure() -> bool:
-	var site := infrastructure.nearest(hero_at)
-	if site == null:
-		return false
-	infrastructure.interact(self, site)
-	return true
+	else:
+		interact(b)
 
 ## At the fire with the camp damaged (or broken): E, the gamepad's Y and the touch button mend it first.
 func can_repair_camp() -> bool:

@@ -118,7 +118,7 @@ func verify() -> void:
 	ui.root.size = Vector2(863, 420)
 	ui.adapt_layout()
 	ui.refresh()
-	assert(ui.context_button.visible and ui.context_button.text.contains("Улучшить"), "a healthy camp can be upgraded")
+	assert(not ui.context_button.visible, "a healthy camp has no upgrade button")
 	# build mode: bar, the fire button places
 	ui.build_toggle.press()
 	ui.refresh()

@@ -182,14 +182,6 @@ class Radar:
 		for person in game.squad.waiting:
 			if person.discovered:
 				draw_circle(project(person.at), 3.0, MOSS, false, 1.2, true)
-		for site in game.infrastructure.stations:
-			var tint := Color("#d3cac1") if site.hp > 0.0 else Color("#d96d64")
-			if game.infrastructure.operational(site.id):
-				tint = Color("#8bd6a3")
-			var tag: String = {"hospital": "+", "police": "П", "power": "Э"}[site.id]
-			var point := project(site.at)
-			draw_circle(point, 5.5, CHAR)
-			draw_string(ThemeDB.fallback_font, point + Vector2(-5.0, 3.2), tag, HORIZONTAL_ALIGNMENT_CENTER, 10, 9, tint)
 		draw_circle(project(Vector2.ZERO), 4, EMBER, false, 1.5)
 		var facing: Vector2 = game.world.camera.forward_on_ground()
 		var across := Vector2(-facing.y, facing.x)
@@ -551,8 +543,7 @@ func make_status() -> void:
 	reticle.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
 	set_offsets(reticle, Vector4(-22, -22, 22, 22))
 	reticle.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	palette = stack_at(status, Control.PRESET_CENTER_BOTTOM, Vector4(-365, -244, 365, -70))
-	palette.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	palette = stack_at(status, Control.PRESET_CENTER_BOTTOM, Vector4(-322, -178, 322, -70))
 	var choices := GridContainer.new()
 	choices.columns = 4
 	choices.add_theme_constant_override("h_separation", 5)
@@ -902,7 +893,7 @@ func make_shop() -> void:
 	var sheet := PanelContainer.new()
 	sheet.add_theme_stylebox_override("panel", plate(MENU_CHAR, LINE, 16, 8))
 	sheet.set_anchors_preset(Control.PRESET_CENTER)
-	set_offsets(sheet, Vector4(-193, -181, 193, 181))
+	set_offsets(sheet, Vector4(-280, -150, 280, 150))
 	shop_sheet.add_child(sheet)
 	var content := VBoxContainer.new()
 	content.add_theme_constant_override("separation", 10)
@@ -927,8 +918,8 @@ func make_shop() -> void:
 			refresh())
 		shop_cards[id].tooltip_text = weapon_hint(id)
 	for card in shop_cards.values():
-		card.custom_minimum_size = Vector2(174, 43)
-		card.add_theme_font_size_override("font_size", 13)
+		card.custom_minimum_size = Vector2(256, 52)
+		card.add_theme_font_size_override("font_size", 15)
 	shop_sheet.hide()
 
 ## A weapon's numbers in a line: damage, shots a second, magazine, and whether it goes through zombies.
@@ -986,21 +977,18 @@ func context_action() -> Dictionary:
 		if b.level < int(spec.level_cap):
 			return {"text": "%s %d → %d · %d" % [spec.title, b.level, b.level + 1, int(spec.upgrade) + b.level * int(spec.upgrade_step)], "do": "building"}
 		return {}
-	var site = game.infrastructure.nearest(game.hero_at)
-	if site != null:
-		return {"text": "%s\n%s" % [game.infrastructure.status(game, site), game.infrastructure.action(game, site)], "do": "site", "disabled": not game.infrastructure.can_interact(game, site)}
 	return {}
 
 func recruit_prompt(key_hint: bool) -> String:
 	if not game.camp_operational():
 		return "Восстанови лагерь"
-	if game.squad.fighters.size() >= game.squad_capacity():
+	if game.squad.fighters.size() >= Rules.SQUAD_MAX:
 		return "Отряд полон"
 	return ("J  Нанять · %d золота" if key_hint else "Нанять · %d зол.") % Rules.RECRUIT_COST
 
 func use_context() -> void:
 	var action := context_action()
-	if action.get("do", "") in ["building", "camp_repair", "site"] and not action.get("disabled", false):
+	if action.get("do", "") in ["building", "camp_repair"]:
 		game.interact_nearby()
 	elif action.get("do", "") == "recruit":
 		game.recruit_nearby()
@@ -1090,7 +1078,7 @@ func show_menu(mode: String) -> void:
 		label("Герой погиб", 19, EMBER, content, false, true)
 		var summary := "%d ночей  ·  %d очков  ·  %d убито" % [game.night - 1, game.score, game.kills]
 		label(summary, 17, PAPER, content)
-		label("Бойцов в отрядах %d / %d" % [game.squad.fighters.size(), game.squad_capacity()], 14, KHAKI, content)
+		label("Бойцов в отряде %d / %d" % [game.squad.fighters.size(), Rules.SQUAD_MAX], 14, KHAKI, content)
 		label("Построено %d  ·  Починено %d  ·  Улучшено %d" % [game.built, game.repaired, game.upgraded], 14, KHAKI, content).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	else:
 		label("Ищи бойцов в домах, собирай отряд и держи оборону до рассвета.", 17, KHAKI, content).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -1157,7 +1145,7 @@ func build_pause(content: VBoxContainer, settings_page: bool) -> void:
 	for fact in [["sun" if day else "moon", "%s %02d" % ["День" if day else "Ночь", game.night]],
 		["coin", "Золото %d" % game.gold],
 		["camp", "Лагерь %d HP" % ceili(game.camp_hp) if game.camp_hp > 0 else "Лагерь разрушен"],
-		["squad", "Бойцы %d/%d" % [game.squad.fighters.size(), game.squad_capacity()]]]:
+		["squad", "Отряд %d/%d" % [game.squad.fighters.size(), Rules.SQUAD_MAX]]]:
 		if facts.get_child_count() > 0:
 			var divider := VSeparator.new()
 			divider.modulate.a = 0.85
@@ -1310,15 +1298,9 @@ func refresh() -> void:
 		quest_progress.text = "Выполнено" if complete else "%d / %d   +%d" % [game.quest_progress, goal.count, goal.reward]
 	for id in Rules.BUILDINGS:
 		palette_buttons[id].set_pressed_no_signal(game.build_kind == id)
-	if game.build_mode and not has_touch:
-		var index := 0
-		for id in Rules.WEAPONS:
-			var item: Dictionary = Rules.WEAPONS[id]
-			var owned: bool = game.weapons.has(id)
-			palette_buttons[id].visible = owned or game.infrastructure.can_buy(id)
-			var shortcut := "%d  " % ((6 + index) % 10) if index < 5 else ""
-			palette_buttons[id].text = "%s%s%s" % [shortcut, item.title, "" if owned else " · %d" % game.infrastructure.weapon_price(id)]
-			index += 1
+	for id in Rules.WEAPONS:
+		var item: Dictionary = Rules.WEAPONS[id]
+		palette_buttons[id].text = "%d  %s%s" % [(6 + Rules.WEAPONS.keys().find(id)) % 10, item.title, "" if game.weapons.has(id) else " · %d" % item.cost]
 	if has_touch:
 		refresh_touch(is_day, spec)
 	else:
@@ -1327,8 +1309,7 @@ func refresh() -> void:
 		var target = game.nearby_building() if not game.build_mode else null
 		var camp_fix: bool = not game.build_mode and game.can_repair_camp()
 		var recruit = game.squad.nearby_recruit(game) if not game.build_mode else null
-		var site = game.infrastructure.nearest(game.hero_at) if not game.build_mode else null
-		building_info.visible = recruit != null or target != null or camp_fix or site != null
+		building_info.visible = recruit != null or target != null or camp_fix
 		if recruit != null:
 			building_label.text = "%s  /  %s" % [recruit.spec.name, recruit_prompt(true)]
 		elif camp_fix:
@@ -1336,9 +1317,6 @@ func refresh() -> void:
 		elif target != null:
 			var action := "E ремонт · %d" % game.building_repair_cost(target) if target.hp < target.max_hp else "E улучшить"
 			building_label.text = "%s  ·  ур. %d  ·  %d HP   /   %s" % [Rules.BUILDINGS[target.kind].title, target.level, ceili(target.hp), action]
-		elif site != null:
-			var key := "E  " if game.infrastructure.can_interact(game, site) else ""
-			building_label.text = "%s\n%s%s" % [game.infrastructure.status(game, site), key, game.infrastructure.action(game, site)]
 		radar.queue_redraw()
 	refresh_stamina()
 	reticle.queue_redraw()
@@ -1388,15 +1366,8 @@ func refresh_touch(is_day: bool, spec: Dictionary) -> void:
 		shop_cards.armor.disabled = game.armor >= 100
 		for id in Rules.WEAPONS:
 			var item: Dictionary = Rules.WEAPONS[id]
-			var owned: bool = game.weapons.has(id)
-			var allowed: bool = game.infrastructure.can_buy(id)
-			var detail := "%d золота" % game.infrastructure.weapon_price(id)
-			if owned:
-				detail = "в руках" if id == game.weapon else "взять"
-			elif not allowed:
-				detail = "Участок ур. %d" % game.infrastructure.RARE_LEVELS[id]
-			shop_cards[id].text = "%s\n%s" % [item.title, detail]
-			shop_cards[id].disabled = id == game.weapon or (not owned and not allowed)
+			shop_cards[id].text = "%s  ·  %s" % [item.title, "в руках" if id == game.weapon else ("взять" if game.weapons.has(id) else "%d золота" % item.cost)]
+			shop_cards[id].disabled = id == game.weapon
 
 func scale_for_touch() -> void:
 	var window := get_window()
@@ -1424,7 +1395,7 @@ func adapt_layout() -> void:
 		set_offsets(action_panel, Vector4(-158, -63, 158, -14))
 		var grid := palette.get_child(0).get_child(0) as GridContainer
 		grid.columns = 2 if narrow else 4
-		set_offsets(palette, Vector4(-193, -267, 193, -82) if narrow else Vector4(-365, -244, 365, -70))
+		set_offsets(palette, Vector4(-131, -268, 131, -111) if narrow else Vector4(-322, -178, 322, -70))
 		set_offsets(signal_panel, Vector4(-180, 129, 180, 0))
 		set_offsets(notice_panel, Vector4(-215, 220, 215, 0))
 		night_view.layout(false)

@@ -138,7 +138,7 @@ func on_event(from: int, event: Dictionary) -> void:
 		"fire":
 			remote.animator.play("fire")
 			var distance: float = remote.at.distance_to(game.hero_at)
-			game.play_sound(Rules.WEAPONS[remote.weapon].get("model", remote.weapon), -10.0 - minf(18.0, distance * 0.9))
+			game.play_sound(remote.weapon, -10.0 - minf(18.0, distance * 0.9))
 		"reload":
 			remote.animator.play("reload", clampf(float(event.get("d", 1.2)), 0.2, 4.0))
 
@@ -188,7 +188,7 @@ func arm(remote: Remote, weapon: String) -> void:
 		if child.has_meta("held_weapon"):
 			child.get_parent().remove_child(child)
 			child.queue_free()
-	var model: Node3D = game.world.instance_model(spec.get("model", weapon))
+	var model: Node3D = game.world.instance_model(weapon)
 	if model != null:
 		model.set_meta("held_weapon", true)
 		game.world.hold_weapon(remote.model, model, bool(spec.get("two_handed", false)))

@@ -453,7 +453,7 @@ func stage_batches() -> void:
 		stage(copy)
 
 func stage_model(id: String) -> void:
-	if stream_stage == null or not ResourceLoader.exists(model_path(id)):
+	if stream_stage == null or not ResourceLoader.exists(ModelSet.models() + "%s.glb" % id):
 		return
 	stage(instance_model(id))
 
@@ -509,17 +509,13 @@ func draw_stage(stage: Node3D) -> void:
 	stage.queue_free()
 	warm_running = false
 
-static func model_path(id: String) -> String:
-	var directory := "res://assets/staff/" if id.begins_with("staff_") else ModelSet.models()
-	return directory + id + ".glb"
-
 func instance_model(id: String) -> Node3D:
 	var pack := model_cache.get(id) as PackedScene
 	if pack == null:
-		pack = load(model_path(id)) as PackedScene
+		pack = load(ModelSet.models() + "%s.glb" % id) as PackedScene
 		model_cache[id] = pack
 	var node := pack.instantiate() as Node3D
-	if TEXTURED_MODELS.has(id) or id.begins_with("staff_") or ResidenceLayout.PARKED_VEHICLES.has(id) or (REAL_FOLIAGE.has(id) and is_real(node)):
+	if TEXTURED_MODELS.has(id) or ResidenceLayout.PARKED_VEHICLES.has(id) or (REAL_FOLIAGE.has(id) and is_real(node)):
 		return node
 	var finish := model_material(id)
 	if node is MeshInstance3D:
