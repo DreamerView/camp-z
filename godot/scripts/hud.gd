@@ -9,6 +9,10 @@ extends CanvasLayer
 
 const Rules = preload("res://scripts/rules.gd")
 const AbilityData = preload("res://scripts/ability_config.gd")
+const CombatArt = preload("res://scripts/combat_hud_art.gd")
+const COMBAT_PANEL_WIDTH := 350.0
+const COMBAT_PANEL_HEIGHT := 201.0
+const COMBAT_INK := Color("#ded3bd")
 const Style = preload("res://scripts/interface_style.gd")
 const PAPER := Color("#f6ecd6")
 const KHAKI := Color("#c9b88f")
@@ -330,6 +334,9 @@ var wave_label: Label
 var weapon_label: Label
 var ammo_label: Label
 var gold_label: Label
+var kills_label: Label
+var touch_kills_label: Label
+var combat_streak: CombatArt.Streak
 var quest_label: Label
 var quest_progress: Label
 var toast_label: Label
@@ -504,29 +511,7 @@ func make_status() -> void:
 	phase_label = label("День 01", 14, EMBER, phase_row, true, true)
 	time_label = label("00:48", 32, PAPER, center, true, true)
 	wave_label = label("До ночи", 12, KHAKI, center, true)
-	bag_panel = stack_at(status, Control.PRESET_TOP_RIGHT, Vector4(-189, 12, -14, 0))
-	var right := bag_panel.get_child(0) as VBoxContainer
-	bag_panel.get_theme_stylebox("panel").set_content_margin(SIDE_TOP, 11)
-	bag_panel.get_theme_stylebox("panel").set_content_margin(SIDE_BOTTOM, 11)
-	right.add_theme_constant_override("separation", 6)
-	gold_label = status_line(right, "coin", "Золото", EMBER)
-	gold_label.add_theme_font_size_override("font_size", 16)
-	ammo_label = status_line(right, "weapon", "Пистолет", PAPER)
-	weapon_label = ammo_label.get_parent().get_child(1)
-	var actions := HBoxContainer.new()
-	right.add_child(actions)
-	aim_button = button("Ручной", actions, game.toggle_aim)
-	aim_button.toggle_mode = true
-	aim_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	Style.button(aim_button, "", false, false, 6 if has_touch else -1)
-	var pause := button("", actions, func(): game.set_pause(true))
-	Style.button(pause, "pause", false, false, 6 if has_touch else -1)
-	pause.custom_minimum_size = Vector2(34, 30) if has_touch else Vector2(40, 36)
-	pause.tooltip_text = "Пауза (Esc)"
-	var options := button("", actions, func(): game.set_pause(true); show_menu("settings"))
-	Style.button(options, "settings", false, false, 6 if has_touch else -1)
-	options.custom_minimum_size = Vector2(34, 30) if has_touch else Vector2(40, 36)
-	options.tooltip_text = "Настройки"
+	make_combat_status()
 	quest_panel = stack_at(status, Control.PRESET_BOTTOM_LEFT, Vector4(14, -74, 312, -14))
 	var quest_stack := quest_panel.get_child(0) as VBoxContainer
 	quest_panel.get_theme_stylebox("panel").set_content_margin(SIDE_TOP, 10)
@@ -592,6 +577,110 @@ func make_status() -> void:
 	night_view = NightPresentation.new(self)
 	status.add_child(night_view)
 
+func make_combat_status() -> void:
+	bag_panel = stack_at(status, Control.PRESET_TOP_RIGHT, Vector4(-362, 12, -12, 213))
+	bag_panel.pivot_offset.x = COMBAT_PANEL_WIDTH
+	var skin := Style.panel(Color("#1a1b1bef"), Color("#807970"), 13, 17)
+	skin.shadow_size = 6
+	skin.shadow_offset = Vector2(0, 3)
+	skin.shadow_color = Color("#0b0907b0")
+	bag_panel.add_theme_stylebox_override("panel", skin)
+	var rows := bag_panel.get_child(0) as VBoxContainer
+	rows.add_theme_constant_override("separation", 0)
+	gold_label = combat_line(rows, "gold", "Золото", Color("#ffa01c"), 35, 25)
+	var separator := ColorRect.new()
+	separator.color = Color("#877f7461")
+	separator.custom_minimum_size.y = 1
+	separator.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	rows.add_child(separator)
+	ammo_label = combat_line(rows, "weapon", "Пистолет", COMBAT_INK, 35, 20)
+	weapon_label = ammo_label.get_parent().get_child(1)
+
+	var kills_row := PanelContainer.new()
+	kills_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var scar_skin := Style.panel(Color("#271410d9"), Color("#a24432"), 0, 12)
+	scar_skin.shadow_size = 0
+	kills_row.add_theme_stylebox_override("panel", scar_skin)
+	rows.add_child(kills_row)
+	var layer := Control.new()
+	layer.custom_minimum_size.y = 34
+	layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	kills_row.add_child(layer)
+	var claws := Style.graphic(layer, CombatArt.icon("claws"), Color(1.0, 0.64, 0.64, 0.64))
+	claws.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
+	set_offsets(claws, Vector4(-106, -20, -64, 20))
+	kills_label = combat_line(layer, "kills", "Убийств зомби", COMBAT_INK, 34, 25)
+	var kill_line := kills_label.get_parent() as Control
+	kill_line.set_anchors_preset(Control.PRESET_FULL_RECT)
+	set_offsets(kill_line, Vector4(10, 0, -10, 0))
+
+	var gap := Control.new()
+	gap.custom_minimum_size.y = 9
+	gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	rows.add_child(gap)
+	var actions := HBoxContainer.new()
+	actions.add_theme_constant_override("separation", 8)
+	rows.add_child(actions)
+	aim_button = combat_button(actions, "Ручной", "", game.toggle_aim, true)
+	aim_button.toggle_mode = true
+	aim_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var pause := combat_button(actions, "", "pause", func(): game.set_pause(true))
+	pause.tooltip_text = "Пауза (Esc)"
+	var options := combat_button(actions, "", "settings", func():
+		game.set_pause(true)
+		show_menu("settings"))
+	options.tooltip_text = "Настройки"
+
+	combat_streak = CombatArt.Streak.new(bold, CombatArt.icon("reticle"), CombatArt.icon("bolt"))
+	status.add_child(combat_streak)
+	combat_streak.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	combat_streak.pivot_offset.x = CombatArt.Streak.WIDTH
+
+func combat_line(parent: Control, glyph: String, title: String, tint: Color, height: int, digits: int) -> Label:
+	var row := HBoxContainer.new()
+	row.custom_minimum_size.y = height
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_theme_constant_override("separation", 9)
+	parent.add_child(row)
+	Style.graphic(row, CombatArt.icon(glyph)).custom_minimum_size = Vector2(30, 27)
+	var caption := label(title, 20, tint, row, false, true)
+	caption.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	caption.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	caption.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	var value := label("", digits, COMBAT_INK, row, false, true)
+	value.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	return value
+
+func combat_button(parent: Control, title: String, glyph: String, action: Callable, amber := false) -> TapButton:
+	var widget := button(title, parent, action)
+	widget.custom_minimum_size = Vector2(66, 57)
+	widget.add_theme_font_size_override("font_size", 21)
+	if glyph != "":
+		widget.icon = CombatArt.icon(glyph)
+		widget.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		widget.expand_icon = true
+		widget.add_theme_constant_override("icon_max_width", 25)
+	for state in ["normal", "hover", "pressed", "hover_pressed"]:
+		var lit: bool = state != "normal"
+		var edge := Color("#ffa20d") if amber or lit else Color("#746e65")
+		var color := Color("#573006") if amber and lit else (Color("#3e230a") if amber else Color("#1b1916"))
+		var box := Style.panel(color, edge, 9, 16)
+		box.set_border_width_all(2 if amber else 1)
+		widget.add_theme_stylebox_override(state, box)
+	widget.add_theme_color_override("font_pressed_color", COMBAT_INK)
+	widget.add_theme_color_override("font_hover_pressed_color", COMBAT_INK)
+	return widget
+
+func place_combat_status(factor: float, edge: float, top: float) -> void:
+	bag_panel.scale = Vector2.ONE * factor
+	set_offsets(bag_panel, Vector4(-edge - COMBAT_PANEL_WIDTH, top, -edge, top + COMBAT_PANEL_HEIGHT))
+	var streak_edge := edge + (45.0 if has_touch else 16.0 * factor)
+	place_combat_streak(minf(factor, 0.54), streak_edge, top + (COMBAT_PANEL_HEIGHT + 14.0) * factor)
+
+func place_combat_streak(factor: float, edge: float, top: float) -> void:
+	combat_streak.scale = Vector2.ONE * factor
+	set_offsets(combat_streak, Vector4(-edge - CombatArt.Streak.WIDTH, top, -edge, top + CombatArt.Streak.HEIGHT))
+
 func shortcut_badge(widget: Button, key: String) -> void:
 	widget.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	widget.add_theme_constant_override("icon_max_width", 19)
@@ -652,12 +741,31 @@ func make_touch() -> void:
 		radar.queue_redraw())
 	menu_toggle = round_button("pause", "", false, 27)
 	menu_toggle.pressed.connect(func(): game.set_pause(true))
-	gold_chip = label("0", 16, EMBER, touch_layer, false, true)
-	gold_chip.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	gold_chip = label("0", 15, EMBER, touch_layer, false, true)
 	gold_chip.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	gold_chip.add_theme_stylebox_override("normal", plate(CHAR, LINE, 8, 6))
+	var chip_skin := plate(CHAR, LINE, 8, 6)
+	chip_skin.content_margin_left = 25
+	chip_skin.content_margin_right = 49
+	gold_chip.add_theme_stylebox_override("normal", chip_skin)
+	gold_chip.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	gold_chip.tooltip_text = "Золото и убийства зомби"
+	var gold_icon := Style.graphic(gold_chip, CombatArt.icon("gold"))
+	gold_icon.set_anchors_preset(Control.PRESET_CENTER_LEFT)
+	set_offsets(gold_icon, Vector4(5, -9, 23, 9))
+	var skull_icon := Style.graphic(gold_chip, CombatArt.icon("kills"))
+	skull_icon.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
+	set_offsets(skull_icon, Vector4(-48, -9, -30, 9))
+	touch_kills_label = label("0", 14, COMBAT_INK, gold_chip, false, true)
+	touch_kills_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	touch_kills_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	touch_kills_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	touch_kills_label.set_anchors_preset(Control.PRESET_RIGHT_WIDE)
+	set_offsets(touch_kills_label, Vector4(-31, 0, -6, 0))
 	weapon_chip = pill("Пистолет", touch_layer, cycle_weapon)
 	weapon_chip.add_theme_font_size_override("font_size", 13)
+	weapon_chip.icon = CombatArt.icon("weapon")
+	weapon_chip.expand_icon = true
+	weapon_chip.add_theme_constant_override("icon_max_width", 22)
 	night_pill = pill("Начать ночь", touch_layer, game.start_night, true)
 	Style.button(night_pill, "moon", false, true, 6)
 	night_pill.add_theme_stylebox_override("normal", Style.panel(Color("#211810ef"), Color("#df781f"), 4))
@@ -1181,6 +1289,8 @@ func refresh() -> void:
 	var spec: Dictionary = Rules.WEAPONS[game.weapon]
 	weapon_label.text = "Перезарядка…" if game.reload_time > 0 else spec.title
 	ammo_label.text = "" if game.reload_time > 0 else "%d/%d" % [game.ammo, game.magazine(game.weapon)]
+	kills_label.text = str(game.kills)
+	combat_streak.show_progress(game.kill_streak, game.kill_streak_left / game.KILL_STREAK_WINDOW)
 	aim_button.text = "Авто" if game.auto_aim else "Ручной"
 	aim_button.set_pressed_no_signal(game.auto_aim)
 	night_button.disabled = not is_day
@@ -1236,7 +1346,8 @@ func refresh() -> void:
 	night_view.refresh(game)
 
 func refresh_touch(is_day: bool, spec: Dictionary) -> void:
-	gold_chip.text = "%d  золота" % game.gold
+	gold_chip.text = str(game.gold)
+	touch_kills_label.text = kills_label.text
 	var building: bool = game.build_mode
 	weapon_chip.text = "%s  ›" % spec.title       # tap to swap; the rounds are on the reload button
 	reload_button.caption = "%d" % game.ammo if game.reload_time <= 0 else ""
@@ -1297,10 +1408,12 @@ func adapt_layout() -> void:
 	if has_touch:
 		layout_touch()
 	else:
-		set_offsets(vital_panel, Vector4(9, 9, 172, 0) if narrow else Vector4(14, 12, 246, 0))
+		var vital_bounds := Vector4(9, 9, 172, 0) if narrow else Vector4(14, 12, 246, 0)
+		set_offsets(vital_panel, vital_bounds)
 		place_base_button()
 		set_offsets(clock_panel, Vector4(-62, 9, 62, 0) if narrow else Vector4(-87, 12, 87, 0))
-		set_offsets(bag_panel, Vector4(-169, 9, -9, 0) if narrow else Vector4(-219, 12, -14, 0))
+		var combat_scale := (vital_bounds.z - vital_bounds.x) / COMBAT_PANEL_WIDTH
+		place_combat_status(combat_scale, vital_bounds.x, vital_bounds.y)
 		set_offsets(quest_panel, Vector4(9, -77, 283, -10) if narrow else Vector4(14, -81, 312, -14))
 		set_offsets(action_panel, Vector4(-158, -63, 158, -14))
 		var grid := palette.get_child(0).get_child(0) as GridContainer
@@ -1352,15 +1465,14 @@ func layout_touch() -> void:
 	wave_label.add_theme_font_size_override("font_size", 10 if wide_touch else 12)
 	if wide_touch:
 		set_offsets(clock_panel, Vector4(-82, 5, 82, 0))
-		var bag_width := maxf(140.0, bag_panel.get_combined_minimum_size().x)
-		set_offsets(bag_panel, Vector4(-11 - bag_width, 8, -11, 0))
+		place_combat_status(0.56, 11.0, 8.0)
 		set_offsets(quest_panel, Vector4(12, -73, 240, -12))
 		set_offsets(action_panel, Vector4(-151, -48, 151, -12))
 		set_offsets(radar, Vector4(-124, -89, -12, -12))
-		place_round(shop_toggle, 31, 139, true)
-		place_round(view_toggle, 31, 181, true)
-		place_round(map_toggle, 31, 223, true)
-		place_round(ability_touch, 31, 271, true)
+		place_round(shop_toggle, 31, 155, true)
+		place_round(view_toggle, 31, 197, true)
+		place_round(map_toggle, 31, 239, true)
+		place_round(ability_touch, 31, 285, true)
 		place_round(scope_button, 124, 232, true)
 		place_round(fire_button, 141, 130)
 		place_round(jump_button, 198, 101)
@@ -1369,6 +1481,7 @@ func layout_touch() -> void:
 		set_offsets(context_button, Vector4(19, 158, 181, 187))
 	else:
 		layout_compact_touch(edge)
+		place_combat_streak(0.52, edge + 65.0, 111.0)
 	build_bar.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	var bar_left := clampf(root.size.x - edge - 180 - 440, 200, 240)
 	set_offsets(build_bar, Vector4(bar_left, -84, bar_left + 440, -12))

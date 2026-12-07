@@ -185,6 +185,9 @@ var bosses_left := 0
 var boss_at := 0
 var score := 0
 var kills := 0
+const KILL_STREAK_WINDOW := 5.0
+var kill_streak := 0
+var kill_streak_left := 0.0
 var built := 0
 var repaired := 0
 var upgraded := 0
@@ -678,6 +681,8 @@ func start_game() -> void:
 	nights.new_run(run_seed)
 	score = 0
 	kills = 0
+	kill_streak = 0
+	kill_streak_left = 0.0
 	built = 0
 	repaired = 0
 	upgraded = 0
@@ -1179,6 +1184,10 @@ func tick(delta: float) -> void:
 	camp_authority.step(delta)
 	step_player(delta)
 	if not combat_paused():
+		if kill_streak_left > 0.0:
+			kill_streak_left = maxf(0.0, kill_streak_left - delta / frame_time_scale)
+			if kill_streak_left == 0.0:
+				kill_streak = 0
 		step_phase(delta)
 		step_buildings(delta)
 		step_projectiles(delta)
@@ -2491,6 +2500,9 @@ func damage_enemy(e: Enemy, amount: float, by_player := false) -> void:
 	if e.hp == 0:
 		var index := enemies.find(e)
 		if index >= 0:
+			if by_player and amount > 0.0:
+				kill_streak += 1
+				kill_streak_left = KILL_STREAK_WINDOW
 			kill_enemy(index, e)
 			if bullet_time_hit:
 				ability.award(12.0)
