@@ -179,9 +179,10 @@ class Radar:
 		marker_view.update_from(self, game.detection)
 		for unit in game.squad.fighters:
 			draw_circle(project(unit.at), 2.3, MOSS)
-		for person in game.squad.waiting:
-			if person.discovered:
-				draw_circle(project(person.at), 3.0, MOSS, false, 1.2, true)
+		if game.phase == "day":
+			for person in game.squad.waiting:
+				if person.discovered:
+					draw_circle(project(person.at), 3.0, MOSS, false, 1.2, true)
 		draw_circle(project(Vector2.ZERO), 4, EMBER, false, 1.5)
 		var facing: Vector2 = game.world.camera.forward_on_ground()
 		var across := Vector2(-facing.y, facing.x)
@@ -964,8 +965,11 @@ func cycle_weapon() -> void:
 func context_action() -> Dictionary:
 	if game.build_mode or not game.active:
 		return {}
-	if game.squad.nearby_recruit(game) != null:
-		return {"text": recruit_prompt(false), "do": "recruit", "disabled": not game.camp_operational()}
+	var person = game.squad.nearby_recruit(game)
+	if person != null:
+		var role: Dictionary = game.Survivors.ROLES[person.role]
+		var disabled: bool = not game.squad.recruit_block(game, person).is_empty() or game.gold < int(role.cost)
+		return {"text": recruit_prompt(role, false), "do": "recruit", "disabled": disabled}
 	if game.can_repair_camp():
 		return {"text": "%s лагерь · %d" % ["Восстановить" if game.camp_hp <= 0 else "Починить", game.camp_repair().y], "do": "camp_repair"}
 	var b = game.nearby_building()
@@ -979,12 +983,8 @@ func context_action() -> Dictionary:
 		return {}
 	return {}
 
-func recruit_prompt(key_hint: bool) -> String:
-	if not game.camp_operational():
-		return "Восстанови лагерь"
-	if game.squad.fighters.size() >= Rules.SQUAD_MAX:
-		return "Отряд полон"
-	return ("J  Нанять · %d золота" if key_hint else "Нанять · %d зол.") % Rules.RECRUIT_COST
+func recruit_prompt(role: Dictionary, key_hint: bool) -> String:
+	return "%s\n%sНанять · %d зол." % [role.title, "J  " if key_hint else "", role.cost]
 
 func use_context() -> void:
 	var action := context_action()
@@ -1311,7 +1311,7 @@ func refresh() -> void:
 		var recruit = game.squad.nearby_recruit(game) if not game.build_mode else null
 		building_info.visible = recruit != null or target != null or camp_fix
 		if recruit != null:
-			building_label.text = "%s  /  %s" % [recruit.spec.name, recruit_prompt(true)]
+			building_label.text = recruit_prompt(game.Survivors.ROLES[recruit.role], true)
 		elif camp_fix:
 			building_label.text = "Лагерь  ·  %s   /   E ремонт · %d" % ["разрушен" if game.camp_hp <= 0 else "%d / %d HP" % [ceili(game.camp_hp), int(game.camp_max_hp)], game.camp_repair().y]
 		elif target != null:
@@ -1459,7 +1459,7 @@ func layout_touch() -> void:
 		place_round(jump_button, 198, 101)
 		place_round(reload_button, 237, 77)
 		context_button.set_anchors_preset(Control.PRESET_TOP_LEFT)
-		set_offsets(context_button, Vector4(19, 158, 181, 187))
+		set_offsets(context_button, Vector4(19, 158, 219, 204))
 	else:
 		layout_compact_touch(edge)
 		place_combat_streak(0.52, edge + 65.0, 111.0)

@@ -7,6 +7,7 @@ const World = preload("res://scripts/world.gd")
 const Hud = preload("res://scripts/hud.gd")
 const ActorPose = preload("res://scripts/actor_pose.gd")
 const Squad = preload("res://scripts/squad.gd")
+const Survivors = preload("res://scripts/survivor_config.gd")
 const HeroAbility = preload("res://scripts/hero_ability.gd")
 const PLAYER_RADIUS := 0.425
 const STEP_HEIGHT := 0.26
@@ -382,6 +383,7 @@ func warm_up() -> void:
 		ids.append_array(["wall_%d" % level, "gate_%d" % level])
 	for fighter in Rules.FIGHTERS:
 		ids.append(fighter.model)
+	ids.append_array(Survivors.GUARD_MODELS)
 	stream_queue.append_array(ids)
 	stream_queue.append("glow")
 	stream_total = stream_queue.size()
@@ -704,7 +706,7 @@ func start_game() -> void:
 	world.light_for_night(false, 3)
 	roll_quest()
 	ui.hide_menu()
-	ui.announce("ДЕНЬ  01", "Трое выживших скрываются в домах")
+	ui.announce("ДЕНЬ  01", "Ищи выживших в домах и на улицах")
 	prime_sounds()
 	capture_mouse()
 
@@ -712,6 +714,7 @@ func start_game() -> void:
 func clear_run() -> void:
 	stop_ability()
 	squad.reset()
+	hunt_fighters.clear()
 	camp_enemy_damage = 0.0
 	detection.reset()
 	separation_grid.clear()
@@ -815,22 +818,24 @@ func camp_shelters(at: Vector2) -> bool:
 func recruit_nearby() -> void:
 	if not active or paused or ui.portrait or build_mode or hero_hp <= 0 or pinned_by != null:
 		return
+	if phase != "day":
+		ui.notice("Найм доступен днём")
+		return
 	var person = squad.nearby_recruit(self)
 	if person == null:
-		ui.notice("Подойди к бойцу в доме")
+		ui.notice("Подойди к выжившему")
 		return
-	if not camp_operational():
-		ui.notice("Восстанови лагерь, чтобы нанимать бойцов")
+	var blocked := squad.recruit_block(self, person)
+	if not blocked.is_empty():
+		ui.notice(blocked)
 		return
-	if squad.fighters.size() >= Rules.SQUAD_MAX:
-		ui.notice("Отряд уже полон")
-		return
-	if gold < Rules.RECRUIT_COST:
-		ui.notice("Для найма нужно %d золота" % Rules.RECRUIT_COST)
+	var price: int = Survivors.ROLES[person.role].cost
+	if gold < price:
+		ui.notice("Для найма нужно %d золота" % price)
 		return
 	if squad.sign_recruit(self, person):
-		gold -= Rules.RECRUIT_COST
-		ui.notice("%s вступает в отряд" % person.spec.name)
+		gold -= price
+		ui.notice("%s вступает в отряд" % person.spec.name if person.role == "follower" else "%s идёт на пост" % person.spec.name)
 		play_sound("build", -7.0)
 		ui.refresh()
 
@@ -1104,6 +1109,7 @@ func start_night() -> void:
 		return
 	set_build_mode(false)
 	phase = "night"
+	squad.hide_waiting()
 	# rolled once here; a second press can not reroll it (the manager keeps tonight until dawn)
 	var tonight := nights.begin(night)
 	night_mods = tonight.values
@@ -1134,6 +1140,7 @@ func start_night() -> void:
 	world.set_night_mood(night_mods)
 	ui.show_night(tonight, wave)
 	play_sound("phase", -5.0, night_pitch(tonight))
+	ui.refresh()
 
 ## The next group of the wave: its size grows with the night, its side and spot are rolled.
 func start_group() -> void:
@@ -1149,6 +1156,7 @@ func start_day() -> void:
 	gold += bonus
 	night += 1
 	phase = "day"
+	squad.dawn(self)
 	phase_time = Rules.DAY_TIME
 	hero_hp = minf(hero_max_hp, hero_hp + 14)
 	if camp_hp > 0:                 # a broken camp stands up only by repairs at the fire
@@ -2024,7 +2032,9 @@ func cache_targets() -> void:
 	hero_focus = float(night_mods.hero_focus)
 	camp_focus = float(night_mods.camp_focus)
 	camp_now = camp_level()
-	hunt_fighters = squad.fighters.duplicate()
+	hunt_fighters.clear()
+	hunt_fighters.append_array(squad.fighters)
+	hunt_fighters.append_array(squad.guards)
 	hunt_buildings.clear()
 	hunt_pull.clear()
 	for b in buildings:
@@ -2039,8 +2049,9 @@ func enemy_target(at: Vector2) -> Vector2:
 	# blood night: the hero looks closer than he is; siege: the camp and its buildings do
 	var best := at.distance_squared_to(hero_at) / hero_focus
 	for unit in hunt_fighters:
-		if unit.down <= 0 and at.distance_squared_to(unit.at) < best:
-			best = at.distance_squared_to(unit.at)
+		var distance := at.distance_squared_to(unit.at)
+		if unit.down <= 0.0 and distance < best and (unit.role == "follower" or distance < Survivors.GUARD_THREAT_RADIUS * Survivors.GUARD_THREAT_RADIUS):
+			best = distance
 			target = unit.at
 	var camp_distance := at.length_squared() * 0.46 / camp_focus
 	if camp_hp > 0 and camp_distance < minf(best, 324.0 * camp_focus):
@@ -2080,7 +2091,9 @@ func resolve_enemy_hits(e: Enemy) -> void:
 		start_enemy_strike(e, "hero")
 		return
 	var touch := pow(e.radius + Squad.RADIUS, 2)
-	for unit in squad.fighters:
+	if not targets_cached:
+		cache_targets()
+	for unit in hunt_fighters:
 		if unit.down <= 0 and e.at.distance_squared_to(unit.at) < touch and absf(unit.floor_height - e.floor_height) < 0.66 and not camp_shelters(unit.at):
 			e.at = push_circle(e.at, unit.at, e.radius + Squad.RADIUS)
 			start_enemy_strike(e, "fighter")
@@ -2116,7 +2129,9 @@ func try_enemy_jump(e: Enemy, target: Vector2) -> bool:
 		return false
 	var jump: Dictionary = moves.jump_attack
 	var is_living := target == hero_at
-	for unit in squad.fighters:
+	if not targets_cached:
+		cache_targets()
+	for unit in hunt_fighters:
 		if squad.active(unit) and unit.at == target:
 			is_living = true
 	var distance := e.at.distance_to(target)
@@ -2247,7 +2262,9 @@ func hit_around(e: Enemy, reach: float, damage: float, push: float, front_only: 
 	if hero_close and not camp_shelters(hero_at) and absf(hero_altitude() - e.floor_height) < 0.66 and (not front_only or ahead.dot(e.at.direction_to(hero_at)) > -0.1):
 		hero_at = resolve_hero(hero_at + e.at.direction_to(hero_at) * push)
 		enemy_hurt_hero(e, damage)
-	for unit in squad.fighters:
+	if not targets_cached:
+		cache_targets()
+	for unit in hunt_fighters:
 		if not squad.active(unit) or e.at.distance_squared_to(unit.at) > pow(reach + Squad.RADIUS, 2) or camp_shelters(unit.at):
 			continue
 		if front_only and ahead.dot(e.at.direction_to(unit.at)) <= -0.1:
@@ -2266,7 +2283,7 @@ func hunt_target(e: Enemy) -> Vector2:
 	if pinned_by == null and e.at.distance_squared_to(hero_at) < best:
 		best = e.at.distance_squared_to(hero_at)
 		target = hero_at
-	for unit in squad.fighters:
+	for unit in hunt_fighters:
 		if squad.active(unit) and e.at.distance_squared_to(unit.at) < best:
 			best = e.at.distance_squared_to(unit.at)
 			target = unit.at
@@ -2697,6 +2714,9 @@ func can_build(at: Vector2) -> bool:
 		return false
 	if World.near_building(at, 0.0, World.SCENERY_BUILDINGS):
 		return false
+	for guard in squad.guards:
+		if at.distance_squared_to(guard.post) < 1.0:
+			return false
 	for b in buildings:
 		if b.hp > 0:
 			var offset := (b.at - at).abs()

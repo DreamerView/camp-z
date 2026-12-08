@@ -576,7 +576,7 @@ func build_home() -> void:
 	note_rule.color = Style.ORANGE
 	note_rule.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	notes.add_child(note_rule)
-	var note := label("v%s  ·  Убежище и выжившие\n• Обыщи дома и найди троих\n• Найм при действующем лагере" % HudScript.game_version(), 14, Style.LIGHT, notes)
+	var note := label("v%s  ·  Выжившие в поселении\n• Днём ищи бойцов и охрану\n• Ночью они помогают в обороне" % HudScript.game_version(), 14, Style.LIGHT, notes)
 	note.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 
@@ -759,7 +759,7 @@ func show_about() -> void:
 
 func show_updates() -> void:
 	show_utility("Что нового?")
-	utility_text.text = "v%s\nНа карте семь новых домов и обновлённый полицейский участок. Поднимайся по лестницам на крыльца и используй открытые помещения как укрытия." % HudScript.game_version()
+	utility_text.text = "v%s\nВыжившие ждут в домах и на улицах. Днём можно нанять бойцов в отряд и охрану для лагеря, больницы, участка и электростанции." % HudScript.game_version()
 	utility_text.show()
 
 func show_settings() -> void:

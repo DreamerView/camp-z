@@ -7,12 +7,17 @@ const Squad = preload("res://scripts/squad.gd")
 
 # Set up existing combat checks with a squad at the camp without playing the search again.
 static func add_fighters(game, count := 1) -> void:
+	var phase: String = game.phase
+	game.phase = "day"
 	for role in count:
 		var spec: Dictionary = Rules.FIGHTERS[role]
-		var unit: Squad.Fighter = game.squad.waiting.filter(func(person): return person.spec == spec)[0]
+		var available: Array = game.squad.waiting.filter(func(person): return person.spec == spec)
+		var site: Array = Homes.HOUSES[role]
+		var unit: Squad.Fighter = available[0] if not available.is_empty() else game.squad.place_recruit(game, site, Homes.RECRUIT_SPOTS[site[0]][0], spec)
 		var joined: bool = game.squad.sign_recruit(game, unit)
 		assert(joined)
 		game.squad.place(game, unit, game.resolve_ground_actor(Squad.slot_position(game, role), Squad.RADIUS, 0.0))
+	game.phase = phase
 
 
 func _initialize() -> void:
@@ -38,15 +43,18 @@ func verify() -> void:
 		game.start_game()
 		var houses := {}
 		for unit in game.squad.waiting:
+			assert(not unit.discovered and not unit.model.visible)
+			if unit.home_plot.is_empty():
+				continue
 			var house: Array = unit.home_plot[0]
-			assert(not unit.discovered and not unit.model.visible and not houses.has(house[0]))
+			assert(not houses.has(house[0]))
 			assert(Homes.RECRUIT_SPOTS[house[0]].any(func(spot): return Homes.site_point(house, spot).is_equal_approx(unit.at)))
 			houses[house[0]] = true
-		assert(houses.size() == 3)
+		assert(not houses.is_empty())
 		var ordered := houses.keys()
 		ordered.sort()
 		distributions[str(ordered)] = true
-	assert(distributions.size() > 1, "the three occupied houses change with the run seed")
+	assert(distributions.size() > 1, "occupied houses change with the run seed")
 	for site in Homes.HOUSES:
 		for point: Vector2 in Homes.RECRUIT_SPOTS[site[0]]:
 			game.start_game()
@@ -81,11 +89,14 @@ func verify() -> void:
 			assert(person.at.distance_to(outside) < 3.0, "%s fighter exits from %s: %s -> %s" % [site[0], point, person.at, outside])
 	game.start_game()
 	var first: Squad.Fighter = game.squad.waiting[0]
-	var second: Squad.Fighter = game.squad.waiting[1]
+	var house: Array = first.home_plot[0]
+	var spots: Array = Homes.RECRUIT_SPOTS[house[0]]
+	var role := (Rules.FIGHTERS.find(first.spec) + 1) % Rules.FIGHTERS.size()
 	game.gold = 200
 	move_inside(game, first)
 	game._unhandled_input(key)
 	assert(game.squad.fighters == [first])
+	var second: Squad.Fighter = game.squad.place_recruit(game, house, spots[0], Rules.FIGHTERS[role])
 	game.hurt_camp(400.0)
 	move_inside(game, second)
 	var before_repair: int = game.gold
@@ -103,7 +114,7 @@ func verify() -> void:
 	game.start_game()
 	assert(game.squad.fighters.is_empty() and game.squad.waiting.size() == 3)
 	add_fighters(game, Rules.SQUAD_MAX)
-	assert(game.squad.fighters.size() == 3 and game.squad.waiting.is_empty())
+	assert(game.squad.fighters.size() == 3)
 	game.start_game()
 	add_fighters(game)
 
@@ -166,7 +177,7 @@ func verify() -> void:
 	assert(enemy.strike_kind == "camp" and game.camp_hp == 380)
 	game.advance_enemy_strike(enemy, float(enemy.strike_impact) + 0.01)
 	assert(game.camp_hp < 380)
-	print("PASS squad: three random houses, concealment, all exits, camp outage and repair, gold and keyboard recruitment, combat and following")
+	print("PASS squad: random houses, concealment, all exits, camp outage and repair, gold and keyboard recruitment, combat and following")
 	quit()
 
 func move_inside(game, person: Squad.Fighter) -> void:

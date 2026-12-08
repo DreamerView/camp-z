@@ -22,12 +22,13 @@ WEB = PROJECT / "build" / "web"
 #   content.pck - the rest of a run: zombies, dogs, the tank, the hunter, rifles, the squad, walls and gates,
 #                 camp levels 2-4 and their clips.
 # NOT_IN_START: what index.pck leaves out (menu.pck and content.pck); NOT_IN_MENU: what menu.pck leaves out.
-NOT_IN_START = ["assets/models/*", "assets/camp/*", "assets/animations/*", "assets/audio/*"]
+NOT_IN_START = ["assets/models/*", "assets/camp/*", "assets/animations/*", "assets/audio/*", "assets/staff/*"]
 NOT_IN_MENU = [
     "assets/animations/zombie_library.res", "assets/animations/tank_library.res", "assets/animations/dog_library.res",
     "assets/animations/zombie_dog_*", "assets/animations/hunter_library.res",
     "assets/animations/rifle_library.res", "assets/animations/assault_library.res",
     "assets/models/zombie*", "assets/models/gromila*", "assets/models/tank*", "assets/models/follower_*",
+    "assets/staff/*",
     "assets/models/shotgun*", "assets/models/m4*", "assets/models/ak47*", "assets/models/m14*",
     "assets/models/wall_2*", "assets/models/wall_3*", "assets/models/gate_*", "assets/models/gold*",
     # older models no script loads

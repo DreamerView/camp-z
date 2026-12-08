@@ -195,13 +195,12 @@ func check_game(catalog: NightCatalog) -> void:
 	game.night_mods = NightContext.neutral()
 	assert(game.enemy_target(Vector2(24, 0)) == game.hero_at, "on a plain night the hero is nearer")
 	game.night_mods = game.nights.context.values
-	var sides := {}
+	var bounds: Vector2 = game.Rules.WAVE_BOUNDS - Vector2(0.6, 0.6)
 	for i in 30:
 		game.spawn_enemy("zombie")
 		var at: Vector2 = game.enemies[-1].at
-		var edge := 0 if at.x > 50 else (1 if at.x < -50 else (2 if at.y > 28 else 3))
-		sides[edge] = true
-	assert(sides.size() <= 2 and game.spawn_sides.has(sides.keys()[0]))
+		var edges := [absf(at.x - bounds.x), absf(at.x + bounds.x), absf(at.y - bounds.y), absf(at.y + bounds.y)]
+		assert(game.spawn_sides.any(func(side): return edges[side] < 1.2), "siege spawn stays on an allowed side")
 
 	# mutant: one big glowing boss in the wave, and the night only ends once it is down
 	night_of(game, 8, ["mutant"])
