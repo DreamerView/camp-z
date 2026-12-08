@@ -89,6 +89,7 @@ func verify() -> void:
 	for unit: Squad.Fighter in game.squad.guards:
 		assert(unit.stationed and unit.at.distance_to(unit.post) < 0.5, "%s stuck at %s on route to %s" % [unit.role, unit.at, unit.post])
 		assert(unit.anim != null and unit.anim.has_role("fire"))
+		check_body_and_grip(game, unit)
 	print("PASS stations: eight assigned guards walk from residential rooms to all eight posts")
 	var guard: Squad.Fighter = game.squad.guards[2]
 	var position := guard.at
@@ -130,11 +131,27 @@ func close_to(game, unit: Squad.Fighter) -> void:
 	game.place_hero(unit.at + Vector2(0.12, 0))
 	game.hero_floor = unit.floor_height
 
+func check_body_and_grip(game, unit: Squad.Fighter) -> void:
+	var rig: Skeleton3D = unit.model.find_children("*", "Skeleton3D", true, false)[0]
+	for side in ["Left", "Right"]:
+		var shoulder := rig.get_bone_global_rest(rig.find_bone(side + "UpperArm")).origin
+		var wrist := rig.get_bone_global_rest(rig.find_bone(side + "Hand")).origin
+		assert(absf(shoulder.y - wrist.y) < 0.045, "%s %s arm is not horizontal" % [unit.spec.model, side])
+	var feet := unit.floor_height
+	var radius: float = game.PLAYER_RADIUS
+	var point := unit.at + Vector2.RIGHT * 0.3
+	assert(game.squad.clip_body(game, point, feet, radius).distance_to(unit.at) >= radius + Squad.RADIUS)
+	assert(game.squad.clip_body(game, point, feet + 3.0, radius) == point)
+	var socket := rig.get_node("RightHandSocket") as BoneAttachment3D
+	var gun := socket.get_child(0) as Node3D
+	assert(socket.bone_name == &"RightHand" and gun.transform.is_finite() and absf(gun.transform.basis.determinant() - 1.0) < 0.02)
+	assert(gun.position.length() > 0.02 and gun.position.length() < 0.15, "%s grip leaves the palm" % unit.spec.model)
+
 func candidate(game, role: String, index: int) -> Squad.Fighter:
 	var house: Array = Homes.HOUSES[index % Homes.HOUSES.size()]
 	var spec := Survivors.GUARD_STATS.duplicate()
 	spec.name = Survivors.ROLES[role].title
-	spec.model = Survivors.GUARD_MODELS[(2 if role == "police" else 0) + index % 2]
+	spec.model = Survivors.GUARD_MODELS[role][index % 2]
 	var unit: Squad.Fighter = game.squad.place_recruit(game, house, Homes.RECRUIT_SPOTS[house[0]][index % 2], spec)
 	unit.role = role
 	close_to(game, unit)

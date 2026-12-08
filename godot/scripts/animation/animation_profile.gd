@@ -73,9 +73,9 @@ static func named(id: String) -> AnimationProfile:
 		"zombie":
 			profile = make_zombie()
 		"crawler":
-			profile = make_crawler("zombie crawl", 0.4)
+			profile = make_crawler("zombie crawl")
 		"crawler_fast":
-			profile = make_crawler("running crawl", 2.0)
+			profile = make_crawler("running crawl")
 		"tank":
 			profile = make_tank()
 		"dog":
@@ -228,16 +228,16 @@ static func make_zombie() -> AnimationProfile:
 	return profile
 
 ## The Scary Zombie Pack has two low approaches and a bite that stays on the ground.
-static func make_crawler(crawl: String, speed: float) -> AnimationProfile:
+static func make_crawler(rest: String) -> AnimationProfile:
 	var profile := AnimationProfile.new()
 	profile.clips = {
-		"idle": [crawl],
-		"walk": [crawl],
+		"idle": [rest],
+		"walk": ["running crawl"],
 		"strike": ["zombie biting 2"],
 		"dead": ["zombie dying"],
 	}
 	profile.full_actions = ["strike"]
-	profile.default_speed = {"idle": 0.0, "walk": speed}
+	profile.default_speed = {"idle": 0.0, "walk": 2.0}
 	profile.min_time_scale = 0.5
 	profile.max_time_scale = 2.2
 	profile.idle_playback_rate = 0.0

@@ -1,6 +1,8 @@
 extends SceneTree
 # Common enemies: new zombie + zombie woman on the Scary Zombie Pack, brute (gromila) on the tank's Creature Pack.
 const Rules = preload("res://scripts/rules.gd")
+const Homes = preload("res://scripts/residence_layout.gd")
+const World = preload("res://scripts/world.gd")
 const CRAWLER_CLIPS := {"zombie_crawler": &"zombie_crawl", "zombie_crawler_fast": &"running_crawl"}
 func _initialize() -> void:
 	verify.call_deferred()
@@ -187,7 +189,9 @@ func verify() -> void:
 	assert(game.pinned_by == null and game.hero_hp == hp, "dodged")
 	check_gaits(game)
 	check_crawlers(game)
-	print("PASS enemies: crowd gaits, brute, dogs, hunter scream / pounce / pin, slow and fast crawlers in waves, low hitbox and bite")
+	check_house_pursuit(game)
+	check_crowd_wall(game)
+	print("PASS enemies: crowd gaits, brute, dogs, hunter scream / pounce / pin, fast crawler pursuit and low bite")
 	quit()
 
 func check_gaits(game) -> void:
@@ -220,20 +224,21 @@ func check_gaits(game) -> void:
 
 func check_crawlers(game) -> void:
 	game.night = 2
+	game.camp_hp = 0.0
 	var distances := {}
 	for kind in CRAWLER_CLIPS:
 		game.spawn_enemy(kind)
 		var e = game.enemies[-1]
 		var anim: CrowdAnimator = e.anim
 		assert(anim.library == game.library_at(game.ZOMBIE_LIBRARY), "shares the stock animation library")
-		var start := Vector2(10, -4.3)
+		var start := Vector2(25, 8.6)
 		e.at = start
 		e.flank = 0.0
-		game.hero_at = start + Vector2(8, 0)
+		game.hero_at = start + Vector2(12, 0)
 		for i in 30:
 			game.step_enemies(1.0 / 30.0)
 		distances[kind] = e.at.distance_to(start)
-		assert(anim.roles[anim.current] == CRAWLER_CLIPS[kind], "uses its own crawl: " + kind)
+		assert(anim.roles[anim.current] == &"running_crawl", "uses the stock running crawl: " + kind)
 		var center: Vector2 = e.at
 		assert(game.aim_height(e) < 0.45 and e.bar.position.y < 1.0)
 		var low := Vector3(center.x, 0.35, center.y)
@@ -249,6 +254,7 @@ func check_crawlers(game) -> void:
 		assert(e.hp < enemy_hp, "the pistol hits a crawler when aimed low")
 		anim.move(0.0, 0.0)
 		assert(anim.current == "idle" and anim.player.speed_scale == 0.0, "stays low at rest")
+		assert(anim.roles.idle == CRAWLER_CLIPS[kind], "keeps its own resting crawl: " + kind)
 		var rig := e.node.find_children("*", "Skeleton3D", true, false)[0] as Skeleton3D
 		var head := rig.find_bone("Head")
 		anim.player.advance(0.0)
@@ -270,4 +276,50 @@ func check_crawlers(game) -> void:
 		game.damage_enemy(e, 9999.0)
 		rig.force_update_all_bone_transforms()
 		assert(game.enemies.is_empty() and anim.dead and rig.get_bone_global_pose(head).origin.y < 0.8)
-	assert(distances.zombie_crawler > 0.3 and distances.zombie_crawler_fast > distances.zombie_crawler * 3.0, str(distances))
+	assert(distances.zombie_crawler > 3.9 and distances.zombie_crawler_fast > 5.1, str(distances))
+	assert(distances.zombie_crawler_fast > distances.zombie_crawler * 1.2, str(distances))
+
+func check_house_pursuit(game) -> void:
+	game.start_game()
+	game.camp_hp = 0.0
+	game.buildings.clear()
+	game.invincible = INF
+	game.squad.update_navigation(game)
+	for index in [0, 2]:
+		var site: Array = Homes.HOUSES[index]
+		var room := Homes.site_point(site, Homes.RECRUIT_SPOTS[site[0]][0])
+		var back := Homes.site_point(site, Vector2(0.0, -6.0))
+		game.place_hero(room)
+		var height := World.walk_height(room, 1.4, game.world.terrain_near(room, room, 2.5))
+		game.hero_floor = height
+		game.spawn_enemy("zombie_crawler")
+		var enemy = game.enemies[-1]
+		enemy.at = back
+		enemy.flank = 0.0
+		var start := World.to_3d(back, 0.45)
+		assert(game.obstacle_hit(start, World.to_3d(room, 0.45), null, 0.0) <= 1.0, "wall blocks the straight approach")
+		var entered := false
+		for tick in 720:
+			game.step_enemies(1.0 / 60.0)
+			if enemy.at.distance_squared_to(room) < 1.15 and absf(enemy.floor_height - height) < 0.26:
+				entered = true
+				break
+		assert(entered, "%s crawler stuck at %s towards %s" % [site[0], enemy.at, room])
+		game.damage_enemy(enemy, 10000.0)
+	print("PASS residences: pursuers route from behind two houses through their entrances")
+
+func check_crowd_wall(game) -> void:
+	var center := Vector2(25, 8.6)
+	var wall := World.TerrainBox.new(center, Vector2(0.16, 3.0), Vector2.RIGHT, Vector2.DOWN, 2.0)
+	var key: Vector2i = game.world.cell(center)
+	var items: Array = game.world.terrain_cells.get_or_add(key, [])
+	items.append(wall)
+	game.spawn_enemy("zombie")
+	game.spawn_enemy("zombie")
+	game.enemies[0].at = center - Vector2(0.53, 0.0)
+	game.enemies[1].at = center - Vector2(0.78, 0.0)
+	game.separate_enemies()
+	for enemy in game.enemies:
+		assert(enemy.at.x <= center.x - 0.08 - enemy.radius + 0.01, "crowd overlap pushed an enemy into the wall")
+	items.erase(wall)
+	print("PASS crowd: separation respects a thin wall")

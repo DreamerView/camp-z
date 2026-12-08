@@ -6,6 +6,7 @@ const ActorPose = preload("res://scripts/actor_pose.gd")
 const Homes = preload("res://scripts/residence_layout.gd")
 const Survivors = preload("res://scripts/survivor_config.gd")
 const RADIUS := 0.32
+const BODY_HEIGHT := 1.8
 const RECRUIT_REACH := 2.8
 const CELL := 0.82
 const STRIKE_TIME := 0.50
@@ -51,6 +52,7 @@ class Fighter:
 var fighters: Array[Fighter] = []
 var guards: Array[Fighter] = []
 var waiting: Array[Fighter] = []
+var body_groups := [fighters, guards, waiting]
 var encounter_rng := RandomNumberGenerator.new()
 var navigation := AStarGrid2D.new()
 var navigation_dirty := true
@@ -124,7 +126,14 @@ func spawn_recruit(game, role: String, indoors: bool) -> void:
 	else:
 		spec = Survivors.GUARD_STATS.duplicate()
 		spec.name = Survivors.ROLES[role].title
-		spec.model = Survivors.GUARD_MODELS[(2 if role == "police" else 0) + encounter_rng.randi_range(0, 1)]
+		var models: Array = Survivors.GUARD_MODELS[role].duplicate()
+		for unit in guards:
+			models.erase(unit.spec.model)
+		for unit in waiting:
+			models.erase(unit.spec.model)
+		if models.is_empty():
+			return
+		spec.model = models[encounter_rng.randi_range(0, models.size() - 1)]
 	if indoors:
 		if spawn_indoors(game, spec, role):
 			return
@@ -255,7 +264,7 @@ func make_fighter(game, spec: Dictionary, at: Vector2, height: float, heading: V
 		for mesh in unit.model.find_children("*", "MeshInstance3D", true, false):
 			mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	game.world.add_shadow(unit.model, Vector2(0.84, 0.69))
-	game.world.hold_weapon(unit.model, game.world.instance_model(unit.spec.weapon), bool(gun.get("two_handed", false)))
+	game.world.hold_weapon(unit.model, game.world.instance_model(unit.spec.weapon), bool(gun.get("two_handed", false)), unit.anim)
 	return unit
 
 func reset() -> void:
@@ -504,6 +513,14 @@ func follow_through_door(game, unit: Fighter, delta: float, leave_alone := false
 	move_toward_goal(game, unit, goal, delta, -1.0, unit.exit_index == 0)
 	return true
 
+func clip_body(game, at: Vector2, feet: float, radius: float, mover: Fighter = null) -> Vector2:
+	var touching := radius + RADIUS
+	for group in body_groups:
+		for unit: Fighter in group:
+			if unit != mover and unit.down <= 0.0 and unit.model.visible and absf(unit.floor_height - feet) < BODY_HEIGHT:
+				at = game.push_circle(at, unit.at, touching)
+	return at
+
 func move_toward_goal(game, unit: Fighter, goal: Vector2, delta: float, speed := -1.0, use_navigation := true) -> void:
 	var target := goal
 	if use_navigation and unit.post.is_finite():
@@ -534,13 +551,9 @@ func move_toward_goal(game, unit: Fighter, goal: Vector2, delta: float, speed :=
 	var step_distance := minf((speed if speed >= 0.0 else float(unit.spec.speed)) * delta, unit.at.distance_to(target))
 	var next: Vector2 = unit.at + heading * step_distance
 	# fighters step round the hero and one another instead of walking into them
-	next = game.push_circle(next, game.hero_at, RADIUS + game.PLAYER_RADIUS)
-	for other in fighters:
-		if other != unit and other.down <= 0:
-			next = game.push_circle(next, other.at, RADIUS * 2.0)
-	for guard in guards:
-		if guard != unit:
-			next = game.push_circle(next, guard.at, RADIUS * 2.0)
+	if absf(unit.floor_height - game.hero_altitude()) < BODY_HEIGHT:
+		next = game.push_circle(next, game.hero_at, RADIUS + game.PLAYER_RADIUS)
+	next = clip_body(game, next, unit.floor_height, RADIUS, unit)
 	var movement: Vector3 = game.terrain_movement(next, RADIUS, unit.floor_height, unit.floor_height + game.STEP_HEIGHT, false)
 	unit.at = Vector2(movement.x, movement.z)
 	unit.floor_height = movement.y
@@ -655,3 +668,32 @@ func open_cell(at: Vector2) -> Vector2i:
 
 func path_between(at: Vector2, goal: Vector2, partial := true) -> PackedVector2Array:
 	return navigation.get_point_path(open_cell(at), open_cell(goal), partial)
+
+## The coarse grid can miss a narrow entrance even when an actor fits through it. Reuse the measured
+## threshold and approach points from indoor recruitment, and use the grid for the outdoor stretch.
+func path_through_residences(at: Vector2, goal: Vector2) -> PackedVector2Array:
+	var from := residence_exit(at)
+	var to := residence_exit(goal)
+	if not from.is_empty() and from == to:
+		return path_between(at, goal, false)
+	var outside := path_between(from[-1] if not from.is_empty() else at, to[-1] if not to.is_empty() else goal, false)
+	if outside.is_empty():
+		return outside
+	if from.is_empty() and to.is_empty():
+		return outside if outside.size() > 1 else PackedVector2Array()
+	from.append_array(outside)
+	to.reverse()
+	from.append_array(to)
+	from.append(goal)
+	return from
+
+static func residence_exit(at: Vector2) -> PackedVector2Array:
+	var route := PackedVector2Array()
+	for site: Array in Homes.HOUSES:
+		if (at - Vector2(site[1])).length_squared() > 81.0:
+			continue
+		if (Homes.RECRUIT_ROOMS[site[0]] as Rect2).has_point(Homes.local_point(site, at)):
+			for waypoint: Vector2 in Homes.RECRUIT_EXITS[site[0]]:
+				route.append(Homes.site_point(site, waypoint))
+			break
+	return route

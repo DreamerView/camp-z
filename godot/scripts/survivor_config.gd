@@ -11,7 +11,12 @@ const SPAWN_CLEARANCE := 10.0
 const GUARD_SEARCH_INTERVAL := 0.32
 const GUARD_MOVE_INTERVAL := 0.35
 const GUARD_THREAT_RADIUS := 16.0
-const GUARD_MODELS := ["staff_guard_1", "staff_guard_2", "staff_cop_1", "staff_cop_2"]
+const GUARD_MODELS := {
+	"camp": ["staff_guard_1", "staff_guard_2"],
+	"hospital": ["staff_doctor_1", "staff_doctor_2"],
+	"police": ["staff_cop_1", "staff_cop_2"],
+	"power": ["staff_electric_1", "staff_electric_2"],
+}
 
 const ROLES := {
 	"follower": {"title": "Последователь", "cost": Rules.RECRUIT_COST, "limit": Rules.SQUAD_MAX, "weight": 4},

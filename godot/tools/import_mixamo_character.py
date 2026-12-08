@@ -2,7 +2,7 @@
 
 blender --background --python tools/import_mixamo_character.py -- <character.fbx> <model_id> [height_m] [texture_px] [triangles] [tpose]
 
-  model_id    name of the GLB in assets/models (engineer, medic, scout, ranger ...)
+  model_id    name of the GLB in assets/models, or assets/staff for staff_* models
   height_m    standing height in metres (default: height of the model it replaces, see HEIGHTS)
   texture_px  longest side of the exported textures (default 2048; textures are never upscaled)
   triangles   optional triangle budget for crowds (e.g. zombies): the mesh is decimated by edge collapse,
@@ -30,7 +30,7 @@ TPOSE = "tpose" in ARGS
 ARGS = [a for a in ARGS if a != "tpose"]
 SRC, MODEL = ARGS[0], ARGS[1]
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-OUT = os.path.join(ROOT, "assets", "models", MODEL + ".glb")
+OUT = os.path.join(ROOT, "assets", "staff" if MODEL.startswith("staff_") else "models", MODEL + ".glb")
 # Heights of the procedural heroes these characters replace, so camera, muzzle and HUD offsets still fit.
 HEIGHTS = {"engineer": 1.828, "ranger": 1.805, "doctor": 1.79, "heavy": 1.9, "woman_heavy": 1.8, "woman_ranger": 1.72, "woman_doctor": 1.7, "woman_engineer": 1.74, "medic": 1.79, "scout": 1.76, "zombie": 1.74}
 HEIGHT = float(ARGS[2]) if len(ARGS) > 2 and float(ARGS[2]) > 0 else HEIGHTS.get(MODEL, 1.8)

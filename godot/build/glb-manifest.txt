@@ -281,7 +281,11 @@ c1898b157aa70d84a4f98db4d482234e6b78ff420a0254e2ef8837cf16803c7c  res://assets/m
 1920d060c02689716ffb2fb62d3c81b491064510efbd26d979bc21346e5d7f1f  res://assets/models/zombie_hunter.glb
 9cb4b3a2e1b74bf93af394d57db9b1472a1cd644422a1531972e251bde9d14ac  res://assets/models/zombie_kas.glb
 48351e016628ebda636c26f1a6145e6cea4330421d4c9f8bdb73aa8dae961c50  res://assets/models/zombie_woman.glb
-e4cc966f285b8035644aaa9bec21f5ee0b4f744d379a43a2d790452ffb7c49e1  res://assets/staff/staff_cop_1.glb
-5300246b7e76e346aa616d41857ce7110078ac6a8a2b4cd7c5b6b4c6f428830a  res://assets/staff/staff_cop_2.glb
-40ab7a900ad6ca0b7d465a16d1734f2a6aaf51bf72e515dc92dc0d89121fcec2  res://assets/staff/staff_guard_1.glb
-185a4dfb0c5e1886a83387a56583c02d0ebf5aec6b6ac8a6abc6a317757f11c0  res://assets/staff/staff_guard_2.glb
+f40ba659215daa3719c9d1fe57523a4080d4f3443e733f896e7f3c69e77aa655  res://assets/staff/staff_cop_1.glb
+50c0f2f29b7c11239c256cfd825acfc8c7fb1e2415771670deb37a35e6a39854  res://assets/staff/staff_cop_2.glb
+ace3b26c660f2d7a0ee6c5261f54dee97a3c451e7d5db5e1f9237bd90c608b15  res://assets/staff/staff_doctor_1.glb
+a115772772a5dd62108412e23cdf43c0ae7f3cca89de9864cf3f157c74849dfd  res://assets/staff/staff_doctor_2.glb
+91a972fcda953b1ae081fa9afc22d98a290477b9aeec8d6e672fe041ef539a84  res://assets/staff/staff_electric_1.glb
+75af746529ffdc2ea27f6e1667ee5c55125b0ae89108fd6abb0939b1196ca882  res://assets/staff/staff_electric_2.glb
+1cc4e8ce1b19cf32891a319177d5c8643cafb303a4a8d6093ea65c4bcbb8efc0  res://assets/staff/staff_guard_1.glb
+0012ea5829ebc1792be66db1606336b8b82e2513e3b3042c95cc081f7f1ce321  res://assets/staff/staff_guard_2.glb

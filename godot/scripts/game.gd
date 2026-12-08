@@ -48,6 +48,7 @@ const ANIMATION_SETS := {
 }
 const CORPSE_TIME := 2.6
 const ENEMY_MOVE_SCALE := 1.12
+const TERRAIN_PROBE_RADIUS := 2.50
 const BUILD_REACH := 7.0
 ## The turret model's barrel axis (tools/import_prop.py, 1.3 m tall minigun): shots leave at this height.
 const TURRET_HEIGHT := 1.0
@@ -122,6 +123,10 @@ class Enemy:
 	var detour_goal := Vector2.ZERO
 	var detour_index := 0
 	var detour_distance := INF
+	var detour_retry := 0.0
+	var separation_origin: Vector2
+	var terrain_sample := Vector2.INF
+	var nearby_terrain: Array = []
 
 class Corpse:
 	var node: Node3D
@@ -345,8 +350,8 @@ func show_menu_hero() -> void:
 	var eye: Vector3 = world.camera.CAMP_EYE
 	model.rotation.y = facing(Vector2(eye.x, eye.z) - MENU_HERO_SPOT) + MENU_HERO_TURN
 	world.add_shadow(model, Vector2(0.93, 0.78))
-	CharacterAnimator.attach(model, animation_library, AnimationProfile.mixamo_shooter())
-	world.hold_weapon(model, world.instance_model("pistol"))
+	var animator := CharacterAnimator.attach(model, animation_library, AnimationProfile.mixamo_shooter())
+	world.hold_weapon(model, world.instance_model("pistol"), false, animator)
 
 ## Loading: the start menu (scripts/start_menu.gd) builds this game behind its card once menu.pck is in; the camp
 ## and the hero are the menu's background. Once content.pck is in too, everything else a run can show (zombies,
@@ -383,7 +388,8 @@ func warm_up() -> void:
 		ids.append_array(["wall_%d" % level, "gate_%d" % level])
 	for fighter in Rules.FIGHTERS:
 		ids.append(fighter.model)
-	ids.append_array(Survivors.GUARD_MODELS)
+	for models: Array in Survivors.GUARD_MODELS.values():
+		ids.append_array(models)
 	stream_queue.append_array(ids)
 	stream_queue.append("glow")
 	stream_total = stream_queue.size()
@@ -651,6 +657,7 @@ func start_game() -> void:
 	camp_shake = 0
 	night = 1
 	reset_nights()
+	detour_query_delay = 0.0
 	nights.new_run(run_seed)
 	score = 0
 	kills = 0
@@ -1389,6 +1396,10 @@ func step_player(delta: float) -> void:
 	var reachable := maxf(previous_height, feet) + (STEP_HEIGHT if grounded else 0.0)
 	var movement := terrain_movement(hero_at + move_velocity * delta, PLAYER_RADIUS, feet, reachable, false)
 	hero_at = planar(movement)
+	var clear := squad.clip_body(self, hero_at, maxf(feet, movement.y), PLAYER_RADIUS)
+	if clear != hero_at:
+		movement = terrain_movement(clear, PLAYER_RADIUS, feet, reachable, false)
+		hero_at = planar(movement)
 	hero_floor = movement.y
 	hero_height = maxf(0.0, feet - hero_floor)
 	if grounded and hero_height <= STEP_HEIGHT:
@@ -1518,7 +1529,7 @@ func update_weapon_model() -> void:
 	var spec: Dictionary = Rules.WEAPONS[weapon]
 	animate_hero(String(spec.get("animation", "pistol")))
 	weapon_model = world.instance_model(weapon)
-	world.hold_weapon(hero_model, weapon_model, bool(spec.get("two_handed", false)))
+	world.hold_weapon(hero_model, weapon_model, bool(spec.get("two_handed", false)), hero_animator)
 
 ## Gives the hero the clip pack of his weapon (pistol pack, rifle pack ...); keeps the animator when it already
 ## plays that pack. Without the library the procedural pose stays.
@@ -1829,10 +1840,10 @@ func step_enemies(delta: float) -> void:
 			continue
 		var goal := approach(e, target)
 		if not e.detour_path.is_empty():
-			if e.detour_goal.distance_squared_to(target) > 9.0:
+			if e.detour_goal.distance_squared_to(target) > 36.0:
 				e.detour_path.clear()
 			else:
-				while e.detour_index < e.detour_path.size() and e.at.distance_squared_to(e.detour_path[e.detour_index]) < 0.16:
+				while e.detour_index < e.detour_path.size() and e.at.distance_squared_to(e.detour_path[e.detour_index]) < 0.0484:
 					e.detour_index += 1
 					e.detour_distance = INF
 				if e.detour_index == e.detour_path.size():
@@ -1841,13 +1852,17 @@ func step_enemies(delta: float) -> void:
 		var waypoint := e.detour_path[e.detour_index] if following_path else goal
 		var heading := e.at.direction_to(waypoint)
 		e.detour_time = maxf(-5.0, e.detour_time - delta)
+		e.detour_retry = maxf(0.0, e.detour_retry - delta)
 		if e.detour_time > 0.0 and not following_path:
 			heading = (heading + e.detour).normalized()
 		var speed := e.speed * ENEMY_MOVE_SCALE * stalk(e, target)
 		var previous := e.at
-		var movement := terrain_movement(e.at + heading * speed * delta, e.radius, e.floor_height, e.floor_height + STEP_HEIGHT, true)
-		e.at = planar(movement)
-		e.floor_height = movement.y
+		var step := minf(speed * delta, previous.distance_to(waypoint))
+		e.terrain_sample = e.at + heading * step
+		e.nearby_terrain = world.terrain_near(e.terrain_sample, e.terrain_sample, TERRAIN_PROBE_RADIUS + SEPARATION_MAX_SHIFT)
+		var reachable := e.floor_height + STEP_HEIGHT
+		e.at = clip_ground_actor(e.terrain_sample, e.radius, e.floor_height, reachable, e.nearby_terrain, true)
+		e.floor_height = World.walk_height(e.at, reachable, e.nearby_terrain)
 		resolve_enemy_hits(e)
 		var stride := previous.distance_to(e.at)
 		# stuck is measured by ground gained on the target (jittering in a gap between two obstacles moves, but
@@ -1857,7 +1872,7 @@ func step_enemies(delta: float) -> void:
 			var remaining := e.at.distance_to(waypoint)
 			gained = minf(e.detour_distance, previous.distance_to(waypoint)) - remaining
 			e.detour_distance = minf(e.detour_distance, remaining)
-		watch_stuck(e, gained, speed * delta, target, heading, delta)
+		watch_stuck(e, gained, step, target, heading, delta)
 		e.step += stride * 4.05
 		if e.anim != null:
 			e.node.position = World.to_3d(e.at, e.floor_height)
@@ -1902,10 +1917,13 @@ func approach(e: Enemy, target: Vector2) -> Vector2:
 const STUCK_SHARE := 0.3
 const STUCK_TIME := 0.35
 const DETOUR_TIME := 0.9
+const DETOUR_QUERY_GAP := 0.18
+const DETOUR_RETRY := 1.1
+const DETOUR_RANGE := 34.0
 var detour_query_delay := 0.0
 
 func watch_stuck(e: Enemy, moved: float, wanted: float, target: Vector2, heading: Vector2, delta: float) -> void:
-	if e.strike_time >= 0.0 or wanted <= 0.0001 or e.at.distance_squared_to(target) < 4.0:
+	if e.strike_time >= 0.0 or wanted <= 0.0001:
 		e.stuck = 0.0
 		return
 	if moved >= wanted * STUCK_SHARE:
@@ -1915,7 +1933,6 @@ func watch_stuck(e: Enemy, moved: float, wanted: float, target: Vector2, heading
 	if e.stuck < STUCK_TIME:
 		return
 	e.stuck = 0.0
-	var following_path := not e.detour_path.is_empty()
 	e.detour_path.clear()
 	var side := heading.orthogonal()
 	var detouring := e.detour_time > 0.0
@@ -1932,27 +1949,33 @@ func watch_stuck(e: Enemy, moved: float, wanted: float, target: Vector2, heading
 	var clearance := e.radius + 0.10
 	var wall_tangent := Vector2.ZERO
 	var wall_alignment := INF
+	var blocked := false
 	for item in world.terrain_near(e.at, e.at, 2.1):
-		if item is World.TerrainBox and not item.walkable and item.blocks_actor(e.at, e.floor_height, 0.0) and item.overlaps(e.at, clearance):
+		if item is World.TerrainBox:
+			if not item.blocks_actor(e.at, e.floor_height, 0.0) or not item.overlaps(e.at, clearance):
+				continue
+			blocked = true
 			var tangent: Vector2 = item.wall_tangent(e.at)
 			var alignment := absf(tangent.dot(heading))
 			if alignment < wall_alignment:
 				wall_tangent = tangent
 				wall_alignment = alignment
-	if wall_tangent == Vector2.ZERO:
-		return
-	# Reuse the squad grid when a building blocks pursuit. The shared cooldown bounds the search cost.
-	if (not following_path and target.distance_squared_to(e.at) < 256.0
-			and detour_query_delay <= 0.0 and not squad.navigation_dirty):
-		detour_query_delay = 0.15
-		e.detour_path = squad.path_between(e.at, target, false)
+		elif item.height > e.floor_height and e.at.distance_squared_to(item.pos) < pow(item.radius + clearance, 2):
+			blocked = true
+	# Only stalled enemies beside real terrain use A*. The squad grid is shared, including house thresholds.
+	if (blocked and e.at.distance_squared_to(target) < DETOUR_RANGE * DETOUR_RANGE
+			and detour_query_delay <= 0.0 and e.detour_retry <= 0.0 and not squad.navigation_dirty):
+		detour_query_delay = DETOUR_QUERY_GAP
+		e.detour_retry = DETOUR_RETRY
+		e.detour_path = squad.path_through_residences(e.at, target)
 		e.detour_goal = target
 		e.detour_index = 0
 		e.detour_distance = INF
-		if e.detour_path.size() > 1:
+		if not e.detour_path.is_empty():
 			e.detour_time = 0.0
 			return
-		e.detour_path.clear()
+	if wall_tangent == Vector2.ZERO:
+		return
 	var forward := wall_tangent.dot(heading)
 	var previous_side := wall_tangent.dot(side)
 	var preference := previous_side if (recent_detour and absf(previous_side) >= 0.15) or absf(forward) < 0.15 else forward
@@ -1963,11 +1986,13 @@ func watch_stuck(e: Enemy, moved: float, wanted: float, target: Vector2, heading
 ## Enemies keep apart: each overlapping pair is pushed out along the line between them, the lighter one
 ## (smaller radius) more. A grid of SEPARATION_CELL squares keeps it to near neighbours.
 const SEPARATION_CELL := 1.6
+const SEPARATION_MAX_SHIFT := 0.24
 var separation_grid := {}
 func separate_enemies() -> void:
 	separation_grid.clear()
 	for i in enemies.size():
 		var e := enemies[i]
+		e.separation_origin = e.at
 		if e.strike_move == "jump_attack" and e.strike_time >= 0.0:
 			continue                            # in the air
 		var key := Vector2i(floori(e.at.x / SEPARATION_CELL), floori(e.at.y / SEPARATION_CELL))
@@ -1990,8 +2015,19 @@ func separate_enemies() -> void:
 					for b in (range(a + 1, there.size()) if same else range(there.size())):
 						part(enemies[here[a]], enemies[there[b]])
 	for e in enemies:
+		if e.at != e.separation_origin:
+			var proposed := e.separation_origin.move_toward(e.at, SEPARATION_MAX_SHIFT)
+			# The pursuit step already queried terrain with this extra margin. Use another lookup only
+			# if a collision or a group push moved the enemy beyond the cached area.
+			var terrain: Array = e.nearby_terrain
+			if e.terrain_sample.distance_squared_to(proposed) > SEPARATION_MAX_SHIFT * SEPARATION_MAX_SHIFT:
+				terrain = world.terrain_near(proposed, proposed, TERRAIN_PROBE_RADIUS)
+			var reachable := e.floor_height + STEP_HEIGHT
+			e.at = clip_ground_actor(proposed, e.radius, e.floor_height, reachable, terrain, true)
+			if not terrain.is_empty():
+				e.floor_height = World.walk_height(e.at, reachable, terrain)
 		if e.node != null and e.strike_time < 0.0 and not e.pinning:
-			e.node.position = World.to_3d(e.at, e.node.position.y)
+			e.node.position = World.to_3d(e.at, e.floor_height if e.anim != null else e.node.position.y)
 
 func part(a: Enemy, b: Enemy) -> void:
 	var reach := (a.radius + b.radius) * 0.92
@@ -2987,7 +3023,7 @@ func resolve_ground_actor(at: Vector2, radius: float, feet: float) -> Vector2:
 
 ## A ground move and its support share one terrain-cell lookup. Enemy attacks still resolve buildings separately.
 func terrain_movement(at: Vector2, radius: float, feet: float, reachable: float, enemy: bool) -> Vector3:
-	var items := world.terrain_near(at, at, 2.50)
+	var items := world.terrain_near(at, at, TERRAIN_PROBE_RADIUS)
 	var safe := clip_ground_actor(at, radius, feet, reachable, items, enemy)
 	return World.to_3d(safe, World.walk_height(safe, reachable, items))
 

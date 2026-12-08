@@ -7,7 +7,9 @@ func verify() -> void:
 	var game = load("res://main.tscn").instantiate()
 	root.add_child(game)
 	game.sound_on = false
+	game.hero_id = "ranger"
 	game.start_game()
+	game.quest = {}
 	game.set_physics_process(false)
 	var camp: CampLevel = game.camp_level()
 	assert(game.camp_config.count() == 1 and camp != null and game.camp_holder.get_child_count() == 1)

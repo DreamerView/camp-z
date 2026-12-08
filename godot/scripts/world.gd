@@ -528,14 +528,9 @@ func instance_model(id: String) -> Node3D:
 		mesh.material_override = finish
 	return node
 
-# Procedural heroes are modelled with their hands on the grip, so the weapon sits at a fixed spot.
-# Mixamo characters (humanoid skeleton after retargeting) carry it in the right hand: the attachment follows
-# the hand bone, the barrel starts out along the model's forward axis and the grip sits in the palm.
-## Puts `weapon` in the right hand. Weapon models follow import_weapon.py: barrel along +Z (Godot), grip
-## down, origin where the firing hand closes. One-handed weapons are calibrated on the hand's own pose (the
-## barrel points straight ahead in the idle clip); two-handed ones point from the firing palm toward the
-## support palm, which is where the clip puts the left hand on the forend.
-func hold_weapon(model: Node3D, weapon: Node3D, two_handed := false) -> void:
+## GLB weapons have the firing grip at the origin and the muzzle on +Z. Fit them once on the authored aim
+## pose, then let the right hand carry the socket through movement, firing and reloads.
+func hold_weapon(model: Node3D, weapon: Node3D, two_handed: bool, animator: Node) -> void:
 	var rigs := model.find_children("*", "Skeleton3D", true, false)
 	var skeleton := rigs[0] as Skeleton3D if not rigs.is_empty() else null
 	var hand := skeleton.find_bone("RightHand") if skeleton != null else -1
@@ -550,31 +545,61 @@ func hold_weapon(model: Node3D, weapon: Node3D, two_handed := false) -> void:
 		socket.bone_name = "RightHand"
 		skeleton.add_child(socket)
 	socket.add_child(weapon)
-	# Calibrate on the pose the character holds the gun in: the idle clip when an animator (tree or player) is
-	# attached (its current frame is applied now), else the rest pose.
-	var animated := false
-	for mixer in model.find_children("*", "AnimationMixer", true, false):
-		var drives := mixer is AnimationTree or ((mixer as AnimationPlayer).current_animation != &"")
-		if (mixer as AnimationMixer).active and drives:
-			(mixer as AnimationMixer).advance(0.0)
-			animated = true
-	var pose := func(bone: int) -> Transform3D:
-		return skeleton.get_bone_global_pose(bone) if animated else skeleton.get_bone_global_rest(bone)
+	var clip: Animation = null
+	if animator != null:
+		clip = animator.library.get_animation(animator.roles.get("aim", animator.roles["idle"]))
+	var cached: Dictionary[int, Transform3D] = {}
+	var pose := grip_pose.bind(skeleton, clip, cached)
 	var grip: Transform3D = pose.call(hand)
-	var palm := palm_of(skeleton, hand, "RightIndexProximal", pose)
-	var basis := Basis.IDENTITY
+	var palm := palm_of(skeleton, hand, "Right", pose)
+	var forward := Vector3.BACK
 	var support := skeleton.find_bone("LeftHand")
-	if two_handed and support >= 0:
-		var forward := (palm_of(skeleton, support, "LeftIndexProximal", pose) - palm).normalized()
-		var side := Vector3.UP.cross(forward).normalized()
-		basis = Basis(side, forward.cross(side), forward)
+	if two_handed and support >= 0 and clip != null:
+		var span := palm_of(skeleton, support, "Left", pose) - palm
+		if span.z > 0.12:
+			# The support palm is underneath the fore-end. Its height relative to the trigger hand is
+			# mostly the shape of the gun, so clamp the pitch while matching its sideways position.
+			forward = Vector3(span.x, clampf(span.y - 0.04, -0.18 * span.z, 0.18 * span.z), span.z).normalized()
+	var side := Vector3.UP.cross(forward).normalized()
+	var basis := Basis(side, forward.cross(side), forward)
 	weapon.transform = grip.affine_inverse() * Transform3D(basis, palm)
 
-## Where the palm closes: from the wrist toward the index knuckle.
-func palm_of(skeleton: Skeleton3D, hand: int, knuckle_bone: String, pose: Callable) -> Vector3:
+## Sample just the grip's bone chains. Retargeted position keys use the skeleton's motion scale.
+func grip_pose(bone: int, skeleton: Skeleton3D, clip: Animation, cached: Dictionary[int, Transform3D]) -> Transform3D:
+	if cached.has(bone):
+		return cached[bone]
+	var local := skeleton.get_bone_rest(bone)
+	if clip != null:
+		var path := NodePath("%%GeneralSkeleton:%s" % skeleton.get_bone_name(bone))
+		var rotate := clip.find_track(path, Animation.TYPE_ROTATION_3D)
+		var translate := clip.find_track(path, Animation.TYPE_POSITION_3D)
+		if rotate >= 0:
+			local.basis = Basis(clip.rotation_track_interpolate(rotate, 0.0)).scaled_local(local.basis.get_scale())
+		if translate >= 0:
+			local.origin = clip.position_track_interpolate(translate, 0.0) * skeleton.motion_scale
+	var parent := skeleton.get_bone_parent(bone)
+	var global := grip_pose(parent, skeleton, clip, cached) * local if parent >= 0 else local
+	cached[bone] = global
+	return global
+
+## The grip passes through the palm behind the base of the index and middle fingers.
+func palm_of(skeleton: Skeleton3D, hand: int, side: String, pose: Callable) -> Vector3:
 	var wrist: Vector3 = (pose.call(hand) as Transform3D).origin
-	var finger := skeleton.find_bone(knuckle_bone)
-	return wrist.lerp((pose.call(finger) as Transform3D).origin, 0.55) if finger >= 0 else wrist
+	var index := skeleton.find_bone(side + "IndexProximal")
+	if index < 0:
+		return wrist
+	var knuckle := (pose.call(index) as Transform3D).origin
+	var middle := skeleton.find_bone(side + "MiddleProximal")
+	if middle >= 0:
+		knuckle = knuckle.lerp((pose.call(middle) as Transform3D).origin, 0.5)
+	var offset := knuckle - wrist
+	if offset.length_squared() < 0.0015:
+		# Some simplified hands place the first index joint right at the wrist.
+		var finger := skeleton.find_bone(side + "IndexIntermediate")
+		if finger >= 0:
+			var tip := (pose.call(finger) as Transform3D).origin
+			offset = wrist.direction_to(tip) * maxf(0.042, offset.length())
+	return wrist + offset * 0.65
 
 func model_material(id: String) -> Material:
 	if Rules.ENEMIES.has(id):
