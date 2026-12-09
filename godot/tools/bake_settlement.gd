@@ -7,7 +7,7 @@ const Rules = preload("res://scripts/rules.gd")
 const SIZE := Vector2i(1024, 736)
 const FILE := "res://assets/textures/settlement_tracks.png"
 
-var extent := Rules.BOUNDS + Layout.ROAD_MARGIN
+var extent := Rules.TOWN.size * 0.5 + Layout.ROAD_MARGIN
 var density := Vector2(SIZE) / (extent * 2.0)
 var image := Image.create_empty(SIZE.x, SIZE.y, false, Image.FORMAT_RGB8)
 

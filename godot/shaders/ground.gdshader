@@ -6,6 +6,9 @@ uniform sampler2D trail_surface : source_color, repeat_enable, filter_linear_mip
 uniform sampler2D turf_surface : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D settlement_tracks : repeat_disable, filter_linear_mipmap;
 uniform vec2 track_extent = vec2(280.0, 200.0);
+// the forest road to the camp and its yard (tools/bake_forest_road.gd): xy = the mask's min corner, zw = its size
+uniform sampler2D forest_tracks : repeat_disable, filter_linear_mipmap;
+uniform vec4 forest_rect = vec4(-120.0, 80.0, 240.0, 336.0);
 uniform float night : hint_range(0.0, 1.0) = 0.0;
 
 float field_hash(vec2 p) {
@@ -36,7 +39,8 @@ void fragment() {
 	float patches = noise_at(p * 0.21);
 	float wide = noise_at(p * 0.045 + 7.3);
 	float grit = noise_at(p * 3.7);
-	vec2 tracks = texture(settlement_tracks, p / track_extent + 0.5).rg;
+	vec2 tracks = max(texture(settlement_tracks, p / track_extent + 0.5).rg,
+		texture(forest_tracks, (p - forest_rect.xy) / forest_rect.zw).rg);
 	float erosion = (grit - 0.5) * 0.34 + (patches - 0.5) * 0.24;
 	float path = smoothstep(0.12, 0.86, tracks.r + erosion);
 	mat2 turn = mat2(vec2(0.64, -0.77), vec2(0.77, 0.64));

@@ -195,7 +195,7 @@ var camp_max_hp: float:
 		return camp.total_max_hp()
 var camp_shake := 0.0
 ## The plate when the camp's scene is not loaded (Camp.footprint otherwise).
-var camp_plate_rect := Rect2(-5.0, -5.0, 10.0, 10.0)
+var camp_plate_rect := Rect2(Rules.CAMP_AT - Vector2(5.0, 5.0), Vector2(10.0, 10.0))
 var camp_warning := 0.0
 ## The tent menu (scripts/camp/camp_menu.gd) is open: the game goes on and the hero fires by himself meanwhile
 ## (auto-aim for as long as it is open; his own setting comes back when it closes).
@@ -203,7 +203,7 @@ var camp_menu_open := false
 ## Spare rounds by weapon (the pistol's are endless) and medkits carried.
 var reserves := {}
 var medkits := 0
-var hero_at := Vector2(0, 2.85)
+var hero_at := Rules.CAMP_AT + Vector2(0, 2.85)
 var move_velocity := Vector2.ZERO
 var move_local := Vector2.ZERO          # the hero's velocity in the camera's frame (x right, y back)
 var hero_height := 0.0
@@ -331,7 +331,7 @@ func _ready() -> void:
 # so start_game clears him with the rest of the menu scene.
 ## The pistol idle is a bladed stance (back foot turned out): seen at three quarters it reads as a stance, not a twisted leg.
 const MENU_HERO_TURN := 0.75
-const MENU_HERO_SPOT := Vector2(2.1, 1.5)
+const MENU_HERO_SPOT := Rules.CAMP_AT + Vector2(2.1, 1.5)
 var menu_hero: Node3D
 
 func show_menu_hero() -> void:
@@ -673,7 +673,7 @@ func start_game() -> void:
 	set_weapon("pistol")
 	make_starting_camp()
 	var spots := camp_level().spawn_points()
-	hero_at = spots[0] if not spots.is_empty() else Vector2(0, 2.85)
+	hero_at = spots[0] if not spots.is_empty() else Rules.CAMP_AT + Vector2(0, 2.85)
 	if coop_players != null and not spots.is_empty():
 		hero_at = spots[(coop_players.client.me - 1) % spots.size()]     # players of a room start apart
 	direction = Vector2.UP
@@ -737,7 +737,7 @@ func exit_to_menu() -> void:
 	phase = "day"
 	night = 1
 	make_starting_camp()
-	hero_at = Vector2(0, 2.85)
+	hero_at = Rules.CAMP_AT + Vector2(0, 2.85)
 	hero_height = 0.0
 	hero_floor = 0.0
 	world.frame_menu()
@@ -780,7 +780,7 @@ func load_camp_view() -> void:
 	if is_instance_valid(camp_model):
 		return
 	camp_model = CampSite.new().setup(camp_config, camp_holder)
-	camp_plate_rect = camp_model.footprint
+	camp_plate_rect = camp_model.plate()
 	show_camp()
 
 ## The camp's area unloaded: the scene goes, the state (CampState, guards' timers, upgrades) stays and keeps
@@ -857,7 +857,7 @@ func camp_closed() -> bool:
 	return camp.operational(CampState.FENCE)
 
 func camp_shelters(at: Vector2) -> bool:
-	return camp_closed() and is_instance_valid(camp_model) and camp_model.footprint.has_point(at)
+	return camp_closed() and is_instance_valid(camp_model) and camp_model.plate().has_point(at)
 
 ## A structure's benefit, nothing while it lies in ruins.
 func camp_effect(id: String, key: String, fallback: Variant = null) -> Variant:
@@ -1981,7 +1981,7 @@ func camp_structure_distance(id: String, at: Vector2) -> float:
 	return camp_model.structure_distance(id, at)
 
 func camp_plate() -> Rect2:
-	return camp_model.footprint if is_instance_valid(camp_model) else camp_plate_rect
+	return camp_model.plate() if is_instance_valid(camp_model) else camp_plate_rect
 
 func camp_plate_distance(at: Vector2) -> float:
 	var plate := camp_plate()
@@ -1990,7 +1990,7 @@ func camp_plate_distance(at: Vector2) -> float:
 ## Where a zombie aims for a structure.
 func camp_structure_point(id: String) -> Vector2:
 	if id == CampState.FENCE or not is_instance_valid(camp_model) or not camp_model.structure_rects.has(id):
-		return Vector2.ZERO
+		return Rules.CAMP_AT
 	return camp_model.structure_rect(id).get_center()
 
 ## Damage and the detection event of a blow on a camp structure.
@@ -2010,7 +2010,7 @@ func spawn_enemy(kind := "") -> void:
 	var edge: int = group_edge if spawn_sides.has(group_edge) else spawn_sides[randi() % spawn_sides.size()]
 	var bounds := Rules.WAVE_BOUNDS - Vector2(0.6, 0.6)
 	var along := group_along + randf_range(-GROUP_SPREAD, GROUP_SPREAD)
-	e.at = Vector2(bounds.x * (1 if edge == 0 else -1), clampf(along, -bounds.y, bounds.y)) if edge < 2 else Vector2(clampf(along, -bounds.x, bounds.x), bounds.y * (1 if edge == 2 else -1))
+	e.at = Rules.CAMP_AT + (Vector2(bounds.x * (1 if edge == 0 else -1), clampf(along, -bounds.y, bounds.y)) if edge < 2 else Vector2(clampf(along, -bounds.x, bounds.x), bounds.y * (1 if edge == 2 else -1)))
 	if in_pack:
 		e.at = bound(pack_from + Vector2(randf_range(-1.6, 1.6), randf_range(-1.6, 1.6)), 0.6)
 	elif pack_left > 0:
@@ -2347,10 +2347,10 @@ func enemy_target(at: Vector2) -> Vector2:
 			target = unit.at
 	# the camp: its plate while the fence stands, else the nearest standing structure inside; a camp in ruins
 	# draws no one
-	var point := Vector2.ZERO
+	var point := Rules.CAMP_AT
 	var camp_distance := INF
 	if camp_closed_now:
-		camp_distance = at.length_squared()
+		camp_distance = at.distance_squared_to(Rules.CAMP_AT)
 	else:
 		for id in camp_points:
 			var distance := at.distance_squared_to(camp_points[id])
@@ -3048,8 +3048,7 @@ static func push_circle(at: Vector2, center: Vector2, radius: float) -> Vector2:
 	return center + (offset / sqrt(distance) if distance > 0.000001 else Vector2.DOWN) * (radius + 0.001)
 
 static func bound(at: Vector2, radius: float) -> Vector2:
-	var limit := Rules.BOUNDS - Vector2.ONE * (0.60 + radius)
-	return at.clamp(-limit, limit)
+	return Rules.clamp_world(at, 0.60 + radius)
 
 func place_model(id: String, at: Vector2) -> Node3D:
 	var node := world.instance_model(id)

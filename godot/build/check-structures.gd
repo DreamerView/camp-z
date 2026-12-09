@@ -65,22 +65,22 @@ func verify() -> void:
 
 	# ---- an upgrade finishing far away, the camp's area unloaded meanwhile; loaded again it shows the new level
 	assert(game.upgrade_structure("supply"))
-	game.hero_at = Vector2(80, 80)
+	game.hero_at = Rules.CAMP_AT + Vector2(80, 80)
 	game.unload_camp_view()
-	assert(game.camp_level() == null and not game.near_tent() and not game.camp_shelters(Vector2.ZERO))
+	assert(game.camp_level() == null and not game.near_tent() and not game.camp_shelters(Rules.CAMP_AT))
 	for i in 200:
 		game.step_camp(0.5)
 	assert(camp.of("supply").level == 2, "upgrades run wherever the hero is")
 	game.load_camp_view()
 	view = game.camp_level()
-	assert(view != null and view.footprint.has_point(Vector2.ZERO))
+	assert(view != null and view.plate().has_point(Rules.CAMP_AT))
 	for module in view.modules_of("supply", 2):
 		assert(module.visible)
-	assert(game.camp_shelters(Vector2.ZERO))
+	assert(game.camp_shelters(Rules.CAMP_AT))
 
 	# ---- guards: the tent's level calls them, they fall, they come back on the timer
 	assert(game.camp_guards.wanted(camp) == 0)
-	game.hero_at = Vector2(1, 6)
+	game.hero_at = Rules.CAMP_AT + Vector2(1, 6)
 	assert(game.upgrade_structure("hq"))
 	camp.step(config.spec("hq").level(2).build_seconds + 0.01)
 	assert(camp.of("hq").level == 2 and game.camp_guards.wanted(camp) == 1)
@@ -143,8 +143,8 @@ func verify() -> void:
 	assert(game.weapon_block("m4") == "")
 	# the fence down: the plate opens, zombies go for the nearest structure
 	game.hurt_structure("fence", 99999.0)
-	assert(not game.camp_closed() and not game.camp_shelters(Vector2.ZERO))
-	assert(game.camp_target_structure(Vector2(0, 9)) != "" and game.camp_target_structure(Vector2(0, 9)) != "fence")
+	assert(not game.camp_closed() and not game.camp_shelters(Rules.CAMP_AT))
+	assert(game.camp_target_structure(Rules.CAMP_AT + Vector2(0, 9)) != "" and game.camp_target_structure(Rules.CAMP_AT + Vector2(0, 9)) != "fence")
 	for module in game.camp_level().modules_of("fence"):
 		assert(not module.visible, "a broken fence leaves a breach")
 	var repair_before: int = game.structure_repair_price("fence")
@@ -162,7 +162,7 @@ func verify() -> void:
 	for i in 30:
 		game.step_phase(0.7)
 	assert(game.enemies.size() > 0 and game.active and game.weapons.has("shotgun") and game.gold == gold_kept)
-	assert(game.camp_target_structure(Vector2(0, 9)) == "", "nothing left to strike")
+	assert(game.camp_target_structure(Rules.CAMP_AT + Vector2(0, 9)) == "", "nothing left to strike")
 	for e in game.enemies.duplicate():
 		game.kill_enemy(game.enemies.find(e), e)
 	game.remaining = 0

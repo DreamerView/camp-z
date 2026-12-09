@@ -13,6 +13,8 @@
 class_name CampGuards
 extends RefCounted
 
+const Rules = preload("res://scripts/rules.gd")
+
 const Squad = preload("res://scripts/squad.gd")
 
 const ROLE := "camp_guard"
@@ -54,7 +56,7 @@ func step(game, state: CampState, delta: float) -> void:
 		units.append(null)
 		respawn.append(0.0)        # a new slot's guard reports at once (if the tent allows it)
 	var open := respawn_open(state)
-	var near: bool = game.hero_at.length() < config.far_distance or zombies_near(game)
+	var near: bool = game.hero_at.distance_to(Rules.CAMP_AT) < config.far_distance or zombies_near(game)
 	for slot in units.size():
 		var unit = units[slot]
 		if unit == null:
@@ -69,7 +71,7 @@ func step(game, state: CampState, delta: float) -> void:
 func zombies_near(game) -> bool:
 	var reach := config.guard_leash + config.guard_sight
 	for e in game.enemies:
-		if e.at.length_squared() < reach * reach:
+		if e.at.distance_squared_to(Rules.CAMP_AT) < reach * reach:
 			return true
 	return false
 
@@ -90,7 +92,7 @@ func spawn(game, slot: int) -> Squad.Fighter:
 
 ## Slot n starts at a different point of the route so the watch spreads round the camp.
 func patrol_point(index: int) -> Vector2:
-	return config.patrol[posmod(index, config.patrol.size())]
+	return Rules.CAMP_AT + config.patrol[posmod(index, config.patrol.size())]
 
 func step_guard(game, unit: Squad.Fighter, delta: float) -> void:
 	unit.cooldown = maxf(0.0, unit.cooldown - delta)
@@ -99,7 +101,7 @@ func step_guard(game, unit: Squad.Fighter, delta: float) -> void:
 	unit.search_delay -= delta
 	var previous := unit.at
 	var enemy = unit.enemy
-	if enemy != null and (enemy.hp <= 0 or enemy.at.length() > config.guard_leash):
+	if enemy != null and (enemy.hp <= 0 or enemy.at.distance_to(Rules.CAMP_AT) > config.guard_leash):
 		unit.enemy = null
 		enemy = null
 		unit.path.clear()
@@ -119,7 +121,7 @@ func step_guard(game, unit: Squad.Fighter, delta: float) -> void:
 	else:
 		if unit.at.distance_squared_to(unit.post) < 0.16:
 			# next point of the route
-			var index := config.patrol.find(unit.post)
+			var index := config.patrol.find(unit.post - Rules.CAMP_AT)
 			unit.post = patrol_point(index + 1)
 			unit.path.clear()
 		walk_to(game, unit, unit.post, delta, float(unit.spec.speed) * 0.55)
@@ -133,7 +135,7 @@ func walk_to(game, unit: Squad.Fighter, goal: Vector2, delta: float, speed := -1
 func find_target(game, unit: Squad.Fighter):
 	for item in game.in_range(unit.at, config.guard_sight):
 		var enemy = game.enemies[int(item.y)]
-		if enemy.hp > 0 and enemy.at.length() <= config.guard_leash and Squad.can_see(game, unit, enemy.at, game.aim_height(enemy, 1.05)):
+		if enemy.hp > 0 and enemy.at.distance_to(Rules.CAMP_AT) <= config.guard_leash and Squad.can_see(game, unit, enemy.at, game.aim_height(enemy, 1.05)):
 			return enemy
 	return null
 

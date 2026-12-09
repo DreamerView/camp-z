@@ -1,10 +1,17 @@
 extends RefCounted
 
 const GRID := 1.4
-const BOUNDS := Vector2(120.0, 80.0)
-# Reinforcements emerge from the woods around the settlement while the hero can explore further.
+## The walkable world (x, z): the town on its old 240 x 160 m ground (x -120..120, z -80..80) and, south of it, the
+## forest with the camp's clearing far from town (ADR-0017). Everything that clamps, maps or grids the world uses it.
+const WORLD := Rect2(-120.0, -80.0, 240.0, 480.0)
+## The town's own ground (its streets, houses, stations, survivors), unchanged.
+const TOWN := Rect2(-120.0, -80.0, 240.0, 160.0)
+## The camp's centre: in the forest, about 300 m from the town's middle and 230 m past its last street.
+const CAMP_AT := Vector2(30.0, 320.0)
+## Half-size of the siege border round the camp the night's waves come from (centred on CAMP_AT).
 const WAVE_BOUNDS := Vector2(49.0, 35.0)
-const DAY_TIME := 48.0
+## Long enough to run to town, hire and come back before dark (about 45 s each way at a run).
+const DAY_TIME := 120.0
 const NIGHT_END_THRESHOLD := 30.0
 ## On the field at once (what the browser has to draw and animate) and in one night's wave in all. A wave larger
 ## than the field waits at the edge: spawning pauses while MAX_ENEMIES are alive.
@@ -206,3 +213,13 @@ static func bosses(night: int) -> int:
 	if night < BOSS_FIRST_NIGHT or night % BOSS_FIRST_NIGHT != 0:
 		return 0
 	return 1 + night / 9
+
+## A point kept inside the world with `margin` metres to spare.
+static func clamp_world(at: Vector2, margin := 0.0) -> Vector2:
+	return at.clamp(WORLD.position + Vector2.ONE * margin, WORLD.end - Vector2.ONE * margin)
+
+static func in_world(at: Vector2) -> bool:
+	return WORLD.has_point(at)
+
+static func camp_3d(local: Vector3) -> Vector3:
+	return local + Vector3(CAMP_AT.x, 0.0, CAMP_AT.y)

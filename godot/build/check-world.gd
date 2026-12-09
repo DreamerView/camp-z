@@ -1,0 +1,103 @@
+extends SceneTree
+## The camp in the forest far from town (ADR-0017): the camp stands at Rules.CAMP_AT, far past the town's last
+## street; the forest road is open and painted; the wild wood grows off the road and the clearing; the night's
+## waves come out of the forest round the camp; a fighter's grid path leads from town to the camp; the radar
+## follows the hero and points to the camp; the day is long enough for the trip.
+
+const Rules = preload("res://scripts/rules.gd")
+const Forest = preload("res://scripts/forest_layout.gd")
+const World = preload("res://scripts/world.gd")
+
+func _initialize() -> void:
+	verify.call_deferred()
+
+func verify() -> void:
+	var game = load("res://main.tscn").instantiate()
+	root.add_child(game)
+	game.start_game()
+	game.sound_on = false
+	game.set_physics_process(false)
+	for i in 3:
+		await process_frame
+
+	# ---- the camp: far from town, in the world, where the scene stands and where the run starts
+	assert(Rules.WORLD.encloses(Rules.TOWN) and Rules.WORLD.has_point(Rules.CAMP_AT))
+	assert(not Rules.TOWN.has_point(Rules.CAMP_AT), "the camp is not in town")
+	assert(Rules.CAMP_AT.distance_to(Rules.TOWN.get_center()) >= 250.0, "far from the town's middle")
+	assert(Rules.CAMP_AT.y - Rules.TOWN.end.y >= 200.0, "well past the town's ground")
+	var camp: Camp = game.camp_level()
+	assert(camp.origin() == Rules.CAMP_AT and camp.plate().has_point(Rules.CAMP_AT))
+	assert(game.hero_at.distance_to(Rules.CAMP_AT) < 8.0, "the run starts at the camp")
+	assert(game.near_tent() or game.hero_at.distance_to(camp.structure_rect("hq").get_center()) < 10.0)
+	assert(Rules.DAY_TIME >= 100.0, "a day long enough to reach town and come back")
+
+	# ---- the forest road: from the town's south street to the camp's entrance, open and painted
+	assert(Forest.ROAD[0].distance_to(Vector2(32, 90)) < 0.01, "starts where the town's south street ends")
+	assert(Forest.ROAD[-1].distance_to(camp.plate().get_center() + Vector2(0, camp.plate().size.y * 0.5)) < 3.5, "ends at the camp's south entrance")
+	var mask: Image = load("res://assets/textures/forest_tracks.png").get_image()
+	if mask.is_compressed():
+		mask.decompress()
+	for segment: Array in Forest.road_segments():
+		var from: Vector2 = segment[0]
+		var to: Vector2 = segment[1]
+		var length := from.distance_to(to)
+		for step in ceili(length):
+			var at := from.lerp(to, step / length)
+			if camp.plate().grow(1.0).has_point(at):
+				continue
+			assert(game.obstacle_hit(World.to_3d(at, 0.40), World.to_3d(at, 1.82), null, 0.3) > 1.0, "the road is open at %s" % at)
+			var pixel := Vector2i(((at - Forest.MASK.position) * Forest.MASK_DENSITY).floor())
+			assert(mask.get_pixelv(pixel).r > 0.5, "the road is painted at %s" % at)
+
+	# ---- the wild wood: chunks of trees off the road and the clearing, a thinner wood in the siege border
+	var trees := 0
+	var near_camp := 0
+	# trees are read from their obstacles (a headless run keeps no MultiMesh transforms): tall and thin, in the forest
+	var chunks := 0
+	for child in game.world.get_children():
+		if child is MultiMeshInstance3D and String(child.name).begins_with("forest_"):
+			chunks += 1
+	assert(chunks > 100, "the forest is cut into chunks: %d batches" % chunks)
+	var seen := {}
+	for cell in game.world.terrain_cells.values():
+		for item in cell:
+			if item is World.TerrainBox or seen.has(item) or float(item.height) < 4.0 or float(item.radius) > 0.5:
+				continue
+			seen[item] = true
+			var at: Vector2 = item.pos
+			if at.y < Forest.AREA.position.y:
+				continue
+			trees += 1
+			assert(at.distance_to(Rules.CAMP_AT) >= Forest.OPEN - 0.5, "no tree in the camp's clearing")
+			assert(not Forest.clear_ground(at, 0.5, Forest.road_segments()), "no tree on the road at %s" % at)
+			if Forest.in_siege(at):
+				near_camp += 1
+	assert(trees > 800, "a forest: %d trees" % trees)
+	assert(near_camp > 0 and near_camp < trees / 6, "a thinner wood round the camp: %d of %d" % [near_camp, trees])
+
+	# ---- the night's waves come out of the forest round the camp
+	game.night = 3
+	game.start_night()
+	for i in 24:
+		game.spawn_enemy()
+		var local: Vector2 = game.enemies[-1].at - Rules.CAMP_AT
+		assert(absf(local.x) <= Rules.WAVE_BOUNDS.x + 2.0 and absf(local.y) <= Rules.WAVE_BOUNDS.y + 2.0, "a wave spawns round the camp")
+		assert(absf(local.x) >= Rules.WAVE_BOUNDS.x - 4.0 or absf(local.y) >= Rules.WAVE_BOUNDS.y - 4.0, "on the siege border")
+	game.clear_field()
+
+	# ---- the way from town to the camp: the fighters' grid finds it
+	game.squad.update_navigation(game)
+	var path: PackedVector2Array = game.squad.path_between(Vector2(24, 8.7), Rules.CAMP_AT + Vector2(0, 8.0), false)
+	assert(path.size() > 20, "a grid path from the town square to the camp")
+	assert(path[-1].distance_to(Rules.CAMP_AT + Vector2(0, 8.0)) < 2.0)
+
+	# ---- the radar: a town-sized window round the hero; the camp off the window sits on its rim towards it
+	var radar = game.ui.radar
+	radar.size = Vector2(160, 110)
+	game.place_hero(Vector2(0, 0))
+	var mark: Vector2 = radar.project(Rules.CAMP_AT)
+	assert(mark.y > radar.size.y, "from town the camp is off the map, south")
+	game.place_hero(Rules.CAMP_AT + Vector2(0, 6))
+	assert(radar.project(game.hero_at).distance_to(radar.size * 0.5) < 0.01, "the hero is the radar's middle")
+	print("PASS check-world: camp %s in the forest %.0f m from town, road open and painted, %d trees (%d in the siege border), waves round the camp, path from town, radar" % [Rules.CAMP_AT, Rules.CAMP_AT.distance_to(Rules.TOWN.get_center()), trees, near_camp])
+	quit()

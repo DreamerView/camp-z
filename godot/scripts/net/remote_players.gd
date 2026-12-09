@@ -104,7 +104,7 @@ func on_state(from: int, data: PackedByteArray) -> void:
 		if not is_finite(v):
 			return
 	var remote: Remote = remotes.get(from)
-	var at := Vector2(clampf(x, -Rules.BOUNDS.x, Rules.BOUNDS.x), clampf(z, -Rules.BOUNDS.y, Rules.BOUNDS.y))
+	var at := Rules.clamp_world(Vector2(x, z))
 	if remote == null:
 		remote = spawn(from, at, yaw)
 		if remote == null:

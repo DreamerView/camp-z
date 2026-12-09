@@ -569,8 +569,8 @@ static func slot_position(game, slot: int) -> Vector2:
 	return game.hero_at + game.direction.rotated(2.02 + float(slot) * 2.39996) * (1.68 + float(slot) * 0.25)
 
 func update_navigation(game) -> void:
-	var edge := Vector2i((Rules.BOUNDS / CELL).floor())
-	var region := Rect2i(-edge, edge * 2 + Vector2i.ONE)
+	var low := Vector2i((Rules.WORLD.position / CELL).floor())
+	var region := Rect2i(low, Vector2i((Rules.WORLD.end / CELL).ceil()) - low + Vector2i.ONE)
 	if navigation.region != region:
 		navigation.region = region
 		navigation.cell_size = Vector2.ONE * CELL

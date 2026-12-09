@@ -3,8 +3,10 @@ extends Camera3D
 const NORMAL_ARM := 4.8
 const AIM_ARM := 3.1
 const GAME_FOV := 64.0
-const CAMP_EYE := Vector3(1.0, 2.55, 8.2)
-const CAMP_LOOK := Vector3(-0.3, 0.05, -1.1)
+const Rules = preload("res://scripts/rules.gd")
+## The start screen looks at the camp where it stands (Rules.CAMP_AT, ADR-0017).
+const CAMP_EYE := Vector3(1.0 + Rules.CAMP_AT.x, 2.55, 8.2 + Rules.CAMP_AT.y)
+const CAMP_LOOK := Vector3(-0.3 + Rules.CAMP_AT.x, 0.05, -1.1 + Rules.CAMP_AT.y)
 const CAMP_FOV := 53.0
 const MENU_CLOSE_FOV := 69.0
 const MENU_CLOSE_ANGLE := -0.90

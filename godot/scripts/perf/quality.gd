@@ -25,11 +25,13 @@ const CHOICES: Array[String] = ["auto", "high", "medium", "low", "minimal"]
 ##   crowd_detail     metres from the camera within which zombies animate every frame
 ##   crowd_far_rate   poses a second further than that
 ##   crowd_hidden_rate poses a second off screen
+##   forest_range     metres from the camera to a forest chunk's middle past which the chunk is not drawn (0: up to
+##                    the camera's far plane); fog hides the cut (ADR-0017)
 const PRESETS := {
-	"high": {"scale": 1.0, "shadows": 2, "shadow_distance": 34.0, "crowd_detail": 18.0, "crowd_far_rate": 12.0, "crowd_hidden_rate": 4.0},
-	"medium": {"scale": 0.9, "shadows": 1, "shadow_distance": 24.0, "crowd_detail": 15.0, "crowd_far_rate": 10.0, "crowd_hidden_rate": 4.0},
-	"low": {"scale": 0.8, "shadows": 0, "shadow_distance": 0.0, "crowd_detail": 12.0, "crowd_far_rate": 8.0, "crowd_hidden_rate": 3.0},
-	"minimal": {"scale": 0.62, "shadows": 0, "shadow_distance": 0.0, "crowd_detail": 9.0, "crowd_far_rate": 6.0, "crowd_hidden_rate": 2.0},
+	"high": {"scale": 1.0, "shadows": 2, "shadow_distance": 34.0, "crowd_detail": 18.0, "crowd_far_rate": 12.0, "crowd_hidden_rate": 4.0, "forest_range": 0.0},
+	"medium": {"scale": 0.9, "shadows": 1, "shadow_distance": 24.0, "crowd_detail": 15.0, "crowd_far_rate": 10.0, "crowd_hidden_rate": 4.0, "forest_range": 95.0},
+	"low": {"scale": 0.8, "shadows": 0, "shadow_distance": 0.0, "crowd_detail": 12.0, "crowd_far_rate": 8.0, "crowd_hidden_rate": 3.0, "forest_range": 80.0},
+	"minimal": {"scale": 0.62, "shadows": 0, "shadow_distance": 0.0, "crowd_detail": 9.0, "crowd_far_rate": 6.0, "crowd_hidden_rate": 2.0, "forest_range": 68.0},
 }
 ## Device pixels per CSS pixel the 3D scene is allowed before its scale is capped (phones are 2-3).
 const DENSITY_TARGET := 1.6
@@ -112,6 +114,7 @@ func apply() -> void:
 		world.sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS if shadows >= 2 else DirectionalLight3D.SHADOW_ORTHOGONAL
 		if shadows > 0:
 			world.sun.directional_shadow_max_distance = float(setting("shadow_distance"))
+		world.set_forest_range(float(setting("forest_range")))
 	CrowdAnimator.detail_distance = float(setting("crowd_detail"))
 	CrowdAnimator.far_rate = float(setting("crowd_far_rate"))
 	CrowdAnimator.hidden_rate = float(setting("crowd_hidden_rate"))

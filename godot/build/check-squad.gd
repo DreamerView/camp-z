@@ -118,14 +118,14 @@ func verify() -> void:
 	game.start_game()
 	add_fighters(game)
 
-	game.hero_at = Vector2(0.0, 5.25)
+	game.hero_at = Rules.CAMP_AT + Vector2(0.0, 5.25)
 	game.direction = Vector2.UP
 	var scout = game.squad.fighters[0]
 	scout.at = game.squad.slot_position(game, 0)
 	var starting_at: Vector2 = scout.at
 	game.spawn_enemy("zombie")
 	var enemy = game.enemies[0]
-	enemy.at = Vector2(9.4, 5.85)
+	enemy.at = Rules.CAMP_AT + Vector2(9.4, 5.85)
 	enemy.hp = 40
 	var gave_chase := false
 	var returned := false
@@ -143,7 +143,7 @@ func verify() -> void:
 	var tent := Rect2()
 	var nav_start := Vector2.ZERO
 	var nav_goal := Vector2.ZERO
-	var inner: Rect2 = game.camp_level().footprint.grow(-0.6)
+	var inner: Rect2 = game.camp_level().plate().grow(-0.6)
 	for id in ["armory", "supply", "medpost", "hq"]:
 		var rect: Rect2 = game.camp_level().structure_rect(id)
 		for pair in [[Vector2(rect.position.x - 1.0, rect.get_center().y), Vector2(rect.end.x + 1.0, rect.get_center().y)],

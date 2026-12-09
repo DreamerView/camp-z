@@ -136,8 +136,9 @@ func verify() -> void:
 	for i in group:
 		game.spawn_enemy()
 		var at: Vector2 = game.enemies[-1].at
-		var edge := 0 if at.x > Rules.WAVE_BOUNDS.x - 2 else (1 if at.x < -Rules.WAVE_BOUNDS.x + 2 else (2 if at.y > 0 else 3))
-		assert(World.in_arena(at) and at.abs().length() <= Rules.WAVE_BOUNDS.length() + 2.0, "waves arrive around the settlement")
+		var local: Vector2 = at - Rules.CAMP_AT
+		var edge := 0 if local.x > Rules.WAVE_BOUNDS.x - 2 else (1 if local.x < -Rules.WAVE_BOUNDS.x + 2 else (2 if local.y > 0 else 3))
+		assert(World.in_arena(at) and local.abs().length() <= Rules.WAVE_BOUNDS.length() + 2.0, "waves arrive around the camp in the forest")
 		edges[edge] = true
 	assert(edges.size() == 1, "one group, one side: %s" % str(edges.keys()))
 	game.remaining = 3

@@ -63,8 +63,8 @@ func verify() -> void:
 	for i in 10:
 		remotes.step(friend, 1.0 / 60.0)
 	assert(friend.at.x > before.x and friend.at.x < 4.6, "the friend moves smoothly towards the newest state")
-	remotes.on_state(2, state(Rules.BOUNDS.x + 15.0, 1.0, 0, 0, 0, 2, 0))
-	assert(friend.at.x == Rules.BOUNDS.x, "far jumps snap, positions stay on the map")
+	remotes.on_state(2, state(Rules.WORLD.end.x + 15.0, 1.0, 0, 0, 0, 2, 0))
+	assert(friend.at.x == Rules.WORLD.end.x, "far jumps snap, positions stay on the map")
 
 	var rifle := Rules.WEAPONS.keys().find("m4")
 	remotes.on_state(2, state(4.0, 1.0, 0, 0, 0, 2, rifle))

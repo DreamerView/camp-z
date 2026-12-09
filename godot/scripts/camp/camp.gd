@@ -21,7 +21,9 @@
 ## table, a lantern on its crate) adds no box of its own. Nothing here runs per frame: the boxes are plain data
 ## that collision, paths and rays read, and the state lives in CampState whether or not this scene is loaded.
 ##
-## All positions are in the game's 2-D plane (x, z) unless stated otherwise; the entrance faces +z (south).
+## All positions are in the game's 2-D plane (x, z) unless stated otherwise; the entrance faces +z (south). The scene
+## stands at Rules.CAMP_AT (CampSite.setup): rects, boxes and markers are in world space, `footprint` alone is local
+## (plate() gives it in the world).
 class_name Camp
 extends Node3D
 
@@ -198,7 +200,7 @@ func rebuild_boxes() -> void:
 			result.append_array([box.get_center().x, box.get_center().z, box.size.x * 0.5, box.size.z * 0.5, box.end.y])
 	boxes = result
 
-## A node's transform in camp space (works before the camp is in the tree).
+## A node's transform in world space (the camp's own placement included; works before the camp is in the tree).
 func relative(node: Node3D) -> Transform3D:
 	var result := Transform3D.IDENTITY
 	var at: Node = node
@@ -206,7 +208,15 @@ func relative(node: Node3D) -> Transform3D:
 		if at is Node3D:
 			result = at.transform * result
 		at = at.get_parent()
-	return result
+	return transform * result
+
+## Where the camp stands (x, z).
+func origin() -> Vector2:
+	return Vector2(position.x, position.z)
+
+## The ground plate in world space.
+func plate() -> Rect2:
+	return Rect2(footprint.position + origin(), footprint.size)
 
 func markers(group: String) -> Array[Marker3D]:
 	var found: Array[Marker3D] = []
@@ -221,13 +231,17 @@ func markers(group: String) -> Array[Marker3D]:
 func spawn_points() -> Array[Vector2]:
 	var points: Array[Vector2] = []
 	for marker in markers("SpawnPoints"):
-		points.append(Vector2(marker.position.x, marker.position.z))
+		var at := relative(marker).origin
+		points.append(Vector2(at.x, at.z))
 	return points
 
 ## The camp fire's spot.
 func interact_point() -> Vector2:
 	var marker := get_node_or_null("InteractionPoints/Repair") as Marker3D
-	return Vector2(marker.position.x, marker.position.z) if marker != null else Vector2.ZERO
+	if marker == null:
+		return origin()
+	var at := relative(marker).origin
+	return Vector2(at.x, at.z)
 
 func fire_light() -> OmniLight3D:
 	return get_node_or_null("Lighting/FireLight") as OmniLight3D
@@ -264,11 +278,12 @@ func push_out(at: Vector2, radius: float, feet := 0.0) -> Vector2:
 
 ## Push a circle out of the whole plate (enemies, while the fence stands).
 func push_off_plate(at: Vector2, radius: float) -> Vector2:
-	return push_out_of_rect(at, radius, footprint)
+	return push_out_of_rect(at, radius, plate())
 
 ## Distance from a point to the plate (0 inside).
 func plate_distance(at: Vector2) -> float:
-	return at.clamp(footprint.position, footprint.end).distance_to(at)
+	var rect := plate()
+	return at.clamp(rect.position, rect.end).distance_to(at)
 
 static func push_out_of_rect(at: Vector2, radius: float, rect: Rect2) -> Vector2:
 	var nearest := at.clamp(rect.position, rect.end)

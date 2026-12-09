@@ -162,7 +162,13 @@ class Radar:
 			return
 		var box := Rect2(Vector2.ZERO, size)
 		draw_rect(box, CHAR)
-		draw_texture_rect(RADAR_MAP, box.grow(-1.0), false)
+		# the map follows the hero over a town-sized window; the town's picture slides with it (the forest round the
+		# camp is the plain dark ground)
+		var town := Rect2(project(Rules.TOWN.position), project(Rules.TOWN.end) - project(Rules.TOWN.position))
+		if box.intersects(town):
+			var shown := town.intersection(box.grow(-1.0))
+			var source := Rect2((shown.position - town.position) / town.size * RADAR_MAP.get_size(), shown.size / town.size * RADAR_MAP.get_size())
+			draw_texture_rect_region(RADAR_MAP, shown, source)
 		draw_rect(box, LINE, false, 2)
 		var center := size * 0.5
 		for fraction in [0.24, 0.40, 0.49]:
@@ -170,7 +176,9 @@ class Radar:
 		draw_string(ThemeDB.fallback_font, Vector2(center.x - 3, 12), "N", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, PAPER)
 		draw_line(Vector2(size.x / 2, 0), Vector2(size.x / 2, size.y), Color(LINE, 0.6))
 		draw_line(Vector2(0, size.y / 2), Vector2(size.x, size.y / 2), Color(LINE, 0.6))
-		draw_circle(project(Vector2.ZERO), 3.2, CAMP if game.camp_operational() else MUTED, false, 1.4, true)
+		# the camp: on the map when in the window, else on its rim towards it
+		var camp_at := project(Rules.CAMP_AT).clamp(Vector2.ONE * 4.0, size - Vector2.ONE * 4.0)
+		draw_circle(camp_at, 3.2, CAMP if game.camp_operational() else MUTED, false, 1.4, true)
 		marker_view.update_from(self, game.detection)
 		for unit in game.squad.fighters:
 			draw_circle(project(unit.at), 2.3, MOSS)
@@ -184,8 +192,10 @@ class Radar:
 		var at := project(game.hero_at)
 		draw_colored_polygon(PackedVector2Array([at + facing * 6.0, at - facing * 3.8 + across * 3.5, at - facing * 3.8 - across * 3.5]), EMBER)
 
+	## World -> radar: a town-sized window centred on the hero.
 	func project(at: Vector2) -> Vector2:
-		return (at / (Rules.BOUNDS * 2) + Vector2.ONE * 0.5) * size
+		var middle: Vector2 = game.hero_at if game != null else Rules.TOWN.get_center()
+		return ((at - middle) / Rules.TOWN.size + Vector2.ONE * 0.5) * size
 
 ## Floating stick: it appears under the thumb wherever the left part of the screen is touched and follows the
 ## thumb when it slides past the rim. Full deflection runs. At rest a faint stick shows where to put the thumb.
@@ -1130,7 +1140,8 @@ func hide_menu() -> void:
 func refresh() -> void:
 	if not status.visible:
 		return
-	var position_on_map := Vector2i(roundi(game.hero_at.x), roundi(-game.hero_at.y))
+	var from_camp: Vector2 = game.hero_at - Rules.CAMP_AT     # metres from the camp, Y to the north
+	var position_on_map := Vector2i(roundi(from_camp.x), roundi(-from_camp.y))
 	if position_on_map != map_position:
 		map_position = position_on_map
 		map_position_label.text = "X %d   Y %d" % [map_position.x, map_position.y]

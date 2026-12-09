@@ -189,15 +189,15 @@ func check_game(catalog: NightCatalog) -> void:
 	# siege: two sides only, the camp is the target
 	night_of(game, 6, ["siege"])
 	assert(game.spawn_sides.size() == 2)
-	game.hero_at = Vector2(16, 6)
-	assert(game.enemy_target(Vector2(24, 0)) != game.hero_at, "goes for the camp, not the hero")
+	game.hero_at = Rules.CAMP_AT + Vector2(16, 6)
+	assert(game.enemy_target(Rules.CAMP_AT + Vector2(24, 0)) != game.hero_at, "goes for the camp, not the hero")
 	game.night_mods = NightContext.neutral()
-	assert(game.enemy_target(Vector2(24, 0)) == game.hero_at, "on a plain night the hero is nearer")
+	assert(game.enemy_target(Rules.CAMP_AT + Vector2(24, 0)) == game.hero_at, "on a plain night the hero is nearer")
 	game.night_mods = game.nights.context.values
 	var bounds: Vector2 = game.Rules.WAVE_BOUNDS - Vector2(0.6, 0.6)
 	for i in 30:
 		game.spawn_enemy("zombie")
-		var at: Vector2 = game.enemies[-1].at
+		var at: Vector2 = game.enemies[-1].at - game.Rules.CAMP_AT
 		var edges := [absf(at.x - bounds.x), absf(at.x + bounds.x), absf(at.y - bounds.y), absf(at.y + bounds.y)]
 		assert(game.spawn_sides.any(func(side): return edges[side] < 1.2), "siege spawn stays on an allowed side")
 

@@ -1,5 +1,6 @@
 extends SceneTree
 var game
+const Rules = preload("res://scripts/rules.gd")
 func _initialize():
 	verify.call_deferred()
 func enemy(at: Vector2):
@@ -112,8 +113,8 @@ func verify():
 	assert(not d.known.has(unknown.detection_id) and d.threats.is_empty(), "death removes markers and threat immediately")
 	# Actual camp impact integration; mere presence / windup never reveals.
 	var assault = enemy(Vector2.ZERO)
-	assault.at = game.camp_level().push_off_plate(Vector2(0, 3), assault.radius)
-	game.hero_at = Vector2(40, 20)
+	assault.at = game.camp_level().push_off_plate(Rules.CAMP_AT + Vector2(0, 3), assault.radius)
+	game.hero_at = Rules.CAMP_AT + Vector2(40, 20)
 	assault.strike_kind = "camp"
 	assault.strike_structure = "fence"
 	assault.strike_move = "strike"

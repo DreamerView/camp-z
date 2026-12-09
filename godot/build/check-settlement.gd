@@ -14,11 +14,12 @@ func verify() -> void:
 	game.start_game()
 	game.sound_on = false
 	game.set_physics_process(false)
-	var bounds := Rules.BOUNDS
-	assert(bounds.x >= 110.0 and bounds.y >= 70.0, "the full expansion is playable")
-	for corner: Vector2 in [Vector2.ONE, Vector2(-1, 1), Vector2(1, -1), -Vector2.ONE]:
-		var limit: Vector2 = game.bound(bounds * corner * 2, 0.3)
-		assert(limit.abs().is_equal_approx(bounds - Vector2.ONE * 0.9), "movement is bounded on each corner")
+	var world: Rect2 = Rules.WORLD
+	assert(world.encloses(Rules.TOWN) and Rules.TOWN.size.x >= 220.0 and Rules.TOWN.size.y >= 140.0, "the full town is playable")
+	for corner: Vector2 in [world.position, Vector2(world.end.x, world.position.y), Vector2(world.position.x, world.end.y), world.end]:
+		var far: Vector2 = corner + (corner - world.get_center()) * 2.0
+		var limit: Vector2 = game.bound(far, 0.3)
+		assert(limit.is_equal_approx(corner - (corner - world.get_center()).sign() * 0.9), "movement is bounded on each corner")
 	for road: Array in Layout.roads():
 		var from: Vector2 = road[0]
 		var to: Vector2 = road[1]
@@ -52,7 +53,7 @@ func verify() -> void:
 	assert(not grid.is_point_solid(wall_at), "the new terrain is open")
 	game.place_hero(plot + Vector2(0, 2.8))
 	game.ui.refresh()
-	assert(game.ui.map_position_label.text == "X 88   Y -4", "HUD reports east and north in metres")
+	assert(game.ui.map_position_label.text == "X 58   Y 316", "HUD reports metres east and north of the camp: %s" % game.ui.map_position_label.text)
 	# the camp's fence is in the routing while it stands; its breach opens the cells
 	var fence: Rect2 = game.camp_level().ground_rect(game.camp_level().modules_of("fence", 1)[0])
 	var fence_cell := Vector2i((fence.get_center() / Squad.CELL).floor())
@@ -65,7 +66,7 @@ func verify() -> void:
 	game.repair_structure("fence")
 	game.place_hero(Vector2(-23.25, -41.12))
 	game.ui.refresh()
-	assert(game.ui.map_position_label.text == "X -23   Y 41", "north of camp has a positive Y")
+	assert(game.ui.map_position_label.text == "X -53   Y 361", "the town lies north of the camp: positive Y")
 	game.clear_run()
 	game.queue_free()
 	await process_frame

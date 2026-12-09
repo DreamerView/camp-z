@@ -17,7 +17,7 @@ func verify() -> void:
 	game.start_game()
 	game.set_physics_process(false)
 	game.sound_on = false
-	assert(game.phase == "day" and game.phase_time == 48)
+	assert(game.phase == "day" and game.phase_time == Rules.DAY_TIME)
 	var clock_skin: StyleBox = game.ui.clock_panel.get_theme_stylebox("panel")
 	assert(clock_skin.get_content_margin(SIDE_TOP) == 10 and clock_skin.get_content_margin(SIDE_BOTTOM) == 10)
 	# one permanent camp of five structures at level 1, each with its own health (CampState, check-structures)
@@ -26,7 +26,7 @@ func verify() -> void:
 		assert(game.camp.of(id).level == 1 and game.camp.of(id).operational())
 	assert(game.weapon_model != null and game.ammo == 14)
 	# the fence closes the plate: zombies stop at it and the hero inside is sheltered
-	assert(game.camp_closed() and game.camp_shelters(Vector2.ZERO) and not game.camp_shelters(Vector2(9, 0)))
+	assert(game.camp_closed() and game.camp_shelters(Rules.CAMP_AT) and not game.camp_shelters(Rules.CAMP_AT + Vector2(9, 0)))
 	var tent: Vector2 = game.camp_level().structure_rect("hq").get_center()
 	assert(game.obstacle_hit(Vector3(tent.x - 3.0, 0.5, tent.y), Vector3(tent.x + 3.0, 0.5, tent.y), null, 0.0) <= 1.0, "camp modules stop shots")
 	game.gold = 200
@@ -63,8 +63,8 @@ func verify() -> void:
 	game.step_phase(0.7)
 	assert(game.remaining == 14 and game.enemies.size() == 1)
 	var foe = game.enemies[0]
-	foe.at = Vector2(6, 3)
-	game.hero_at = Vector2(4, 3)
+	foe.at = Rules.CAMP_AT + Vector2(6, 3)
+	game.hero_at = Rules.CAMP_AT + Vector2(4, 3)
 	game.direction = Vector2.RIGHT
 	game.equip("pistol")
 	game.fire_delay = 0
@@ -134,7 +134,7 @@ func verify() -> void:
 	for id in game.camp.order:
 		game.repair_structure(id)
 	assert(game.camp_hp == game.camp_max_hp)
-	game.hero_at = Vector2(9, 9)
+	game.hero_at = Rules.CAMP_AT + Vector2(9, 9)
 	# stamina: running drains it, empty means winded (slow, no run or jump) until it refills to the threshold
 	assert(game.stamina == game.STAMINA_MAX and not game.winded)
 	game.ui.refresh()

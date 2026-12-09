@@ -4,6 +4,7 @@ const Rules = preload("res://scripts/rules.gd")
 const OrbitCamera = preload("res://scripts/orbit_camera.gd")
 const ResidenceLayout = preload("res://scripts/residence_layout.gd")
 const LandmarkLayout = preload("res://scripts/landmark_layout.gd")
+const ForestLayout = preload("res://scripts/forest_layout.gd")
 const GROUND = preload("res://shaders/ground.gdshader")
 const GROUND_MARKER = preload("res://shaders/ground_marker.gdshader")
 const INFECTED = preload("res://shaders/infected.gdshader")
@@ -12,6 +13,7 @@ const SCENERY = preload("res://shaders/scenery.gdshader")
 const TRAIL_SURFACE = preload("res://assets/textures/forest_floor.jpg")
 const TURF_SURFACE = preload("res://assets/textures/meadow_turf.jpg")
 const SETTLEMENT_TRACKS = preload("res://assets/textures/settlement_tracks.png")
+const FOREST_TRACKS = preload("res://assets/textures/forest_tracks.png")
 # The same overcast sky and warm forest light frame the camp in the menu and during the day.
 const DAY_SKY := 0.55
 const DAY_AMBIENT := Color("#abb8d1")
@@ -681,12 +683,16 @@ func make_ground() -> void:
 	ground_paint.set_shader_parameter("trail_surface", TRAIL_SURFACE)
 	ground_paint.set_shader_parameter("turf_surface", TURF_SURFACE)
 	ground_paint.set_shader_parameter("settlement_tracks", SETTLEMENT_TRACKS)
-	ground_paint.set_shader_parameter("track_extent", 2.0 * (Rules.BOUNDS + ResidenceLayout.ROAD_MARGIN))
+	ground_paint.set_shader_parameter("forest_tracks", FOREST_TRACKS)
+	var mask := ForestLayout.MASK
+	ground_paint.set_shader_parameter("forest_rect", Vector4(mask.position.x, mask.position.y, mask.size.x, mask.size.y))
+	ground_paint.set_shader_parameter("track_extent", Rules.TOWN.size + 2.0 * ResidenceLayout.ROAD_MARGIN)
 	var plane := PlaneMesh.new()
-	plane.size = 2.0 * (Rules.BOUNDS + Vector2.ONE * FAR)
+	plane.size = Rules.WORLD.size + Vector2.ONE * FAR * 2.0
 	plane.material = ground_paint
 	var ground := MeshInstance3D.new()
 	ground.mesh = plane
+	ground.position = to_3d(Rules.WORLD.get_center())
 	add_child(ground)
 
 ## Half-size of the square kept free of grass and flowers: the camp levels' plates (about 9.2 m) and a margin.
@@ -705,7 +711,7 @@ const STREET_TREES := [Vector2(-51, 6.0), Vector2(-35.7, 4.0), Vector2(-17.7, 2.
 	Vector2(17.3, 4.4), Vector2(27.8, 2.0), Vector2(29.4, 16.6), Vector2(-32.7, 17.2)]
 
 static func in_arena(at: Vector2) -> bool:
-	return absf(at.x) < Rules.BOUNDS.x and absf(at.y) < Rules.BOUNDS.y
+	return Rules.in_world(at)
 
 func make_forest() -> void:
 	var rng := RandomNumberGenerator.new()
@@ -758,18 +764,75 @@ func make_forest() -> void:
 	for at: Vector2 in STREET_TREES:
 		if not ResidenceLayout.clear_ground(at, 1.25, paths):
 			add_scenery(instances, "maple", at, rng.randf_range(0, TAU), rng.randf_range(0.92, 1.14), 0.28, 5.4)
-	for spot: Vector2 in [Vector2(-3.8, 2.0), Vector2(3.9, 2.13), Vector2(-2.8, -1.75), Vector2(2.7, -1.47),
-			Vector2(-5.3, 4.0), Vector2(4.4, 5.7), Vector2(-4.6, -3.7), Vector2(5.4, -2.7)]:
-		spot *= 1.75                              # around the camp's plate, not on it
-		if ResidenceLayout.clear_ground(spot, 0.40, paths):
-			continue
-		add_scenery(instances, "flowers_cream", spot, rng.randf_range(0, TAU), 1.17, 0.0, 0.0)
-		add_scenery(instances, "flowers_coral", spot + Vector2(0.61, -0.19), rng.randf_range(0, TAU), 1.24, 0.0, 0.0)
-		add_scenery(instances, "brush", spot + Vector2(-0.70, -0.52), rng.randf_range(0, TAU), 0.74, 0.0, 0.0)
 	for id in instances:
 		batch_props(id, instances[id])
+	# flowers round the camp's plate, in the forest: their own small batches, culled with the camp's clearing
+	var camp_flowers := {"flowers_cream": [], "flowers_coral": [], "brush": []}
+	for spot: Vector2 in [Vector2(-3.8, 2.0), Vector2(3.9, 2.13), Vector2(-2.8, -1.75), Vector2(2.7, -1.47),
+			Vector2(-5.3, 4.0), Vector2(4.4, 5.7), Vector2(-4.6, -3.7), Vector2(5.4, -2.7)]:
+		spot = Rules.CAMP_AT + spot * 1.75       # around the camp's plate, not on it
+		add_scenery(camp_flowers, "flowers_cream", spot, rng.randf_range(0, TAU), 1.17, 0.0, 0.0)
+		add_scenery(camp_flowers, "flowers_coral", spot + Vector2(0.61, -0.19), rng.randf_range(0, TAU), 1.24, 0.0, 0.0)
+		add_scenery(camp_flowers, "brush", spot + Vector2(-0.70, -0.52), rng.randf_range(0, TAU), 0.74, 0.0, 0.0)
+	for id: String in camp_flowers:
+		batch_props(id, camp_flowers[id], "camp_" + id)
 	make_parked_vehicles()
 	add_outer_groves(rng, paths)
+	make_wild_forest(rng, paths)
+
+## The wild wood south of town round the camp's clearing (ForestLayout, ADR-0017): chunk by chunk, each its own
+## batch per kind, so the camera culls what is out of view and past its far plane (85 m: the town is not drawn from
+## the camp, nor the camp's wood from town). Trees are obstacles
+## like the town's (terrain cells, the squad's grid).
+func make_wild_forest(rng: RandomNumberGenerator, town_paths: Array) -> void:
+	var road := ForestLayout.road_segments()
+	var columns := ceili(ForestLayout.AREA.size.x / ForestLayout.CHUNK)
+	var rows := ceili(ForestLayout.AREA.size.y / ForestLayout.CHUNK)
+	for row in rows:
+		for column in columns:
+			var corner := ForestLayout.AREA.position + Vector2(column, row) * ForestLayout.CHUNK
+			var instances := {"pine": [], "maple": [], "rocks": [], "brush": [], "grass": []}
+			var tries := {"pine": ForestLayout.TREES, "rocks": ForestLayout.ROCKS, "brush": ForestLayout.BRUSH, "grass": ForestLayout.GRASS}
+			for kind: String in tries:
+				for n in int(tries[kind]):
+					var at := corner + Vector2(rng.randf(), rng.randf()) * ForestLayout.CHUNK
+					var camp := at.distance_to(Rules.CAMP_AT)
+					var tree := kind == "pine"
+					if camp < (ForestLayout.OPEN if tree or kind == "rocks" else 6.5):
+						continue
+					if tree and ForestLayout.in_siege(at) and n % 4 != 0:
+						continue                      # a thin wood round the camp: the waves are seen coming
+					if ForestLayout.clear_ground(at, 1.4 if tree else 0.3, road):
+						continue
+					if at.y < 105.0 and (ResidenceLayout.clear_ground(at, 1.4, town_paths) or near_building(at, 5.0, SCENERY_BUILDINGS)):
+						continue
+					var variation := rng.randf()
+					var yaw := rng.randf_range(0.0, TAU)
+					match kind:
+						"pine":
+							var id := "maple" if n % 4 == 0 else "pine"
+							add_scenery(instances, id, at, yaw, lerpf(0.82, 1.48, variation), 0.28, 5.4)
+						"rocks":
+							add_scenery(instances, "rocks", at, yaw, lerpf(0.55, 1.2, variation), 0.49, 0.58)
+						_:
+							add_scenery(instances, kind, at, yaw, lerpf(0.62, 1.38, variation), 0.0, 0.0)
+			for id: String in instances:
+				var label := "forest_%d_%d_%s" % [column, row, id]
+				batch_props(id, instances[id], label)
+				var batch := get_node_or_null(label) as MultiMeshInstance3D
+				if batch != null:
+					forest_chunks.append(batch)
+	set_forest_range(forest_range)
+
+## The forest's chunk batches, and how far from the camera they are drawn (Quality "forest_range"; 0: no limit
+## besides the camera's far plane).
+var forest_chunks: Array[MultiMeshInstance3D] = []
+var forest_range := 0.0
+
+func set_forest_range(metres: float) -> void:
+	forest_range = metres
+	for batch in forest_chunks:
+		batch.visibility_range_end = metres
 
 ## The small backdrop groves can be culled by the camera without redrawing the central forest per grove.
 func add_outer_groves(rng: RandomNumberGenerator, paths: Array) -> void:

@@ -30,7 +30,7 @@ func verify() -> void:
 	assert(game.camp_hp == game.camp_max_hp and game.gold < 100 and game.camp_level() == camp)
 	preload("res://build/check-squad.gd").add_fighters(game)
 	var ally = game.squad.fighters[0]
-	var inside := camp.footprint.get_center()
+	var inside := camp.plate().get_center()
 	game.place_hero(inside)
 	game.squad.place(game, ally, inside + Vector2(0.6, 0))
 	game.spawn_enemy("zombie")
@@ -40,7 +40,7 @@ func verify() -> void:
 	game.invincible = 0.0
 	var hero_hp: float = game.hero_hp
 	var ally_hp: float = ally.hp + ally.armor
-	assert(game.camp_shelters(inside) and not game.camp_shelters(camp.footprint.end + Vector2.ONE))
+	assert(game.camp_shelters(inside) and not game.camp_shelters(camp.plate().end + Vector2.ONE))
 	assert(not game.can_pin(enemy, 1.0))
 	game.hit_around(enemy, 1.4, 12.0, 0.6, false)
 	assert(game.hero_at == inside and game.hero_hp == hero_hp and ally.hp + ally.armor == ally_hp)
@@ -94,7 +94,7 @@ func verify_layout(camp: Camp) -> void:
 		camp.rebuild_boxes()
 		rects[module] = []
 		for i in camp.box_count():
-			assert(camp.footprint.encloses(camp.box_rect(i)), "%s stays on the plate" % module.name)
+			assert(camp.plate().encloses(camp.box_rect(i)), "%s stays on the plate" % module.name)
 			rects[module].append(camp.box_rect(i))
 	for module in camp.modules():
 		module.visible = shown[module]
@@ -128,7 +128,7 @@ func verify_layout(camp: Camp) -> void:
 	var fire := camp.interact_point()
 	for module in camp.modules():
 		if module.scene_file_path.get_file().get_basename() in ["fuel_canister", "metal_barrel"]:
-			assert(Vector2(module.position.x, module.position.z).distance_to(fire) > 3.0, "fuel is far from the fire")
+			assert(Vector2(camp.relative(module).origin.x, camp.relative(module).origin.z).distance_to(fire) > 3.0, "fuel is far from the fire")
 	verify_walkways(camp)
 	assert(camp.lantern_light() != null and camp.lantern_light().light_cull_mask == Camp.PROP_LAYER and not camp.lantern_light().shadow_enabled)
 	assert(camp.fire_light() != null and not camp.fire_light().shadow_enabled)
@@ -173,5 +173,5 @@ func verify_walkways(camp: Camp) -> void:
 	for path in [[Vector2(0.3, 5.4), Vector2(0.2, 2.6)], [Vector2(0.2, 2.6), Vector2(1.6, 0.4)], [Vector2(1.6, 0.4), Vector2(1.5, -0.68)], [Vector2(1.5, -0.68), Vector2(-0.6, -0.68)],
 			[Vector2(1.6, 0.4), Vector2(2.2, -0.4)], [Vector2(-1.4, 2.4), Vector2(-2.6, 0.6)]]:
 		for step in 21:
-			var at: Vector2 = path[0].lerp(path[1], step / 20.0)
+			var at: Vector2 = camp.origin() + path[0].lerp(path[1], step / 20.0)
 			assert(not camp.blocked(at, 0.4), "walkway %s free at %s" % [path, at])
