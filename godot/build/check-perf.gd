@@ -42,6 +42,14 @@ func run() -> void:
 		assert(is_equal_approx(root.scaling_3d_scale, 1.0), "no 3D scaling of %s where it stalls the GPU process" % level)
 		assert(game.world.sun.shadow_enabled == (int(Quality.PRESETS[level].shadows) > 0), "shadows still differ at " + level)
 	q.scaling_allowed = true
+	# a night fight holds the sun's shadow switch back to its end (switching compiles every material's other variant)
+	q.choose("high")
+	q.set_fight(true)
+	q.choose("low")
+	assert(game.world.sun.shadow_enabled and q.shadows_pending, "the shadow switch waits for the fight's end")
+	assert(is_equal_approx(CrowdAnimator.detail_distance, float(Quality.PRESETS.low.crowd_detail)), "the rest of the level applies at once")
+	q.set_fight(false)
+	assert(not game.world.sun.shadow_enabled and not q.shadows_pending, "the shadow switch is made at the fight's end")
 	q.choose("auto")
 	q.level = "high"
 	q.reset_window()
@@ -156,5 +164,22 @@ func run() -> void:
 		return fail("step_enemies with 90 zombies took %.1f ms (limit %.1f)" % [enemies_ms, ENEMIES_90_MS])
 	if search_ms > TARGET_SEARCH_MS:
 		return fail("nearest_target over 90 zombies took %.1f ms (limit %.1f)" % [search_ms, TARGET_SEARCH_MS])
-	print("PASS perf: quality levels, auto down / up / lock, graphics leave the game's numbers alone, nodes after 4 nights %s (day %d), orphans steady, step_enemies(90) %.1f ms, nearest_target(90) %.1f ms" % [counts, day_nodes, enemies_ms, search_ms])
+	# --- enemy bodies come back from the pool: the same node, shown, alive, no second animator
+	game.clear_field()
+	game.spawn_enemy("zombie")
+	var first = game.enemies[-1]
+	var body: Node3D = first.node
+	game.kill_enemy(game.enemies.size() - 1, first)
+	for corpse in game.corpses:
+		corpse.life = 0.0
+	game.step_enemies(1.0 / 60.0)
+	if not (game.enemy_pool.get("zombie", []) as Array).has(body) or body.visible:
+		return fail("a dead zombie's body is not back in the pool, hidden")
+	game.spawn_enemy("zombie")
+	var again = game.enemies[-1]
+	if again.node != body or not body.visible or again.anim == null or again.anim.dead or again.bar == null:
+		return fail("a pooled body does not walk in again as a live zombie")
+	if body.find_children("*", "CrowdAnimator", true, false).size() != 1 or body.find_children("*", "AnimationPlayer", true, false).size() != 1:
+		return fail("a pooled body got a second animator")
+	print("PASS perf: quality levels, auto down / up / lock, graphics leave the game's numbers alone, nodes after 4 nights %s (day %d), orphans steady, shadow switch after the fight, enemy pool, step_enemies(90) %.1f ms, nearest_target(90) %.1f ms" % [counts, day_nodes, enemies_ms, search_ms])
 	quit()

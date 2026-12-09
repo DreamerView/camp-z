@@ -85,6 +85,14 @@ func build(model: Node3D, travel_speed: float, gait_sample: float) -> void:
 				clip.loop_mode = Animation.LOOP_LINEAR
 			var measured := float(clip.get_meta("ground_speed", 0.0)) * motion_scale
 			speeds.append(measured if measured > 0.05 else float(profile.default_speed.get(role, 0.0)))
+	player.add_animation_library(LIBRARY, library)
+	start(travel_speed, gait_sample)
+
+## The individual's gait and a fresh idle at a random point of the clip (crowds should not move in step).
+func start(travel_speed: float, gait_sample: float) -> void:
+	preferred_ground = 0
+	preferred_min_speed = 0.0
+	preferred_max_speed = 0.0
 	var fitting: Array[int] = []
 	if not profile.crowd_gaits.is_empty() and travel_speed > 0.0:
 		for i in range(1, ground.size()):
@@ -94,9 +102,20 @@ func build(model: Node3D, travel_speed: float, gait_sample: float) -> void:
 		preferred_ground = fitting[clampi(int(gait_sample * fitting.size()), 0, fitting.size() - 1)]
 		preferred_min_speed = speeds[preferred_ground] * profile.min_time_scale
 		preferred_max_speed = speeds[preferred_ground] * profile.max_time_scale
-	player.add_animation_library(LIBRARY, library)
 	switch_to("idle", 0.0, profile.idle_playback_rate)
-	player.seek(randf() * player.current_animation_length, true)     # crowds should not move in step
+	player.seek(randf() * player.current_animation_length, true)
+
+## A pooled body walks in again (Game.pooled_enemy): the same player and clips, the state of a new one.
+func reuse(travel_speed: float, gait_sample: float) -> void:
+	if player == null:
+		return
+	action = ""
+	action_left = 0.0
+	dead = false
+	gait = ""
+	pending = 0.0
+	smooth_speed = 0.0
+	start(travel_speed, gait_sample)
 
 func has_role(role: String) -> bool:
 	return roles.has(role)

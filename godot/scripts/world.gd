@@ -12,7 +12,9 @@ const SKY = preload("res://shaders/meadow_sky.gdshader")
 const SCENERY = preload("res://shaders/scenery.gdshader")
 const TRAIL_SURFACE = preload("res://assets/textures/forest_floor.jpg")
 const TURF_SURFACE = preload("res://assets/textures/meadow_turf.jpg")
-const SETTLEMENT_TRACKS = preload("res://assets/textures/settlement_tracks.png")
+## The town's road mask: loaded only with the town (ADR-0019; tools/build_web.py leaves it out of the build
+## without). Off the town the ground samples its black edge anyway, so a black pixel draws the same.
+const SETTLEMENT_TRACKS_PATH := "res://assets/textures/settlement_tracks.png"
 const FOREST_TRACKS = preload("res://assets/textures/forest_tracks.png")
 # The same overcast sky and warm forest light frame the camp in the menu and during the day.
 const DAY_SKY := 0.55
@@ -434,6 +436,9 @@ const WARM_FRAMES := 2          # frames drawn under each light setup
 
 var stream_stage: Node3D
 var warm_running := false
+## Interface panels drawn on the warm-up stage's canvas layer (stage_canvas): [control, parent, index, visible,
+## modulate], put back where they were when the stage is done.
+var staged_canvas: Array = []
 
 ## The HUD's 2D shapes (round buttons, icons, bars) compile their canvas shader variants the first time they are
 ## drawn, and the HUD is hidden behind the start menu: this draws each kind of shape once, almost transparent, in a
@@ -537,6 +542,31 @@ func stage_batches() -> void:
 		copy.cast_shadow = batch.cast_shadow
 		stage(copy)
 
+## A built interface panel (the tent menu): its styles, fonts and bars are canvas shader variants compiled on first
+## drawing - in the browser 12 programs and over a second on its first opening. Drawn faintly with the stage instead.
+func stage_canvas(panel: Control) -> void:
+	if stream_stage == null:
+		return
+	var shapes: CanvasLayer = stream_stage.find_children("*", "CanvasLayer", false, false)[0]
+	staged_canvas.append([panel, panel.get_parent(), panel.get_index(), panel.visible, panel.modulate])
+	panel.reparent(shapes, false)
+	panel.modulate = Color(1, 1, 1, 0.02)
+	panel.show()
+
+func unstage_canvas() -> void:
+	for entry in staged_canvas:
+		var panel: Control = entry[0]
+		if not is_instance_valid(panel):
+			continue
+		if is_instance_valid(entry[1]):
+			panel.reparent(entry[1], false)
+			entry[1].move_child(panel, mini(entry[2], entry[1].get_child_count() - 1))
+		panel.visible = entry[3]
+		panel.modulate = entry[4]
+		if panel.has_method(&"show_all_pages"):
+			panel.show_all_pages(false)
+	staged_canvas.clear()
+
 func stage_model(id: String) -> void:
 	if stream_stage == null or not ResourceLoader.exists(model_path(id)):
 		return
@@ -591,6 +621,7 @@ func draw_stage(stage: Node3D) -> void:
 	headlamp.light_cull_mask = lamp[2]
 	if not lamp[0]:
 		headlamp.global_transform = lamp[3]
+	unstage_canvas()
 	stage.queue_free()
 	warm_running = false
 
@@ -695,11 +726,18 @@ func model_material(id: String) -> Material:
 		return foliage_paint
 	return paint
 
+static func settlement_tracks() -> Texture2D:
+	if Rules.TOWN_ENABLED and ResourceLoader.exists(SETTLEMENT_TRACKS_PATH):
+		return load(SETTLEMENT_TRACKS_PATH) as Texture2D
+	var black := Image.create(1, 1, false, Image.FORMAT_RGBA8)
+	black.fill(Color.BLACK)
+	return ImageTexture.create_from_image(black)
+
 func make_ground() -> void:
 	ground_paint.shader = GROUND
 	ground_paint.set_shader_parameter("trail_surface", TRAIL_SURFACE)
 	ground_paint.set_shader_parameter("turf_surface", TURF_SURFACE)
-	ground_paint.set_shader_parameter("settlement_tracks", SETTLEMENT_TRACKS)
+	ground_paint.set_shader_parameter("settlement_tracks", settlement_tracks())
 	ground_paint.set_shader_parameter("forest_tracks", FOREST_TRACKS)
 	var mask := ForestLayout.MASK
 	ground_paint.set_shader_parameter("forest_rect", Vector4(mask.position.x, mask.position.y, mask.size.x, mask.size.y))

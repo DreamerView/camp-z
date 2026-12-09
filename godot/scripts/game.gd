@@ -109,6 +109,7 @@ class Enemy:
 class Corpse:
 	var node: Node3D
 	var anim: CrowdAnimator
+	var kind := ""
 	var life := CORPSE_TIME
 
 class Projectile:
@@ -160,6 +161,10 @@ var flash_time := 0.0
 var muzzle_tips := {}               # weapon id -> barrel tip in the weapon model's own space
 var tracer_pool: Array[MeshInstance3D] = []
 var effect_pool: Array[MeshInstance3D] = []
+## Bodies of dead enemies by kind (pooled_enemy / release_enemy): the model with its animator and ground shadow,
+## hidden in `field`, walk in again instead of a new GLB instance and AnimationPlayer per spawn.
+var enemy_pool := {}
+const ENEMY_POOL_CAP := 24              # bodies kept per kind; more are freed
 var hero_id := "engineer"
 var auto_aim := false
 var sound_on := true
@@ -392,6 +397,8 @@ func warm_up() -> void:
 		for models: Array in Survivors.GUARD_MODELS.values():
 			ids.append_array(models)
 	stream_queue.append_array(ids)
+	stream_queue.append("menus")             # the tent menu's widgets, built now instead of on its first opening
+	stream_queue.append("music")             # the day and night tracks: loaded here, not when the day or night begins
 	stream_queue.append("glow")
 	stream_total = stream_queue.size()
 	var tag := Label3D.new()              # co-op names over the other players' heroes (RemotePlayers)
@@ -412,6 +419,14 @@ func stream(budget_ms: int) -> void:
 		var item: String = stream_queue.pop_front()
 		if item.begins_with("lib:"):
 			library_at(item.substr(4))
+		elif item == "menus":
+			ui.camp_menu.build()
+			ui.camp_menu.refresh()
+			ui.camp_menu.show_all_pages(true)
+			world.stage_canvas(ui.camp_menu)
+		elif item == "music":
+			MusicManager.track(MusicManager.State.DAY)
+			MusicManager.track(MusicManager.State.NIGHT)
 		elif item == "glow" and world.staging():
 			# golden zombies and the mutant glow (material_overlay): compile the overlay on a skinned model now,
 			# not when the first golden zombie walks in
@@ -731,6 +746,7 @@ func clear_run() -> void:
 	effects.clear()
 	tracer_pool.clear()            # their nodes lived in `field`, freed above
 	effect_pool.clear()
+	enemy_pool.clear()
 
 ## The pause menu's "Выйти в меню": the run ends without a result (no record), the room is left, and the
 ## start menu comes back over the first camp with the chosen hero by the fire.
@@ -915,6 +931,8 @@ func set_camp_menu(open: bool) -> void:
 	if camp_menu_open == open:
 		return
 	camp_menu_open = open
+	if open:
+		world.unstage_canvas()   # still drawn on the warm-up stage: back home before it shows
 	firing = false
 	shoulder_aim = false
 	if open:
@@ -1222,6 +1240,7 @@ func _process(delta: float) -> void:
 	frame_time_scale = Engine.time_scale
 	var real_delta := delta / frame_time_scale
 	quality.observe(real_delta, active and not paused and is_physics_processing())
+	quality.set_fight(active and phase == "night")
 	if not stream_queue.is_empty() and (start_waiting or behind_menu):
 		stream(STREAM_LOADING_MS if start_waiting else STREAM_BEHIND_MENU_MS)
 	if start_waiting and loaded() and not ui.portrait:
@@ -1473,7 +1492,14 @@ func night_pitch(tonight: NightContext) -> float:
 	return clampf(pitch, 0.45, 1.6)
 
 ## A soft additive glow over a model (golden zombies, the mutant): one shared material per colour.
+## Color.TRANSPARENT takes it off again (a pooled body that was golden).
 func glow(node: Node3D, color: Color) -> void:
+	if color == Color.TRANSPARENT:
+		node.remove_meta(&"glow")
+		for mesh in node.find_children("*", "MeshInstance3D", true, false):
+			mesh.material_overlay = null
+		return
+	node.set_meta(&"glow", true)
 	var key := color.to_html()
 	if not glow_materials.has(key):
 		var material := StandardMaterial3D.new()
@@ -2121,22 +2147,33 @@ func spawn_enemy(kind := "") -> void:
 	e.strike_duration = float(p.get("strike", STRIKE_DURATION))
 	e.strike_impact = float(p.get("impact", STRIKE_IMPACT))
 	e.height = float(p.get("height", 1.73))
-	e.node = place_model(p.get("model", e.kind), e.at)
-	e.node.rotation.y = facing(e.at.direction_to(Vector2.ZERO))
 	var size := float(p.get("scale", 1.0))
-	e.node.scale = Vector3.ONE * size
-	var clips: Array = ENEMY_ANIMATIONS[p.get("animation", "zombie")]
-	e.anim = CrowdAnimator.attach(e.node, library_at(clips[0]), AnimationProfile.named(clips[1]),
-		e.speed * ENEMY_MOVE_SCALE, e.step / TAU)
-	# Zombies already stand on a blob shadow; skipping the sun's shadow pass halves their cost in a crowd.
-	for mesh in e.node.find_children("*", "MeshInstance3D", true, false):
-		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var body := pooled_enemy(e.kind)
+	if body != null:
+		e.node = body
+		e.node.position = World.to_3d(e.at)
+		e.node.rotation = Vector3(0.0, facing(e.at.direction_to(Vector2.ZERO)), 0.0)
+		e.anim = e.node.get_node_or_null(^"CrowdAnimator") as CrowdAnimator
+		if e.anim != null:
+			e.anim.reuse(e.speed * ENEMY_MOVE_SCALE, e.step / TAU)
+	else:
+		e.node = place_model(p.get("model", e.kind), e.at)
+		e.node.rotation.y = facing(e.at.direction_to(Vector2.ZERO))
+		e.node.scale = Vector3.ONE * size
+		var clips: Array = ENEMY_ANIMATIONS[p.get("animation", "zombie")]
+		e.anim = CrowdAnimator.attach(e.node, library_at(clips[0]), AnimationProfile.named(clips[1]),
+			e.speed * ENEMY_MOVE_SCALE, e.step / TAU)
+		# Zombies already stand on a blob shadow; skipping the sun's shadow pass halves their cost in a crowd.
+		for mesh in e.node.find_children("*", "MeshInstance3D", true, false):
+			mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var shadow_size := e.radius * 2.65 / size
+		world.add_shadow(e.node, Vector2(shadow_size, shadow_size * 0.76))
 	if e.anim == null:
 		e.pose = ActorPose.new(e.node)
 	if e.golden or p.has("glow"):
 		glow(e.node, Color(1.0, 0.76, 0.22) if e.golden else p.glow)
-	var shadow_size := e.radius * 2.65 / size
-	world.add_shadow(e.node, Vector2(shadow_size, shadow_size * 0.76))
+	elif e.node.has_meta(&"glow"):
+		glow(e.node, Color.TRANSPARENT)
 	e.bar = StatusBar.attach(e.node, float(p.get("bar", 2.0)) / size, float(p.get("bar_width", 0.62)) / size)
 	if p.has("bar_bone"):
 		e.bar.follow(e.node, p.bar_bone, float(p.get("bar_lift", 0.4)))
@@ -2232,7 +2269,7 @@ func step_enemies(delta: float) -> void:
 		body.life -= delta
 		body.anim.move(0.0, delta)
 		if body.life <= 0:
-			body.node.queue_free()
+			release_enemy(body.kind, body.node)
 			corpses.remove_at(i)
 
 ## Where a zombie heads for its target. Going for the hero, it aims where he is running to (up to
@@ -2857,11 +2894,12 @@ func kill_enemy(index: int, e: Enemy) -> void:
 		var body := Corpse.new()
 		body.node = e.node
 		body.anim = e.anim
+		body.kind = e.kind
 		body.life = maxf(CORPSE_TIME, e.anim.library.get_animation(e.anim.roles["dead"]).length - e.anim.profile.death_start + 0.5)
 		e.anim.die(["dead", "dying"].pick_random() if e.anim.has_role("dying") else "dead")
 		corpses.append(body)
 	else:
-		e.node.queue_free()
+		release_enemy(e.kind, e.node)
 
 ## The camp's tick: upgrade timers (game time, unscaled by Bullet Time), the medical post, the shake of a blow and
 ## the tent menu closing as the hero walks away. The state ticks wherever the hero is.
@@ -2983,6 +3021,26 @@ func release(pool: Array[MeshInstance3D], node: MeshInstance3D) -> void:
 	if is_instance_valid(node):
 		node.hide()
 		pool.append(node)
+
+## The same for enemy bodies (see enemy_pool): a hidden body of `kind`, shown again, or null.
+func pooled_enemy(kind: String) -> Node3D:
+	var pool: Array = enemy_pool.get(kind, [])
+	while not pool.is_empty():
+		var node: Node3D = pool.pop_back()
+		if is_instance_valid(node) and not node.is_queued_for_deletion():
+			node.show()
+			return node
+	return null
+
+func release_enemy(kind: String, node: Node3D) -> void:
+	if not is_instance_valid(node) or node.is_queued_for_deletion():
+		return
+	var pool: Array = enemy_pool.get_or_add(kind, [])
+	if pool.size() >= ENEMY_POOL_CAP or node.get_parent() != field:
+		node.queue_free()
+		return
+	node.hide()
+	pool.append(node)
 
 ## Muzzle flash: a burst at the barrel tip for a few hundredths of a second, turned a little each shot.
 func flash(at: Vector3, ray: Vector3, size: float) -> void:

@@ -34,11 +34,16 @@ const CHOICES: Array[String] = ["auto", "high", "medium", "low", "minimal"]
 ##   crowd_hidden_rate poses a second off screen
 ##   forest_range     metres from the camera to a forest chunk's middle past which the chunk is not drawn (0: up to
 ##                    the camera's far plane); fog hides the cut (ADR-0017)
+##   fps_cap          frames a second at most on a phone or tablet in the browser (Engine.max_fps; 0 = the screen's
+##                    rate): a 90-120 Hz phone otherwise draws every frame it can, heats up and drains its battery.
+##                    62, not 60: the web main loop skips a frame that comes before its target, and the browser's
+##                    frames on a 60 Hz screen come a little early or late, so 60 would drop frames there; at 120 Hz
+##                    62 keeps every second frame
 const PRESETS := {
-	"high": {"scale": 1.0, "shadows": 2, "shadow_distance": 34.0, "crowd_detail": 18.0, "crowd_far_rate": 12.0, "crowd_hidden_rate": 4.0, "forest_range": 0.0},
-	"medium": {"scale": 0.9, "shadows": 1, "shadow_distance": 24.0, "crowd_detail": 15.0, "crowd_far_rate": 10.0, "crowd_hidden_rate": 4.0, "forest_range": 95.0},
-	"low": {"scale": 0.8, "shadows": 0, "shadow_distance": 0.0, "crowd_detail": 12.0, "crowd_far_rate": 8.0, "crowd_hidden_rate": 3.0, "forest_range": 80.0},
-	"minimal": {"scale": 0.62, "shadows": 0, "shadow_distance": 0.0, "crowd_detail": 9.0, "crowd_far_rate": 6.0, "crowd_hidden_rate": 2.0, "forest_range": 68.0},
+	"high": {"scale": 1.0, "shadows": 2, "shadow_distance": 34.0, "crowd_detail": 18.0, "crowd_far_rate": 12.0, "crowd_hidden_rate": 4.0, "forest_range": 0.0, "fps_cap": 62},
+	"medium": {"scale": 0.9, "shadows": 1, "shadow_distance": 24.0, "crowd_detail": 15.0, "crowd_far_rate": 10.0, "crowd_hidden_rate": 4.0, "forest_range": 95.0, "fps_cap": 62},
+	"low": {"scale": 0.8, "shadows": 0, "shadow_distance": 0.0, "crowd_detail": 12.0, "crowd_far_rate": 8.0, "crowd_hidden_rate": 3.0, "forest_range": 80.0, "fps_cap": 62},
+	"minimal": {"scale": 0.62, "shadows": 0, "shadow_distance": 0.0, "crowd_detail": 9.0, "crowd_far_rate": 6.0, "crowd_hidden_rate": 2.0, "forest_range": 68.0, "fps_cap": 62},
 }
 ## Device pixels per CSS pixel the 3D scene is allowed before its scale is capped (phones are 2-3).
 const DENSITY_TARGET := 1.6
@@ -87,6 +92,12 @@ var since_raise := INF          # seconds of play since auto last stepped up
 var at_level := 0.0             # seconds of play at the current level
 var reported := ""              # last level reported through `settled`
 var last_p95 := 0.0             # P95 of the last judged window (ms), for the overlay and checks
+## A night fight is on (Game sets it every frame): the sun's shadow is not switched then. Turning it on or off
+## compiles every visible material's other shader variant (the Compatibility renderer draws a shadowed sun in an
+## extra pass) - in the browser a freeze of 10-16 programs right in the fight. The new level's other settings apply
+## at once; its shadow waits for the fight's end (dawn, the end of the run).
+var in_fight := false
+var shadows_pending := false
 ## False where a 3D scale under 1 costs more than it saves: Chrome's WebGL over ANGLE Direct3D 11 (Windows). Measured
 ## in 2.4.1 on Iris Xe with the scene paused behind the menu: high (100%) 20.8 ms a frame, medium (90%) 34.7, low
 ## (80%) 48.6, minimal (62%) 41.7, the same GL calls - the scaled pass stalls the GPU process. There the levels
@@ -119,7 +130,7 @@ static func screen_density() -> float:
 ## Where auto starts: touch screens and phones without the sun's shadow (as the game always did there), other
 ## devices by their GPU, cores and memory (device_level).
 static func start_level() -> String:
-	if DisplayServer.is_touchscreen_available() or OS.has_feature("mobile") or OS.has_feature("web_android") or OS.has_feature("web_ios"):
+	if handheld():
 		return "low"
 	if OS.has_feature("web"):
 		var cores = JavaScriptBridge.eval("navigator.hardwareConcurrency || 0", true)
@@ -128,6 +139,10 @@ static func start_level() -> String:
 	if DisplayServer.get_name() == "headless":
 		return "high"
 	return device_level(gpu(), OS.get_processor_count(), float(OS.get_memory_info().get("physical", 0)) / 1073741824.0)
+
+## Phones, tablets and touch screens: they start at low and their frame rate is capped (fps_cap).
+static func handheld() -> bool:
+	return DisplayServer.is_touchscreen_available() or OS.has_feature("mobile") or OS.has_feature("web_android") or OS.has_feature("web_ios")
 
 ## The GPU's name: on the web the unmasked WebGL renderer (e.g. "ANGLE (Intel, Intel(R) Iris(R) Xe Graphics ...
 ## Direct3D11 ...)"), elsewhere the driver's adapter name.
@@ -189,16 +204,43 @@ func apply() -> void:
 		viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
 		viewport.scaling_3d_scale = scale
 	if world != null:
-		var shadows := int(setting("shadows"))
-		world.sun.shadow_enabled = shadows > 0
-		world.sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS if shadows >= 2 else DirectionalLight3D.SHADOW_ORTHOGONAL
-		if shadows > 0:
-			world.sun.directional_shadow_max_distance = float(setting("shadow_distance"))
+		if in_fight and shadow_switch():
+			shadows_pending = true
+		else:
+			apply_shadows()
 		world.set_forest_range(float(setting("forest_range")))
+	if OS.has_feature("web") and handheld():
+		Engine.max_fps = int(setting("fps_cap"))
 	CrowdAnimator.detail_distance = float(setting("crowd_detail"))
 	CrowdAnimator.far_rate = float(setting("crowd_far_rate"))
 	CrowdAnimator.hidden_rate = float(setting("crowd_hidden_rate"))
 	changed.emit(level)
+
+## The level's sun shadow differs from the one shown in a way that compiles shaders (on/off, cascades).
+func shadow_switch() -> bool:
+	var shadows := int(setting("shadows"))
+	if world.sun.shadow_enabled != (shadows > 0):
+		return true
+	return shadows > 0 and world.sun.directional_shadow_mode != shadow_mode(shadows)
+
+static func shadow_mode(shadows: int) -> DirectionalLight3D.ShadowMode:
+	return DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS if shadows >= 2 else DirectionalLight3D.SHADOW_ORTHOGONAL
+
+func apply_shadows() -> void:
+	shadows_pending = false
+	var shadows := int(setting("shadows"))
+	world.sun.shadow_enabled = shadows > 0
+	world.sun.directional_shadow_mode = shadow_mode(shadows)
+	if shadows > 0:
+		world.sun.directional_shadow_max_distance = float(setting("shadow_distance"))
+
+## Game: a night fight began or ended. At its end a shadow change held back during it is made.
+func set_fight(value: bool) -> void:
+	if in_fight == value:
+		return
+	in_fight = value
+	if not value and shadows_pending and world != null:
+		apply_shadows()
 
 func reset_window() -> void:
 	window_time = 0.0

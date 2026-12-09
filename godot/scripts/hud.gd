@@ -40,7 +40,8 @@ const CLOCK_PLATE := preload("res://assets/ui/clock_plate.png")
 const PAUSE_FOREST := preload("res://assets/ui/pause_forest.webp")
 const PAUSE_TITLE := preload("res://assets/ui/pause_title.png")
 const PAUSE_BACKDROP := preload("res://shaders/pause_backdrop.gdshader")
-const RADAR_MAP := preload("res://assets/ui/radar_map.webp")
+## The town's picture on the map: only with the town (ADR-0019), loaded on its first drawing.
+const RADAR_MAP_PATH := "res://assets/ui/radar_map.webp"
 
 ## Round touch button: pressed fires on touch-down for snappy controls; dragging a held button can steer the
 ## camera (the fire button does, like in mobile shooters). `ring` > 0 draws a progress arc (ammo, reload).
@@ -167,8 +168,9 @@ class Radar:
 		var town := Rect2(project(Rules.TOWN.position), project(Rules.TOWN.end) - project(Rules.TOWN.position))
 		if Rules.TOWN_ENABLED and box.intersects(town):
 			var shown := town.intersection(box.grow(-1.0))
-			var source := Rect2((shown.position - town.position) / town.size * RADAR_MAP.get_size(), shown.size / town.size * RADAR_MAP.get_size())
-			draw_texture_rect_region(RADAR_MAP, shown, source)
+			var picture := load(RADAR_MAP_PATH) as Texture2D
+			var source := Rect2((shown.position - town.position) / town.size * picture.get_size(), shown.size / town.size * picture.get_size())
+			draw_texture_rect_region(picture, shown, source)
 		draw_rect(box, LINE, false, 2)
 		var center := size * 0.5
 		for fraction in [0.24, 0.40, 0.49]:

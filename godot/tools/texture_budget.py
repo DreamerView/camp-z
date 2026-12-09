@@ -15,8 +15,12 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 QUALITY = 0.82
-# (path pattern, size limit in pixels): first match wins; 0 = keep the size; None = leave the import as it is.
+# (path pattern, size limit in pixels[, "lossless"]): first match wins; 0 = keep the size; None = leave the import as
+# it is; "lossless" keeps the import's own compression (small interface art with sharp alpha edges).
 RULES = [
+    # HUD icons drawn at 13-15 px (scripts/hud.gd): 64 px leaves room for 3 device pixels per CSS pixel. The sources
+    # are 1254 px (6 MB of video memory each); owner approved the limit (docs/WEB_FIRST_AUDIT.md, #6).
+    (r"^assets/ui/(hud_health_icon|hud_armor_icon|stamina_lightning)\.png$", 64, "lossless"),
     (r"^assets/camp(-optimized)?/level_\d+_texture_pbr_[^/]*\.jpg$", 2048),          # camp colour: big and close
     (r"^assets/camp(-optimized)?/", 1024),                                           # camp normal / ORM
     # 2.4.0 (ADR-0019, approved by the owner): smaller limits, video memory is the web build's main risk.
@@ -32,16 +36,22 @@ RULES = [
 SKIP = ("build/", "tools/", ".godot/")
 
 
-def limit_for(path: str):
-    for pattern, size in RULES:
-        if re.search(pattern, path):
-            return size
+def rule_for(path: str):
+    for rule in RULES:
+        if re.search(rule[0], path):
+            return rule
     return None
 
 
-def updated(text: str, size: int) -> str:
-    text = re.sub(r"^compress/mode=\d+$", "compress/mode=1", text, flags=re.M)
-    text = re.sub(r"^compress/lossy_quality=[0-9.]+$", f"compress/lossy_quality={QUALITY}", text, flags=re.M)
+def limit_for(path: str):
+    rule = rule_for(path)
+    return rule[1] if rule else None
+
+
+def updated(text: str, size: int, lossless: bool = False) -> str:
+    if not lossless:
+        text = re.sub(r"^compress/mode=\d+$", "compress/mode=1", text, flags=re.M)
+        text = re.sub(r"^compress/lossy_quality=[0-9.]+$", f"compress/lossy_quality={QUALITY}", text, flags=re.M)
     return re.sub(r"^process/size_limit=\d+$", f"process/size_limit={size}", text, flags=re.M)
 
 
@@ -56,14 +66,15 @@ def main() -> None:
         text = imp.read_text(encoding="utf-8")
         if 'importer="texture"' not in text:
             continue
-        size = limit_for(path)
-        if size is None:
+        rule = rule_for(path)
+        if rule is None or rule[1] is None:
             continue
-        new = updated(text, size)
+        size = rule[1]
+        new = updated(text, size, len(rule) > 2 and rule[2] == "lossless")
         if new == text:
             continue
         changed += 1
-        print(f"{path}: lossy {QUALITY}, limit {size or 'none'}")
+        print(f"{path}: {'lossless' if len(rule) > 2 else f'lossy {QUALITY}'}, limit {size or 'none'}")
         if check:
             continue
         imp.write_text(new, encoding="utf-8", newline="\n")

@@ -44,6 +44,8 @@ NOT_SHIPPED = [
 ]
 TOWN_ONLY = [
     "assets/models/house*", "assets/models/*_station*", "assets/models/vehicle_*", "assets/buildings/*",
+    # the town's road mask and its picture on the map (scripts/world.gd, scripts/hud.gd load them only with the town)
+    "assets/textures/settlement_tracks*", "assets/ui/radar_map*",
     # the settlement's guards (the camp's medic and gunsmith are staff_doctor_1 and staff_electric_1)
     "assets/staff/staff_cop*", "assets/staff/staff_doctor_2*", "assets/staff/staff_electric_2*",
 ]

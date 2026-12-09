@@ -194,6 +194,11 @@ func press(action: Callable) -> void:
 	action.call()
 	refresh()
 
+## Both pages at once (the warm-up stage draws them once, World.stage_canvas), or back to the chosen tab.
+func show_all_pages(all: bool) -> void:
+	for key in pages:
+		pages[key].visible = all or key == tab
+
 func show_tab(id: String) -> void:
 	tab = id
 	if not built:

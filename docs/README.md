@@ -12,6 +12,7 @@
 | [OPTIMIZATION_PLAN.md](OPTIMIZATION_PLAN.md) | что сделано, что отклонено, что дальше |
 | [ENEMY_DETECTION.md](ENEMY_DETECTION.md) | знания игрока, состояния маркеров, события нападения и шум |
 | [WEB_OPTIMIZATION.md](WEB_OPTIMIZATION.md) | экспорт, загрузка, кэш, ограничения WASM, телефоны |
+| [WEB_FIRST_AUDIT.md](WEB_FIRST_AUDIT.md) | аудит 2.4.1 на соответствие Web First: нарушения с приоритетами P0–P3, замеры, что уже соответствует |
 | [adr/](adr/) | принятые архитектурные решения |
 | [../godot/README.md](../godot/README.md) | устройство игры |
 | [../godot/CHANGELOG.md](../godot/CHANGELOG.md) | история версий |
