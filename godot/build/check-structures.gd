@@ -59,9 +59,9 @@ func verify() -> void:
 	var view: Camp = game.camp_level()
 	assert(view.modules_of("armory", 2).size() > view.modules_of("armory", 1).size())
 	for module in view.modules_of("armory", 2):
-		assert(module.visible)
+		assert(module.visible or Camp.camp_level_of(module) > 1)
 	for module in view.modules_of("fence"):
-		assert(module.visible == (view.level_of(module) <= 1))
+		assert(module.visible == (view.level_of(module) <= 1 and Camp.camp_level_of(module) <= 1))
 
 	# ---- an upgrade finishing far away, the camp's area unloaded meanwhile; loaded again it shows the new level
 	assert(game.upgrade_structure("supply"))
@@ -75,7 +75,7 @@ func verify() -> void:
 	view = game.camp_level()
 	assert(view != null and view.plate().has_point(Rules.CAMP_AT))
 	for module in view.modules_of("supply", 2):
-		assert(module.visible)
+		assert(module.visible or Camp.camp_level_of(module) > 1)
 	assert(game.camp_shelters(Rules.CAMP_AT))
 
 	# ---- guards: the tent's level calls them, they fall, they come back on the timer

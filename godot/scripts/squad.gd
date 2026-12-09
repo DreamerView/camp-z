@@ -400,14 +400,19 @@ func heal_near(at: Vector2, radius: float, fraction: float, extra: Array = []) -
 	var healed := 0.0
 	var reach := radius * radius
 	for unit in fighters + guards + extra:
-		if not active(unit) or unit.hp <= 0.0 or unit.at.distance_squared_to(at) > reach:
-			continue
-		var amount := minf(unit.max_hp - unit.hp, unit.max_hp * fraction)
-		if amount > 0.0:
-			unit.hp += amount
-			healed += amount
-			show_bar(unit)
+		if unit.at.distance_squared_to(at) <= reach:
+			healed += heal_unit(unit, fraction)
 	return healed
+
+## Heals one fighter or guard by `fraction` of his maximum health; returns the HP restored.
+func heal_unit(unit: Fighter, fraction: float) -> float:
+	if not active(unit) or unit.hp <= 0.0:
+		return 0.0
+	var amount := minf(unit.max_hp - unit.hp, unit.max_hp * fraction)
+	if amount > 0.0:
+		unit.hp += amount
+		show_bar(unit)
+	return maxf(amount, 0.0)
 
 ## Follows the formation slot. The slot moves with the hero, usually slower than the fighter runs, so the
 ## fighter matches the slot's speed plus a catch-up term instead of sprinting, stopping and sprinting again.
@@ -621,6 +626,11 @@ func mark_obstacle(at: Vector2, size: float, square: bool, box: World.TerrainBox
 					navigation.set_point_solid(id)
 
 func mark_rect(rect: Rect2) -> void:
+	# a thin box (a palisade panel: 0.15 m, 0.8 m with the body's radius) could slip between two rows of cell
+	# centres and leave a path through the wall: it is widened to a cell so it always closes its row
+	for axis in 2:
+		if rect.size[axis] < CELL * 1.05:
+			rect = rect.grow_side(axis, (CELL * 1.05 - rect.size[axis]) * 0.5).grow_side(axis + 2, (CELL * 1.05 - rect.size[axis]) * 0.5)
 	var start := Vector2i((rect.position / CELL).floor())
 	var end := Vector2i((rect.end / CELL).ceil())
 	for x in range(start.x, end.x + 1):

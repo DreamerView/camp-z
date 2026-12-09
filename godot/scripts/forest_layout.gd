@@ -17,6 +17,9 @@ const MASK_DENSITY := 2.0
 ## wood inside the siege border so the defenders see a wave coming.
 const YARD := Vector2(10.5, 9.5)
 const OPEN := 14.0
+## Half-size of the square round CAMP_AT kept free of brush and grass: the largest camp level's fenced ground
+## (CampConfig.camp_levels territory, 18.6 m at level 2) with a margin. Trees and rocks keep to OPEN, beyond it.
+const GROUNDS := 10.0
 ## The wild wood: where it grows (past the world's edge too, so the edge is never bare) and its chunks. Each chunk
 ## is its own MultiMesh per kind: the camera culls the ones out of view, and far ones are not drawn at all
 ## (the camera's far plane, nearer on lower graphics: Quality "forest_range"), so a big forest costs only what is near.
@@ -43,6 +46,11 @@ static func clear_ground(at: Vector2, margin: float, segments: Array) -> bool:
 		if at.distance_squared_to(closest) < clearance * clearance:
 			return true
 	return ((at - Rules.CAMP_AT) / (YARD + Vector2.ONE * margin)).length_squared() < 1.0
+
+## Inside the camp's fenced ground (largest level) or its margin.
+static func in_grounds(at: Vector2) -> bool:
+	var offset := (at - Rules.CAMP_AT).abs()
+	return offset.x < GROUNDS and offset.y < GROUNDS
 
 ## Inside the siege border round the camp.
 static func in_siege(at: Vector2) -> bool:

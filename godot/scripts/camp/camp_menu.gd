@@ -1,6 +1,7 @@
 class_name CampMenu
 extends PanelContainer
-## The tent menu: the balance, the five structures (level, health, upgrade timer, next level's cost and benefit,
+## The tent menu: the balance, the camp's own level (territory: "Расширить", its timer and what it needs), the
+## five structures (level, health, upgrade timer, next level's cost and benefit,
 ## "Улучшить" / "Восстановить") and the gear the structures sell (weapons, rounds, vests, medkits).
 ##
 ## The widgets are made once and only their texts change in refresh(), so the menu costs nothing while closed
@@ -17,6 +18,7 @@ var pages := {}                   # "camp" / "shop" -> VBoxContainer
 var scroll: ScrollContainer
 var tab := "camp"
 var rows := {}                    # structure id -> {title, level, hp, bar, line, upgrade, repair}
+var growth := {}                  # the camp level's card: {title, level, bar, line, build}
 var gear := {}                    # item id -> {line, act}
 
 var built := false
@@ -72,6 +74,7 @@ func build() -> void:
 		page.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		stack.add_child(page)
 		pages[id] = page
+	make_camp_row()
 	for id in game.camp_config.ids():
 		make_structure_row(id)
 	for id in Rules.WEAPONS:
@@ -93,6 +96,54 @@ func card(parent: Control) -> VBoxContainer:
 	box.add_theme_constant_override("separation", 3)
 	panel.add_child(box)
 	return box
+
+## The whole camp's level: the development centre's card on top of the structures.
+func make_camp_row() -> void:
+	var box := card(pages.camp)
+	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation", 6)
+	box.add_child(top)
+	hud.Style.graphic(top, hud.Icons.texture("camp"), hud.EMBER).custom_minimum_size = Vector2(20, 20)
+	var title: Label = hud.label("", 16, hud.EMBER, top, false, true)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var level: Label = hud.label("", 14, hud.EMBER, top, false, true)
+	var bar: ProgressBar = hud.meter(box, hud.CAMP, 5)
+	var line: Label = hud.label("", 13, hud.KHAKI, box)
+	line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var build_button: Button = hud.button("", box, press.bind(game.upgrade_camp))
+	build_button.custom_minimum_size.y = 40
+	build_button.add_theme_font_size_override("font_size", 14)
+	growth = {"title": title, "level": level, "bar": bar, "line": line, "build": build_button}
+
+func refresh_camp_row() -> void:
+	var state: CampState = game.camp
+	var now := state.camp_spec()
+	growth.title.text = "Лагерь · %s" % (now.title if now != null else "")
+	growth.level.text = "ур. %d/%d" % [state.camp_level, game.camp_config.max_camp_level()]
+	var next := state.camp_next()
+	var text := ""
+	if state.camp_building():
+		growth.bar.value = (1.0 - state.camp_left / maxf(state.camp_total, 0.001)) * 100.0
+		text = "Строится ур. %d «%s» · %s%s" % [state.camp_level + 1, next.title, clock(state.camp_left), " · пауза: палатка разрушена" if not state.developing() else ""]
+	elif next == null:
+		growth.bar.value = 100.0
+		text = "%s · максимум" % now.benefit
+	else:
+		growth.bar.value = 0.0
+		var needs := PackedStringArray()
+		for id in next.requires:
+			needs.append("%s ур. %d" % [game.camp_config.spec(id).title, int(next.requires[id])])
+		text = "Ур. %d «%s»: %s · %s%s" % [state.camp_level + 1, next.title, next.benefit, clock(next.build_seconds), "" if needs.is_empty() else "
+Нужно: " + ", ".join(needs)]
+	growth.line.text = text
+	var build_button: Button = growth.build
+	var blocked: String = state.camp_block()
+	var price: int = state.camp_cost()
+	if blocked == "" and not game.economy.can_afford(price):
+		blocked = "Нужно $%d" % price
+	build_button.text = "Строится" if state.camp_building() else ("Максимум" if next == null else "Расширить лагерь · $%d" % price)
+	build_button.disabled = blocked != ""
+	build_button.tooltip_text = blocked
 
 func make_structure_row(id: String) -> void:
 	var spec: StructureSpec = game.camp_config.spec(id)
@@ -179,6 +230,7 @@ func refresh() -> void:
 		refresh_shop()
 
 func refresh_camp() -> void:
+	refresh_camp_row()
 	for id in rows:
 		var row: Dictionary = rows[id]
 		var item: CampStructure = game.camp.of(id)

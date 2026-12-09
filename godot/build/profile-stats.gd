@@ -3,7 +3,8 @@ extends SceneTree
 # turns a full circle. Per scene: average FPS, 1% low, P95 / P99 / worst frame, draw calls, rendered
 # primitives, objects, nodes, static memory, video memory. Same seed, same spots, same camera path every run, so
 # runs before and after a change compare (docs/PERFORMANCE_BENCHMARK.md).
-#   godot --path . --rendering-driver opengl3 -s build/profile-stats.gd [-- --quality=<name>]
+#   godot --path . --rendering-driver opengl3 -s build/profile-stats.gd [-- --quality=<name>] [--camp=2]
+# --camp=2: the scenes after "menu" with the survivors' camp (camp level 2) built.
 const HOLD := 6.0
 var game
 var frames: PackedFloat32Array = []
@@ -90,6 +91,20 @@ func run() -> void:
 	for i in 60:
 		await process_frame
 	game.invincible = 999999.0
+	if OS.get_cmdline_user_args().has("--camp=2"):
+		# the survivors' camp (camp level 2) built the real way; the frame it comes in is timed
+		game.gold = 99999
+		game.upgrade_structure("hq")
+		game.camp.step(999.0)
+		await process_frame
+		game.upgrade_camp()
+		game.camp.step(game.camp.camp_left - 0.001)
+		await process_frame
+		var started := Time.get_ticks_usec()
+		game.camp.step(0.01)
+		print("CAMP level %d built in %.2f ms" % [game.camp.camp_level, (Time.get_ticks_usec() - started) / 1000.0])
+		for i in 60:
+			await process_frame
 	game.camp.fortify(99999.0)
 	await scene("day")
 	var baseline_nodes := int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT))

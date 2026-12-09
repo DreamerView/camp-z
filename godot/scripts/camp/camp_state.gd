@@ -9,7 +9,10 @@
 ##   * a destroyed structure loses its benefits (CampStructure.effect) and its upgrade waits; a repair brings it
 ##     back at the same level;
 ##   * a destroyed tent (hq) stops every upgrade: development waits until the tent is restored. The other
-##     structures keep working.
+##     structures keep working;
+##   * the whole camp has a level too (CampConfig.camp_levels): its territory, fence line, zones and people. It is
+##     built like an upgrade (paid once, a timer day and night, waiting while the tent lies in ruins) and adds
+##     to the structures, never replaces them: their levels, health and timers stay as they are.
 ## Money is not handled here: the game checks and spends it (Economy) around start_upgrade and repair.
 class_name CampState
 extends RefCounted
@@ -19,13 +22,21 @@ signal changed(id: String)
 signal upgraded(id: String, level: int)
 signal destroyed(id: String)
 signal restored(id: String)
+## The whole camp reached a new level (its territory, zones and people come in).
+signal camp_grown(level: int)
 
 const HQ := "hq"
 const FENCE := "fence"
+## changed(CAMP): the camp level or its building changed.
+const CAMP := "camp"
 
 var config: CampConfig
 var structures := {}                # id -> CampStructure, in config order
 var order := PackedStringArray()
+## The whole camp's level, and the seconds left of its building (0: none) and its full length.
+var camp_level := 1
+var camp_left := 0.0
+var camp_total := 0.0
 
 func setup(source: CampConfig) -> CampState:
 	config = source
@@ -40,6 +51,10 @@ func reset() -> void:
 	for id in order:
 		structures[id].reset()
 		changed.emit(id)
+	camp_level = 1
+	camp_left = 0.0
+	camp_total = 0.0
+	changed.emit(CAMP)
 
 func of(id: String) -> CampStructure:
 	return structures.get(id)
@@ -62,6 +77,10 @@ func step(delta: float) -> void:
 		item.upgrade_left = maxf(0.0, item.upgrade_left - delta)
 		if item.upgrade_left == 0.0:
 			finish_upgrade(item)
+	if camp_left > 0.0:
+		camp_left = maxf(0.0, camp_left - delta)
+		if camp_left == 0.0:
+			finish_camp_level()
 
 ## Why `id` cannot start an upgrade now ("" when it can). Money is the caller's to check.
 func upgrade_block(id: String) -> String:
@@ -95,7 +114,8 @@ func start_upgrade(id: String) -> bool:
 	return true
 
 func finish_upgrade(item: CampStructure) -> void:
-	var grown := item.next().max_hp - item.max_hp
+	# the level's own growth: health a camp level added (hp_bonus) or a benchmark's fortify stays on top
+	var grown := maxf(0.0, item.next().max_hp - item.current().max_hp)
 	item.level += 1
 	item.max_hp += grown
 	item.hp = clampf(item.hp + grown, 0.0, item.max_hp)
@@ -103,6 +123,82 @@ func finish_upgrade(item: CampStructure) -> void:
 	item.upgrade_total = 0.0
 	upgraded.emit(item.id(), item.level)
 	changed.emit(item.id())
+
+# --- the whole camp's level --------------------------------------------------------------------------------
+
+func camp_spec() -> CampLevelSpec:
+	return config.camp_level(camp_level)
+
+## The next camp level, or null at the top.
+func camp_next() -> CampLevelSpec:
+	return null if camp_maxed() else config.camp_level(camp_level + 1)
+
+func camp_maxed() -> bool:
+	return camp_level >= config.max_camp_level()
+
+func camp_building() -> bool:
+	return camp_left > 0.0
+
+func camp_cost() -> int:
+	var next := camp_next()
+	return 0 if next == null else next.cost
+
+## Why the next camp level cannot be started now ("" when it can). Money is the caller's to check.
+func camp_block() -> String:
+	var next := camp_next()
+	if next == null:
+		return "Максимальный уровень лагеря"
+	if camp_building():
+		return "Уже строится"
+	if not developing():
+		return "Палатка разрушена"
+	for id in next.requires:
+		var item: CampStructure = structures.get(id)
+		if item != null and item.level < int(next.requires[id]):
+			return "Нужно: %s ур. %d" % [item.spec.title, int(next.requires[id])]
+	return ""
+
+## Starts building the next camp level (paid by the caller). False when blocked, so a second press does nothing.
+func start_camp_level() -> bool:
+	if camp_block() != "":
+		return false
+	camp_total = maxf(0.0, camp_next().build_seconds)
+	camp_left = camp_total
+	if camp_left <= 0.0:
+		finish_camp_level()
+	else:
+		changed.emit(CAMP)
+	return true
+
+## The level is built: the territory grows, structures get the level's extra health (a ruin only its maximum: no
+## free repair), the scene shows the level's objects and people.
+func finish_camp_level() -> void:
+	if camp_maxed():
+		return
+	camp_level += 1
+	camp_left = 0.0
+	camp_total = 0.0
+	var spec := camp_spec()
+	for id in spec.hp_bonus:
+		var item: CampStructure = structures.get(id)
+		if item == null:
+			continue
+		var bonus := float(spec.hp_bonus[id])
+		item.max_hp += bonus
+		if item.operational():
+			item.hp = minf(item.max_hp, item.hp + bonus)
+		changed.emit(id)
+	camp_grown.emit(camp_level)
+	changed.emit(CAMP)
+
+## A benefit of the camp's level (each level lists its full set).
+func camp_effect(key: String, fallback: Variant = null) -> Variant:
+	var spec := camp_spec()
+	return fallback if spec == null else spec.effects.get(key, fallback)
+
+## The camp's ground plate in camp space at its level.
+func territory() -> Rect2:
+	return config.territory(camp_level)
 
 ## Enemy damage; returns the health lost.
 func damage(id: String, amount: float) -> float:
@@ -177,6 +273,7 @@ func snapshot() -> Dictionary:
 	var data := {}
 	for id in order:
 		data[id] = structures[id].to_dict()
+	data[CAMP] = {"level": camp_level, "left": camp_left, "total": camp_total}
 	return data
 
 func restore(data: Dictionary) -> void:
@@ -184,6 +281,11 @@ func restore(data: Dictionary) -> void:
 		if data.has(id):
 			structures[id].from_dict(data[id])
 		changed.emit(id)
+	var whole: Dictionary = data.get(CAMP, {})
+	camp_level = clampi(int(whole.get("level", 1)), 1, config.max_camp_level())
+	camp_left = float(whole.get("left", 0.0))
+	camp_total = float(whole.get("total", 0.0))
+	changed.emit(CAMP)
 
 ## Benchmarks and checks: every structure gets `hp` of health, so a long horde run keeps the camp standing.
 func fortify(hp: float) -> void:

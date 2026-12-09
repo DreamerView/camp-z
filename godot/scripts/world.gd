@@ -143,6 +143,8 @@ var fire := OmniLight3D.new()
 var embers: CPUParticles3D
 var flames: CPUParticles3D
 var lantern: OmniLight3D
+## The camp level's electric lamps (Camp.electric_lights): on, steady, from dusk to dawn; camp props only.
+var electric: Array[OmniLight3D] = []
 var headlamp := SpotLight3D.new()
 var environment := Environment.new()
 var paint := ShaderMaterial.new()
@@ -291,6 +293,10 @@ func light_for_night(is_night: bool, delta: float) -> void:
 	if is_instance_valid(lantern):
 		lantern.visible = night_light > 0.04
 		lantern.light_energy = night_light * (0.85 + glow * 0.6)
+	for lamp in electric:
+		if is_instance_valid(lamp):
+			lamp.visible = night_light > 0.04
+			lamp.light_energy = night_light * float(lamp.get_meta(&"energy", 1.0))
 	headlamp.visible = night_light > 0.04
 	headlamp.light_energy = night_light * 1.95 * mood.headlamp
 
@@ -313,6 +319,17 @@ func set_fire(light: OmniLight3D) -> void:
 ## The camp's kerosene lantern (Camp Lighting/LanternLight), driven with the fire in light_for_night.
 func set_lantern(light: OmniLight3D) -> void:
 	lantern = light
+
+## The camp's electric lamps of its level, driven with the fire in light_for_night (no generator fuel: they burn
+## every night once built). The previous set is switched off.
+func set_electric(lights: Array[OmniLight3D]) -> void:
+	for lamp in electric:
+		if is_instance_valid(lamp) and not lights.has(lamp):
+			lamp.visible = false
+	electric = lights
+	for lamp in electric:
+		lamp.visible = night_light > 0.04
+		lamp.light_energy = night_light * float(lamp.get_meta(&"energy", 1.0))
 
 ## Low flames over the camp fire's logs: a dozen soft additive cards, one shared material, no shadow.
 func make_flames() -> void:
@@ -768,9 +785,10 @@ func make_forest() -> void:
 		batch_props(id, instances[id])
 	# flowers round the camp's plate, in the forest: their own small batches, culled with the camp's clearing
 	var camp_flowers := {"flowers_cream": [], "flowers_coral": [], "brush": []}
-	for spot: Vector2 in [Vector2(-3.8, 2.0), Vector2(3.9, 2.13), Vector2(-2.8, -1.75), Vector2(2.7, -1.47),
-			Vector2(-5.3, 4.0), Vector2(4.4, 5.7), Vector2(-4.6, -3.7), Vector2(5.4, -2.7)]:
-		spot = Rules.CAMP_AT + spot * 1.75       # around the camp's plate, not on it
+	# outside the largest camp level's fence (ForestLayout.GROUNDS), clear of the road to the entrance
+	for spot: Vector2 in [Vector2(-10.8, 3.2), Vector2(10.9, 3.6), Vector2(-6.0, -10.6), Vector2(5.2, -10.7),
+			Vector2(-10.6, -4.8), Vector2(7.4, 10.9), Vector2(-7.6, 10.6), Vector2(10.6, -5.4)]:
+		spot = Rules.CAMP_AT + spot
 		add_scenery(camp_flowers, "flowers_cream", spot, rng.randf_range(0, TAU), 1.17, 0.0, 0.0)
 		add_scenery(camp_flowers, "flowers_coral", spot + Vector2(0.61, -0.19), rng.randf_range(0, TAU), 1.24, 0.0, 0.0)
 		add_scenery(camp_flowers, "brush", spot + Vector2(-0.70, -0.52), rng.randf_range(0, TAU), 0.74, 0.0, 0.0)
@@ -808,6 +826,8 @@ func make_wild_forest(rng: RandomNumberGenerator, town_paths: Array) -> void:
 						continue
 					var variation := rng.randf()
 					var yaw := rng.randf_range(0.0, TAU)
+					if ForestLayout.in_grounds(at):
+						continue                      # no brush or grass inside the camp's fence (trees and rocks: OPEN)
 					match kind:
 						"pine":
 							var id := "maple" if n % 4 == 0 else "pine"

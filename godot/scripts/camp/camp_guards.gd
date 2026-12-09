@@ -1,5 +1,5 @@
 ## Camp guards: the tent's own watch, apart from the hero's followers (Squad). Their number is the tent level's
-## `guards` effect. They walk the patrol route, look for the nearest zombie in sight, shoot it, chase no further
+## `guards` effect plus the camp level's (the guard post of the survivors' camp); the route is the camp level's. They walk the patrol route, look for the nearest zombie in sight, shoot it, chase no further
 ## than the leash from the camp and walk back to their route. A fallen guard comes back after
 ## CampConfig.guard_respawn seconds; while the tent is below CampConfig.guard_pause_below of its health (or in
 ## ruins) the count pauses, and the living keep fighting.
@@ -10,6 +10,12 @@
 ##
 ## Far from the hero with no zombie near the camp, guards stand where they are and only the respawn timers run
 ## (the simplified simulation): their state is kept, so nothing resets when the hero comes back.
+##
+## Camp staff (the medic, the gunsmith) stand at the camp's NPC places of the camp's level (Camp.staff_places).
+## They have no combat AI: no targets, no paths, no shots; zombies do not hunt them. A place's person appears
+## once its camp level is built, steps away (hidden) while the structure lies in ruins and comes back when it is
+## restored (sync_staff, called when the camp's view changes, never per frame). Near the hero they play the
+## idle clip of their pack.
 class_name CampGuards
 extends RefCounted
 
@@ -25,9 +31,14 @@ var units: Array = []
 ## Seconds left before each empty slot's guard comes back.
 var respawn: Array[float] = []
 var spawned := 0
+## The guards' route at the camp's level (camp space).
+var route := PackedVector2Array()
+## Camp staff: NPC place name -> its person (Squad.Fighter, never in the squad's lists).
+var staff := {}
 
 func setup(source: CampConfig) -> CampGuards:
 	config = source
+	route = source.patrol_route(1)
 	return self
 
 func reset() -> void:
@@ -37,13 +48,18 @@ func reset() -> void:
 	units.clear()
 	respawn.clear()
 	spawned = 0
+	for person in staff.values():
+		if is_instance_valid(person.model):
+			person.model.queue_free()
+	staff.clear()
+	route = config.patrol_route(1) if config != null else PackedVector2Array()
 
 ## Living guards, for zombies' targets and the doctor's heal.
 func alive() -> Array:
 	return units.filter(func(unit): return unit != null and unit.down <= 0.0)
 
 func wanted(state: CampState) -> int:
-	return int(state.of(CampState.HQ).current().effects.get("guards", 0))
+	return int(state.of(CampState.HQ).current().effects.get("guards", 0)) + int(state.camp_effect("guards", 0))
 
 ## The tent standing high enough for the fallen to come back.
 func respawn_open(state: CampState) -> bool:
@@ -52,6 +68,7 @@ func respawn_open(state: CampState) -> bool:
 
 func step(game, state: CampState, delta: float) -> void:
 	var count := wanted(state)
+	route = config.patrol_route(state.camp_level)
 	while units.size() < count:
 		units.append(null)
 		respawn.append(0.0)        # a new slot's guard reports at once (if the tent allows it)
@@ -67,6 +84,10 @@ func step(game, state: CampState, delta: float) -> void:
 			continue
 		if near:
 			step_guard(game, unit, delta)
+	if near:
+		for person in staff.values():
+			if person.model.visible and person.anim != null and person.at.distance_squared_to(game.hero_at) < 900.0:
+				person.anim.move(0.0, delta)
 
 func zombies_near(game) -> bool:
 	var reach := config.guard_leash + config.guard_sight
@@ -92,7 +113,36 @@ func spawn(game, slot: int) -> Squad.Fighter:
 
 ## Slot n starts at a different point of the route so the watch spreads round the camp.
 func patrol_point(index: int) -> Vector2:
-	return Rules.CAMP_AT + config.patrol[posmod(index, config.patrol.size())]
+	var points := route if not route.is_empty() else config.patrol
+	return Rules.CAMP_AT + points[posmod(index, points.size())]
+
+## The camp's people as the camp's view has them: a place of the camp's level gets its person once (never a
+## second one), who hides while the place's structure lies in ruins. Cheap; called when the view changes.
+func sync_staff(game, camp: Camp) -> void:
+	if camp == null:
+		return
+	for marker in camp.staff_places():
+		var live := camp.marker_live(marker)
+		var person = staff.get(marker.name)
+		if person == null:
+			if not live:
+				continue
+			person = spawn_staff(game, camp, marker)
+			staff[marker.name] = person
+		if person.model.visible != live:
+			person.model.visible = live
+
+func spawn_staff(game, camp: Camp, marker: Marker3D) -> Squad.Fighter:
+	var place := camp.relative(marker)
+	var at := Vector2(place.origin.x, place.origin.z)
+	var ahead := place.basis.z                 # a place faces its +Z, as the camp's props do
+	var stats := {"model": String(marker.get_meta(&"model")), "name": String(marker.get_meta(&"title", "")),
+		"weapon": String(marker.get_meta(&"weapon", "shotgun")), "hp": 100, "armor": 0, "speed": 0.0, "range": 0.0}
+	var person: Squad.Fighter = game.squad.make_fighter(game, stats, at, 0.0, Vector2(ahead.x, ahead.z).normalized())
+	person.role = "camp_staff"
+	person.post = at
+	person.stationed = true
+	return person
 
 func step_guard(game, unit: Squad.Fighter, delta: float) -> void:
 	unit.cooldown = maxf(0.0, unit.cooldown - delta)
@@ -121,7 +171,7 @@ func step_guard(game, unit: Squad.Fighter, delta: float) -> void:
 	else:
 		if unit.at.distance_squared_to(unit.post) < 0.16:
 			# next point of the route
-			var index := config.patrol.find(unit.post - Rules.CAMP_AT)
+			var index := route.find(unit.post - Rules.CAMP_AT)
 			unit.post = patrol_point(index + 1)
 			unit.path.clear()
 		walk_to(game, unit, unit.post, delta, float(unit.spec.speed) * 0.55)

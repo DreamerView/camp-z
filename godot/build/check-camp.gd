@@ -54,33 +54,53 @@ func verify() -> void:
 	game.start_game()
 	assert(game.camp_level() == camp and game.camp_hp == game.camp_max_hp and game.camp_closed() and game.squad.fighters.is_empty())
 	for module in camp.modules_of("fence"):
-		assert(module.visible == (Camp.level_of(module) <= 1), "a new run shows the first level again")
-	print("PASS camp: modular scene with 15 prop types, clean layout at every structure level, free paths at level 4, damage and repair keep the scene, fence shelter and breach, retained squad, new run at level 1")
+		assert(module.visible == (Camp.level_of(module) <= 1 and Camp.camp_level_of(module) <= 1), "a new run shows the first level again")
+	assert(camp.plate() == Rect2(camp.origin() + Vector2(-5, -5), Vector2(10, 10)), "a new run's plate is the first level's")
+	print("PASS camp: modular scene with 15 + 6 prop types, clean layout at every structure and camp level, free paths at level 4 and camp level 2, damage and repair keep the scene, fence shelter and breach, retained squad, new run at level 1")
 	quit()
 
 const PROP_TYPES := ["military_tent", "campfire", "field_bed", "weapon_table", "wooden_chair", "supply_crate", "ammo_box",
 	"sandbag_wall", "wooden_barricade", "metal_barrel", "fuel_canister", "kerosene_lantern", "supply_sack", "field_radio", "medic_post"]
+## The survivors' camp (camp level 2) adds these to the first level's models.
+const LEVEL_2_TYPES := ["wooden_fence", "wooden_gate", "lamp_post", "medical_cabinet", "power_generator", "weapon_rack"]
 const GROUPS := ["Core", "Structures", "Furniture", "Supplies", "Defense", "Equipment", "Lighting", "NPCs",
 	"InteractionPoints", "SpawnPoints"]
 
-## Every prop type is there as its own instance of one shared model, nothing overlaps, floats or leaves the
-## plate, the start spots and the paths between the zones are free, fuel is far from the fire.
+static func type_of(module: Node3D) -> String:
+	return String(module.get_meta(&"model")) if module.has_meta(&"batch") else module.scene_file_path.get_file().get_basename()
+
+## The plate a module must stay on: its camp level's territory.
+static func plate_of(camp: Camp, module: Node3D) -> Rect2:
+	var ground := CampConfig.get_shared().territory(Camp.camp_level_of(module))
+	return Rect2(ground.position + camp.origin(), ground.size)
+
+## Every prop type is there as its own instance of one shared model (the palisade's panels: one MultiMesh), nothing
+## overlaps, floats or leaves its camp level's plate, the start spots and the paths between the zones are free,
+## fuel is far from the fire.
 func verify_layout(camp: Camp) -> void:
 	for group in GROUPS:
 		assert(camp.has_node(group), "group " + group)
 	var by_type := {}
 	var meshes := {}
 	for module in camp.modules():
-		var type := module.scene_file_path.get_file().get_basename()
+		var type := type_of(module)
 		by_type[type] = by_type.get(type, 0) + 1
 		for mesh: MeshInstance3D in module.find_children("*", "MeshInstance3D", true, false):
 			assert(meshes.get(type, mesh.mesh) == mesh.mesh, "%s copies share one mesh" % type)
 			meshes[type] = mesh.mesh
 			assert(mesh.layers & Camp.PROP_LAYER, "camp props are on the lantern's layer")
 		assert(module.get_script() == null, "props run no script")
-	for type in PROP_TYPES:
+		if Camp.camp_level_of(module) == 1:
+			assert(not LEVEL_2_TYPES.has(type), "the first level has none of the second's models")
+	for type in PROP_TYPES + LEVEL_2_TYPES:
 		assert(by_type.has(type), "camp has a " + type)
-	assert(by_type.size() == PROP_TYPES.size())
+	assert(by_type.size() == PROP_TYPES.size() + LEVEL_2_TYPES.size())
+	# the palisade: one module, one MultiMesh of the fence model for all its panels, sharing the fence's mesh
+	var palisade: Node3D = camp.get_node("Defense/Palisade")
+	var batches := palisade.find_children("*", "MultiMeshInstance3D", true, false)
+	assert(batches.size() == 1 and palisade.get_meta(&"pieces").size() == batches[0].multimesh.instance_count)
+	assert(batches[0].multimesh.instance_count >= 30 and palisade.find_children("*", "MeshInstance3D", true, false).is_empty())
+	assert(batches[0].multimesh.mesh == (load("res://assets/models/wooden_fence.glb").instantiate().find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D).mesh)
 	# solid modules one at a time: their boxes stay on the plate and never cross another module's
 	var rects := {}
 	var shown := {}
@@ -94,7 +114,7 @@ func verify_layout(camp: Camp) -> void:
 		camp.rebuild_boxes()
 		rects[module] = []
 		for i in camp.box_count():
-			assert(camp.plate().encloses(camp.box_rect(i)), "%s stays on the plate" % module.name)
+			assert(plate_of(camp, module).encloses(camp.box_rect(i)), "%s stays on its plate" % module.name)
 			rects[module].append(camp.box_rect(i))
 	for module in camp.modules():
 		module.visible = shown[module]
@@ -127,11 +147,17 @@ func verify_layout(camp: Camp) -> void:
 		assert(not camp.blocked(spot, 0.45), "spawn %s is free" % spot)
 	var fire := camp.interact_point()
 	for module in camp.modules():
-		if module.scene_file_path.get_file().get_basename() in ["fuel_canister", "metal_barrel"]:
+		if type_of(module) in ["fuel_canister", "metal_barrel", "power_generator"]:
 			assert(Vector2(camp.relative(module).origin.x, camp.relative(module).origin.z).distance_to(fire) > 3.0, "fuel is far from the fire")
 	verify_walkways(camp)
 	assert(camp.lantern_light() != null and camp.lantern_light().light_cull_mask == Camp.PROP_LAYER and not camp.lantern_light().shadow_enabled)
 	assert(camp.fire_light() != null and not camp.fire_light().shadow_enabled)
+	# electric lamps: few, no shadows, camp props only, off until their level and the night
+	var lamps := camp.electric_lights(true)
+	assert(lamps.size() >= 1 and lamps.size() <= 3)
+	for lamp in lamps:
+		assert(lamp.light_cull_mask == Camp.PROP_LAYER and not lamp.shadow_enabled and not lamp.visible and Camp.camp_level_of(lamp) == 2)
+	assert(camp.electric_lights().is_empty(), "no lamp at the first camp level")
 
 ## Every structure at its top level: still nothing crosses, the spawn spots and walkways stay free; back to
 ## level 1 the upper levels' modules hide again. Each module belongs to a structure and a level in 1..4.
@@ -141,6 +167,7 @@ func verify_levels(camp: Camp) -> void:
 		var id := Camp.structure_of(module)
 		assert(id == "" or ids.has(id), "%s belongs to a known structure" % module.name)
 		assert(Camp.level_of(module) >= 1 and Camp.level_of(module) <= 4)
+		assert(Camp.camp_level_of(module) >= 1 and Camp.camp_level_of(module) <= CampConfig.get_shared().max_camp_level())
 	for id in ["hq", "medpost", "armory", "supply", "fence"]:
 		for level in range(1, 5):
 			if level > 1:
@@ -154,10 +181,27 @@ func verify_levels(camp: Camp) -> void:
 	for spot in camp.spawn_points():
 		assert(not camp.blocked(spot, 0.45), "spawn %s is free at level 4" % spot)
 	verify_walkways(camp)
+	# the survivors' camp on top: every structure at its top level and camp level 2 together
+	for module in camp.modules():
+		if Camp.camp_level_of(module) == 2:
+			assert(not module.visible, "%s waits for camp level 2" % module.name)
+	assert(camp.show_levels(top, 2), "camp level 2 brings its boxes in")
+	for module in camp.modules():
+		assert(module.visible, "%s shows at the top levels" % module.name)
+	for spot in camp.spawn_points():
+		assert(not camp.blocked(spot, 0.45), "spawn %s is free at camp level 2" % spot)
+	verify_walkways(camp)
+	verify_walkways_2(camp)
+	var first_level := {}
+	for id in ids:
+		first_level[id] = [1, false]
+	camp.show_levels(first_level, 2)
+	verify_walkways(camp)
+	verify_walkways_2(camp)
 	var ruins := {}
 	for id in ids:
 		ruins[id] = [4, true]
-	assert(camp.show_levels(ruins), "a fallen fence opens the boxes")
+	assert(camp.show_levels(ruins, 2), "a fallen fence opens the boxes")
 	for module in camp.modules_of("fence"):
 		assert(not module.visible)
 	var first := {}
@@ -165,8 +209,35 @@ func verify_levels(camp: Camp) -> void:
 		first[id] = [1, false]
 	camp.show_levels(first)
 	for module in camp.modules():
-		assert(module.visible == (Camp.level_of(module) <= 1))
+		assert(module.visible == (Camp.level_of(module) <= 1 and Camp.camp_level_of(module) <= 1))
 	assert(not camp.show_levels(first), "showing the same levels again changes nothing")
+
+## Camp level 2: in through the foot entrance beside the gate, to each zone (the guard post, the armory's counter,
+## the medical ward, the generator) and round inside the palisade; and the palisade closed everywhere else.
+func verify_walkways_2(camp: Camp) -> void:
+	var paths := [[Vector2(-0.4, 11.5), Vector2(-0.4, 5.6)], [Vector2(-0.4, 5.6), Vector2(0.3, 5.4)],
+		[Vector2(-0.4, 6.1), Vector2(3.4, 6.3)], [Vector2(3.4, 6.3), Vector2(3.4, 6.9)], [Vector2(3.4, 6.9), Vector2(5.35, 6.0)],
+		[Vector2(5.35, 6.0), Vector2(5.4, 2.6)], [Vector2(5.4, 2.6), Vector2(5.4, 0.0)], [Vector2(5.4, 0.0), Vector2(7.2, -1.0)],
+		[Vector2(5.4, 0.0), Vector2(5.4, -7.8)], [Vector2(5.4, -7.8), Vector2(-1.8, -7.0)], [Vector2(-1.8, -7.0), Vector2(-5.4, -6.6)],
+		[Vector2(-5.4, -6.6), Vector2(-5.4, -1.6)], [Vector2(-5.4, -1.6), Vector2(-6.4, 2.4)], [Vector2(-6.4, 2.4), Vector2(-4.4, 6.4)],
+		[Vector2(-4.4, 6.4), Vector2(-0.4, 6.1)]]
+	for path in paths:
+		for step in 31:
+			var at: Vector2 = camp.origin() + path[0].lerp(path[1], step / 30.0)
+			assert(not camp.blocked(at, 0.4), "camp level 2 walkway %s free at %s" % [path, at - camp.origin()])
+	# the palisade is shut but for the foot entrance: walking straight out anywhere else hits a box
+	for angle_step in 72:
+		var angle := TAU * angle_step / 72.0
+		var direction := Vector2(cos(angle), sin(angle))
+		var start := camp.origin() + direction * 6.0
+		var end := camp.origin() + direction * 13.5
+		var gate := absf(direction.x) < 0.15 and direction.y > 0.0
+		var hit := false
+		for step in 76:
+			if camp.blocked(start.lerp(end, step / 75.0), 0.3):
+				hit = true
+				break
+		assert(hit or gate, "the palisade closes the way out at %d degrees" % roundi(rad_to_deg(angle)))
 
 func verify_walkways(camp: Camp) -> void:
 	# the open entrance (south) and the walk from it past the fire to the tent, the table and the stores

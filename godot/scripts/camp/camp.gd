@@ -9,13 +9,24 @@
 ##     Supplies                crates, sacks, barrels, canisters
 ##     Defense                 the fence: barricades, sandbags, metal
 ##     Equipment               the radio and other kit
-##     Lighting                lanterns; FireLight (the world flickers it), LanternLight (camp props only, at night)
-##     NPCs                    places for camp people
-##     InteractionPoints       Repair: the fire, where the camp's menu used to be
+##     Lighting                lanterns, lamp posts; FireLight (the world flickers it), LanternLight and the
+##                             `electric` lamps (camp props only, at night)
+##     NPCs                    places for camp people (Marker3D with `model`, `title`, `structure`, `camp_level`)
+##     InteractionPoints       Repair: the fire, where the camp's menu used to be; markers with `menu` metadata
+##                             open the tent menu on that tab (the armory's counter: "shop")
 ##     SpawnPoints             where players start a run (open floor, apart; the first is the hero's)
 ##
-## A module's `structure` metadata names its structure (hq, medpost, armory, supply, fence; none: always shown) and
-## `level` the structure level it appears at (1 when missing). show_structures(state) shows what each structure's
+## A module's `structure` metadata names its structure (hq, medpost, armory, supply, fence; none: always shown),
+## `level` the structure level it appears at (1 when missing) and `camp_level` the level of the whole camp it
+## belongs to (1 when missing; CampConfig.camp_levels). The node name is the object's stable id, its transform its
+## place; a module shows when both its structure and the camp have reached its levels. Lights, NPC places and
+## interaction points use `camp_level` the same way. Nothing is created or freed when a level comes in: the
+## objects of every level are in the scene from the start and only their visibility changes, so loading the scene
+## at any level shows exactly that level, without duplicates.
+##
+## A module with `batch` metadata whose children are copies of one model (the palisade's panels) is drawn as one
+## MultiMesh per mesh (Camp._ready): one draw call for the lot. Its panels stay as data (`pieces`: transform and
+## bounds) for the boxes and rectangles, and the module shows, hides and ruins as one. show_structures(state) shows what each structure's
 ## level has, hides the fence while it lies broken (the breach) and darkens a destroyed structure, then rebuilds
 ## the boxes once if anything was shown or hidden. A module with `solid = false` metadata (the radio on its
 ## table, a lantern on its crate) adds no box of its own. Nothing here runs per frame: the boxes are plain data
@@ -44,18 +55,35 @@ static var ruin_material: StandardMaterial3D
 var boxes := PackedFloat32Array()
 ## Structure id -> the rectangle its visible modules cover (enemies strike it once the fence is down).
 var structure_rects := {}
-## What show_structures last applied: id -> [level, destroyed].
+## What show_structures last applied: id -> [level, destroyed], and the camp level.
 var shown := {}
+var shown_camp := 1
+## Structure id -> its modules' rectangles grouped by place: first the union of its first camp level's modules
+## (its home: the tent, the medical post's corner, exactly as before camp levels), then groups of later camp
+## levels' modules (the medical ward, the guard post), a module within a metre of a group joining it. Distances
+## and heal centres use these; `structure_rects` holds the union of all.
+var structure_parts := {}
+var structure_home := {}
 
 func _ready() -> void:
 	for module in modules():
-		for mesh: MeshInstance3D in module.find_children("*", "MeshInstance3D", true, false):
-			mesh.layers |= PROP_LAYER
-			if mesh.get_aabb().size.length() * relative(mesh).basis.get_scale().x < SHADOW_MIN_SIZE * 1.2:
+		if module.has_meta(&"batch") and not module.has_meta(&"pieces"):
+			batch(module)
+	for module in modules():
+		for mesh: GeometryInstance3D in drawn(module):
+			# a batch (the palisade round the whole camp) stays off the lamps' layer: every lamp would add a
+			# light pass over all its panels for a glow on a few
+			if not mesh is MultiMeshInstance3D:
+				mesh.layers |= PROP_LAYER
+			if mesh is MeshInstance3D and mesh.get_aabb().size.length() * relative(mesh).basis.get_scale().x < SHADOW_MIN_SIZE * 1.2:
 				mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var lantern := lantern_light()
 	if lantern != null:
 		lantern.light_cull_mask = PROP_LAYER
+	for light in electric_lights(true):
+		light.light_cull_mask = PROP_LAYER
+		light.shadow_enabled = false
+		light.visible = false
 	if shown.is_empty():
 		show_levels({})
 
@@ -64,6 +92,76 @@ static func structure_of(node: Node) -> String:
 
 static func level_of(node: Node) -> int:
 	return int(node.get_meta(&"level", 1))
+
+static func camp_level_of(node: Node) -> int:
+	return int(node.get_meta(&"camp_level", 1))
+
+## What a module draws: its meshes, or a batch's MultiMeshes.
+static func drawn(module: Node3D) -> Array:
+	return module.find_children("*", "GeometryInstance3D", true, false).filter(
+		func(item): return item is MeshInstance3D or item is MultiMeshInstance3D)
+
+## A batch module: its children (copies of one model) become one MultiMesh per mesh; each copy's transform and
+## bounds stay in `pieces` ([Transform3D in module space, AABB in piece space] each) for boxes and rectangles.
+func batch(module: Node3D) -> void:
+	var pieces: Array = []
+	var by_mesh := {}                 # Mesh -> transforms in module space
+	var model := ""
+	for piece in module.get_children():
+		if not piece is Node3D:
+			continue
+		if model == "" and piece.scene_file_path != "":
+			model = piece.scene_file_path.get_file().get_basename()
+		var bounds := AABB()
+		var first := true
+		for mesh: MeshInstance3D in piece.find_children("*", "MeshInstance3D", true, false):
+			var inside := Transform3D.IDENTITY
+			var at: Node = mesh
+			while at != piece:
+				inside = (at as Node3D).transform * inside
+				at = at.get_parent()
+			var part: AABB = inside * mesh.get_aabb()
+			bounds = part if first else bounds.merge(part)
+			first = false
+			if not by_mesh.has(mesh.mesh):
+				by_mesh[mesh.mesh] = []
+			by_mesh[mesh.mesh].append(piece.transform * inside)
+		if not first:
+			pieces.append([piece.transform, bounds])
+		module.remove_child(piece)
+		piece.free()
+	for mesh: Mesh in by_mesh:
+		var places: Array = by_mesh[mesh]
+		var multi := MultiMesh.new()
+		multi.transform_format = MultiMesh.TRANSFORM_3D
+		multi.mesh = mesh
+		multi.instance_count = places.size()
+		for i in places.size():
+			multi.set_instance_transform(i, places[i])
+		var drawn_batch := MultiMeshInstance3D.new()
+		drawn_batch.name = "Batch"
+		drawn_batch.multimesh = multi
+		module.add_child(drawn_batch)
+	module.set_meta(&"pieces", pieces)
+	module.set_meta(&"model", model)
+
+## Solid parts of a module for boxes and rectangles: [placement in world space, bounds in that placement's space].
+## A plain module is one part (all its meshes in module space); a batch module one part per piece.
+func solid_parts(module: Node3D) -> Array:
+	var place := relative(module)
+	if module.has_meta(&"pieces"):
+		var parts: Array = []
+		for piece: Array in module.get_meta(&"pieces"):
+			parts.append([place * (piece[0] as Transform3D), piece[1]])
+		return parts
+	var local := AABB()
+	var first := true
+	var to_module := place.affine_inverse()
+	for mesh: MeshInstance3D in module.find_children("*", "MeshInstance3D", true, false):
+		var part: AABB = (to_module * relative(mesh)) * mesh.get_aabb()
+		local = part if first else local.merge(part)
+		first = false
+	return [] if first else [[place, local]]
 
 ## Every object, in scene order.
 func modules() -> Array[Node3D]:
@@ -80,32 +178,39 @@ func modules() -> Array[Node3D]:
 func modules_of(id: String, level := -1) -> Array[Node3D]:
 	return modules().filter(func(module: Node3D): return structure_of(module) == id and (level < 0 or level_of(module) <= level))
 
-## Shows the camp as `state` has it. Cheap when nothing changed (no box rebuild). True when the boxes changed.
+## Shows the camp as `state` has it: its territory, the camp level's objects and each structure's level. Cheap when
+## nothing changed (no box rebuild). True when the boxes changed.
 func show_structures(state: CampState) -> bool:
 	var levels := {}
 	for id in state.order:
 		var item: CampStructure = state.of(id)
 		levels[id] = [item.level, item.destroyed()]
-	return show_levels(levels)
+	footprint = state.territory()
+	return show_levels(levels, state.camp_level)
 
-## id -> [level, destroyed]; a structure not listed shows its first level, whole.
-func show_levels(levels: Dictionary) -> bool:
-	if not shown.is_empty() and levels == shown:
+## id -> [level, destroyed]; a structure not listed shows its first level, whole. `camp_level`: the whole camp's.
+func show_levels(levels: Dictionary, camp_level := 1) -> bool:
+	if not shown.is_empty() and levels == shown and camp_level == shown_camp:
 		return false
 	shown = levels.duplicate(true)
+	shown_camp = camp_level
 	var moved := false
 	for module in modules():
 		var id := structure_of(module)
 		var entry: Array = levels.get(id, [1, false])
-		var visible_now := id == "" or (level_of(module) <= int(entry[0]) and not (id == CampState.FENCE and bool(entry[1])))
+		var visible_now := camp_level_of(module) <= camp_level and (id == "" or (level_of(module) <= int(entry[0]) \
+				and not (id == CampState.FENCE and bool(entry[1]))))
 		if module.visible != visible_now:
 			module.visible = visible_now
 			moved = true
 		var ruined := id != "" and bool(entry[1])
-		for mesh: MeshInstance3D in module.find_children("*", "MeshInstance3D", true, false):
+		for mesh: GeometryInstance3D in drawn(module):
 			var overlay: Material = ruins() if ruined else null
 			if mesh.material_overlay != overlay:
 				mesh.material_overlay = overlay
+	for light in electric_lights(true):
+		if camp_level_of(light) > camp_level:
+			light.visible = false
 	var rebuilt := moved or boxes.is_empty()
 	if rebuilt:
 		rebuild_boxes()
@@ -120,38 +225,72 @@ static func ruins() -> StandardMaterial3D:
 		ruin_material.albedo_color = Color(0.06, 0.04, 0.03, 0.62)
 	return ruin_material
 
-## The rectangle of each structure's modules (visible or not: a ruin is struck where it stands).
+## The rectangle of each structure's modules (visible or not: a ruin is struck where it stands), and the same
+## grouped by place (structure_parts).
 func measure_structures() -> void:
 	structure_rects.clear()
+	structure_parts.clear()
+	structure_home.clear()
 	for module in modules():
 		var id := structure_of(module)
 		if id == "" or not bool(module.get_meta(&"solid", true)) or (not module.visible and id == CampState.FENCE):
 			continue
 		var level: int = int(shown.get(id, [1, false])[0])
-		if level_of(module) > level:
+		if level_of(module) > level or camp_level_of(module) > shown_camp:
 			continue
 		var area := ground_rect(module)
 		structure_rects[id] = area if not structure_rects.has(id) else (structure_rects[id] as Rect2).merge(area)
+		if camp_level_of(module) <= 1:
+			structure_home[id] = area if not structure_home.has(id) else (structure_home[id] as Rect2).merge(area)
+			continue
+		var parts: Array = structure_parts.get(id, [])
+		var joined := false
+		for i in parts.size():
+			if (parts[i] as Rect2).grow(1.0).intersects(area):
+				parts[i] = (parts[i] as Rect2).merge(area)
+				joined = true
+				break
+		if not joined:
+			parts.append(area)
+		structure_parts[id] = parts
+	for id in structure_home:
+		var parts: Array = structure_parts.get(id, [])
+		parts.push_front(structure_home[id])
+		structure_parts[id] = parts
 
-## A module's ground rectangle in camp space.
+## A module's ground rectangle in world space (x, z).
 func ground_rect(module: Node3D) -> Rect2:
 	var local := AABB()
 	var first := true
-	for mesh: MeshInstance3D in module.find_children("*", "MeshInstance3D", true, false):
-		var part: AABB = relative(mesh) * mesh.get_aabb()
-		local = part if first else local.merge(part)
+	for part: Array in solid_parts(module):
+		var box: AABB = (part[0] as Transform3D) * (part[1] as AABB)
+		local = box if first else local.merge(box)
 		first = false
 	return Rect2(local.position.x, local.position.z, local.size.x, local.size.z)
 
 func structure_rect(id: String) -> Rect2:
 	return structure_rects.get(id, Rect2())
 
-## Distance from a point to a structure (0 inside, INF when it has no modules).
+## Distance from a point to a structure: to its nearest group (0 inside, INF when it has no modules).
 func structure_distance(id: String, at: Vector2) -> float:
-	if not structure_rects.has(id):
+	var best := INF
+	for rect: Rect2 in structure_parts.get(id, []):
+		best = minf(best, at.clamp(rect.position, rect.end).distance_to(at))
+	return best
+
+## Distance from a point to a structure's home (its first camp level's modules): the tent menu's reach.
+func home_distance(id: String, at: Vector2) -> float:
+	if not structure_home.has(id):
 		return INF
-	var rect: Rect2 = structure_rects[id]
+	var rect: Rect2 = structure_home[id]
 	return at.clamp(rect.position, rect.end).distance_to(at)
+
+## The middle of each group of a structure (the medical post heals round each).
+func structure_centers(id: String) -> Array[Vector2]:
+	var centers: Array[Vector2] = []
+	for rect: Rect2 in structure_parts.get(id, []):
+		centers.append(rect.get_center())
+	return centers
 
 ## Box count.
 func box_count() -> int:
@@ -172,33 +311,28 @@ func rebuild_boxes() -> void:
 	for module in modules():
 		if not module.visible or not bool(module.get_meta(&"solid", true)):
 			continue
-		var local := AABB()
-		var first := true
-		var to_module := relative(module).affine_inverse()
-		for mesh: MeshInstance3D in module.find_children("*", "MeshInstance3D", true, false):
-			var part: AABB = (to_module * relative(mesh)) * mesh.get_aabb()
-			local = part if first else local.merge(part)
-			first = false
-		if first:
-			continue
-		var place := relative(module)
-		var turn := fposmod(place.basis.get_euler().y, PI * 0.5)
-		var off_grid := minf(turn, PI * 0.5 - turn) > deg_to_rad(4.0)
-		var long_x := local.size.x >= local.size.z
-		var pieces := 1
-		if off_grid:
-			pieces = clampi(ceili(maxf(local.size.x, local.size.z) / maxf(minf(local.size.x, local.size.z), 0.05)), 1, 4)
-		for piece in pieces:
-			var slab := local
-			if long_x:
-				slab.size.x = local.size.x / pieces
-				slab.position.x = local.position.x + slab.size.x * piece
-			else:
-				slab.size.z = local.size.z / pieces
-				slab.position.z = local.position.z + slab.size.z * piece
-			var box: AABB = place * slab
-			result.append_array([box.get_center().x, box.get_center().z, box.size.x * 0.5, box.size.z * 0.5, box.end.y])
+		for part: Array in solid_parts(module):
+			add_boxes(result, part[0], part[1])
 	boxes = result
+
+## The boxes of one solid part (a module, or a batch's piece): one, or a few along it when it is turned off the grid.
+static func add_boxes(result: PackedFloat32Array, place: Transform3D, local: AABB) -> void:
+	var turn := fposmod(place.basis.get_euler().y, PI * 0.5)
+	var off_grid := minf(turn, PI * 0.5 - turn) > deg_to_rad(4.0)
+	var long_x := local.size.x >= local.size.z
+	var pieces := 1
+	if off_grid:
+		pieces = clampi(ceili(maxf(local.size.x, local.size.z) / maxf(minf(local.size.x, local.size.z), 0.05)), 1, 4)
+	for piece in pieces:
+		var slab := local
+		if long_x:
+			slab.size.x = local.size.x / pieces
+			slab.position.x = local.position.x + slab.size.x * piece
+		else:
+			slab.size.z = local.size.z / pieces
+			slab.position.z = local.position.z + slab.size.z * piece
+		var box: AABB = place * slab
+		result.append_array([box.get_center().x, box.get_center().z, box.size.x * 0.5, box.size.z * 0.5, box.end.y])
 
 ## A node's transform in world space (the camp's own placement included; works before the camp is in the tree).
 func relative(node: Node3D) -> Transform3D:
@@ -248,6 +382,59 @@ func fire_light() -> OmniLight3D:
 
 func lantern_light() -> OmniLight3D:
 	return get_node_or_null("Lighting/LanternLight") as OmniLight3D
+
+## The electric lamps' lights (`electric` metadata): of the camp's level only, or all of them.
+func electric_lights(all := false) -> Array[OmniLight3D]:
+	var found: Array[OmniLight3D] = []
+	var holder := get_node_or_null("Lighting")
+	if holder != null:
+		for light in holder.get_children():
+			if light is OmniLight3D and light.has_meta(&"electric") and (all or camp_level_of(light) <= shown_camp):
+				found.append(light)
+	return found
+
+## A marker belongs to the camp's level and its structure (if any) stands.
+func marker_live(marker: Node) -> bool:
+	if camp_level_of(marker) > shown_camp:
+		return false
+	var id := structure_of(marker)
+	return id == "" or not bool(shown.get(id, [1, false])[1])
+
+## The tab ("shop") of a menu point within `reach` of `at`, "" when none is.
+func menu_point_near(at: Vector2, reach: float) -> String:
+	for marker in markers("InteractionPoints"):
+		if marker.has_meta(&"menu") and marker_live(marker):
+			var spot := relative(marker).origin
+			if Vector2(spot.x, spot.z).distance_to(at) <= reach:
+				return String(marker.get_meta(&"menu"))
+	return ""
+
+## The camp people's places (NPCs markers with a `model`), every level.
+func staff_places() -> Array[Marker3D]:
+	return markers("NPCs").filter(func(marker: Marker3D): return marker.has_meta(&"model"))
+
+## Things to draw once behind the loading screen so a camp level coming in mid-run compiles no shader: one
+## instance of each batch (an instanced mesh is its own shader variant) and a copy of each model not shown yet.
+func warm_items() -> Array[Node3D]:
+	var items: Array[Node3D] = []
+	var seen := {}
+	for module in modules():
+		for mesh: GeometryInstance3D in drawn(module):
+			if mesh is MultiMeshInstance3D:
+				var one := MultiMesh.new()
+				one.transform_format = MultiMesh.TRANSFORM_3D
+				one.mesh = mesh.multimesh.mesh
+				one.instance_count = 1
+				one.set_instance_transform(0, Transform3D.IDENTITY)
+				var copy := MultiMeshInstance3D.new()
+				copy.multimesh = one
+				items.append(copy)
+			elif not module.visible and not seen.has(mesh.mesh):
+				seen[mesh.mesh] = true
+				var copy := MeshInstance3D.new()
+				copy.mesh = mesh.mesh
+				items.append(copy)
+	return items
 
 ## True when a circle of `radius` at `at` overlaps an obstacle taller than `feet`.
 func blocked(at: Vector2, radius: float, feet := 0.0) -> bool:

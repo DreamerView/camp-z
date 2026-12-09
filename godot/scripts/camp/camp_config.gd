@@ -1,5 +1,6 @@
-## The camp: its single scene, its five independent structures and the camp guards (assets/camp/camp.tres).
-## Every balance number of the camp lives here, not in the scripts.
+## The camp: its single scene, its five independent structures, the levels of the whole camp (territory, built
+## from the tent menu) and the camp guards (assets/camp/camp.tres). Every balance number of the camp lives here,
+## not in the scripts.
 class_name CampConfig
 extends Resource
 
@@ -7,6 +8,8 @@ static var PATH: String = ModelSet.camp_config()
 
 @export_file("*.tscn") var scene := ""
 @export var structures: Array[StructureSpec] = []
+## The whole camp's levels, first one first (CampLevelSpec): territory, price, building time, guards.
+@export var camp_levels: Array[CampLevelSpec] = []
 
 @export_group("Repair")
 ## Money per missing HP, before the level factor and the engineer's discount.
@@ -52,6 +55,27 @@ func spec(id: String) -> StructureSpec:
 		if item.id == id:
 			return item
 	return null
+
+func max_camp_level() -> int:
+	return maxi(1, camp_levels.size())
+
+## Camp levels start at 1 (null when the config has none).
+func camp_level(number: int) -> CampLevelSpec:
+	if camp_levels.is_empty():
+		return null
+	return camp_levels[clampi(number, 1, camp_levels.size()) - 1]
+
+## The ground plate of camp level `number` in camp space.
+func territory(number: int) -> Rect2:
+	var spec := camp_level(number)
+	return Rect2(-5.0, -5.0, 10.0, 10.0) if spec == null else spec.territory
+
+## The guards' route at camp level `number`: the nearest level at or below it that has one, else `patrol`.
+func patrol_route(number: int) -> PackedVector2Array:
+	for n in range(mini(number, camp_levels.size()), 0, -1):
+		if not camp_levels[n - 1].patrol.is_empty():
+			return camp_levels[n - 1].patrol
+	return patrol
 
 func ids() -> PackedStringArray:
 	var result := PackedStringArray()

@@ -16,6 +16,12 @@
 [ext_resource type="PackedScene" path="res://assets/models/supply_sack.glb" id="m_supply_sack"]
 [ext_resource type="PackedScene" path="res://assets/models/field_radio.glb" id="m_field_radio"]
 [ext_resource type="PackedScene" path="res://assets/models/medic_post.glb" id="m_medic_post"]
+[ext_resource type="PackedScene" path="res://assets/models/wooden_fence.glb" id="m_wooden_fence"]
+[ext_resource type="PackedScene" path="res://assets/models/wooden_gate.glb" id="m_wooden_gate"]
+[ext_resource type="PackedScene" path="res://assets/models/lamp_post.glb" id="m_lamp_post"]
+[ext_resource type="PackedScene" path="res://assets/models/medical_cabinet.glb" id="m_medical_cabinet"]
+[ext_resource type="PackedScene" path="res://assets/models/power_generator.glb" id="m_power_generator"]
+[ext_resource type="PackedScene" path="res://assets/models/weapon_rack.glb" id="m_weapon_rack"]
 
 [node name="Camp" type="Node3D"]
 script = ExtResource("1_camp")
@@ -266,3 +272,408 @@ transform = Transform3D(1, 0, -0, 0, 1, 0, 0, 0, 1, 1.2, 0, 3.6)
 
 [node name="Spawn8" type="Marker3D" parent="SpawnPoints"]
 transform = Transform3D(1, 0, -0, 0, 1, 0, 0, 0, 1, -1.6, 0, 3.15)
+
+[node name="Palisade" type="Node3D" parent="Defense"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0)
+metadata/batch = true
+metadata/structure = "fence"
+metadata/level = 1
+metadata/camp_level = 2
+
+[node name="North1" parent="Defense/Palisade" instance=ExtResource("m_wooden_fence")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -8.08, 0, -9.18)
+metadata/camp_level = 2
+
+[node name="North2" parent="Defense/Palisade" instance=ExtResource("m_wooden_fence")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -6.06, 0, -9.18)
+metadata/camp_level = 2
+
+[node name="North3" parent="Defense/Palisade" instance=ExtResource("m_wooden_fence")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -4.04, 0, -9.18)
+metadata/camp_level = 2
+
+[node name="North4" parent="Defense/Palisade" instance=ExtResource("m_wooden_fence")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2.02, 0, -9.18)
+metadata/camp_level = 2
+
+[node name="North5" parent="Defense/Palisade" instance=ExtResource("m_wooden_fence")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, -9.18)
+metadata/camp_level = 2
+
+[node name="North6" parent="Defense/Palisade" instance=ExtResource("m_wooden_fence")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2.02, 0, -9.18)
+metadata/camp_level = 2
+
+[node name="North7" parent="Defense/Palisade" instance=ExtResource("m_wooden_fence")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 4.04, 0, -9.18)
+metadata/camp_level = 2
+
+[node name="North8" parent="Defense/Palisade" instance=ExtResource("m_wooden_fence")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 6.06, 0, -9.18)
+metadata/camp_level = 2
+
+[node name="North9" parent="Defense/Palisade" instance=ExtResource("m_wooden_fence")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 8.08, 0, -9.18)
+metadata/camp_level = 2
+
+[node name="West1" parent="Defense/Palisade" instance=ExtResource("m_wooden_fence")]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, -9.18, 0, -8.08)
+metadata/camp_level = 2
+
+[node name="East1" parent="Defense/Palisade" instance=ExtResource("m_wooden_fence")]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, 9.18, 0, -8.08)
+metadata/camp_level = 2
+
+[node name="West2" parent="Defense/Palisade" instance=ExtResource("m_wooden_fence")]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, -9.18, 0, -6.06)
+metadata/camp_level = 2
+
+[node name="East2" parent="Defense/Palisade" instance=ExtResource("m_wooden_fence")]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, 9.18, 0, -6.06)
+metadata/camp_level = 2
+
+[node name="West3" parent="Defense/Palisade" instance=ExtResource("m_wooden_fence")]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, -9.18, 0, -4.04)
+metadata/camp_level = 2
+
+[node name="East3" parent="Defense/Palisade" instance=ExtResource("m_wooden_fence")]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, 9.18, 0, -4.04)
+metadata/camp_level = 2
+
+[node name="West4" parent="Defense/Palisade" instance=ExtResource("m_wooden_fence")]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, -9.18, 0, -2.02)
+metadata/camp_level = 2
+
+[node name="East4" parent="Defense/Palisade" instance=ExtResource("m_wooden_fence")]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, 9.18, 0, -2.02)
+metadata/camp_level = 2
+
+[node name="West5" parent="Defense/Palisade" instance=ExtResource("m_wooden_fence")]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, -9.18, 0, 0)
+metadata/camp_level = 2
+
+[node name="East5" parent="Defense/Palisade" instance=ExtResource("m_wooden_fence")]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, 9.18, 0, 0)
+metadata/camp_level = 2
+
+[node name="West6" parent="Defense/Palisade" instance=ExtResource("m_wooden_fence")]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, -9.18, 0, 2.02)
+metadata/camp_level = 2
+
+[node name="East6" parent="Defense/Palisade" instance=ExtResource("m_wooden_fence")]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, 9.18, 0, 2.02)
+metadata/camp_level = 2
+
+[node name="West7" parent="Defense/Palisade" instance=ExtResource("m_wooden_fence")]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, -9.18, 0, 4.04)
+metadata/camp_level = 2
+
+[node name="East7" parent="Defense/Palisade" instance=ExtResource("m_wooden_fence")]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, 9.18, 0, 4.04)
+metadata/camp_level = 2
+
+[node name="West8" parent="Defense/Palisade" instance=ExtResource("m_wooden_fence")]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, -9.18, 0, 6.06)
+metadata/camp_level = 2
+
+[node name="East8" parent="Defense/Palisade" instance=ExtResource("m_wooden_fence")]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, 9.18, 0, 6.06)
+metadata/camp_level = 2
+
+[node name="West9" parent="Defense/Palisade" instance=ExtResource("m_wooden_fence")]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, -9.18, 0, 8.08)
+metadata/camp_level = 2
+
+[node name="East9" parent="Defense/Palisade" instance=ExtResource("m_wooden_fence")]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, 9.18, 0, 8.08)
+metadata/camp_level = 2
+
+[node name="South1" parent="Defense/Palisade" instance=ExtResource("m_wooden_fence")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -8.08, 0, 9.18)
+metadata/camp_level = 2
+
+[node name="South2" parent="Defense/Palisade" instance=ExtResource("m_wooden_fence")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -6.06, 0, 9.18)
+metadata/camp_level = 2
+
+[node name="South3" parent="Defense/Palisade" instance=ExtResource("m_wooden_fence")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2.02, 0, 9.18)
+metadata/camp_level = 2
+
+[node name="South4" parent="Defense/Palisade" instance=ExtResource("m_wooden_fence")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 4.04, 0, 9.18)
+metadata/camp_level = 2
+
+[node name="South5" parent="Defense/Palisade" instance=ExtResource("m_wooden_fence")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 6.06, 0, 9.18)
+metadata/camp_level = 2
+
+[node name="South6" parent="Defense/Palisade" instance=ExtResource("m_wooden_fence")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 8.08, 0, 9.18)
+metadata/camp_level = 2
+
+[node name="MainGate" parent="Defense" instance=ExtResource("m_wooden_gate")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -3.44, 0, 9.18)
+metadata/structure = "fence"
+metadata/level = 1
+metadata/camp_level = 2
+
+[node name="GateSandbags" parent="Defense" instance=ExtResource("m_sandbag_wall")]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, -2.17, 0, 7.85)
+metadata/structure = "fence"
+metadata/level = 1
+metadata/camp_level = 2
+
+[node name="EntranceSandbags" parent="Defense" instance=ExtResource("m_sandbag_wall")]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, 1.34, 0, 7.85)
+metadata/structure = "fence"
+metadata/level = 1
+metadata/camp_level = 2
+
+[node name="GateBrace" parent="Defense" instance=ExtResource("m_wooden_barricade")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -3.2, 0, 8.5)
+metadata/structure = "fence"
+metadata/level = 1
+metadata/camp_level = 2
+
+[node name="GateBrace2" parent="Defense" instance=ExtResource("m_wooden_barricade")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -4.55, 0, 8.5)
+metadata/structure = "fence"
+metadata/level = 1
+metadata/camp_level = 2
+
+[node name="MedTent" parent="Structures" instance=ExtResource("m_military_tent")]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, -7.45, 0, -5.3)
+metadata/structure = "medpost"
+metadata/level = 1
+metadata/camp_level = 2
+
+[node name="MedBed" parent="Furniture" instance=ExtResource("m_field_bed")]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, -7.7, 0, -5.3)
+metadata/solid = false
+metadata/structure = "medpost"
+metadata/level = 1
+metadata/camp_level = 2
+
+[node name="MedCabinet" parent="Furniture" instance=ExtResource("m_medical_cabinet")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -7.6, 0, -8.7)
+metadata/structure = "medpost"
+metadata/level = 1
+metadata/camp_level = 2
+
+[node name="MedTable" parent="Furniture" instance=ExtResource("m_weapon_table")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -5.55, 0, -8.55)
+metadata/structure = "medpost"
+metadata/level = 1
+metadata/camp_level = 2
+
+[node name="MedChair" parent="Furniture" instance=ExtResource("m_wooden_chair")]
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, -5.55, 0, -7.6)
+metadata/structure = "medpost"
+metadata/level = 1
+metadata/camp_level = 2
+
+[node name="MedCrate" parent="Supplies" instance=ExtResource("m_supply_crate")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -3.75, 0, -8.6)
+metadata/structure = "medpost"
+metadata/level = 1
+metadata/camp_level = 2
+
+[node name="MedSack" parent="Supplies" instance=ExtResource("m_supply_sack")]
+transform = Transform3D(0.9848, 0, 0.1736, 0, 1, 0, -0.1736, 0, 0.9848, -2.85, 0, -8.65)
+metadata/structure = "medpost"
+metadata/level = 1
+metadata/camp_level = 2
+
+[node name="ArmsTent" parent="Structures" instance=ExtResource("m_military_tent")]
+transform = Transform3D(0, 0, -1, 0, 1, 0, 1, 0, 0, 7.45, 0, -5.3)
+metadata/structure = "armory"
+metadata/level = 1
+metadata/camp_level = 2
+
+[node name="ArmsCounter" parent="Furniture" instance=ExtResource("m_weapon_table")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 7.2, 0, -2.15)
+metadata/structure = "armory"
+metadata/level = 1
+metadata/camp_level = 2
+
+[node name="ArmsRack" parent="Equipment" instance=ExtResource("m_weapon_rack")]
+transform = Transform3D(0, 0, -1, 0, 1, 0, 1, 0, 0, 8.75, 0, -0.7)
+metadata/structure = "armory"
+metadata/level = 1
+metadata/camp_level = 2
+
+[node name="ArmsStore" parent="Supplies" instance=ExtResource("m_supply_crate")]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, 8.6, 0, 1)
+metadata/structure = "armory"
+metadata/level = 1
+metadata/camp_level = 2
+
+[node name="CounterAmmo" parent="Supplies" instance=ExtResource("m_ammo_box")]
+transform = Transform3D(0.9659, 0, 0.2588, 0, 1, 0, -0.2588, 0, 0.9659, 7.6, 0.68, -2.15)
+metadata/solid = false
+metadata/rests_on = NodePath("../../Furniture/ArmsCounter")
+metadata/structure = "armory"
+metadata/level = 1
+metadata/camp_level = 2
+
+[node name="StoreAmmo" parent="Supplies" instance=ExtResource("m_ammo_box")]
+transform = Transform3D(0.1736, 0, 0.9848, 0, 1, 0, -0.9848, 0, 0.1736, 8.6, 0.517, 0.8)
+metadata/solid = false
+metadata/rests_on = NodePath("../ArmsStore")
+metadata/structure = "armory"
+metadata/level = 1
+metadata/camp_level = 2
+
+[node name="GuardTent" parent="Structures" instance=ExtResource("m_military_tent")]
+transform = Transform3D(0, 0, -1, 0, 1, 0, 1, 0, 0, 7.45, 0, 5.4)
+metadata/structure = "hq"
+metadata/level = 1
+metadata/camp_level = 2
+
+[node name="GuardSandbags" parent="Defense" instance=ExtResource("m_sandbag_wall")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 4.4, 0, 8.6)
+metadata/structure = "hq"
+metadata/level = 1
+metadata/camp_level = 2
+
+[node name="GuardCrate" parent="Supplies" instance=ExtResource("m_supply_crate")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 6.8, 0, 8.6)
+metadata/structure = "hq"
+metadata/level = 1
+metadata/camp_level = 2
+
+[node name="GuardRadio" parent="Equipment" instance=ExtResource("m_field_radio")]
+transform = Transform3D(-0.9397, 0, 0.342, 0, 1, 0, -0.342, 0, -0.9397, 6.8, 0.517, 8.6)
+metadata/solid = false
+metadata/rests_on = NodePath("../../Supplies/GuardCrate")
+metadata/structure = "hq"
+metadata/level = 1
+metadata/camp_level = 2
+
+[node name="GuardChair" parent="Furniture" instance=ExtResource("m_wooden_chair")]
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 5.6, 0, 7.75)
+metadata/structure = "hq"
+metadata/level = 1
+metadata/camp_level = 2
+
+[node name="GuardAmmo" parent="Supplies" instance=ExtResource("m_ammo_box")]
+transform = Transform3D(0.2588, 0, 0.9659, 0, 1, 0, -0.9659, 0, 0.2588, 8.3, 0, 8.65)
+metadata/structure = "hq"
+metadata/level = 1
+metadata/camp_level = 2
+
+[node name="Generator" parent="Equipment" instance=ExtResource("m_power_generator")]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, -7.4, 0, 6.4)
+metadata/structure = "supply"
+metadata/level = 1
+metadata/camp_level = 2
+
+[node name="GenCanister" parent="Supplies" instance=ExtResource("m_fuel_canister")]
+transform = Transform3D(0.866, 0, 0.5, 0, 1, 0, -0.5, 0, 0.866, -6.7, 0, 6.2)
+metadata/structure = "supply"
+metadata/level = 1
+metadata/camp_level = 2
+
+[node name="GenCanister2" parent="Supplies" instance=ExtResource("m_fuel_canister")]
+transform = Transform3D(0.9659, 0, -0.2588, 0, 1, 0, 0.2588, 0, 0.9659, -6.55, 0, 6.62)
+metadata/structure = "supply"
+metadata/level = 1
+metadata/camp_level = 2
+
+[node name="GenBarrel" parent="Supplies" instance=ExtResource("m_metal_barrel")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -8.55, 0, 7.8)
+metadata/structure = "supply"
+metadata/level = 1
+metadata/camp_level = 2
+
+[node name="GenBarrel2" parent="Supplies" instance=ExtResource("m_metal_barrel")]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, -8.55, 0, 4.9)
+metadata/structure = "supply"
+metadata/level = 1
+metadata/camp_level = 2
+
+[node name="GenCrate" parent="Supplies" instance=ExtResource("m_supply_crate")]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, -8.55, 0, 6.35)
+metadata/structure = "supply"
+metadata/level = 1
+metadata/camp_level = 2
+
+[node name="GateLamp" parent="Lighting" instance=ExtResource("m_lamp_post")]
+transform = Transform3D(0, 0, -1, 0, 1, 0, 1, 0, 0, 2.3, 0, 8.6)
+metadata/camp_level = 2
+
+[node name="MedLamp" parent="Lighting" instance=ExtResource("m_lamp_post")]
+transform = Transform3D(0, 0, -1, 0, 1, 0, 1, 0, 0, -3.6, 0, -5.7)
+metadata/camp_level = 2
+
+[node name="ArmsLamp" parent="Lighting" instance=ExtResource("m_lamp_post")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 8.2, 0, -2.7)
+metadata/camp_level = 2
+
+[node name="GenLamp" parent="Lighting" instance=ExtResource("m_lamp_post")]
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, -6, 0, 8.6)
+metadata/camp_level = 2
+
+[node name="NorthLamp" parent="Lighting" instance=ExtResource("m_lamp_post")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, -8.7)
+metadata/camp_level = 2
+
+[node name="WestLamp" parent="Lighting" instance=ExtResource("m_lamp_post")]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, -8.6, 0, -1.2)
+metadata/camp_level = 2
+
+[node name="GateLampLight" type="OmniLight3D" parent="Lighting"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2.05, 2.02, 8.6)
+visible = false
+light_color = Color(1, 0.9, 0.74, 1)
+light_energy = 0.0
+omni_range = 6.0
+omni_attenuation = 1.3
+metadata/electric = true
+metadata/energy = 1.1
+metadata/camp_level = 2
+
+[node name="MedLampLight" type="OmniLight3D" parent="Lighting"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -3.85, 2.02, -5.7)
+visible = false
+light_color = Color(1, 0.9, 0.74, 1)
+light_energy = 0.0
+omni_range = 6.0
+omni_attenuation = 1.3
+metadata/electric = true
+metadata/energy = 1.1
+metadata/camp_level = 2
+
+[node name="ArmsLampLight" type="OmniLight3D" parent="Lighting"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 8.2, 2.02, -2.45)
+visible = false
+light_color = Color(1, 0.9, 0.74, 1)
+light_energy = 0.0
+omni_range = 6.0
+omni_attenuation = 1.3
+metadata/electric = true
+metadata/energy = 1.1
+metadata/camp_level = 2
+
+[node name="Medic" type="Marker3D" parent="NPCs"]
+transform = Transform3D(-0.5, 0, 0.866, 0, 1, 0, -0.866, 0, -0.5, -5.2, 0, -6.3)
+metadata/model = "staff_doctor_1"
+metadata/title = "Медик"
+metadata/weapon = "shotgun"
+metadata/structure = "medpost"
+metadata/camp_level = 2
+
+[node name="Gunsmith" type="Marker3D" parent="NPCs"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 7.2, 0, -3.1)
+metadata/model = "staff_electric_1"
+metadata/title = "Оружейник"
+metadata/weapon = "shotgun"
+metadata/structure = "armory"
+metadata/camp_level = 2
+
+[node name="ArmoryCounter" type="Marker3D" parent="InteractionPoints"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 7.2, 0, -1)
+metadata/menu = "shop"
+metadata/structure = "armory"
+metadata/camp_level = 2

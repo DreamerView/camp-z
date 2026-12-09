@@ -376,6 +376,10 @@ func warm_up() -> void:
 			ids.append(Rules.ENEMIES[kind].model)
 	ids.append_array(Rules.WEAPONS.keys())
 	ids.append_array(camp_config.guard_models)
+	if is_instance_valid(camp_model):
+		for place in camp_model.staff_places():
+			if not ids.has(String(place.get_meta(&"model"))):
+				ids.append(String(place.get_meta(&"model")))
 	for fighter in Rules.FIGHTERS:
 		ids.append(fighter.model)
 	for models: Array in Survivors.GUARD_MODELS.values():
@@ -389,7 +393,10 @@ func warm_up() -> void:
 	tag.no_depth_test = true
 	tag.fixed_size = true
 	var camp_tag := camp_status.warm_up_sprite()
-	world.begin_warm_up([hero_id, "pistol"], [tracer, guard_tracer, impact_mesh, blood_mesh, muzzle_flash.mesh, Camp.ruins(), StatusBar.quad(), tag, camp_tag])
+	var warm: Array = [tracer, guard_tracer, impact_mesh, blood_mesh, muzzle_flash.mesh, Camp.ruins(), StatusBar.quad(), tag, camp_tag]
+	if is_instance_valid(camp_model):
+		warm.append_array(camp_model.warm_items())       # the next camp levels' batches and models, drawn once now
+	world.begin_warm_up([hero_id, "pistol"], warm)
 
 ## Loads from the queue for up to `budget_ms`; when it runs dry the warm-up stage is drawn and cleared.
 func stream(budget_ms: int) -> void:
@@ -766,6 +773,7 @@ func set_up_camp() -> void:
 	# a hit only changes numbers (the status bar); the scene changes when a level, a ruin or a restoration does
 	camp.changed.connect(func(_id: String): refresh_camp_status())
 	camp.upgraded.connect(structure_upgraded)
+	camp.camp_grown.connect(camp_level_built)
 	camp.destroyed.connect(structure_destroyed)
 	camp.restored.connect(func(id: String):
 		show_camp()
@@ -802,6 +810,8 @@ func show_camp() -> void:
 		return
 	if camp_model.show_structures(camp):
 		squad.navigation_dirty = true
+	camp_plate_rect = camp_model.plate()
+	camp_guards.sync_staff(self, camp_model)
 	update_camp_model()
 	refresh_camp_status()
 
@@ -813,6 +823,7 @@ func sync_camp_fire() -> void:
 	var fire_light := camp_level().fire_light()
 	world.set_fire(fire_light)
 	world.set_lantern(camp_level().lantern_light())
+	world.set_electric(camp_level().electric_lights())
 	camp_status.visible = active and fire_light != null
 	if fire_light != null and fire_light.is_inside_tree() and camp_status.is_inside_tree():
 		camp_status.global_position = fire_light.global_position + Vector3.UP * 1.05
@@ -831,6 +842,17 @@ func structure_upgraded(id: String, level: int) -> void:
 	award_construction()
 	var spec := camp_config.spec(id)
 	ui.notice("%s · уровень %d · %s" % [spec.title, level, spec.level(level).benefit])
+	if active:
+		play_sound("build", -8.0)
+
+## The camp's next level is built: territory, fence line, zones, lamps and people come in at once (the scene only
+## shows nodes it already has); money, the wave, the hour, the squad and every structure's state stay.
+func camp_level_built(level: int) -> void:
+	show_camp()
+	upgraded += 1
+	award_construction()
+	var spec := camp_config.camp_level(level)
+	ui.notice("Лагерь · уровень %d «%s» построен" % [level, spec.title])
 	if active:
 		play_sound("build", -8.0)
 
@@ -857,7 +879,7 @@ func camp_closed() -> bool:
 	return camp.operational(CampState.FENCE)
 
 func camp_shelters(at: Vector2) -> bool:
-	return camp_closed() and is_instance_valid(camp_model) and camp_model.plate().has_point(at)
+	return camp_closed() and is_instance_valid(camp_model) and camp_plate().has_point(at)
 
 ## A structure's benefit, nothing while it lies in ruins.
 func camp_effect(id: String, key: String, fallback: Variant = null) -> Variant:
@@ -867,7 +889,16 @@ func camp_effect(id: String, key: String, fallback: Variant = null) -> Variant:
 func near_tent(at := Vector2.INF) -> bool:
 	if not is_instance_valid(camp_model):
 		return false
-	return camp_model.structure_distance(CampState.HQ, hero_at if not at.is_finite() else at) <= camp_config.menu_reach
+	return camp_model.home_distance(CampState.HQ, hero_at if not at.is_finite() else at) <= camp_config.menu_reach
+
+## Where the tent menu opens: "camp" at the tent, the tab of a menu point (the armory's counter: "shop") at one of
+## the camp level's points, "" elsewhere. One menu, one shop: a point only opens it on another tab.
+func menu_spot(at := Vector2.INF) -> String:
+	if near_tent(at):
+		return "camp"
+	if not is_instance_valid(camp_model):
+		return ""
+	return camp_model.menu_point_near(hero_at if not at.is_finite() else at, camp_config.menu_reach)
 
 func set_camp_menu(open: bool) -> void:
 	if camp_menu_open == open:
@@ -888,15 +919,41 @@ func toggle_camp_menu() -> void:
 		return
 	if camp_menu_open:
 		set_camp_menu(false)
-	elif near_tent():
+		return
+	var spot := menu_spot()
+	if spot == "camp":
+		set_camp_menu(true)
+	elif spot != "":
+		ui.camp_menu.show_tab(spot)
 		set_camp_menu(true)
 	else:
-		ui.notice("Меню лагеря — у палатки")
+		ui.notice("Меню лагеря — у палатки" if camp.camp_level < 2 else "Меню лагеря — у палатки или оружейного поста")
 
-## The menu opens only by E / B / the touch button (toggle_camp_menu); walking away from the tent closes it.
+## The menu opens only by E / B / the touch button (toggle_camp_menu); walking away from the tent (or the point
+## it was opened at) closes it.
 func watch_tent() -> void:
-	if camp_menu_open and not near_tent():
+	if camp_menu_open and menu_spot() == "":
 		set_camp_menu(false)
+
+## The tent menu's "Расширить": the camp's next level, paid now (once: a second press finds it building), built
+## when its timer runs out, day or night, wherever the hero is.
+func upgrade_camp() -> bool:
+	if not active:
+		return false
+	var blocked := camp.camp_block()
+	var price := camp.camp_cost()
+	if blocked == "" and not economy.can_afford(price):
+		blocked = "Нужно $%d" % price
+	if blocked != "":
+		ui.notice(blocked)
+		return false
+	economy.spend(price)
+	camp.start_camp_level()
+	if camp.camp_building():
+		ui.notice("Лагерь: строится уровень %d «%s» · %d с" % [camp.camp_level + 1, camp.camp_next().title, ceili(camp.camp_left)])
+	play_sound("build", -9.0)
+	ui.refresh()
+	return true
 
 func structure_upgrade_price(id: String) -> int:
 	return camp.upgrade_cost(id)
@@ -946,17 +1003,29 @@ func repair_structure(id: String) -> bool:
 	ui.refresh()
 	return true
 
-## The medical post heals the hero (and at its top level the fighters and guards) within its radius.
+## The medical post heals the hero (and at its top level the fighters and guards) within its radius of each of
+## its places (its first corner; from the survivors' camp on also the medical zone), once however many reach.
 func step_medpost(delta: float) -> void:
 	var heal := float(camp_effect("medpost", "heal", 0.0))
 	if heal <= 0.0 or not is_instance_valid(camp_model):
 		return
-	var center := camp_model.structure_rect("medpost").get_center()
 	var radius := float(camp_effect("medpost", "radius", 0.0))
-	if hero_hp > 0.0 and hero_at.distance_squared_to(center) < radius * radius:
-		hero_hp = minf(hero_max_hp, hero_hp + heal * delta)
+	var centers := camp_model.structure_centers("medpost")
+	if hero_hp > 0.0:
+		for center in centers:
+			if hero_at.distance_squared_to(center) < radius * radius:
+				hero_hp = minf(hero_max_hp, hero_hp + heal * delta)
+				break
 	if camp_effect("medpost", "allies", false):
-		squad.heal_near(center, radius, heal * delta / 100.0, camp_guards.alive())
+		var fraction := heal * delta / 100.0
+		if centers.size() == 1:
+			squad.heal_near(centers[0], radius, fraction, camp_guards.alive())
+			return
+		for unit in squad.fighters + squad.guards + camp_guards.alive():
+			for center in centers:
+				if unit.at.distance_squared_to(center) < radius * radius:
+					squad.heal_unit(unit, fraction)
+					break
 
 func recruit_nearby() -> void:
 	if not active or paused or ui.portrait or hero_hp <= 0 or pinned_by != null:
@@ -1981,7 +2050,10 @@ func camp_structure_distance(id: String, at: Vector2) -> float:
 	return camp_model.structure_distance(id, at)
 
 func camp_plate() -> Rect2:
-	return camp_model.plate() if is_instance_valid(camp_model) else camp_plate_rect
+	if is_instance_valid(camp_model):
+		return camp_model.plate()
+	var ground := camp.territory()          # the area unloaded: the camp level's plate all the same
+	return Rect2(ground.position + Rules.CAMP_AT, ground.size)
 
 func camp_plate_distance(at: Vector2) -> float:
 	var plate := camp_plate()
@@ -2802,7 +2874,7 @@ func interact_nearby() -> void:
 	if near_tent() and camp.of(CampState.HQ).destroyed() and not camp_menu_open:
 		repair_structure(CampState.HQ)
 		return
-	if camp_menu_open or near_tent():
+	if camp_menu_open or menu_spot() != "":
 		toggle_camp_menu()
 	else:
 		ui.notice("Подойди к палатке лагеря")

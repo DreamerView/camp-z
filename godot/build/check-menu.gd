@@ -152,7 +152,7 @@ func verify() -> void:
 	world.light_for_night(false, 3.0)
 	assert(is_equal_approx(world.horizon.get_shader_parameter("night"), world.DAY_SKY) and not world.headlamp.visible)
 	assert(second.game.camp_level() != null and second.game.camp_level().is_visible_in_tree(), "the camp is visible during gameplay")
-	assert(second.game.camp_level().modules_of("hq", 1).all(func(module): return module.visible), "the tent stands from the start")
+	assert(second.game.camp_level().modules_of("hq", 1).all(func(module): return module.visible or Camp.camp_level_of(module) > 1), "the tent stands from the start")
 	await process_frame
 	assert(camera.menu_travel == null and camera.h_offset == 0.0 and camera.v_offset == 0.0, "no menu movement or offsets during play")
 	second.game.set_pause(true)

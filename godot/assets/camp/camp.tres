@@ -3,6 +3,7 @@
 [ext_resource type="Script" path="res://scripts/camp/camp_config.gd" id="1_config"]
 [ext_resource type="Script" path="res://scripts/camp/structure_level.gd" id="2_level"]
 [ext_resource type="Script" path="res://scripts/camp/structure_spec.gd" id="3_spec"]
+[ext_resource type="Script" path="res://scripts/camp/camp_level_spec.gd" id="4_camp_level"]
 
 [sub_resource type="Resource" id="hq_1"]
 script = ExtResource("2_level")
@@ -204,7 +205,28 @@ icon = "build"
 role = "Держит зомби за периметром"
 levels = Array[ExtResource("2_level")]([SubResource("fence_1"), SubResource("fence_2"), SubResource("fence_3"), SubResource("fence_4")])
 
+[sub_resource type="Resource" id="camp_level_1"]
+script = ExtResource("4_camp_level")
+title = "Убежище"
+benefit = "Палатка, костёр и пять построек на площадке 10 × 10 м"
+cost = 0
+build_seconds = 0.0
+territory = Rect2(-5, -5, 10, 10)
+
+[sub_resource type="Resource" id="camp_level_2"]
+script = ExtResource("4_camp_level")
+title = "Лагерь выживших"
+benefit = "Частокол 18 × 18 м с воротами, медзона, оружейный пост, пост охраны (+1 охранник), генератор и фонари"
+cost = 450
+build_seconds = 120.0
+territory = Rect2(-9.3, -9.3, 18.6, 18.6)
+requires = {"hq": 2}
+hp_bonus = {"fence": 240}
+effects = {"guards": 1}
+patrol = PackedVector2Array(-0.4, 7.6, 3.4, 6.9, 5.4, 2.6, 5.4, 0, 5.4, -7.8, -1.8, -7, -5.4, -6.6, -5.4, -1.6, -6.4, 2.4, -4.4, 6.4)
+
 [resource]
 script = ExtResource("1_config")
 scene = "res://assets/camp/Camp.tscn"
 structures = Array[ExtResource("3_spec")]([SubResource("spec_hq"), SubResource("spec_medpost"), SubResource("spec_armory"), SubResource("spec_supply"), SubResource("spec_fence")])
+camp_levels = Array[ExtResource("4_camp_level")]([SubResource("camp_level_1"), SubResource("camp_level_2")])
