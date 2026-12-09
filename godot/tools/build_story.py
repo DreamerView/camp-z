@@ -16,16 +16,20 @@ Steps:
             imported with importer "keep" (shipped as is, decoded by StoryPlayer when needed).
   --music   music.wav -> assets/music/story.ogg with tools/build_music.py's seamless loop and loudness
             (-16 LUFS, peak <= -1 dBFS, Vorbis ~96 kbps, 44.1 kHz stereo). The WAV never enters the project.
-  --voice   every phrase of assets/story/<hero>/intro/story.json is spoken offline by a Windows OneCore voice
-            (story.json "voice": name, pitch, rate), trimmed, normalised to VOICE_LUFS and written as mono
-            OGG Vorbis voice_FF_LL.ogg; story.json gets each phrase's "voice" file and "seconds". Nothing is sent
-            over the network.
+  --voice   every phrase of assets/story/<hero>/intro/story.json is spoken by the voice of its "voice" block,
+            trimmed, normalised to VOICE_LUFS and written as mono OGG Vorbis voice_FF_LL.ogg (the engine's MP3 or
+            WAV stays in a temporary folder); story.json gets each phrase's "voice" file and "seconds".
+            Engines ("voice": {"engine": ...}):
+              edge (default) - Microsoft Edge neural voices through the `edge-tts` package (ru-RU-DmitryNeural,
+                               ru-RU-SvetlanaNeural, ru-RU-DariyaNeural; "pitch" like "-10Hz", "rate" like "-8%").
+                               ONLINE: the phrase texts go to Microsoft's speech service, nothing else is sent.
+              onecore        - Windows OneCore voices (Pavel, Irina; "pitch" like "-10%", "rate" like 0.9), offline.
 
 A new hero: put the frames into SOURCE_DIR, write assets/story/<hero>/intro/story.json (copy one, change the
 texts, motion and voice), run this script. No code changes.
 
---music and --voice need `soundfile`, `pyloudnorm` and `scipy` (as tools/build_music.py), best in a throwaway
-virtual environment; --frames needs Pillow only.
+--music and --voice need `soundfile`, `pyloudnorm` and `scipy` (as tools/build_music.py), the edge voices also
+`edge-tts`, best in a throwaway virtual environment; --frames needs Pillow only.
 """
 
 import argparse
@@ -47,6 +51,8 @@ VOICE_LUFS = -18.0
 VOICE_PEAK_DB = -1.5
 VOICE_COMPRESSION = 0.9       # libsndfile: quality = 1 - level; 0.1 is ~35 kbps mono at 16 kHz (short files), clear speech
 SILENCE_DB = -45.0
+EDGE_TRIES = 7                # edge-tts: attempts per phrase (backoff 2, 4, 8, 16, 30, 30 s)
+EDGE_PAUSE = 0.4              # edge-tts: pause between phrases, kinder to the service
 KEEP_IMPORT = '[remap]\n\nimporter="keep"\n'
 SAY = r"""
 param([string]$Ssml, [string]$Voice)
@@ -161,6 +167,56 @@ def trim(samples, rate):
     return out
 
 
+def speak_onecore(lines, voice: dict, temp: Path) -> list:
+    """Windows OneCore voices, offline: one PowerShell run speaks every phrase into a WAV."""
+    jobs, outputs = [], []
+    for key, text in lines:
+        xml = temp / f"{key}.xml"
+        xml.write_text(ssml(text, voice), encoding="utf-8")
+        outputs.append(temp / f"{key}.wav")
+        jobs.append(f"{xml}\t{outputs[-1]}")
+    (temp / "jobs.txt").write_text("\n".join(jobs), encoding="utf-8")
+    (temp / "say.ps1").write_text(SAY, encoding="utf-8-sig")
+    subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(temp / "say.ps1"),
+                    "-Ssml", str(temp / "jobs.txt"), "-Voice", str(voice.get("name", "Pavel"))], check=True)
+    return outputs
+
+
+def speak_edge(lines, voice: dict, temp: Path) -> list:
+    """Edge neural voices (edge-tts, online): each phrase into an MP3 in the temporary folder, never the project."""
+    try:
+        import asyncio
+        import edge_tts
+    except ImportError:
+        raise SystemExit("The edge voices need the edge-tts package: <venv>/Scripts/python -m pip install edge-tts")
+    name = str(voice.get("name", "ru-RU-DmitryNeural"))
+    rate = str(voice.get("rate", "+0%"))
+    pitch = str(voice.get("pitch", "+0Hz"))
+
+    async def run():
+        outputs = []
+        for key, text in lines:
+            target = temp / f"{key}.mp3"
+            for attempt in range(EDGE_TRIES):       # the service drops a request now and then: wait and retry
+                try:
+                    await edge_tts.Communicate(re.sub(r"[«»]", "", text), name, rate=rate, pitch=pitch).save(str(target))
+                    await asyncio.sleep(EDGE_PAUSE)
+                    break
+                except Exception as error:          # no network, DNS, the service refused: say so plainly
+                    if attempt == EDGE_TRIES - 1:
+                        raise SystemExit(f"edge-tts could not reach Microsoft's speech service ({type(error).__name__}: "
+                                         f"{error}). The edge voices need an internet connection; to build offline, "
+                                         'set "engine": "onecore" in the story\'s "voice" block.')
+                    await asyncio.sleep(min(2.0 ** (attempt + 1), 30.0))
+            outputs.append(target)
+        return outputs
+
+    return asyncio.run(run())
+
+
+ENGINES = {"edge": speak_edge, "onecore": speak_onecore}
+
+
 def build_voice(only: str):
     import numpy as np
     import pyloudnorm
@@ -171,23 +227,19 @@ def build_voice(only: str):
         if only and hero != only:
             continue
         voice = story.get("voice", {})
+        engine = ENGINES.get(str(voice.get("engine", "edge")))
+        if engine is None:
+            raise SystemExit(f"{hero}: unknown voice engine {voice.get('engine')!r} (edge or onecore)")
         with tempfile.TemporaryDirectory() as temp:
             temp = Path(temp)
-            jobs, lines = [], []
+            lines = []
             for f, frame in enumerate(story["frames"], 1):
                 for l, line in enumerate(frame.get("lines", []), 1):
-                    xml = temp / f"{f:02d}_{l:02d}.xml"
-                    xml.write_text(ssml(line["text"], voice), encoding="utf-8")
-                    jobs.append(f"{xml}\t{temp / f'{f:02d}_{l:02d}.wav'}")
                     lines.append((f, l, line))
-            (temp / "jobs.txt").write_text("\n".join(jobs), encoding="utf-8")
-            (temp / "say.ps1").write_text(SAY, encoding="utf-8-sig")
-            subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(temp / "say.ps1"),
-                            "-Ssml", str(temp / "jobs.txt"), "-Voice", str(voice.get("name", "Pavel"))],
-                           check=True)
+            spoken = engine([(f"{f:02d}_{l:02d}", line["text"]) for f, l, line in lines], voice, temp)
             total_bytes = total_seconds = 0
-            for f, l, line in lines:
-                samples, rate = soundfile.read(temp / f"{f:02d}_{l:02d}.wav", dtype="float64")
+            for (f, l, line), source in zip(lines, spoken):
+                samples, rate = soundfile.read(source, dtype="float64")
                 if samples.ndim > 1:
                     samples = samples.mean(axis=1)
                 samples = trim(samples, rate)

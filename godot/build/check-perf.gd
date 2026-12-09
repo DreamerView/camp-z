@@ -7,6 +7,7 @@ extends SceneTree
 #   godot --headless --path . -s build/check-perf.gd
 const ENEMIES_90_MS := 15.0          # Game.step_enemies with 90 zombies (desktop ~2.5 ms)
 const TARGET_SEARCH_MS := 20.0       # Game.nearest_target with all 90 in range and hidden (desktop ~5 ms)
+const NODE_DRIFT := 60               # nodes outside the pools, night to night (loot and HUD rows come and go)
 const NODE_GROWTH := 450             # nodes over the day count after 4 nights (pools + drops; a leak keeps growing)
 var game
 
@@ -15,6 +16,38 @@ static func LEVELS_BELOW(level: String, than: String) -> bool:
 
 func _initialize() -> void:
 	run.call_deferred()
+
+## Nodes under `node`, itself included.
+func subtree(node: Node) -> int:
+	var count := 1
+	for child in node.get_children():
+		count += subtree(child)
+	return count
+
+## Nodes parked in the game's pools (hidden enemy bodies, up to ENEMY_POOL_CAP a kind, more kinds as the nights
+## go on; tracers; impact effects) and the bodies of the last dead on their way there: kept on purpose and
+## reused, so they are told apart from what a leak would add.
+func pooled_nodes(game) -> int:
+	var count := 0
+	for kind in game.enemy_pool:
+		for body in game.enemy_pool[kind]:
+			if is_instance_valid(body):
+				count += subtree(body)
+	for body in game.corpses:                          # the night's last dead: back to the pool in seconds
+		if is_instance_valid(body.node):
+			count += subtree(body.node)
+	for pool in [game.tracer_pool, game.effect_pool]:
+		for node in pool:
+			if is_instance_valid(node):
+				count += subtree(node)
+	return count
+
+## Node counts by the name of their parent (numbers stripped), for telling what grows.
+func census(node: Node, into: Dictionary) -> void:
+	for child in node.get_children():
+		var key := "%s/%s" % [node.name.rstrip("0123456789@"), child.get_class()]
+		into[key] = int(into.get(key, 0)) + 1
+		census(child, into)
 
 func fail(message: String) -> void:
 	print("FAIL perf: " + message)
@@ -145,10 +178,16 @@ func run() -> void:
 	var day_nodes := int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT))
 	var orphans := Node.get_orphan_node_ids().size()
 	var counts: Array[int] = []
+	var outside_pools: Array[int] = []
+	var censuses := []
 	for night in 4:
 		var night_before: int = game.night
-		game.phase_time = 0.0
-		for i in 60:
+		for i in 600:                                      # until dusk, on condition, not a fixed frame count
+			if game.phase == "night":
+				break
+			if not game.perk_choices.is_empty():
+				game.pick_perk(game.perk_choices[0])
+			game.phase_time = 0.0
 			await process_frame
 		game.remaining = 50
 		game.spawn_interval = 0.05
@@ -161,14 +200,35 @@ func run() -> void:
 		for i in range(game.enemies.size() - 1, -1, -1):
 			game.kill_enemy(i, game.enemies[i])
 		game.phase_time = 0.0
-		for i in 60 * 13:
+		# Until the next day, on condition: the night ends on game time (delta-driven) and dying bodies leave the
+		# list over their clips, so a fixed frame count was flaky on a slow or busy machine.
+		for i in 60 * 40:
+			if game.night > night_before and game.phase == "day":
+				break
 			if not game.perk_choices.is_empty():
 				game.pick_perk(game.perk_choices[0])     # dawn waits for a perk
+			if game.phase == "night":
+				game.remaining = 0                     # nothing may hold the night open meanwhile
+				game.bosses_left = 0
+				game.mutants_left = 0
+				game.phase_time = 0.0                  # every phase sets its own time; keep the night's at its end
 			await process_frame
 		assert(game.night > night_before and game.phase == "day", "the night ended and the next day began: night %d->%d %s remaining %d enemies %d paused %s bosses %d active %s" % [night_before, game.night, game.phase, game.remaining, game.enemies.size(), game.paused, game.bosses_left, game.active])
 		counts.append(int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT)))
+		outside_pools.append(counts[-1] - pooled_nodes(game))
+		var now := {}
+		census(root, now)
+		censuses.append(now)
 	if counts.max() - day_nodes > NODE_GROWTH:
 		return fail("nodes keep growing over nights: day %d, after nights %s" % [day_nodes, counts])
+	print("perf: nodes after nights %s, outside the pools %s (day %d)" % [counts, outside_pools, day_nodes])
+	if outside_pools.max() - outside_pools.min() > NODE_DRIFT:
+		var grew := []
+		for key in censuses[-1]:
+			var change := int(censuses[-1][key]) - int(censuses[0].get(key, 0))
+			if change != 0:
+				grew.append("%s %+d" % [key, change])
+		return fail("nodes outside the pools drift over nights: %s; %s" % [outside_pools, ", ".join(grew)])
 	if Node.get_orphan_node_ids().size() > orphans:
 		return fail("orphan nodes grew: %d -> %d" % [orphans, Node.get_orphan_node_ids().size()])
 	assert(game.effects.size() <= 90 and game.projectiles.size() <= game.Rules.MAX_PROJECTILES)
@@ -214,5 +274,5 @@ func run() -> void:
 		return fail("a pooled body does not walk in again as a live zombie")
 	if body.find_children("*", "CrowdAnimator", true, false).size() != 1 or body.find_children("*", "AnimationPlayer", true, false).size() != 1:
 		return fail("a pooled body got a second animator")
-	print("PASS perf: quality levels, auto down / up / lock, graphics leave the game's numbers alone, nodes after 4 nights %s (day %d), orphans steady, shadow switch after the fight, night lights / fire cards / grass by level, one step a frame from 20 FPS, enemy pool, step_enemies(90) %.1f ms, nearest_target(90) %.1f ms" % [counts, day_nodes, enemies_ms, search_ms])
+	print("PASS perf: quality levels, auto down / up / lock, graphics leave the game's numbers alone, nodes after 4 nights %s (day %d), outside the pools %s, orphans steady, shadow switch after the fight, night lights / fire cards / grass by level, one step a frame from 20 FPS, enemy pool, step_enemies(90) %.1f ms, nearest_target(90) %.1f ms" % [counts, day_nodes, outside_pools, enemies_ms, search_ms])
 	quit()

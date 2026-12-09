@@ -4,9 +4,10 @@
 	"title": "Доктор",
 	"music": "story",
 	"voice": {
-		"name": "Pavel",
-		"pitch": "-10%",
-		"rate": 0.88
+		"engine": "edge",
+		"name": "ru-RU-DmitryNeural",
+		"pitch": "-4Hz",
+		"rate": "-12%"
 	},
 	"credits": {
 		"title": "CAMP-Z",
@@ -37,12 +38,12 @@
 				{
 					"text": "Всё началось как обычная вспышка неизвестной инфекции.",
 					"voice": "voice_01_01.ogg",
-					"seconds": 4.03
+					"seconds": 3.68
 				},
 				{
 					"text": "Мы верили, что сможем найти лекарство.",
 					"voice": "voice_01_02.ogg",
-					"seconds": 3.06
+					"seconds": 2.88
 				}
 			]
 		},
@@ -72,12 +73,12 @@
 				{
 					"text": "Пытались понять, что происходит с людьми.",
 					"voice": "voice_02_02.ogg",
-					"seconds": 3.09
+					"seconds": 2.78
 				},
 				{
 					"text": "Но болезнь оказалась быстрее нас.",
 					"voice": "voice_02_03.ogg",
-					"seconds": 2.53
+					"seconds": 2.51
 				}
 			]
 		},
@@ -103,18 +104,18 @@
 				{
 					"text": "Я оставался до последнего.",
 					"voice": "voice_03_01.ogg",
-					"seconds": 2.11
+					"seconds": 1.96
 				},
 				{
 					"text": "Верил, что ещё кого-нибудь смогу спасти.",
 					"voice": "voice_03_02.ogg",
-					"seconds": 3.24
+					"seconds": 3.13
 				},
 				{
 					"text": "Но однажды спасать стало некого.",
 					"pause": 1.5,
 					"voice": "voice_03_03.ogg",
-					"seconds": 2.36
+					"seconds": 2.24
 				}
 			]
 		},
@@ -139,12 +140,12 @@
 				{
 					"text": "Всю жизнь я спасал других.",
 					"voice": "voice_04_01.ogg",
-					"seconds": 2.06
+					"seconds": 2.19
 				},
 				{
 					"text": "Теперь мне предстояло спасти самого себя.",
 					"voice": "voice_04_02.ogg",
-					"seconds": 3.01
+					"seconds": 2.88
 				}
 			]
 		},
@@ -170,12 +171,12 @@
 				{
 					"text": "Я ушёл далеко от города.",
 					"voice": "voice_05_01.ogg",
-					"seconds": 1.92
+					"seconds": 1.83
 				},
 				{
 					"text": "Но даже там не смог забыть лица тех, кому не успел помочь.",
 					"voice": "voice_05_02.ogg",
-					"seconds": 4.47
+					"seconds": 4.03
 				}
 			]
 		},
@@ -201,18 +202,18 @@
 				{
 					"text": "В глубине леса я нашёл заброшенный лагерь.",
 					"voice": "voice_06_01.ogg",
-					"seconds": 3.12
+					"seconds": 2.89
 				},
 				{
 					"text": "Здесь можно было выжить.",
 					"voice": "voice_06_02.ogg",
-					"seconds": 1.75
+					"seconds": 1.76
 				},
 				{
 					"text": "Но разве только ради этого я остался жив?",
 					"pause": 1.3,
 					"voice": "voice_06_03.ogg",
-					"seconds": 2.89
+					"seconds": 2.91
 				}
 			]
 		},
@@ -239,18 +240,18 @@
 				{
 					"text": "Они нашли меня даже здесь.",
 					"voice": "voice_07_01.ogg",
-					"seconds": 1.96
+					"seconds": 1.94
 				},
 				{
 					"text": "Когда-то я пытался их лечить.",
 					"voice": "voice_07_02.ogg",
-					"seconds": 2.18
+					"seconds": 2.19
 				},
 				{
 					"text": "Теперь мне приходится защищаться.",
 					"pause": 1.3,
 					"voice": "voice_07_03.ogg",
-					"seconds": 2.42
+					"seconds": 2.31
 				}
 			]
 		},
@@ -276,13 +277,13 @@
 				{
 					"text": "Если я выжил, значит, возможно, выжил кто-то ещё.",
 					"voice": "voice_08_01.ogg",
-					"seconds": 4.83
+					"seconds": 4.5
 				},
 				{
 					"text": "Пока есть кого спасать, у меня есть причина жить.",
 					"pause": 2.0,
 					"voice": "voice_08_02.ogg",
-					"seconds": 3.73
+					"seconds": 3.4
 				}
 			]
 		}
