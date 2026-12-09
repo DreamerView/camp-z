@@ -39,11 +39,19 @@ const CHOICES: Array[String] = ["auto", "high", "medium", "low", "minimal"]
 ##                    62, not 60: the web main loop skips a frame that comes before its target, and the browser's
 ##                    frames on a 60 Hz screen come a little early or late, so 60 would drop frames there; at 120 Hz
 ##                    62 keeps every second frame
+##   night_lamps      camp electric lamps lit at night at most (World.set_night_lights); the fire and the head lamp
+##                    always burn: they are what the player sees by. Only the light's presence per kind compiles
+##                    shaders (warmed: WARM_LIGHTS), so a lamp more or less never compiles anything
+##   lantern          the camp lantern's small warm pool is lit
+##   fire_particles   share of the camp fire's flame and ember cards (12 + 18 at 1)
+##   decor_density    share of grass, flower and brush cards drawn (World.set_decor_density: the MultiMesh's
+##                    visible instance count over a shuffled order, nothing rebuilt or compiled, so it applies at
+##                    once, in a fight too). Grass and flowers hide nothing from the game: no collision, no cover
 const PRESETS := {
-	"high": {"scale": 1.0, "shadows": 2, "shadow_distance": 34.0, "crowd_detail": 18.0, "crowd_far_rate": 12.0, "crowd_hidden_rate": 4.0, "forest_range": 0.0, "fps_cap": 62},
-	"medium": {"scale": 0.9, "shadows": 1, "shadow_distance": 24.0, "crowd_detail": 15.0, "crowd_far_rate": 10.0, "crowd_hidden_rate": 4.0, "forest_range": 95.0, "fps_cap": 62},
-	"low": {"scale": 0.8, "shadows": 0, "shadow_distance": 0.0, "crowd_detail": 12.0, "crowd_far_rate": 8.0, "crowd_hidden_rate": 3.0, "forest_range": 80.0, "fps_cap": 62},
-	"minimal": {"scale": 0.62, "shadows": 0, "shadow_distance": 0.0, "crowd_detail": 9.0, "crowd_far_rate": 6.0, "crowd_hidden_rate": 2.0, "forest_range": 68.0, "fps_cap": 62},
+	"high": {"scale": 1.0, "shadows": 2, "shadow_distance": 34.0, "crowd_detail": 18.0, "crowd_far_rate": 12.0, "crowd_hidden_rate": 4.0, "forest_range": 0.0, "fps_cap": 62, "night_lamps": 8, "lantern": true, "fire_particles": 1.0, "decor_density": 1.0},
+	"medium": {"scale": 0.9, "shadows": 1, "shadow_distance": 24.0, "crowd_detail": 15.0, "crowd_far_rate": 10.0, "crowd_hidden_rate": 4.0, "forest_range": 95.0, "fps_cap": 62, "night_lamps": 2, "lantern": true, "fire_particles": 1.0, "decor_density": 0.8},
+	"low": {"scale": 0.8, "shadows": 0, "shadow_distance": 0.0, "crowd_detail": 12.0, "crowd_far_rate": 8.0, "crowd_hidden_rate": 3.0, "forest_range": 80.0, "fps_cap": 62, "night_lamps": 1, "lantern": false, "fire_particles": 0.6, "decor_density": 0.55},
+	"minimal": {"scale": 0.62, "shadows": 0, "shadow_distance": 0.0, "crowd_detail": 9.0, "crowd_far_rate": 6.0, "crowd_hidden_rate": 2.0, "forest_range": 68.0, "fps_cap": 62, "night_lamps": 0, "lantern": false, "fire_particles": 0.4, "decor_density": 0.35},
 }
 ## Device pixels per CSS pixel the 3D scene is allowed before its scale is capped (phones are 2-3).
 const DENSITY_TARGET := 1.6
@@ -209,6 +217,9 @@ func apply() -> void:
 		else:
 			apply_shadows()
 		world.set_forest_range(float(setting("forest_range")))
+		world.set_night_lights(int(setting("night_lamps")), bool(setting("lantern")))
+		world.set_fire_particles(float(setting("fire_particles")))
+		world.set_decor_density(float(setting("decor_density")))
 	if OS.has_feature("web") and handheld():
 		Engine.max_fps = int(setting("fps_cap"))
 	CrowdAnimator.detail_distance = float(setting("crowd_detail"))

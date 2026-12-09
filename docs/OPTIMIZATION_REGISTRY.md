@@ -202,7 +202,7 @@ Godot-физика не используется: столкновения и л
 | Threaded Processing | фоновые потоки | UNSUPPORTED | нет (`nothreads`) | — | camp_site.gd использует потоки на десктопе | — | — |
 | Frame Spike Prevention | без скачков | VERIFIED | да | P0 | прогрев ресурсов | худший кадр боя 41 → 23 мс | — |
 | Frame Pacing | равномерность | IMPLEMENTED | да | P1 | шаг игры раз в отрисованный кадр (`Game._process`) | — | — |
-| Fixed Timestep Simulation | стабильная симуляция | PARTIAL | да | P2 | шаги ≤ 1/30 с, ограничение 0,1 с | — | при < 10 FPS игра замедляется, а не прыгает |
+| Fixed Timestep Simulation | стабильная симуляция | PARTIAL | да | P2 | равные шаги ≤ 50 мс (`Game.sim_steps`, 2.4.3: от 20 FPS — один шаг за кадр; было ≤ 1/30 с, при 25 FPS два шага), ограничение 0,1 с | — | при < 10 FPS игра замедляется, а не прыгает |
 | Physics Interpolation | плавность между шагами | NOT_APPLICABLE | — | — | — | шаг идёт с каждым кадром | — |
 
 ## 10. Частицы и эффекты
@@ -287,7 +287,7 @@ Godot-физика не используется: столкновения и л
 | Object Pool Warmup | пулы заранее | PARTIAL | да | P2 | пулы растут по ходу | — | — |
 | Navigation Warmup | навигация заранее | IMPLEMENTED | да | P2 | squad.gd `update_navigation` при смене построек | — | — |
 | Physics Warmup | физика заранее | NOT_APPLICABLE | — | — | — | — | — |
-| First-Use Stall Prevention | без фризов первого действия | VERIFIED | да | P0 | прогрев, `prime_sounds`, `Game.stream` (`menus`, `music`) | старт, стройка, ночь, зомби, выстрел, перезарядка — 0 компиляций; веб 2.4.2: ночь 174 → 49 мс, первая подсказка 208 → 42 мс, меню палатки 1394 → 42 мс | музыка дня и ночи грузится за меню |
+| First-Use Stall Prevention | без фризов первого действия | VERIFIED | да | P0 | прогрев, `prime_sounds`, `Game.stream` (`menus`, `music`) | старт, стройка, ночь, зомби, выстрел, перезарядка — 0 компиляций; веб 2.4.2: ночь 174 → 49 мс, первая подсказка 208 → 42 мс, меню палатки 1394 → 42 мс | музыка дня и ночи грузится за меню; герои соигроков комнаты — тоже за меню (`hero:<id>`, 2.4.3; GLB героя ~24 мс на десктопе), друг, вошедший посреди забега, грузится при входе |
 | Loading Screen Task Scheduler | работа за экраном загрузки | IMPLEMENTED | да | P1 | game.gd `stream`, `stream_progress` (реальная доля) | — | — |
 
 ## 15. Адаптивная производительность
@@ -304,6 +304,8 @@ Godot-физика не используется: столкновения и л
 | Adaptive Shadow Quality | качество теней | VERIFIED | да | P1 | quality.gd | тени = 55% примитивов | — |
 | Adaptive Effect Density | плотность эффектов | NOT_APPLICABLE | — | — | — | эффекты дешёвые | — |
 | Adaptive Simulation Frequency | частота вычислений | VERIFIED | да | P1 | частота анимаций толпы по уровню | — | игровая симуляция не меняется намеренно |
+| Ночной свет и частицы по качеству | `Quality.PRESETS` `night_lamps` 8/2/1/0, `lantern`, `fire_particles` 1/1/0,6/0,4; костёр и налобный фонарь всегда (2.4.3) | IMPLEMENTED | да | P2 | `perf/quality.gd`, world.gd `set_night_lights`, `set_fire_particles`; `check-perf.gd`, `check-camp-levels.gd` | `profile-stats --camp=2 --lod=full` A/B, «низкая», ночь: GPU 1,29–1,30 мс в обоих вариантах; браузер P95 27,8 → 27,9 мс — выигрыш не подтверждён на Iris Xe | на «низкой» и «минимальной» лагерь ночью темнее; новых вариантов шейдеров нет |
+| Плотность травы и цветов | `Quality.PRESETS.decor_density` 1/0,8/0,55/0,35 через `MultiMesh.visible_instance_count` по перемешанному порядку (2.4.3) | IMPLEMENTED | да | P2 | world.gd `batch_props`, `set_decor_density`; `check-perf.gd` | примитивы ночью ±0,5%, GPU без изменений на Iris Xe; телефон не замерен | реже трава на низких уровнях; смена мгновенная, без пересборки и компиляции |
 | FPS Target Management | целевая частота | IMPLEMENTED | да | P1 | quality.gd `SLOW_MS` 22 (~45 FPS), `FAST_MS` 12,5; `PRESETS.fps_cap` 62 на сенсорных устройствах в вебе (2.4.2) | на телефоне не замерено | десктоп — по vsync |
 | Quality Hysteresis | без метаний | VERIFIED | да | P1 | quality.gd `DROPS_TO_LOCK`, `ceiling` | check-perf | — |
 | Performance Recovery | возврат качества | VERIFIED | да | P1 | quality.gd `RAISE_AFTER` 30 с | check-perf | при vsync 60 Гц подъёма не бывает (кадр не < 12,5 мс) |

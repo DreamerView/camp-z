@@ -1037,6 +1037,8 @@ func refresh_coop() -> void:
 	if not is_instance_valid(coop_box) or coop == null:
 		return
 	var inside := coop.in_room()
+	if inside and game != null:
+		game.prepare_coop_heroes(coop)     # the friends' heroes load behind the menu, not when they appear in the run
 	coop_entry.visible = not inside
 	coop_room.visible = inside
 	coop_back.text = "Выйти из комнаты" if inside else "Назад"

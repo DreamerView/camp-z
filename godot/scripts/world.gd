@@ -148,6 +148,12 @@ var lantern: OmniLight3D
 ## The camp level's electric lamps (Camp.electric_lights): on, steady, from dusk to dawn; camp props only.
 var electric: Array[OmniLight3D] = []
 var headlamp := SpotLight3D.new()
+## Quality.PRESETS night_lamps / lantern / fire_particles / decor_density (graphics only: no rule reads them).
+var lamp_limit := 8
+var lantern_allowed := true
+var fire_particles := 1.0
+var decor_batches: Array[MultiMesh] = []
+var decor_density := 1.0
 var environment := Environment.new()
 var paint := ShaderMaterial.new()
 var grass_paint := ShaderMaterial.new()
@@ -293,11 +299,12 @@ func light_for_night(is_night: bool, delta: float) -> void:
 		flames.emitting = embers.emitting
 	# the camp lantern: a small warm pool on the camp's props after dusk, off (and not drawn) by day
 	if is_instance_valid(lantern):
-		lantern.visible = night_light > 0.04
+		lantern.visible = lantern_allowed and night_light > 0.04
 		lantern.light_energy = night_light * (0.85 + glow * 0.6)
-	for lamp in electric:
+	for index in electric.size():
+		var lamp := electric[index]
 		if is_instance_valid(lamp):
-			lamp.visible = night_light > 0.04
+			lamp.visible = index < lamp_limit and night_light > 0.04
 			lamp.light_energy = night_light * float(lamp.get_meta(&"energy", 1.0))
 	headlamp.visible = night_light > 0.04
 	headlamp.light_energy = night_light * 1.95 * mood.headlamp
@@ -329,14 +336,42 @@ func set_electric(lights: Array[OmniLight3D]) -> void:
 		if is_instance_valid(lamp) and not lights.has(lamp):
 			lamp.visible = false
 	electric = lights
-	for lamp in electric:
-		lamp.visible = night_light > 0.04
+	for index in electric.size():
+		var lamp := electric[index]
+		lamp.visible = index < lamp_limit and night_light > 0.04
 		lamp.light_energy = night_light * float(lamp.get_meta(&"energy", 1.0))
+
+## Quality: how many electric lamps may burn at night and whether the lantern does (the next light update shows it).
+func set_night_lights(lamps: int, with_lantern: bool) -> void:
+	lamp_limit = lamps
+	lantern_allowed = with_lantern
+	for index in electric.size():
+		if is_instance_valid(electric[index]) and index >= lamp_limit:
+			electric[index].visible = false
+	if is_instance_valid(lantern) and not lantern_allowed:
+		lantern.visible = false
+
+## Quality: share of the fire's flame and ember cards (a new amount restarts the emitters, so only on a change).
+func set_fire_particles(share: float) -> void:
+	if is_equal_approx(share, fire_particles):
+		return
+	fire_particles = share
+	if flames != null:
+		flames.amount = maxi(1, roundi(12 * share))
+	if embers != null:
+		embers.amount = maxi(1, roundi(18 * share))
+
+## Quality: share of the grass, flower and brush cards drawn. Their order was shuffled (batch_props), so the first
+## part of every batch is spread over all of its ground.
+func set_decor_density(share: float) -> void:
+	decor_density = clampf(share, 0.0, 1.0)
+	for mesh in decor_batches:
+		mesh.visible_instance_count = -1 if decor_density >= 1.0 else ceili(mesh.instance_count * decor_density)
 
 ## Low flames over the camp fire's logs: a dozen soft additive cards, one shared material, no shadow.
 func make_flames() -> void:
 	flames = CPUParticles3D.new()
-	flames.amount = 12
+	flames.amount = maxi(1, roundi(12 * fire_particles))
 	flames.lifetime = 0.62
 	flames.preprocess = 0.62
 	flames.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
@@ -384,7 +419,7 @@ func make_flames() -> void:
 func make_embers() -> void:
 	embers = CPUParticles3D.new()
 	embers.position = Vector3(0.0, 0.59, 0.0)
-	embers.amount = 18
+	embers.amount = maxi(1, roundi(18 * fire_particles))
 	embers.lifetime = 1.9
 	embers.preprocess = 1.9
 	embers.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
@@ -566,6 +601,15 @@ func unstage_canvas() -> void:
 		if panel.has_method(&"show_all_pages"):
 			panel.show_all_pages(false)
 	staged_canvas.clear()
+
+## Loads a model into model_cache ahead of its first use; drawn on the warm-up stage too while it runs.
+func cache_model(id: String) -> void:
+	if not ResourceLoader.exists(model_path(id)):
+		return
+	if not model_cache.has(id):
+		model_cache[id] = load(model_path(id)) as PackedScene
+	if stream_stage != null:
+		stage(instance_model(id))
 
 func stage_model(id: String) -> void:
 	if stream_stage == null or not ResourceLoader.exists(model_path(id)):
@@ -1104,7 +1148,21 @@ func batch_props(id: String, transforms: Array, batch_name := "") -> void:
 	var layout := building_layout(id)
 	local.origin.y -= float(layout.get("floor", layout.get("floor_offset", 0.0)))
 	var label := id if batch_name.is_empty() else batch_name
-	batch_mesh(label, geometry.mesh, transforms, local, material, id not in DECORATIONS)
+	if id in DECORATIONS:
+		# a fixed shuffle (seeded by the batch's name): any first part of the batch covers all of its ground, so
+		# set_decor_density thins it evenly by drawing fewer instances
+		transforms = transforms.duplicate()
+		var order := RandomNumberGenerator.new()
+		order.seed = hash(label)
+		for i in range(transforms.size() - 1, 0, -1):
+			var j := order.randi_range(0, i)
+			var swap = transforms[i]
+			transforms[i] = transforms[j]
+			transforms[j] = swap
+	var batch := batch_mesh(label, geometry.mesh, transforms, local, material, id not in DECORATIONS)
+	if id in DECORATIONS:
+		decor_batches.append(batch.multimesh)
+		batch.multimesh.visible_instance_count = -1 if decor_density >= 1.0 else ceili(transforms.size() * decor_density)
 	if id not in DECORATIONS and batch_name.is_empty():
 		var size := Vector3(1.78, 1.0, 1.20)
 		for house: Array in SCENERY_BUILDINGS:
@@ -1138,7 +1196,7 @@ static func cut_out(mesh: Mesh) -> void:
 			material.alpha_scissor_threshold = 0.5
 		material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 
-func batch_mesh(id: String, geometry: Mesh, transforms: Array, local: Transform3D, material: Material, casts_shadow := false) -> void:
+func batch_mesh(id: String, geometry: Mesh, transforms: Array, local: Transform3D, material: Material, casts_shadow := false) -> MultiMeshInstance3D:
 	var mesh := MultiMesh.new()
 	mesh.transform_format = MultiMesh.TRANSFORM_3D
 	mesh.mesh = geometry
@@ -1151,6 +1209,7 @@ func batch_mesh(id: String, geometry: Mesh, transforms: Array, local: Transform3
 	batch.material_override = material
 	batch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if casts_shadow else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(batch)
+	return batch
 
 func add_shadow(parent: Node3D, size: Vector2) -> void:
 	var shadow := MeshInstance3D.new()

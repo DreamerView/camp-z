@@ -40,11 +40,14 @@ func verify() -> void:
 	assert(menu.coop_link.text.ends_with("?room=AB2CD"), menu.coop_link.text)
 	client.on_text(JSON.stringify({"t": "joined", "player": {"id": 2, "name": "Боря", "hero": "ranger"}}))
 	assert(menu.coop_title.text.contains("2 / 4") and menu.coop_players.text.contains("Боря — Лесник"), menu.coop_players.text)
+	# the friend's hero loads behind the menu, not when the friend first shows up in the run
+	assert(menu.game.world.model_cache.has("ranger") or menu.game.stream_queue.has("hero:ranger"), "the friend's hero is queued behind the menu")
 
 	var game = menu.game
 	assert(game.coop_players == null, "solo: no remote players")
 	game.join_coop(client)
 	game.start_game()
+	assert(game.world.model_cache.has("ranger") and not game.stream_queue.has("hero:ranger"), "the friend's hero is loaded before the run")
 	var remotes: RemotePlayers = game.coop_players
 	assert(remotes != null and remotes.remotes.is_empty())
 	var mine := remotes.own_state()

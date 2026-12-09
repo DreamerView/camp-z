@@ -125,15 +125,23 @@ func verify() -> void:
 	assert(game.camp_guards.staff.size() == 2 and game.camp_guards.staff.values() == staff, "no second medic")
 	assert(view.electric_lights().size() == 3 and game.world.electric.size() == 3)
 
-	# ---- lamps: on at night, off by day, no shadows
+	# ---- lamps: on at night, off by day, no shadows (all three at high; low lights one, Quality.PRESETS night_lamps)
+	var quality_choice: String = game.quality.choice
+	game.quality.choose("high")
 	for i in 40:
 		game.world.light_for_night(true, 0.2)
 	for lamp in game.world.electric:
 		assert(lamp.visible and lamp.light_energy > 0.5 and not lamp.shadow_enabled)
+	game.quality.choose("low")
+	game.world.light_for_night(true, 0.2)
+	assert(game.world.electric[0].visible and not game.world.electric[1].visible and not game.world.electric[2].visible, "low: one lamp")
+	game.quality.choose("high")
+	game.world.light_for_night(true, 0.2)
 	for i in 40:
 		game.world.light_for_night(false, 0.2)
 	for lamp in game.world.electric:
 		assert(not lamp.visible)
+	game.quality.choose(quality_choice)
 
 	# ---- the medical ward heals like the medical post (its radius, its rate), the armory's counter opens the shop
 	game.place_hero(ward)

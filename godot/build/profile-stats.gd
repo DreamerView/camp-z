@@ -3,7 +3,8 @@ extends SceneTree
 # turns a full circle. Per scene: average FPS, 1% low, P95 / P99 / worst frame, draw calls, rendered
 # primitives, objects, nodes, static memory, video memory. Same seed, same spots, same camera path every run, so
 # runs before and after a change compare (docs/PERFORMANCE_BENCHMARK.md).
-#   godot --path . --rendering-driver opengl3 -s build/profile-stats.gd [-- --quality=<name>] [--camp=2]
+#   godot --path . --rendering-driver opengl3 -s build/profile-stats.gd [-- --quality=<name>] [--camp=2] [--lod=full]
+# --lod=full: night lights, fire cards and grass at full whatever the level (the A/B of Quality night_lamps etc.).
 # --camp=2: the scenes after "menu" with the survivors' camp (camp level 2) built.
 const HOLD := 6.0
 var game
@@ -83,7 +84,13 @@ func run() -> void:
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--quality="):
 			game.quality.choose(arg.get_slice("=", 1))
-	print("QUALITY %s, 3D scale %.2f" % [game.quality.title(), game.quality.render_scale()])
+	if OS.get_cmdline_user_args().has("--lod=full"):
+		# A/B within one build: the level's night lights, fire cards and grass as before 2.4.3 (everything on)
+		game.world.set_night_lights(8, true)
+		game.world.set_fire_particles(1.0)
+		game.world.set_decor_density(1.0)
+	print("QUALITY %s, 3D scale %.2f, lamps %d, lantern %s, grass %.2f" % [game.quality.title(), game.quality.render_scale(),
+		game.world.lamp_limit, game.world.lantern_allowed, game.world.decor_density])
 	for i in 60:
 		await process_frame
 	await scene("menu", false)

@@ -424,6 +424,8 @@ func stream(budget_ms: int) -> void:
 			ui.camp_menu.refresh()
 			ui.camp_menu.show_all_pages(true)
 			world.stage_canvas(ui.camp_menu)
+		elif item.begins_with("hero:"):
+			world.cache_model(item.substr(5))
 		elif item == "music":
 			MusicManager.track(MusicManager.State.DAY)
 			MusicManager.track(MusicManager.State.NIGHT)
@@ -645,6 +647,22 @@ func join_coop(client: CoopClient) -> void:
 		coop_players.name = "RemotePlayers"
 		add_child(coop_players)
 		coop_players.bind(self, client)
+	prepare_coop_heroes(client)
+
+## Co-op: the other players' heroes are loaded behind the menu (and drawn on the warm-up stage while it runs), not
+## when their first state comes in during the run: in the browser loading a GLB stops the game. Heroes share one
+## material, so no shader is compiled for them; the name tag is warmed in warm_up. The start menu calls this on
+## every room change (a friend joins or picks another hero).
+func prepare_coop_heroes(client: CoopClient) -> void:
+	if client == null:
+		return
+	for id in client.players:
+		if id == client.me:
+			continue
+		var hero := str(client.players[id].hero)
+		var item := "hero:" + hero
+		if Rules.heroes().has(hero) and not world.model_cache.has(hero) and not stream_queue.has(item):
+			stream_queue.append(item)
 
 func start_game() -> void:
 	stream(1 << 30)                 # a quick start does not wait a frame per model: load the rest now
@@ -1228,10 +1246,15 @@ func capture_mouse() -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 ## Longest frame the game catches up on (longer ones slow the game down instead of freezing it) and the
-## longest single step it is cut into.
+## longest single step it is cut into. A frame is cut into equal steps (sim_steps): from 20 FPS up one step a
+## frame, so a slow device does not pay for a second whole step exactly when its frame is already slow (with the
+## old 1/30 limit a 34 ms frame cost two steps, the second one 1 ms long). 50 ms keeps every move inside one
+## collision radius: the sprinting hero (6.6 m/s) goes 0.33 m of his 0.425, the fastest zombie (the dog) under
+## half its radius; shots are swept along their whole segment; rules are per second, so the outcome does not
+## depend on the frame rate.
 const MUZZLE_FLASH := preload("res://shaders/muzzle_flash.gdshader")
 const MAX_FRAME := 0.1
-const MAX_STEP := 1.0 / 30.0
+const MAX_STEP := 0.05
 
 ## The game steps once per rendered frame, so the camera, the hero and everything around move at the screen's
 ## own rate (60, 90 or 120 Hz on phones) instead of a fixed 60 Hz tick that judders against it. A long frame
@@ -1254,12 +1277,16 @@ func _process(delta: float) -> void:
 		# The frame's scaled delta has already been calculated by Godot.
 		apply_ability_presentation()
 	var left := minf(delta, MAX_FRAME)
-	while left > 0.00001:
-		var step := minf(left, MAX_STEP)
-		tick(step)
-		left -= step
+	if left > 0.00001:
+		var steps := sim_steps(left)
+		for i in steps:
+			tick(left / steps)
 	if active and not paused and not ui.portrait:
 		detection.step(self, minf(delta, MAX_FRAME))
+
+## Equal steps a frame of this length (s) is simulated in: 1 up to MAX_STEP, 2 up to MAX_FRAME.
+static func sim_steps(frame: float) -> int:
+	return maxi(1, ceili(minf(frame, MAX_FRAME) / MAX_STEP - 0.0001))
 
 func tick(delta: float) -> void:
 	if not active or paused or ui.portrait:

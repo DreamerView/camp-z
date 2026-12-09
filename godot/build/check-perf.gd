@@ -50,6 +50,39 @@ func run() -> void:
 	assert(is_equal_approx(CrowdAnimator.detail_distance, float(Quality.PRESETS.low.crowd_detail)), "the rest of the level applies at once")
 	q.set_fight(false)
 	assert(not game.world.sun.shadow_enabled and not q.shadows_pending, "the shadow switch is made at the fight's end")
+	# night lights, fire cards and grass density follow the level (graphics only), at once, in a fight too
+	var w = game.world
+	assert(not w.decor_batches.is_empty(), "grass, flowers and brush batches are known")
+	var full := 0
+	for mesh: MultiMesh in w.decor_batches:
+		full += mesh.instance_count
+	for level in Quality.LEVELS:
+		q.set_fight(level == "low")
+		q.choose(level)
+		var preset: Dictionary = Quality.PRESETS[level]
+		assert(w.lamp_limit == int(preset.night_lamps) and w.lantern_allowed == bool(preset.lantern), "night lights of " + level)
+		assert(w.flames.amount == maxi(1, roundi(12 * float(preset.fire_particles))) and w.embers.amount == maxi(1, roundi(18 * float(preset.fire_particles))), "fire cards of " + level)
+		var shown := 0
+		for mesh: MultiMesh in w.decor_batches:
+			shown += mesh.instance_count if mesh.visible_instance_count < 0 else mesh.visible_instance_count
+		assert(absf(float(shown) / full - float(preset.decor_density)) < 0.02, "grass density of %s: %d of %d" % [level, shown, full])
+	q.set_fight(false)
+	# a lamp over the level's limit stays dark at night
+	var lamps: Array[OmniLight3D] = [OmniLight3D.new(), OmniLight3D.new(), OmniLight3D.new()]
+	for lamp in lamps:
+		w.add_child(lamp)
+	q.choose("low")
+	w.set_electric(lamps)
+	w.light_for_night(true, 10.0)
+	assert(lamps[0].visible and not lamps[1].visible and not lamps[2].visible, "low lights one lamp")
+	var empty: Array[OmniLight3D] = []
+	w.set_electric(empty)
+	for lamp in lamps:
+		lamp.free()
+	w.light_for_night(false, 10.0)
+	# simulation steps: one a frame from 20 FPS up, equal steps below, never more than MAX_STEP long
+	assert(game.sim_steps(1.0 / 60.0) == 1 and game.sim_steps(1.0 / 30.0) == 1 and game.sim_steps(0.034) == 1 and game.sim_steps(0.05) == 1, "one step a frame from 20 FPS up")
+	assert(game.sim_steps(0.051) == 2 and game.sim_steps(0.1) == 2 and game.sim_steps(0.5) == 2, "a long frame: two equal steps, the rest is slowed down")
 	q.choose("auto")
 	q.level = "high"
 	q.reset_window()
@@ -181,5 +214,5 @@ func run() -> void:
 		return fail("a pooled body does not walk in again as a live zombie")
 	if body.find_children("*", "CrowdAnimator", true, false).size() != 1 or body.find_children("*", "AnimationPlayer", true, false).size() != 1:
 		return fail("a pooled body got a second animator")
-	print("PASS perf: quality levels, auto down / up / lock, graphics leave the game's numbers alone, nodes after 4 nights %s (day %d), orphans steady, shadow switch after the fight, enemy pool, step_enemies(90) %.1f ms, nearest_target(90) %.1f ms" % [counts, day_nodes, enemies_ms, search_ms])
+	print("PASS perf: quality levels, auto down / up / lock, graphics leave the game's numbers alone, nodes after 4 nights %s (day %d), orphans steady, shadow switch after the fight, night lights / fire cards / grass by level, one step a frame from 20 FPS, enemy pool, step_enemies(90) %.1f ms, nearest_target(90) %.1f ms" % [counts, day_nodes, enemies_ms, search_ms])
 	quit()
