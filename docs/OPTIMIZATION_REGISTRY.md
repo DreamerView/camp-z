@@ -61,6 +61,7 @@
 | Transparency Optimization | дешёвая прозрачность | IMPLEMENTED | да | P1 | world.gd `cut_out` | без сортировки листвы | края листьев жёстче |
 | Camera Far Plane Management | дальность камеры | IMPLEMENTED | да | P1 | world.gd `FAR`, туманная ночь сокращает far | — | — |
 | Render Layer Management | слои рендера | IMPLEMENTED | да | P2 | world.gd `WARM_LAYER` (прогрев) | — | — |
+| Кадр без ожидания GPU-процесса (ADR-0021) | шаблон страницы отвечает на `getParameter(SCISSOR_TEST)` из учёта `enable`/`disable`; Emscripten больше не ждёт GPU-процесс при выводе каждого кадра (2.4.4) | VERIFIED | да | P0 | `tools/web_shell.html` | A/B на живой странице: основной поток 14,1 → 4,7 мс; веб 2.4.3 → 2.4.4 («низкая»): ночь 46,6 → 67,6 FPS, P95 31,8 → 25,2 мс, P99 34,8 → 29,7 мс, день P95 30,9 → 15,8 мс | при обновлении Godot повторить профиль `getParameter` |
 | Dynamic Resolution Scaling | адаптивное 3D-разрешение | VERIFIED | да | P1 | perf/quality.gd (`scale`, `density_cap`) | 3D-масштаб 1,0/0,9/0,8/0,62 × ограничение DPR | мягче картинка на низких уровнях, HUD чёткий; в Chrome на ANGLE Direct3D 11 отключено (`Quality.scaling_allowed`): там уменьшенный масштаб медленнее полного (Iris Xe: 100% — 20,8 мс, 80% — 48,6 мс), 2.4.1. Уменьшение DPR холста как замена (2.4.2) тоже не помогает: P95 21 → 27,7 (0,8) → 27,4 мс (0,6), не внедрено |
 | Post-Processing Optimization | без лишних постэффектов | IMPLEMENTED | да | P2 | world.gd (только тонмаппинг, туман) | glow/SSAO/SSR не используются | — |
 | Reflection Optimization | без дорогих отражений | IMPLEMENTED | да | P2 | — | отражений нет | — |
@@ -246,7 +247,7 @@ Godot-физика не используется: столкновения и л
 | UI Resource Sharing | общий атлас и панели | IMPLEMENTED | да | P2 | ui_icons.gd, interface_style.gd | эмблемы используют существующий атлас | карточки героев и HUD используют те же эмблемы, оранжевые кнопки используют общую текстуру |
 | Text Update Optimization | без лишнего форматирования | PLANNED | да | P3 | — | — | — |
 | Minimap Optimization | мини-карта | IMPLEMENTED | да | P3 | hud.gd `Radar` | — | отрисовывается с обновлением HUD. На широком сенсорном экране её можно скрыть |
-| Pause Backdrop | расфокусировка лагеря во время паузы | IMPLEMENTED | да | P3 | hud.gd, shaders/pause_backdrop.gdshader | — | выборка mip-уровня экранной текстуры работает при открытом «Привале» и его настройках |
+| Pause Backdrop | расфокусировка лагеря во время паузы | VERIFIED | да | P3 | hud.gd, shaders/pause_backdrop.gdshader; прогрев — `World.stage_canvas_item` (2.4.4) | первая пауза в браузере: 0 новых программ, худший кадр 41 мс | выборка mip-уровня экранной текстуры работает при открытом «Привале» и его настройках |
 | UI Animation Optimization | без лишних анимаций | IMPLEMENTED | да | P3 | — | — | — |
 | Independent UI Resolution | чёткий интерфейс | VERIFIED | да | P1 | 3D-масштаб не трогает 2D (quality.gd) | HUD в полном разрешении на всех уровнях | — |
 
@@ -255,7 +256,7 @@ Godot-физика не используется: столкновения и л
 | Технология | Назначение | Статус | WASM | P | Файлы | Замеры | Побочные эффекты |
 |---|---|---|---|---|---|---|---|
 | Compatibility Renderer Optimization | настройки под WebGL 2 | IMPLEMENTED | да | P0 | project.godot `gl_compatibility` | — | — |
-| WASM Memory Management | память WASM | PARTIAL | да | P1 | одна сцена лагеря, бюджет текстур | RAM 70–81 МБ (десктоп) | — |
+| WASM Memory Management | память WASM; панель `?perf=1` показывает кучу WASM (2.4.4, `campZHeapBytes`) | PARTIAL | да | P1 | одна сцена лагеря, бюджет текстур | RAM 70–81 МБ (десктоп) | — |
 | WebAssembly Initialization Optimization | быстрый старт | IMPLEMENTED | да | P1 | tools/pack_web.py, web_shell.html (меню раньше контента) | — | — |
 | Asset Compression | сжатие ресурсов | IMPLEMENTED | да | P1 | lossy WebP текстуры, gzip-файлы | WASM 39,5 → 10,1 МБ | — |
 | Brotli Compression | Brotli | UNSUPPORTED | — | P3 | — | GitHub Pages не даёт заголовков | — |
@@ -284,7 +285,7 @@ Godot-физика не используется: столкновения и л
 | Material Warmup | основные материалы | VERIFIED | да | P0 | то же | — | — |
 | Scene Preloading | сцены заранее | VERIFIED | да | P0 | camp/camp_site.gd | одна сцена лагеря за меню | — |
 | Texture Preloading | текстуры заранее | VERIFIED | да | P0 | модель 2-го уровня на сцене прогрева | — | — |
-| Object Pool Warmup | пулы заранее | PARTIAL | да | P2 | пулы растут по ходу | — | — |
+| Object Pool Warmup | пулы заранее | PARTIAL | да | P2 | пулы растут по ходу | `probe-night-nodes.gd` (2.4.4): после первой ночи +290 узлов, после второй +0 — пулы ограничены, утечки нет | заранее не заполняются (память за меню) |
 | Navigation Warmup | навигация заранее | IMPLEMENTED | да | P2 | squad.gd `update_navigation` при смене построек | — | — |
 | Physics Warmup | физика заранее | NOT_APPLICABLE | — | — | — | — | — |
 | First-Use Stall Prevention | без фризов первого действия | VERIFIED | да | P0 | прогрев, `prime_sounds`, `Game.stream` (`menus`, `music`) | старт, стройка, ночь, зомби, выстрел, перезарядка — 0 компиляций; веб 2.4.2: ночь 174 → 49 мс, первая подсказка 208 → 42 мс, меню палатки 1394 → 42 мс | музыка дня и ночи грузится за меню; герои соигроков комнаты — тоже за меню (`hero:<id>`, 2.4.3; GLB героя ~24 мс на десктопе), друг, вошедший посреди забега, грузится при входе |

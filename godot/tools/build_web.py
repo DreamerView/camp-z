@@ -41,6 +41,8 @@ NOT_IN_MENU = [
 NOT_SHIPPED = [
     "assets/models/ally_*", "assets/models/scout*", "assets/models/medic.glb*", "assets/models/rifle*", "assets/models/camp.glb*", "assets/models/camp_*",
     "assets/models/wall_*", "assets/models/gate_*", "assets/models/turret*", "assets/models/car.*", "assets/models/car_*",
+    # a shader no script, scene or material uses (WEB_FIRST_AUDIT #18)
+    "shaders/painted_boards*",
 ]
 TOWN_ONLY = [
     "assets/models/house*", "assets/models/*_station*", "assets/models/vehicle_*", "assets/buildings/*",

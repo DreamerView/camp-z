@@ -225,7 +225,7 @@ func _ready() -> void:
 	sun.rotation_degrees = Vector3(-46, -34, 0)
 	sun.light_color = DAY_SUN
 	sun.light_energy = DAY_SUN_ENERGY
-	sun.shadow_enabled = not DisplayServer.is_touchscreen_available() and not OS.has_feature("mobile")
+	sun.shadow_enabled = false             # Quality.apply sets it from Quality.PRESETS (shadows) before the first frame
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	sun.directional_shadow_max_distance = 34
 	add_child(sun)
@@ -576,6 +576,15 @@ func stage_batches() -> void:
 		copy.material_override = batch.material_override
 		copy.cast_shadow = batch.cast_shadow
 		stage(copy)
+
+## A throwaway canvas item drawn once with the stage and freed with it (the pause backdrop's screen-reading shader).
+func stage_canvas_item(item: CanvasItem) -> void:
+	if stream_stage == null:
+		item.free()
+		return
+	var shapes: CanvasLayer = stream_stage.find_children("*", "CanvasLayer", false, false)[0]
+	item.modulate = Color(1, 1, 1, 0.02)
+	shapes.add_child(item)
 
 ## A built interface panel (the tent menu): its styles, fonts and bars are canvas shader variants compiled on first
 ## drawing - in the browser 12 programs and over a second on its first opening. Drawn faintly with the stage instead.

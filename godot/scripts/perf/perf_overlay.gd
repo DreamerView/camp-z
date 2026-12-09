@@ -76,11 +76,19 @@ func _process(delta: float) -> void:
 		pick(recent, 0.95), pick(recent, 0.99), recent[recent.size() - 1] if not recent.is_empty() else 0.0,
 		Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME), Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME),
 		Performance.get_monitor(Performance.OBJECT_NODE_COUNT), Performance.get_monitor(Performance.OBJECT_COUNT),
-		Performance.get_monitor(Performance.MEMORY_STATIC) / 1048576.0, Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0,
+		memory_bytes() / 1048576.0, Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0,
 		game.enemies.size(), game.projectiles.size(), game.effects.size(),
 		quality.title() if quality != null else "-", (quality.render_scale() if quality != null else 1.0) * 100.0]
 	if OS.has_feature("web"):                # the same numbers for browser probes and remote checks
 		JavaScriptBridge.eval("window.campZPerf = " + JSON.stringify(label.text), true)
+
+## Static memory; on the web Godot's monitor is always 0 there, so the WASM heap's size from the page
+## (tools/web_shell.html campZHeapBytes: the heap only grows, so this is its high-water mark).
+static func memory_bytes() -> float:
+	if OS.has_feature("web"):
+		var bytes = JavaScriptBridge.eval("window.campZHeapBytes ? window.campZHeapBytes() : 0", true)
+		return float(bytes) if bytes != null else 0.0
+	return Performance.get_monitor(Performance.MEMORY_STATIC)
 
 static func pick(sorted: PackedFloat32Array, share: float) -> float:
 	if sorted.is_empty():

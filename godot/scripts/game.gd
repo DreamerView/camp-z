@@ -424,6 +424,11 @@ func stream(budget_ms: int) -> void:
 			ui.camp_menu.refresh()
 			ui.camp_menu.show_all_pages(true)
 			world.stage_canvas(ui.camp_menu)
+			# the pause backdrop reads the screen with mipmaps: compiled here, not on the first pause
+			var backdrop := ColorRect.new()
+			backdrop.material = ui.pause_backdrop
+			backdrop.size = Vector2(32, 32)
+			world.stage_canvas_item(backdrop)
 		elif item.begins_with("hero:"):
 			world.cache_model(item.substr(5))
 		elif item == "music":

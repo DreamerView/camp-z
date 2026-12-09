@@ -73,6 +73,27 @@
 		<button id="update-now" type="button">Обновить</button>
 	</div>
 	<script>
+		// Emscripten shows each frame by blitting its offscreen framebuffer (blitOffscreenFramebuffer, index.js) and
+		// first asks gl.getParameter(SCISSOR_TEST). Chrome does not cache that value in the page, so the call waits
+		// for the GPU process to run every command of the frame: the main thread and the GPU process take turns
+		// instead of overlapping. Measured in 2.4.3 on Chrome / ANGLE Direct3D 11 (Iris Xe): ~8 ms a frame in that
+		// one call, 16 ms at night; the frame's main-thread time 14.1 -> 4.7 ms with the answer below. The scissor
+		// test is only ever switched by enable/disable, so the page keeps the answer itself (WebGL's default: off).
+		(() => {
+			const SCISSOR_TEST = 0x0C11;
+			const tracked = Symbol('scissorTest');
+			for (const type of [window.WebGLRenderingContext, window.WebGL2RenderingContext]) {
+				if (!type) continue;
+				const proto = type.prototype;
+				const enable = proto.enable, disable = proto.disable, getParameter = proto.getParameter;
+				proto.enable = function (cap) { if (cap === SCISSOR_TEST) this[tracked] = true; return enable.call(this, cap); };
+				proto.disable = function (cap) { if (cap === SCISSOR_TEST) this[tracked] = false; return disable.call(this, cap); };
+				proto.getParameter = function (name) {
+					if (name === SCISSOR_TEST) return this[tracked] === true;
+					return getParameter.call(this, name);
+				};
+			}
+		})();
 		(async () => {
 			/* CAMP_Z_PACKED_LOADER */
 			// Files are requested as name?v=<hash> and cached for good; only this page and version.json
@@ -229,6 +250,11 @@
 				const handleRejection = (event) => fail(event.reason);
 				window.addEventListener('unhandledrejection', handleRejection);
 				const engine = new Engine($GODOT_CONFIG);
+				// the perf overlay (?perf=1) reads the WASM heap here: Godot's static memory monitor is 0 on the web
+				window.campZHeapBytes = () => {
+					const heap = engine.rtenv && engine.rtenv.HEAP8;
+					return heap ? heap.buffer.byteLength : 0;
+				};
 				startContentLoader(engine);
 				await engine.startGame({
 					onProgress(downloaded, total) {
