@@ -1,16 +1,27 @@
 extends RefCounted
 
 const GRID := 1.4
-## The walkable world (x, z): the town on its old 240 x 160 m ground (x -120..120, z -80..80) and, south of it, the
-## forest with the camp's clearing far from town (ADR-0017). Everything that clamps, maps or grids the world uses it.
-const WORLD := Rect2(-120.0, -80.0, 240.0, 480.0)
-## The town's own ground (its streets, houses, stations, survivors), unchanged.
-const TOWN := Rect2(-120.0, -80.0, 240.0, 160.0)
+## The town (its streets, houses, stations, vehicles, settlement guards) is on the map (ADR-0017) or not
+## (ADR-0019: a compact forest arena round the camp, like 1.18.2). Off: nothing of the town is placed, loaded or
+## packed for the web; its code, layouts and models stay in the project, so turning it on brings it back.
+const TOWN_ENABLED := false
 ## The camp's centre: in the forest, about 300 m from the town's middle and 230 m past its last street.
 const CAMP_AT := Vector2(30.0, 320.0)
 ## Half-size of the siege border round the camp the night's waves come from (centred on CAMP_AT).
 const WAVE_BOUNDS := Vector2(49.0, 35.0)
-## Long enough to run to town, hire and come back before dark (about 45 s each way at a run).
+## The town's own ground (its streets, houses, stations, survivors), unchanged.
+const TOWN := Rect2(-120.0, -80.0, 240.0, 160.0)
+## Without the town: the walkable arena round the camp, the siege border and a strip of forest past it.
+const ARENA_HALF := Vector2(66.0, 52.0)
+const ARENA := Rect2(CAMP_AT - ARENA_HALF, ARENA_HALF * 2.0)
+## The walkable world (x, z). With the town: its 240 x 160 m ground and, south of it, the forest with the camp's
+## clearing far from town (ADR-0017); without it, the arena round the camp (ADR-0019). Everything that clamps,
+## maps or grids the world uses it.
+const WORLD := Rect2(-120.0, -80.0, 240.0, 480.0) if TOWN_ENABLED else ARENA
+## The radar's window round the hero: town-sized with the town, the whole arena without it.
+const MAP_WINDOW := TOWN.size if TOWN_ENABLED else ARENA.size
+## Long enough to run to town, hire and come back before dark (about 45 s each way at a run). Without the town the
+## day stays as long: the camp's upgrade timers and the economy are balanced on it; "Начать ночь" ends it early.
 const DAY_TIME := 120.0
 const NIGHT_END_THRESHOLD := 30.0
 ## On the field at once (what the browser has to draw and animate) and in one night's wave in all. A wave larger

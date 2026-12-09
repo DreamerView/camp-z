@@ -1,17 +1,21 @@
 extends SceneTree
-## Lighter copies of the game's GLB models: assets/models -> assets/models-optimized, assets/camp -> assets/camp-optimized.
-## Every model above the triangle budget is simplified by edge collapse (meshoptimizer inside Godot's SurfaceTool):
-## UVs, normals and skin weights are kept, unused vertices dropped; skeletons, node names, animations and
-## materials are written back untouched. Models already within the budget are copied byte for byte.
-## The import options (humanoid bone maps and the like) are copied from the originals.
+## Lighter copies of the game's GLB models: assets/models -> assets/models-optimized, assets/camp -> assets/camp-optimized,
+## assets/staff -> assets/staff-optimized.
+## Every model above its triangle budget (ModelSet.budget: per kind of model, 5000 by default) is simplified by edge
+## collapse (meshoptimizer inside Godot's SurfaceTool): UVs, normals and skin weights are kept, unused vertices
+## dropped; skeletons, node names, animations and materials are written back untouched. Models already within the
+## budget are copied byte for byte. The import options (humanoid bone maps and the like) are copied from the originals.
+## Texture sizes of both sets are limited on import (tools/texture_budget.py).
 ##
-##   godot --headless --path . --script res://tools/optimize_models.gd             # budget 5000
-##   godot --headless --path . --script res://tools/optimize_models.gd -- 4000     # another budget
+##   godot --headless --path . --script res://tools/optimize_models.gd                 # budgets of ModelSet.budget
+##   godot --headless --path . --script res://tools/optimize_models.gd -- 4000         # one budget for every model
+##   godot --headless --path . --script res://tools/optimize_models.gd -- 0 zombie.glb # just these, own budgets
 ##
 ## Which set the game loads is ModelSet.OPTIMIZED (scripts/model_set.gd).
 
-const SETS := [["res://assets/models/", "res://assets/models-optimized/"], ["res://assets/camp/", "res://assets/camp-optimized/"]]
-var budget := 5000
+const SETS := [["res://assets/models/", "res://assets/models-optimized/"], ["res://assets/camp/", "res://assets/camp-optimized/"],
+	["res://assets/staff/", "res://assets/staff-optimized/"]]
+var budget := 0                         # 0: each model's own budget (ModelSet.budget)
 
 func _initialize() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -45,7 +49,8 @@ func optimize(source: String, target: String) -> void:
 	var before := 0
 	for item in meshes:
 		before += triangles(item.mesh)
-	if before <= budget:
+	var limit := budget if budget > 0 else ModelSet.budget(source)
+	if before <= limit:
 		DirAccess.copy_absolute(ProjectSettings.globalize_path(source), ProjectSettings.globalize_path(target))
 		copy_import(source, target)
 		print("%-30s %6d tris  copied" % [source.get_file(), before])
@@ -54,7 +59,7 @@ func optimize(source: String, target: String) -> void:
 	var after := 0
 	for item in meshes:
 		var share := float(triangles(item.mesh)) / before
-		item.mesh = simplified(item.mesh, maxi(4, floori(budget * share)))
+		item.mesh = simplified(item.mesh, maxi(4, floori(limit * share)))
 		after += triangles(item.mesh)
 	var out := GLTFDocument.new()
 	out.image_format = "JPEG"

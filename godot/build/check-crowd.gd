@@ -9,6 +9,7 @@ extends SceneTree
 const Rules = preload("res://scripts/rules.gd")
 const World = preload("res://scripts/world.gd")
 const Layout = preload("res://scripts/residence_layout.gd")
+const Forest = preload("res://scripts/forest_layout.gd")
 
 func _initialize() -> void:
 	verify.call_deferred()
@@ -27,13 +28,16 @@ func verify() -> void:
 	for key in game.world.terrain_cells:
 		for item in game.world.terrain_cells[key]:
 			if float(item.height) > 4.0 and float(item.radius) < 0.5:
-				assert(item.pos.length() >= World.TREE_CLEAR, "a tree %.1f m from the camp" % item.pos.length())
+				var from_camp: float = item.pos.distance_to(Rules.CAMP_AT)
+				assert(from_camp >= Forest.OPEN - 0.5, "a tree %.1f m from the camp" % from_camp)
+				if Rules.TOWN_ENABLED:
+					assert(item.pos.length() >= World.TREE_CLEAR, "a tree %.1f m from the town square" % item.pos.length())
 
 	# --- zombies keep apart
-	game.hero_at = Vector2(30, 20)
+	game.hero_at = Rules.CAMP_AT + Vector2(30, 20)
 	for i in 30:
 		game.spawn_enemy("zombie")
-		game.enemies[-1].at = Vector2(-30, -20) + Vector2(randf_range(-0.2, 0.2), randf_range(-0.2, 0.2))
+		game.enemies[-1].at = Rules.CAMP_AT + Vector2(-30, -20) + Vector2(randf_range(-0.2, 0.2), randf_range(-0.2, 0.2))
 	for n in 30:
 		game.step_enemies(1.0 / 30.0)
 	var closest := INF
@@ -53,7 +57,8 @@ func verify() -> void:
 	var tree = null
 	for key in game.world.terrain_cells:
 		for item in game.world.terrain_cells[key]:
-			if float(item.height) > 4.0 and float(item.radius) < 0.5 and item.pos.length() > 24.0 and World.in_arena(item.pos * 1.2):
+			var local: Vector2 = item.pos - Rules.CAMP_AT
+			if float(item.height) > 4.0 and float(item.radius) < 0.5 and local.length() > 24.0 and World.in_arena(Rules.CAMP_AT + local * 1.2):
 				var alone := true
 				for other in game.world.terrain_near(item.pos, item.pos, 3.0):
 					if other != item and other.pos.distance_to(item.pos) < 3.0:
@@ -64,7 +69,7 @@ func verify() -> void:
 		if tree != null:
 			break
 	assert(tree != null, "a lone tree on the arena")
-	var line: Vector2 = tree.pos.normalized()
+	var line: Vector2 = (tree.pos - Rules.CAMP_AT).normalized()
 	game.hero_at = tree.pos - line * 6.0
 	game.spawn_enemy("zombie")
 	var z = game.enemies[-1]
@@ -80,7 +85,7 @@ func verify() -> void:
 	assert(reached, "the zombie got round the tree to the hero (at %.1f m)" % z.at.distance_to(game.hero_at))
 	game.clear_field()
 	# Cabins and stations are solid for projectiles and enemies can go round them.
-	for site in World.SCENERY_BUILDINGS:
+	for site in (World.SCENERY_BUILDINGS if Rules.TOWN_ENABLED else []):
 		var center := World.to_3d(site[1], 1.0)
 		var extent := World.building_footprint(site).x * 0.5 + 2.0
 		var across := World.to_3d(Vector2.RIGHT.rotated(-float(site[2])) * extent)
@@ -90,7 +95,7 @@ func verify() -> void:
 			var visual_scale := batch.multimesh.get_instance_transform(0).basis.x.length()
 			assert(is_equal_approx(visual_scale, World.building_scale(site[0])), site[0] + " visual scale matches terrain")
 		assert(game.obstacle_hit(center - across, center + across, null, 0.0) < 1.0, site[0])
-	for street: Array in Layout.STREETS:
+	for street: Array in (Layout.STREETS if Rules.TOWN_ENABLED else []):
 		var points: Array = street[1]
 		for i in range(1, points.size()):
 			var span: float = points[i - 1].distance_to(points[i])
@@ -102,7 +107,7 @@ func verify() -> void:
 	# Keep the hero as the pursuit target so the detour ends at the chosen approach.
 	var hero_focus: float = game.night_mods.hero_focus
 	game.night_mods.hero_focus = 100.0
-	for site in World.SCENERY_BUILDINGS:
+	for site in (World.SCENERY_BUILDINGS if Rules.TOWN_ENABLED else []):
 		for offset in [-1.5, 0.0, 0.3, 2.0]:
 			var cabin: Vector2 = site[1]
 			var away := Vector2.RIGHT.rotated(-float(site[2]))
@@ -124,7 +129,8 @@ func verify() -> void:
 			game.clear_field()
 	game.night_mods.hero_focus = hero_focus
 
-	check_station_access(game)
+	if Rules.TOWN_ENABLED:
+		check_station_access(game)         # no stations on the map without the town (ADR-0019)
 
 	# --- the wave comes in groups, each from one side
 	game.night = 4
@@ -160,7 +166,7 @@ func verify() -> void:
 
 	# --- the M14 goes through a line of zombies
 	assert(Rules.WEAPONS.m14.damage / Rules.WEAPONS.m14.cooldown > Rules.WEAPONS.ak47.damage / Rules.WEAPONS.ak47.cooldown, "the M14 hits hardest per second")
-	game.hero_at = Vector2(-18, 1.7)
+	game.hero_at = Rules.CAMP_AT + Vector2(-8.0, -12.0)          # the open clearing outside the camp's fence
 	var line_up: Array = []
 	for i in 3:
 		game.spawn_enemy("gromila")
@@ -174,7 +180,10 @@ func verify() -> void:
 	for e in line_up:
 		assert(e.hp < e.max_hp, "every zombie in the line is hit")
 	assert(line_up[2].max_hp - line_up[2].hp < line_up[0].max_hp - line_up[0].hp, "less damage further down the line")
-	print("PASS crowd: separation, building detours, three station entrances for player, fighters and zombies, solid walls and equipment, wave groups, loot, M14 penetration")
+	if Rules.TOWN_ENABLED:
+		print("PASS crowd: separation, building detours, three station entrances for player, fighters and zombies, solid walls and equipment, wave groups, loot, M14 penetration")
+	else:
+		print("PASS crowd: separation, tree detours, wave groups, loot, M14 penetration (town off: building and station checks wait for it)")
 	quit()
 
 func check_station_access(game) -> void:

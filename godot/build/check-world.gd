@@ -19,6 +19,9 @@ func verify() -> void:
 	game.set_physics_process(false)
 	for i in 3:
 		await process_frame
+	if not Rules.TOWN_ENABLED:
+		verify_arena(game)
+		return
 
 	# ---- the camp: far from town, in the world, where the scene stands and where the run starts
 	assert(Rules.WORLD.encloses(Rules.TOWN) and Rules.WORLD.has_point(Rules.CAMP_AT))
@@ -100,4 +103,91 @@ func verify() -> void:
 	game.place_hero(Rules.CAMP_AT + Vector2(0, 6))
 	assert(radar.project(game.hero_at).distance_to(radar.size * 0.5) < 0.01, "the hero is the radar's middle")
 	print("PASS check-world: camp %s in the forest %.0f m from town, road open and painted, %d trees (%d in the siege border), waves round the camp, path from town, radar" % [Rules.CAMP_AT, Rules.CAMP_AT.distance_to(Rules.TOWN.get_center()), trees, near_camp])
+	quit()
+
+## Without the town (ADR-0019): a compact arena round the camp, like 1.18.2. The town's houses, stations and vehicles
+## are neither placed nor loaded; the forest round the arena is one batch per kind; the waves, the road to the camp,
+## the fighters' grid and the radar work inside the arena.
+func verify_arena(game) -> void:
+	var arena: Rect2 = Rules.WORLD
+	assert(arena == Rules.ARENA and arena.has_point(Rules.CAMP_AT), "the world is the arena round the camp")
+	assert(not arena.intersects(Rules.TOWN), "no town on the map")
+	var siege := Rect2(Rules.CAMP_AT - Rules.WAVE_BOUNDS, Rules.WAVE_BOUNDS * 2.0)
+	assert(arena.grow(-8.0).encloses(siege), "the siege border and a strip of forest past it are walkable")
+	assert(arena.size.x <= 160.0 and arena.size.y <= 120.0, "a compact arena: %s" % arena.size)
+	var camp: Camp = game.camp_level()
+	assert(camp.origin() == Rules.CAMP_AT and camp.plate().has_point(Rules.CAMP_AT))
+	assert(game.hero_at.distance_to(Rules.CAMP_AT) < 8.0, "the run starts at the camp")
+	for id: String in World.SCENERY_BUILDINGS.map(func(site): return site[0]) + preload("res://scripts/residence_layout.gd").PARKED_VEHICLES.keys():
+		assert(not game.world.has_node(NodePath(id)), "no %s on the map" % id)
+		assert(not game.world.model_cache.has(id), "%s is not loaded" % id)
+	for cell in game.world.terrain_cells.values():
+		for item in cell:
+			assert(not item is World.TerrainBox, "no building or vehicle obstacles: %s" % item)
+	# the road: its stretch inside the arena is open and painted up to the camp's entrance
+	assert(Forest.ROAD[-1].distance_to(camp.plate().get_center() + Vector2(0, camp.plate().size.y * 0.5)) < 3.5, "ends at the camp's south entrance")
+	var mask: Image = load("res://assets/textures/forest_tracks.png").get_image()
+	if mask.is_compressed():
+		mask.decompress()
+	var road_steps := 0
+	for segment: Array in Forest.road_segments():
+		var from: Vector2 = segment[0]
+		var to: Vector2 = segment[1]
+		var length := from.distance_to(to)
+		for step in ceili(length):
+			var at := from.lerp(to, step / length)
+			if not arena.has_point(at) or camp.plate().grow(1.0).has_point(at):
+				continue
+			road_steps += 1
+			assert(game.obstacle_hit(World.to_3d(at, 0.40), World.to_3d(at, 1.82), null, 0.3) > 1.0, "the road is open at %s" % at)
+			var pixel := Vector2i(((at - Forest.MASK.position) * Forest.MASK_DENSITY).floor())
+			assert(mask.get_pixelv(pixel).r > 0.5, "the road is painted at %s" % at)
+	assert(road_steps > 60, "the road crosses the arena: %d m" % road_steps)
+	# the forest: one batch per kind (no chunks), trees off the road and the clearing, thinner in the siege border
+	assert(not Forest.CHUNKED and game.world.has_node("forest_pine") and game.world.has_node("forest_maple"), "one forest batch per kind")
+	for child in game.world.get_children():
+		assert(not (child is MultiMeshInstance3D and String(child.name).count("_") >= 3 and String(child.name).begins_with("forest_")), "no forest chunks: %s" % child.name)
+	var trees := 0
+	var near_camp := 0
+	var seen := {}
+	for cell in game.world.terrain_cells.values():
+		for item in cell:
+			if seen.has(item) or float(item.height) < 4.0 or float(item.radius) > 0.5:
+				continue
+			seen[item] = true
+			var at: Vector2 = item.pos
+			assert(Forest.AREA.has_point(at), "trees grow round the arena only: %s" % at)
+			trees += 1
+			assert(at.distance_to(Rules.CAMP_AT) >= Forest.OPEN - 0.5, "no tree in the camp's clearing")
+			assert(not Forest.clear_ground(at, 0.5, Forest.road_segments()), "no tree on the road at %s" % at)
+			if Forest.in_siege(at):
+				near_camp += 1
+	assert(trees > 300, "a forest: %d trees" % trees)
+	assert(near_camp > 0 and near_camp < trees / 4, "a thinner wood round the camp: %d of %d" % [near_camp, trees])
+	# the night's waves come out of the forest round the camp, inside the arena
+	game.night = 3
+	game.start_night()
+	for i in 24:
+		game.spawn_enemy()
+		var spawned: Vector2 = game.enemies[-1].at
+		var local: Vector2 = spawned - Rules.CAMP_AT
+		assert(arena.has_point(spawned), "a wave spawns in the arena")
+		assert(absf(local.x) <= Rules.WAVE_BOUNDS.x + 2.0 and absf(local.y) <= Rules.WAVE_BOUNDS.y + 2.0, "a wave spawns round the camp")
+		assert(absf(local.x) >= Rules.WAVE_BOUNDS.x - 4.0 or absf(local.y) >= Rules.WAVE_BOUNDS.y - 4.0, "on the siege border")
+	game.clear_field()
+	# the fighters' grid covers the arena only and leads from its corner to the camp
+	game.squad.update_navigation(game)
+	var region: Rect2i = game.squad.navigation.region
+	assert(region.size.x * region.size.y < 30000, "a small navigation grid: %s" % region.size)
+	var corner := arena.position + Vector2(6.0, 6.0)
+	var path: PackedVector2Array = game.squad.path_between(corner, Rules.CAMP_AT + Vector2(0, 8.0), false)
+	assert(path.size() > 20 and path[-1].distance_to(Rules.CAMP_AT + Vector2(0, 8.0)) < 2.0, "a grid path from the arena's corner to the camp")
+	# the radar: the whole arena round the hero
+	var radar = game.ui.radar
+	radar.size = Vector2(160, 110)
+	game.place_hero(Rules.CAMP_AT + Vector2(0, 6))
+	assert(radar.project(game.hero_at).distance_to(radar.size * 0.5) < 0.01, "the hero is the radar's middle")
+	var mark: Vector2 = radar.project(Rules.CAMP_AT)
+	assert(Rect2(Vector2.ZERO, radar.size).has_point(mark), "the camp is on the map")
+	print("PASS check-world: arena %s round the camp %s without the town, road open and painted, %d trees in one batch per kind (%d in the siege border), waves round the camp, grid %s, radar" % [arena.size, Rules.CAMP_AT, trees, near_camp, region.size])
 	quit()

@@ -297,6 +297,7 @@ func _ready() -> void:
 	ability.level_changed.connect(func(level: int): ui.notice("Способность повышена до уровня %d" % level))
 	auto_aim = settings.get_value("options", "auto_aim", DisplayServer.is_touchscreen_available())
 	sound_on = settings.get_value("options", "sound", true)
+	MusicManager.set_muted(not sound_on)
 	add_child(world)
 	world.camera.set_view(int(settings.get_value("options", "view", 1)))
 	quality.name = "Quality"
@@ -324,6 +325,7 @@ func _ready() -> void:
 		ui.hide()                   # the start menu's card is the menu until the run starts
 	else:
 		ui.show_menu("start")
+		MusicManager.play_menu()
 	show_menu_hero()
 	set_physics_process(true)       # the switch _process looks at (see there)
 
@@ -382,8 +384,9 @@ func warm_up() -> void:
 				ids.append(String(place.get_meta(&"model")))
 	for fighter in Rules.FIGHTERS:
 		ids.append(fighter.model)
-	for models: Array in Survivors.GUARD_MODELS.values():
-		ids.append_array(models)
+	if Survivors.GUARD_ROLES:                    # the settlement's guards: only with the town (ADR-0019)
+		for models: Array in Survivors.GUARD_MODELS.values():
+			ids.append_array(models)
 	stream_queue.append_array(ids)
 	stream_queue.append("glow")
 	stream_total = stream_queue.size()
@@ -518,6 +521,7 @@ func save_options() -> void:
 	settings.set_value("options", "hero", hero_id)
 	settings.set_value("options", "auto_aim", auto_aim)
 	settings.set_value("options", "sound", sound_on)
+	settings.set_value("options", "music_volume", MusicManager.volume)
 	settings.set_value("options", "view", world.camera.view)
 	settings.set_value("options", "quality", quality.choice)
 	save_profile()
@@ -609,6 +613,7 @@ func toggle_aim() -> void:
 
 func toggle_sound() -> void:
 	sound_on = not sound_on
+	MusicManager.set_muted(not sound_on)
 	if not sound_on:
 		for voice in audio_players:
 			voice.stop()
@@ -698,6 +703,7 @@ func start_game() -> void:
 	world.light_for_night(false, 3)
 	ui.hide_menu()
 	ui.announce("ДЕНЬ  01", "Убивай зомби, зарабатывай, улучшай лагерь")
+	MusicManager.play_day()
 	prime_sounds()
 	capture_mouse()
 
@@ -751,6 +757,7 @@ func exit_to_menu() -> void:
 	ui.reset_touch()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	show_menu_hero()
+	MusicManager.play_menu()
 	if behind_menu:
 		ui.hide()
 		returned_to_menu.emit()
@@ -1341,6 +1348,7 @@ func start_night() -> void:
 		wave += " · Мутант"
 	world.set_night_mood(night_mods)
 	ui.show_night(tonight, wave)
+	MusicManager.play_night()
 	play_sound("phase", -5.0, night_pitch(tonight))
 	ui.refresh()
 
@@ -1364,6 +1372,7 @@ func start_day() -> void:
 	top_up(weapon)
 	reload_time = 0
 	ui.announce("РАССВЕТ", "Награда за ночь   +$%d" % bonus)
+	MusicManager.play_day()
 	play_sound("phase", -8.0)
 	offer_perks()
 
@@ -1502,6 +1511,7 @@ func night_dev_key(key: int) -> void:
 func finish() -> void:
 	stop_ability()
 	active = false
+	MusicManager.stop_music()
 	camp_status.hide()
 	nights.end()
 	firing = false

@@ -17,23 +17,35 @@ WEB = PROJECT / "build" / "web"
 # The web build comes in three packs, fetched in this order (scripts/content_pack.gd, tools/web_shell.html):
 #   index.pck   - scripts, shaders, ground textures, the menu picture: the still start menu shows at once;
 #   menu.pck    - what the live 3D menu shows: the camp (assets/camp/Camp.tscn and its props), the heroes,
-#                 the pistol, the forest, houses, the
-#                 pickup, the starting buildings, the hero's pistol clips and the sounds; once it is in, the
+#                 the pistol, the forest (houses and vehicles only with the town, ADR-0019), the hero's pistol clips, the sounds and the menu music; once it is in, the
 #                 picture turns into the live camp (scripts/start_menu.gd);
 #   content.pck - the rest of a run: zombies, dogs, the tank, the hunter, rifles, the squad, walls and gates,
-#                 and their clips.
+#                 their clips and the day and night music.
 # NOT_IN_START: what index.pck leaves out (menu.pck and content.pck); NOT_IN_MENU: what menu.pck leaves out.
-NOT_IN_START = ["assets/models/*", "assets/camp/*", "assets/animations/*", "assets/audio/*", "assets/staff/*"]
+NOT_IN_START = ["assets/models/*", "assets/camp/*", "assets/animations/*", "assets/audio/*", "assets/music/*", "assets/staff/*", "assets/buildings/*"]
 NOT_IN_MENU = [
     "assets/animations/zombie_library.res", "assets/animations/tank_library.res", "assets/animations/dog_library.res",
     "assets/animations/zombie_dog_*", "assets/animations/hunter_library.res",
     "assets/animations/rifle_library.res", "assets/animations/assault_library.res",
     "assets/models/zombie*", "assets/models/gromila*", "assets/models/tank*", "assets/models/follower_*",
     "assets/staff/*",
+    "assets/music/day*", "assets/music/night*",
     "assets/models/shotgun*", "assets/models/m4*", "assets/models/ak47*", "assets/models/m14*",
     "assets/models/wall_2*", "assets/models/wall_3*", "assets/models/gate_*", "assets/models/gold*",
-    # older models no script loads
+    # older models no script loads (also never shipped, see NOT_SHIPPED)
     "assets/models/ally_*", "assets/models/scout*", "assets/models/medic.glb*", "assets/models/rifle*", "assets/models/camp.glb*", "assets/models/camp_*",
+]
+# In no pack at all: models no script loads since 2.0.0 (walls, gates, turret, the old cars and camps, the old
+# allies) and, while the town is off (scripts/rules.gd TOWN_ENABLED, ADR-0019), everything of the town: houses,
+# stations, parked vehicles, the buildings' atlases and the settlement's guards.
+NOT_SHIPPED = [
+    "assets/models/ally_*", "assets/models/scout*", "assets/models/medic.glb*", "assets/models/rifle*", "assets/models/camp.glb*", "assets/models/camp_*",
+    "assets/models/wall_*", "assets/models/gate_*", "assets/models/turret*", "assets/models/car.*", "assets/models/car_*",
+]
+TOWN_ONLY = [
+    "assets/models/house*", "assets/models/*_station*", "assets/models/vehicle_*", "assets/buildings/*",
+    # the settlement's guards (the camp's medic and gunsmith are staff_doctor_1 and staff_electric_1)
+    "assets/staff/staff_cop*", "assets/staff/staff_doctor_2*", "assets/staff/staff_electric_2*",
 ]
 
 
@@ -68,11 +80,15 @@ for old in [*html.parent.glob("index.*"), html.with_name("menu.pck"), html.with_
 run(godot, "--headless", "--path", ".", "--editor", "--import")
 # Only the model set the game loads goes into the pack (scripts/model_set.gd, ModelSet.OPTIMIZED).
 optimized = "const OPTIMIZED := true" in (PROJECT / "scripts" / "model_set.gd").read_text(encoding="utf-8")
-unused = "assets/models/*, assets/camp/*" if optimized else "assets/models-optimized/*, assets/camp-optimized/*"
+town = "const TOWN_ENABLED := true" in (PROJECT / "scripts" / "rules.gd").read_text(encoding="utf-8")
 models = "assets/models-optimized/" if optimized else "assets/models/"
 camp = "assets/camp-optimized/" if optimized else "assets/camp/"
+staff = "assets/staff-optimized/" if optimized else "assets/staff/"
 def patterns(names):
-    return ", ".join(d.replace("assets/models/", models).replace("assets/camp/", camp) for d in names)
+    return ", ".join(d.replace("assets/models/", models).replace("assets/camp/", camp).replace("assets/staff/", staff) for d in names)
+unused = ("assets/models/*, assets/camp/*, assets/staff/*" if optimized
+          else "assets/models-optimized/*, assets/camp-optimized/*, assets/staff-optimized/*")
+unused += ", " + patterns(NOT_SHIPPED + ([] if town else TOWN_ONLY))
 
 
 

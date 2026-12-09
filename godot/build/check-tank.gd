@@ -1,6 +1,8 @@
 extends SceneTree
 # Tank boss: rules, wave schedule, Creature Pack clips, roar hold, heavy strike, armour, loot and corpse.
 const Rules = preload("res://scripts/rules.gd")
+## Open ground east of the camp by the forest road (no tree within ~20 m, inside the arena, ADR-0019).
+const GROUND := Vector2(58.0, 326.0)
 func _initialize() -> void:
 	verify.call_deferred()
 func verify() -> void:
@@ -42,11 +44,11 @@ func verify() -> void:
 	assert(tank.at == start, "stands still while roaring")
 	while tank.hold > 0.0:
 		game.step_enemies(0.1)
-	tank.at = Vector2(14, 0)
-	game.hero_at = Vector2(30, 20)
+	tank.at = GROUND + Vector2(-8, -8)
+	game.hero_at = GROUND + Vector2(8, 12)
 	for i in 30:
 		game.step_enemies(1.0 / 30.0)
-	assert(tank.at.distance_to(Vector2(14, 0)) > 0.5 and tank.anim.current in ["walk", "run"], "moves with a Creature Pack gait: %s" % tank.anim.current)
+	assert(tank.at.distance_to(GROUND + Vector2(-8, -8)) > 0.5 and tank.anim.current in ["walk", "run"], "moves with a Creature Pack gait: %s" % tank.anim.current)
 	# heavy strike on the hero: lands late, knocks back
 	game.hero_at = tank.at + Vector2(0.9, 0)
 	game.hero_height = 0.0
@@ -99,7 +101,7 @@ func verify() -> void:
 	# jump attack: leaps 6 m at the hero, flies, lands at 1.7 s and hits around the landing spot
 	tank.attack = 0.0
 	tank.jump_cooldown = 0.0
-	tank.at = Vector2(22.0, 0.0)          # away from the camp's starting buildings, so the hero is its prey
+	tank.at = GROUND + Vector2(0.0, -6.0)   # away from the camp's buildings, so the hero is its prey
 	game.hero_at = tank.at + Vector2(6.0, 0)
 	unit.at = tank.at + Vector2(-15, 10)
 	game.hero_height = 0.0

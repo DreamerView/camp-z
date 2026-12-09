@@ -15,16 +15,19 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 QUALITY = 0.82
-# (path pattern, size limit in pixels): first match wins; 0 = keep the size.
+# (path pattern, size limit in pixels): first match wins; 0 = keep the size; None = leave the import as it is.
 RULES = [
     (r"^assets/camp(-optimized)?/level_\d+_texture_pbr_[^/]*\.jpg$", 2048),          # camp colour: big and close
     (r"^assets/camp(-optimized)?/", 1024),                                           # camp normal / ORM
-    (r"^assets/models(-optimized)?/(pistol|shotgun|m4|m14|ak47|rifle)_[^/]*_(normal|metallic)[^/]*$", 512),
-    (r"^assets/models(-optimized)?/(pistol|shotgun|m4|m14|ak47|rifle)_", 1024),       # weapon colour
-    (r"^assets/models(-optimized)?/[^/]*_(normal|orm)[^/]*$", 512),                  # character normal / ORM
-    (r"^assets/models(-optimized)?/", 1024),                                         # character colour
-    (r"^assets/textures/", 0),                                                       # ground: tiled, keep
-    (r"^assets/ui/", 0),                                                             # menu picture: full screen
+    # 2.4.0 (ADR-0019, approved by the owner): smaller limits, video memory is the web build's main risk.
+    (r"^assets/models(-optimized)?/[^/]*_atlas\.png$", None),                         # foliage cards: as imported
+    (r"^assets/models(-optimized)?/(pistol|shotgun|m4|m14|ak47|rifle)_[^/]*_(normal|metallic)[^/]*$", 256),
+    (r"^assets/models(-optimized)?/(pistol|shotgun|m4|m14|ak47|rifle)_", 512),        # weapon colour
+    (r"^assets/(models|staff)(-optimized)?/[^/]*_(normal|orm|metallic)[^/]*$", 256),  # normal / ORM / metallic
+    (r"^assets/models(-optimized)?/(woman_)?(engineer|ranger|doctor|heavy)_", 1024),  # the hero: seen close
+    (r"^assets/(models|staff)(-optimized)?/", 512),                                  # other colour maps
+    (r"^assets/textures/", None),                                                    # ground and road masks: as imported
+    (r"^assets/ui/", None),                                                          # interface art: as imported
 ]
 SKIP = ("build/", "tools/", ".godot/")
 

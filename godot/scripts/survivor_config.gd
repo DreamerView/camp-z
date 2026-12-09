@@ -30,6 +30,22 @@ const GUARD_STATS := {
 	"damage": 18.0, "interval": 1.05, "pellets": 1,
 }
 
+## Without the town (Rules.TOWN_ENABLED, ADR-0019) survivors wait in the forest round the camp (OUTDOOR_CAMP, metres
+## from Rules.CAMP_AT, outside the largest camp level's fence and inside the arena) and only followers are offered:
+## the settlement's guards have no buildings to guard.
+const OUTDOOR_CAMP := [
+	Vector2(-22.0, 6.0), Vector2(24.0, -9.0), Vector2(-14.0, -24.0), Vector2(17.0, 21.0),
+	Vector2(-34.0, -12.0), Vector2(37.0, 13.0), Vector2(6.0, -31.0), Vector2(-28.0, 25.0),
+	Vector2(40.0, -22.0), Vector2(-41.0, 17.0), Vector2(-6.0, 33.0),
+]
+const GUARD_ROLES := Rules.TOWN_ENABLED
+
+## Where survivors wait outdoors, in world X/Z metres.
+static func outdoor_points() -> Array:
+	if Rules.TOWN_ENABLED:
+		return OUTDOOR
+	return OUTDOOR_CAMP.map(func(offset: Vector2) -> Vector2: return Rules.CAMP_AT + offset)
+
 # Ground positions by roads and building approaches, in world X/Z metres.
 const OUTDOOR := [
 	Vector2(-39.5, 13.4), Vector2(-28.2, 8.6), Vector2(-18.7, 15.4),

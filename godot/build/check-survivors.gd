@@ -3,6 +3,7 @@ extends SceneTree
 const Squad = preload("res://scripts/squad.gd")
 const Homes = preload("res://scripts/residence_layout.gd")
 const Survivors = preload("res://scripts/survivor_config.gd")
+const Rules = preload("res://scripts/rules.gd")
 
 func _initialize() -> void:
 	verify.call_deferred()
@@ -18,8 +19,15 @@ func verify() -> void:
 		game.run_seed = seed_value
 		game.start_game()
 		assert(game.squad.waiting.size() == Survivors.START_COUNT)
-		assert(game.squad.waiting[0].role == "follower" and not game.squad.waiting[0].home_plot.is_empty())
-		assert(game.squad.waiting.any(func(unit): return unit.home_plot.is_empty()))
+		assert(game.squad.waiting[0].role == "follower")
+		if Rules.TOWN_ENABLED:
+			assert(not game.squad.waiting[0].home_plot.is_empty())
+			assert(game.squad.waiting.any(func(unit): return unit.home_plot.is_empty()))
+		else:
+			# no town (ADR-0019): everyone waits in the forest round the camp, outside its fence, inside the arena
+			for unit: Squad.Fighter in game.squad.waiting:
+				assert(unit.home_plot.is_empty() and unit.role == "follower", "only followers, outdoors")
+				assert(Rules.WORLD.has_point(unit.at) and unit.at.distance_to(Rules.CAMP_AT) > 14.0, "in the forest round the camp: %s" % unit.at)
 		var locations := []
 		for unit: Squad.Fighter in game.squad.waiting:
 			assert(not unit.model.visible and unit.anim != null)
@@ -27,7 +35,7 @@ func verify() -> void:
 			locations.append([unit.at, unit.role])
 			roles[unit.role] = true
 		layouts[str(locations)] = true
-	assert(layouts.size() == 6 and roles.size() >= 3)
+	assert(layouts.size() == 6 and roles.size() >= (3 if Survivors.GUARD_ROLES else 1))
 	var first: Squad.Fighter = game.squad.waiting[0]
 	var outdoors: Squad.Fighter = game.squad.waiting[1]
 	close_to(game, outdoors)
@@ -43,7 +51,7 @@ func verify() -> void:
 	game.start_day()
 	game.pick_perk(game.perk_choices[0])
 	assert(game.squad.nearby_recruit(game) == first)
-	game.place_hero(Vector2.ZERO)
+	game.place_hero(Rules.CAMP_AT)
 	var with_arrival := 0
 	var without_arrival := 0
 	for day in range(3, 34):
@@ -56,7 +64,10 @@ func verify() -> void:
 		else:
 			without_arrival += 1
 	assert(with_arrival > 0 and without_arrival > 0)
-	print("PASS encounters: random day layout, interiors and outdoors, night concealment, random dawn and expiration")
+	print("PASS encounters: random day layout, %s, night concealment, random dawn and expiration" % ("interiors and outdoors" if Rules.TOWN_ENABLED else "the forest round the camp"))
+	if not Survivors.GUARD_ROLES:
+		verify_without_guards(game)
+		return
 	game.start_game()
 	clear_waiting(game)
 	game.gold = 1000
@@ -156,3 +167,41 @@ func candidate(game, role: String, index: int) -> Squad.Fighter:
 	unit.role = role
 	close_to(game, unit)
 	return unit
+
+## Without the town (ADR-0019) the settlement's guards have no posts: they are never offered nor loaded; followers
+## keep the camp gate, the price, the squad cap and the reset of a new run.
+func verify_without_guards(game) -> void:
+	for seed_value in range(1, 40):
+		game.run_seed = seed_value
+		game.start_game()
+		for day in range(2, 12):
+			game.night = day
+			game.squad.dawn(game)
+		assert(game.squad.waiting.all(func(unit): return unit.role == "follower"), "no settlement guards offered")
+	var camp_people: Array = Array(game.camp_config.guard_models)
+	for place in game.camp_model.staff_places():
+		camp_people.append(String(place.get_meta(&"model")))
+	for models: Array in Survivors.GUARD_MODELS.values():
+		for id: String in models:
+			if not camp_people.has(id):         # the camp's medic and gunsmith share two of these bodies
+				assert(not game.world.model_cache.has(id), id + " is not loaded")
+	game.start_game()
+	var person: Squad.Fighter = game.squad.waiting[0]
+	close_to(game, person)
+	game.gold = Rules.RECRUIT_COST - 1
+	game.recruit_nearby()
+	assert(game.squad.waiting.has(person) and game.squad.fighters.is_empty(), "not enough money")
+	game.hurt_structure("hq", 99999.0)
+	game.gold = 1000
+	game.recruit_nearby()
+	assert(game.squad.waiting.has(person), "the camp gate applies")
+	game.repair_structure("hq")
+	close_to(game, person)
+	game.recruit_nearby()
+	assert(game.squad.fighters == [person] and game.gold < 1000, "hired in the forest")
+	game.exit_to_menu()
+	assert(game.squad.guards.is_empty() and game.squad.waiting.is_empty())
+	game.start_game()
+	assert(game.squad.guards.is_empty() and game.squad.fighters.is_empty() and game.squad.waiting.size() == Survivors.START_COUNT)
+	print("PASS survivors: town off, followers only in the forest, no settlement guards, costs, camp gate and reset")
+	quit()

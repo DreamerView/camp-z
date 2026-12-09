@@ -6,9 +6,10 @@ extends SceneTree
 func _initialize() -> void:
 	verify.call_deferred()
 
+## A player's state at (x, z) metres from the camp (Rules.CAMP_AT), inside the map with or without the town.
 func state(x: float, z: float, yaw: float, vx: float, vz: float, flags: int, weapon: int) -> PackedByteArray:
 	var out := StreamPeerBuffer.new()
-	for v in [x, z, 0.0, yaw, vx, vz]:
+	for v in [x + Rules.CAMP_AT.x, z + Rules.CAMP_AT.y, 0.0, yaw, vx, vz]:
 		out.put_float(v)
 	out.put_u8(flags)
 	out.put_u8(weapon)
@@ -56,14 +57,14 @@ func verify() -> void:
 	remotes.on_state(9, state(0, 0, 0, 0, 0, 2, 0))
 	assert(not remotes.remotes.has(9), "an unknown player is not drawn")
 	remotes.on_state(2, state(NAN, 1.0, 0, 0, 0, 2, 0))
-	assert(friend.target == Vector2(2.0, 1.0), "a broken state is ignored")
+	assert(friend.target == Rules.CAMP_AT + Vector2(2.0, 1.0), "a broken state is ignored")
 
 	remotes.on_state(2, state(4.0, 1.0, 1.2, 3.0, 0.0, 2, 0))
 	var before: Vector2 = friend.at
 	for i in 10:
 		remotes.step(friend, 1.0 / 60.0)
-	assert(friend.at.x > before.x and friend.at.x < 4.6, "the friend moves smoothly towards the newest state")
-	remotes.on_state(2, state(Rules.WORLD.end.x + 15.0, 1.0, 0, 0, 0, 2, 0))
+	assert(friend.at.x > before.x and friend.at.x < Rules.CAMP_AT.x + 4.6, "the friend moves smoothly towards the newest state")
+	remotes.on_state(2, state(Rules.WORLD.end.x + 15.0 - Rules.CAMP_AT.x, 1.0, 0, 0, 0, 2, 0))
 	assert(friend.at.x == Rules.WORLD.end.x, "far jumps snap, positions stay on the map")
 
 	var rifle := Rules.WEAPONS.keys().find("m4")

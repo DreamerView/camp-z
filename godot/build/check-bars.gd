@@ -77,7 +77,9 @@ func verify() -> void:
 	assert(not hero.tree.tree_root.has_node(&"locomotion"), "no blend space: one clip at a time")
 	# Following a walking hero (slower than the fighter runs) must be smooth, not stop-go.
 	var follower = game.squad.fighters[0]
-	game.hero_at = Vector2(0, 2.0)
+	# on the forest road east of the camp (a north-south stretch inside the world, clear of trees)
+	game.hero_at = Vector2(62.0, 288.0)
+	game.squad.place(game, follower, game.hero_at + Vector2(0.0, -2.0))
 	var switches := 0
 	var last: String = follower.anim.current
 	var stops := 0

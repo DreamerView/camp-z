@@ -126,6 +126,7 @@ func _ready() -> void:
 	get_window().size_changed.connect(update_orientation)
 	update_orientation()
 	mount_menu(true)
+	MusicManager.play_menu()
 	get_window().size_changed.connect(sync_fullscreen)
 	content.pack_mounted.connect(on_pack_mounted)
 	if content.has("menu"):
@@ -144,6 +145,7 @@ func _ready() -> void:
 # ---------------------------------------------------------------- loading behind the menu
 
 func on_pack_mounted(pack: String) -> void:
+	MusicManager.retry()            # music files come in the packs too (tools/build_web.py)
 	if pack == "menu" and game == null and not building:
 		build_game_soon()
 	elif pack == "content" and game != null:
@@ -283,6 +285,7 @@ func enter_run() -> void:
 func restore_menu() -> void:
 	settings.load(SAVE_PATH)
 	mount_menu(false)
+	MusicManager.play_menu()
 	show_progress()
 	set_process(true)
 
@@ -353,6 +356,7 @@ func toggle_sound() -> bool:
 	else:
 		settings.set_value("options", "sound", not sound_on())
 		settings.save(SAVE_PATH)
+		MusicManager.set_muted(not sound_on())
 	return sound_on()
 
 # ---------------------------------------------------------------- the menu
@@ -442,7 +446,7 @@ func build_home() -> void:
 	home.add_child(accent)
 	accent.rotation = 0.12
 	place(accent, Rect2(59, 230, 4, 39), Rect2(20, 261, 3, 44))
-	var tagline := label("Ищи бойцов в домах, собирай отряд\nи держи оборону до рассвета.", 17, Style.LIGHT, home)
+	var tagline := label("Ищи бойцов в лесу у лагеря, собирай отряд\nи держи оборону до рассвета.", 17, Style.LIGHT, home)
 	tagline.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	place(tagline, Rect2(74, 222, 377, 55), Rect2(35, 255, 470, 54))
 	start_button = button("Начать игру", home, open_heroes, true, "play")
@@ -742,7 +746,7 @@ func show_home() -> void:
 func show_controls() -> void:
 	show_utility("Обучение")
 	utility_text.show()
-	utility_text.text = "Левый палец — ходьба и бег. Правый — обзор. Рядом с бойцом в доме нажми «Нанять»." if touch else "WASD — движение    Shift — бег    Пробел — прыжок\nМышь — обзор    ЛКМ — огонь    ПКМ — прицел\nR — перезарядка    V — камера    Esc — пауза\nE — ремонт    J — нанять бойца    B — стройка    N — ночь\nX — способность    C — её характеристики"
+	utility_text.text = "Левый палец — ходьба и бег. Правый — обзор. Рядом с бойцом нажми «Нанять»." if touch else "WASD — движение    Shift — бег    Пробел — прыжок\nМышь — обзор    ЛКМ — огонь    ПКМ — прицел\nR — перезарядка    V — камера    Esc — пауза\nE — ремонт    J — нанять бойца    B — стройка    N — ночь\nX — способность    C — её характеристики"
 
 func show_equipment() -> void:
 	show_utility("Снаряжение")

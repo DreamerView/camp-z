@@ -100,7 +100,7 @@ func verify_layout(camp: Camp) -> void:
 	var batches := palisade.find_children("*", "MultiMeshInstance3D", true, false)
 	assert(batches.size() == 1 and palisade.get_meta(&"pieces").size() == batches[0].multimesh.instance_count)
 	assert(batches[0].multimesh.instance_count >= 30 and palisade.find_children("*", "MeshInstance3D", true, false).is_empty())
-	assert(batches[0].multimesh.mesh == (load("res://assets/models/wooden_fence.glb").instantiate().find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D).mesh)
+	assert(batches[0].multimesh.mesh == (load(ModelSet.models() + "wooden_fence.glb").instantiate().find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D).mesh)
 	# solid modules one at a time: their boxes stay on the plate and never cross another module's
 	var rects := {}
 	var shown := {}

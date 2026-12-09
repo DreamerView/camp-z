@@ -85,6 +85,8 @@ func hide_waiting() -> void:
 func roll_role() -> String:
 	var candidates: Array[String] = []
 	for role: String in Survivors.ROLES:
+		if role != "follower" and not Survivors.GUARD_ROLES:
+			continue
 		var count := 0
 		for unit in waiting:
 			if unit.role == role:
@@ -142,6 +144,8 @@ func spawn_recruit(game, role: String, indoors: bool) -> void:
 		spawn_indoors(game, spec, role)
 
 func spawn_indoors(game, spec: Dictionary, role: String) -> bool:
+	if not Rules.TOWN_ENABLED:
+		return false                          # no houses on the map (ADR-0019)
 	var houses := Homes.HOUSES.duplicate()
 	while not houses.is_empty():
 		var site: Array = houses.pop_at(encounter_rng.randi_range(0, houses.size() - 1))
@@ -156,7 +160,7 @@ func spawn_indoors(game, spec: Dictionary, role: String) -> bool:
 	return false
 
 func spawn_outdoors(game, spec: Dictionary, role: String) -> bool:
-	var points := Survivors.OUTDOOR.duplicate()
+	var points := Survivors.outdoor_points()
 	while not points.is_empty():
 		var at: Vector2 = points.pop_at(encounter_rng.randi_range(0, points.size() - 1))
 		if game.hero_at.distance_squared_to(at) < Survivors.SPAWN_CLEARANCE * Survivors.SPAWN_CLEARANCE:
@@ -166,13 +170,18 @@ func spawn_outdoors(game, spec: Dictionary, role: String) -> bool:
 		var safe: Vector2 = game.resolve_ground_actor(at, RADIUS, 0.0)
 		if safe.distance_squared_to(at) > 0.09:
 			continue
-		var unit := make_fighter(game, spec, safe, 0.0, safe.direction_to(Vector2.ZERO))
-		unit.role = role
-		unit.since_day = game.night
-		unit.model.hide()
-		waiting.append(unit)
+		place_outdoors(game, spec, safe, role)
 		return true
 	return false
+
+## A survivor waiting on open ground (the forest round the camp without the town), hidden until the hero is near.
+func place_outdoors(game, spec: Dictionary, at: Vector2, role := "follower") -> Fighter:
+	var unit := make_fighter(game, spec, at, 0.0, at.direction_to(Rules.CAMP_AT))
+	unit.role = role
+	unit.since_day = game.night
+	unit.model.hide()
+	waiting.append(unit)
+	return unit
 
 func place_recruit(game, site: Array, spot: Vector2, spec: Dictionary) -> Fighter:
 	var at := Homes.site_point(site, spot)
@@ -700,6 +709,8 @@ func path_through_residences(at: Vector2, goal: Vector2) -> PackedVector2Array:
 
 static func residence_exit(at: Vector2) -> PackedVector2Array:
 	var route := PackedVector2Array()
+	if not Rules.TOWN_ENABLED:
+		return route
 	for site: Array in Homes.HOUSES:
 		if (at - Vector2(site[1])).length_squared() > 81.0:
 			continue

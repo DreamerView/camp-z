@@ -162,10 +162,10 @@ class Radar:
 			return
 		var box := Rect2(Vector2.ZERO, size)
 		draw_rect(box, CHAR)
-		# the map follows the hero over a town-sized window; the town's picture slides with it (the forest round the
+		# the map follows the hero over a window (Rules.MAP_WINDOW); with the town its picture slides with it (the forest round the
 		# camp is the plain dark ground)
 		var town := Rect2(project(Rules.TOWN.position), project(Rules.TOWN.end) - project(Rules.TOWN.position))
-		if box.intersects(town):
+		if Rules.TOWN_ENABLED and box.intersects(town):
 			var shown := town.intersection(box.grow(-1.0))
 			var source := Rect2((shown.position - town.position) / town.size * RADAR_MAP.get_size(), shown.size / town.size * RADAR_MAP.get_size())
 			draw_texture_rect_region(RADAR_MAP, shown, source)
@@ -186,16 +186,17 @@ class Radar:
 			for person in game.squad.waiting:
 				if person.discovered:
 					draw_circle(project(person.at), 3.0, MOSS, false, 1.2, true)
-		draw_circle(project(Vector2.ZERO), 4, EMBER, false, 1.5)
+		if Rules.TOWN_ENABLED and box.has_point(project(Vector2.ZERO)):
+			draw_circle(project(Vector2.ZERO), 4, EMBER, false, 1.5)      # the town square
 		var facing: Vector2 = game.world.camera.forward_on_ground()
 		var across := Vector2(-facing.y, facing.x)
 		var at := project(game.hero_at)
 		draw_colored_polygon(PackedVector2Array([at + facing * 6.0, at - facing * 3.8 + across * 3.5, at - facing * 3.8 - across * 3.5]), EMBER)
 
-	## World -> radar: a town-sized window centred on the hero.
+	## World -> radar: a window of Rules.MAP_WINDOW (town-sized, or the whole arena without the town) centred on the hero.
 	func project(at: Vector2) -> Vector2:
-		var middle: Vector2 = game.hero_at if game != null else Rules.TOWN.get_center()
-		return ((at - middle) / Rules.TOWN.size + Vector2.ONE * 0.5) * size
+		var middle: Vector2 = game.hero_at if game != null else Rules.WORLD.get_center()
+		return ((at - middle) / Rules.MAP_WINDOW + Vector2.ONE * 0.5) * size
 
 ## Floating stick: it appears under the thumb wherever the left part of the screen is touched and follows the
 ## thumb when it slides past the rim. Full deflection runs. At rest a faint stick shows where to put the thumb.
@@ -979,7 +980,7 @@ func show_menu(mode: String) -> void:
 		label("Бойцов в отряде %d / %d" % [game.squad.fighters.size(), Rules.SQUAD_MAX], 14, KHAKI, content)
 		label("Заработано $%d  ·  Улучшено %d  ·  Починено %d" % [earned_total(), game.upgraded, game.repaired], 14, KHAKI, content).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	else:
-		label("Ищи бойцов в домах, собирай отряд и держи оборону до рассвета.", 17, KHAKI, content).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		label("Ищи бойцов в лесу у лагеря, собирай отряд и держи оборону до рассвета.", 17, KHAKI, content).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	if Rules.heroes().size() > 1:
 		var heroes := GridContainer.new()
 		heroes.columns = 4 if big and root.size.x > 700 else 2
@@ -1002,7 +1003,7 @@ func show_menu(mode: String) -> void:
 	var best := int(game.settings.get_value("records", "nights", 0))
 	var points := int(game.settings.get_value("records", "score", 0))
 	label("Рекорд   %d ночей  ·  %d очков" % [best, points], 13, EMBER, content, false, true)
-	var controls := "Левый палец — ходьба (до упора — бег) · правый — обзор · рядом с бойцом в доме нажми «Нанять»" if has_touch else "WASD — движение  ·  Shift — бег  ·  Пробел — прыжок\nМышь — обзор  ·  V — вид  ·  ЛКМ — огонь  ·  ПКМ — прицел\nE / B — меню палатки  ·  J — нанять бойца  ·  N — ночь\n1–5 — оружие\nX — способность  ·  C — её характеристики"
+	var controls := "Левый палец — ходьба (до упора — бег) · правый — обзор · рядом с бойцом нажми «Нанять»" if has_touch else "WASD — движение  ·  Shift — бег  ·  Пробел — прыжок\nМышь — обзор  ·  V — вид  ·  ЛКМ — огонь  ·  ПКМ — прицел\nE / B — меню палатки  ·  J — нанять бойца  ·  N — ночь\n1–5 — оружие\nX — способность  ·  C — её характеристики"
 	label(controls, 13, MUTED, content).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 
 func build_pause(content: VBoxContainer, settings_page: bool) -> void:

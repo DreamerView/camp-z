@@ -8,7 +8,7 @@ metadata={
 "vram_texture": false
 }
 generator_parameters={
-"md5": "dfc38bf366fa1393b6f1a2646a4d12bb"
+"md5": "57f9736ef427ee6f52ee6216a97d7183"
 }
 
 [deps]
@@ -18,9 +18,9 @@ dest_files=["res://.godot/imported/vehicle_electro_2_texture_pbr_20250901.jpg-ce
 
 [params]
 
-compress/mode=0
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.82
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
@@ -39,5 +39,5 @@ process/premult_alpha=false
 process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
-process/size_limit=0
+process/size_limit=512
 detect_3d/compress_to=1

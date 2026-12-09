@@ -2,10 +2,18 @@ config_version=5
 
 [application]
 
-config/version="2.3.0"
+config/version="2.4.0"
 config/name="Camp Z: Last Night 3D"
 run/main_scene="res://boot.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility")
+
+[audio]
+
+driver/output_latency.web=150
+
+[autoload]
+
+MusicManager="*res://scripts/music_manager.gd"
 
 [display]
 window/size/viewport_width=1152

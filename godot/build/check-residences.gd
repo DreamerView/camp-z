@@ -1,6 +1,8 @@
 extends SceneTree
 
 const World := preload("res://scripts/world.gd")
+const Rules := preload("res://scripts/rules.gd")
+const Squad := preload("res://scripts/squad.gd")
 const ROUTES := {
 	"house": [Vector2(0.55, 5.15), Vector2(0.55, 3.72), 0.594],
 	"house_1": [Vector2(-4.23, 2.02), Vector2(-0.80, 2.02), 0.444],
@@ -48,6 +50,20 @@ func verify() -> void:
 	game.start_game()
 	game.sound_on = false
 	game.set_physics_process(false)
+	if not Rules.TOWN_ENABLED:
+		# the town is off (ADR-0019): its houses and stations are not on the map, so nobody climbs their stairs;
+		# the layouts the routes below are measured on stay in the project for when it comes back
+		for site: Array in World.SCENERY_BUILDINGS:
+			assert(not game.world.has_node(NodePath(site[0])) and not game.world.model_cache.has(site[0]), site[0] + " is not on the map")
+			assert(Rules.TOWN.has_point(site[1]) and not Rules.WORLD.has_point(site[1]), site[0] + " stands in the town, outside the arena")
+		for house in World.HOUSES:
+			assert(ROUTES.has(house[0]), house[0] + " keeps its stair route")
+		assert(Squad.residence_exit(Rules.CAMP_AT).is_empty(), "no house exits round the camp")
+		game.queue_free()
+		await process_frame
+		print("PASS residences: town off (ADR-0019), %d houses and stations kept out of the arena with their routes" % World.SCENERY_BUILDINGS.size())
+		quit()
+		return
 	for house in World.HOUSES:
 		var id: String = house[0]
 		var route: Array = ROUTES[id]

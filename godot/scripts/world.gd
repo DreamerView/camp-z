@@ -461,7 +461,7 @@ class CanvasWarmUp:
 func warm_up(ids: Array, meshes: Array) -> void:
 	var stage := make_stage()
 	for id in ids:
-		if ResourceLoader.exists(ModelSet.models() + "%s.glb" % id):
+		if ResourceLoader.exists(model_path(id)):
 			put_on_stage(stage, instance_model(id))
 	for mesh in meshes:
 		put_on_stage(stage, mesh_item(mesh))
@@ -595,7 +595,7 @@ func draw_stage(stage: Node3D) -> void:
 	warm_running = false
 
 static func model_path(id: String) -> String:
-	var directory := "res://assets/staff/" if id.begins_with("staff_") else ModelSet.models()
+	var directory := ModelSet.staff() if id.begins_with("staff_") else ModelSet.models()
 	return directory + id + ".glb"
 
 func instance_model(id: String) -> Node3D:
@@ -735,7 +735,28 @@ func make_forest() -> void:
 	rng.seed = 839971
 	var instances := {"pine": [], "maple": [], "rocks": [], "grass": [],
 		"flowers_cream": [], "flowers_coral": [], "brush": []}
-	var paths := ResidenceLayout.roads()
+	var paths := ResidenceLayout.roads() if Rules.TOWN_ENABLED else []
+	if Rules.TOWN_ENABLED:
+		make_town(rng, instances, paths)
+	# flowers round the camp's plate, in the forest: their own small batches, culled with the camp's clearing
+	var camp_flowers := {"flowers_cream": [], "flowers_coral": [], "brush": []}
+	# outside the largest camp level's fence (ForestLayout.GROUNDS), clear of the road to the entrance
+	for spot: Vector2 in [Vector2(-10.8, 3.2), Vector2(10.9, 3.6), Vector2(-6.0, -10.6), Vector2(5.2, -10.7),
+			Vector2(-10.6, -4.8), Vector2(7.4, 10.9), Vector2(-7.6, 10.6), Vector2(10.6, -5.4)]:
+		spot = Rules.CAMP_AT + spot
+		add_scenery(camp_flowers, "flowers_cream", spot, rng.randf_range(0, TAU), 1.17, 0.0, 0.0)
+		add_scenery(camp_flowers, "flowers_coral", spot + Vector2(0.61, -0.19), rng.randf_range(0, TAU), 1.24, 0.0, 0.0)
+		add_scenery(camp_flowers, "brush", spot + Vector2(-0.70, -0.52), rng.randf_range(0, TAU), 0.74, 0.0, 0.0)
+	for id: String in camp_flowers:
+		batch_props(id, camp_flowers[id], "camp_" + id)
+	if Rules.TOWN_ENABLED:
+		make_parked_vehicles()
+		add_outer_groves(rng, paths)
+	make_wild_forest(rng, paths)
+
+## The town (Rules.TOWN_ENABLED, ADR-0011): its houses and stations, the wood and meadow among them and the street
+## trees. Off by default (ADR-0019): nothing of it is placed or loaded.
+func make_town(rng: RandomNumberGenerator, instances: Dictionary, paths: Array) -> void:
 	for house: Array in SCENERY_BUILDINGS:
 		instances[house[0]] = []
 		add_house(instances, house)
@@ -783,37 +804,27 @@ func make_forest() -> void:
 			add_scenery(instances, "maple", at, rng.randf_range(0, TAU), rng.randf_range(0.92, 1.14), 0.28, 5.4)
 	for id in instances:
 		batch_props(id, instances[id])
-	# flowers round the camp's plate, in the forest: their own small batches, culled with the camp's clearing
-	var camp_flowers := {"flowers_cream": [], "flowers_coral": [], "brush": []}
-	# outside the largest camp level's fence (ForestLayout.GROUNDS), clear of the road to the entrance
-	for spot: Vector2 in [Vector2(-10.8, 3.2), Vector2(10.9, 3.6), Vector2(-6.0, -10.6), Vector2(5.2, -10.7),
-			Vector2(-10.6, -4.8), Vector2(7.4, 10.9), Vector2(-7.6, 10.6), Vector2(10.6, -5.4)]:
-		spot = Rules.CAMP_AT + spot
-		add_scenery(camp_flowers, "flowers_cream", spot, rng.randf_range(0, TAU), 1.17, 0.0, 0.0)
-		add_scenery(camp_flowers, "flowers_coral", spot + Vector2(0.61, -0.19), rng.randf_range(0, TAU), 1.24, 0.0, 0.0)
-		add_scenery(camp_flowers, "brush", spot + Vector2(-0.70, -0.52), rng.randf_range(0, TAU), 0.74, 0.0, 0.0)
-	for id: String in camp_flowers:
-		batch_props(id, camp_flowers[id], "camp_" + id)
-	make_parked_vehicles()
-	add_outer_groves(rng, paths)
-	make_wild_forest(rng, paths)
 
 ## The wild wood south of town round the camp's clearing (ForestLayout, ADR-0017): chunk by chunk, each its own
 ## batch per kind, so the camera culls what is out of view and past its far plane (85 m: the town is not drawn from
 ## the camp, nor the camp's wood from town). Trees are obstacles
 ## like the town's (terrain cells, the squad's grid).
 func make_wild_forest(rng: RandomNumberGenerator, town_paths: Array) -> void:
+	# without the town (ADR-0019) the same scatter goes into one batch per kind (ForestLayout.CHUNKED)
 	var road := ForestLayout.road_segments()
 	var columns := ceili(ForestLayout.AREA.size.x / ForestLayout.CHUNK)
 	var rows := ceili(ForestLayout.AREA.size.y / ForestLayout.CHUNK)
+	var whole := {"pine": [], "maple": [], "rocks": [], "brush": [], "grass": []}
 	for row in rows:
 		for column in columns:
 			var corner := ForestLayout.AREA.position + Vector2(column, row) * ForestLayout.CHUNK
-			var instances := {"pine": [], "maple": [], "rocks": [], "brush": [], "grass": []}
+			var instances: Dictionary = whole if not ForestLayout.CHUNKED else {"pine": [], "maple": [], "rocks": [], "brush": [], "grass": []}
 			var tries := {"pine": ForestLayout.TREES, "rocks": ForestLayout.ROCKS, "brush": ForestLayout.BRUSH, "grass": ForestLayout.GRASS}
 			for kind: String in tries:
 				for n in int(tries[kind]):
 					var at := corner + Vector2(rng.randf(), rng.randf()) * ForestLayout.CHUNK
+					if not ForestLayout.CHUNKED and not ForestLayout.AREA.has_point(at):
+						continue                      # the last row and column of cells overhang the compact forest
 					var camp := at.distance_to(Rules.CAMP_AT)
 					var tree := kind == "pine"
 					if camp < (ForestLayout.OPEN if tree or kind == "rocks" else 6.5):
@@ -822,7 +833,7 @@ func make_wild_forest(rng: RandomNumberGenerator, town_paths: Array) -> void:
 						continue                      # a thin wood round the camp: the waves are seen coming
 					if ForestLayout.clear_ground(at, 1.4 if tree else 0.3, road):
 						continue
-					if at.y < 105.0 and (ResidenceLayout.clear_ground(at, 1.4, town_paths) or near_building(at, 5.0, SCENERY_BUILDINGS)):
+					if Rules.TOWN_ENABLED and at.y < 105.0 and (ResidenceLayout.clear_ground(at, 1.4, town_paths) or near_building(at, 5.0, SCENERY_BUILDINGS)):
 						continue
 					var variation := rng.randf()
 					var yaw := rng.randf_range(0.0, TAU)
@@ -836,12 +847,17 @@ func make_wild_forest(rng: RandomNumberGenerator, town_paths: Array) -> void:
 							add_scenery(instances, "rocks", at, yaw, lerpf(0.55, 1.2, variation), 0.49, 0.58)
 						_:
 							add_scenery(instances, kind, at, yaw, lerpf(0.62, 1.38, variation), 0.0, 0.0)
+			if not ForestLayout.CHUNKED:
+				continue
 			for id: String in instances:
 				var label := "forest_%d_%d_%s" % [column, row, id]
 				batch_props(id, instances[id], label)
 				var batch := get_node_or_null(label) as MultiMeshInstance3D
 				if batch != null:
 					forest_chunks.append(batch)
+	if not ForestLayout.CHUNKED:
+		for id: String in whole:
+			batch_props(id, whole[id], "forest_" + id)
 	set_forest_range(forest_range)
 
 ## The forest's chunk batches, and how far from the camera they are drawn (Quality "forest_range"; 0: no limit

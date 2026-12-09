@@ -1,14 +1,14 @@
 extends SceneTree
-# Optimized model set (tools/optimize_models.gd): exterior meshes within 5000 triangles, and the same skeleton
+# Optimized model set (tools/optimize_models.gd): exterior meshes within ModelSet.budget (per kind of model), and the same skeleton
 # (bone names, humanoid rename), node structure, clips and materials as the original, so animations and
 # weapon attachment keep working when ModelSet.OPTIMIZED switches between the two.
-const BUDGET := 5000
 const INTERIOR_BUDGET := 1000
 const LANDMARK_INTERIOR_BUDGET := 2500
 const INTERIOR_ATLAS := preload("res://assets/buildings/interior_atlas.jpg")
 const EXTERIOR_ATLAS := preload("res://assets/buildings/exterior_atlas.jpg")
 const World := preload("res://scripts/world.gd")
-const SETS := [["res://assets/models/", "res://assets/models-optimized/"], ["res://assets/camp/", "res://assets/camp-optimized/"]]
+const SETS := [["res://assets/models/", "res://assets/models-optimized/"], ["res://assets/camp/", "res://assets/camp-optimized/"],
+	["res://assets/staff/", "res://assets/staff-optimized/"]]
 
 func _initialize() -> void:
 	verify.call_deferred()
@@ -61,7 +61,7 @@ func verify() -> void:
 				assert(interior > 0 and interior <= limit, "%s has %d interior triangles" % [file, interior])
 				assert(triangles(original, "INTERIOR") == interior, "%s interiors match across model sets" % file)
 				assert(triangles(light, "Exterior") + interior == tris, "%s uses the common exterior atlas" % file)
-			assert(tris - interior <= BUDGET, "%s has %d exterior triangles" % [file, tris - interior])
+			assert(tris - interior <= ModelSet.budget(file), "%s has %d exterior triangles (budget %d)" % [file, tris - interior, ModelSet.budget(file)])
 			var a := describe(original)
 			var b := describe(light)
 			assert(a.bones == b.bones, "%s: same bones" % file)

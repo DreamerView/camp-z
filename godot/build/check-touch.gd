@@ -3,6 +3,8 @@ extends SceneTree
 # (structures and gear), weapon chip, portrait "turn the phone" screen that pauses the game.
 const Hud = preload("res://scripts/hud.gd")
 const Rules = preload("res://scripts/rules.gd")
+## Open ground east of the camp by the forest road (no tree within ~20 m, inside the arena, ADR-0019).
+const GROUND := Vector2(58.0, 326.0)
 func _initialize() -> void:
 	verify.call_deferred()
 func verify() -> void:
@@ -190,7 +192,7 @@ func verify() -> void:
 	# turning the camera turns him with it
 	game.shoulder_aim = false
 	game.auto_aim = false
-	game.hero_at = Vector2(-7.0, 4.2)
+	game.hero_at = GROUND
 	game.update_camera(0, true)
 	var forward: Vector2 = cam.forward_on_ground()
 	var start: Vector2 = game.hero_at
@@ -211,7 +213,7 @@ func verify() -> void:
 	var terrain: Dictionary = game.world.terrain_cells
 	game.world.terrain_cells = {}
 	cam.reset()
-	game.hero_at = Vector2(-25.0, 0.0)
+	game.hero_at = GROUND + Vector2(-10.0, 0.0)
 	game.move_local = Vector2.ZERO
 	ui.touch_move = Vector2(0, -1)
 	for frame in 40:

@@ -3,6 +3,13 @@ extends SceneTree
 const Rules = preload("res://scripts/rules.gd")
 const Homes = preload("res://scripts/residence_layout.gd")
 const World = preload("res://scripts/world.gd")
+## Open ground east of the camp by the forest road (no tree within ~20 m, inside the arena): the scenes below were
+## laid out round (35, 12) when the camp stood at the origin; ground() moves them there.
+const GROUND := Vector2(58.0, 326.0)
+
+static func ground(at: Vector2) -> Vector2:
+	return GROUND + at - Vector2(35.0, 12.0)
+
 const CRAWLER_CLIPS := {"zombie_crawler": &"zombie_crawl", "zombie_crawler_fast": &"running_crawl"}
 func _initialize() -> void:
 	verify.call_deferred()
@@ -47,9 +54,9 @@ func verify() -> void:
 	var brute = game.enemies[-1]
 	assert(brute.armor == 40 and brute.height > 2.0 and not brute.anim.has_role("") )
 	# walks on the mutant clip
-	game.hero_at = Vector2(30, 20)
+	game.hero_at = ground(Vector2(30, 20))
 	for e in game.enemies:
-		e.at = Vector2(12, -6) + Vector2(game.enemies.find(e) * 2.0, 0)
+		e.at = ground(Vector2(20, 2)) + Vector2(game.enemies.find(e) * 2.0, 0)
 	for i in 40:
 		game.step_enemies(1.0 / 30.0)
 	assert(brute.anim.current in ["walk", "run"], brute.anim.current)
@@ -92,8 +99,8 @@ func verify() -> void:
 	var rig: Skeleton3D = dog.node.find_children("*", "Skeleton3D", true, false)[0]
 	assert(rig.find_bone("tail08") >= 0 and rig.find_bone("frontpaw.L") >= 0)
 	assert(dog.height < 0.8 and game.aim_height(dog) < 0.5 and game.aim_height(brute) == 1.02)
-	dog.at = Vector2(-15.4, 1.7)
-	game.hero_at = Vector2(20, 20)
+	dog.at = ground(Vector2(21, 6))
+	game.hero_at = ground(Vector2(47, 20))
 	for i in 30:
 		game.step_enemies(1.0 / 30.0)
 	assert(dog.anim.current in ["walk", "run"] and dog.speed > 2.5, dog.anim.current)
@@ -126,12 +133,12 @@ func verify() -> void:
 	assert(hunter.anim != null and hunter.anim.profile == AnimationProfile.named("hunter"), "hunter profile")
 	for role in ["idle", "walk", "run", "crawl", "scream", "jump_attack", "maul", "strike", "dead"]:
 		assert(hunter.anim.has_role(role), "hunter " + role)
-	game.hero_at = Vector2(30, 10)
-	hunter.at = Vector2(41, 10)
+	game.hero_at = ground(Vector2(30, 10))
+	hunter.at = ground(Vector2(41, 10))
 	for i in 20:
 		game.step_enemies(1.0 / 30.0)
 	assert(hunter.anim.gait == "crawl" and hunter.anim.current == "crawl", "creeps in: " + hunter.anim.current)
-	hunter.at = Vector2(36, 10)
+	hunter.at = ground(Vector2(36, 10))
 	game.step_enemies(1.0 / 30.0)
 	assert(hunter.windup and hunter.hold > 1.0 and hunter.anim.is_playing("scream"), "screams before the pounce")
 	for i in 47:
@@ -164,7 +171,7 @@ func verify() -> void:
 	game.invincible = 0.0
 	hunter.hold = 0.0
 	hunter.jump_cooldown = 0.0
-	hunter.at = Vector2(35, 10)
+	hunter.at = ground(Vector2(35, 10))
 	for i in 160:
 		game.step_enemies(1.0 / 30.0)
 		if game.pinned_by != null:
@@ -175,13 +182,13 @@ func verify() -> void:
 	# a pounce he steps out of hits nothing and pins nobody
 	game.spawn_enemy("zombie_hunter")
 	hunter = game.enemies[-1]
-	hunter.at = Vector2(36, 10)
+	hunter.at = ground(Vector2(36, 10))
 	for i in 60:
 		game.step_enemies(1.0 / 30.0)
 		if hunter.strike_kind == "jump" and hunter.strike_time >= 0.0:
 			break
 	assert(hunter.strike_kind == "jump")
-	game.hero_at = Vector2(30, 17)
+	game.hero_at = ground(Vector2(30, 17))
 	game.invincible = 0.0
 	hp = game.hero_hp
 	for i in 60:
@@ -189,7 +196,8 @@ func verify() -> void:
 	assert(game.pinned_by == null and game.hero_hp == hp, "dodged")
 	check_gaits(game)
 	check_crawlers(game)
-	check_house_pursuit(game)
+	if Rules.TOWN_ENABLED:
+		check_house_pursuit(game)          # no houses on the map without the town (ADR-0019)
 	check_crowd_wall(game)
 	print("PASS enemies: crowd gaits, brute, dogs, hunter scream / pounce / pin, fast crawler pursuit and low bite")
 	quit()
@@ -231,7 +239,7 @@ func check_crawlers(game) -> void:
 		var e = game.enemies[-1]
 		var anim: CrowdAnimator = e.anim
 		assert(anim.library == game.library_at(game.ZOMBIE_LIBRARY), "shares the stock animation library")
-		var start := Vector2(25, 8.6)
+		var start := ground(Vector2(25, 8.6))
 		e.at = start
 		e.flank = 0.0
 		game.hero_at = start + Vector2(12, 0)
@@ -308,7 +316,7 @@ func check_house_pursuit(game) -> void:
 	print("PASS residences: pursuers route from behind two houses through their entrances")
 
 func check_crowd_wall(game) -> void:
-	var center := Vector2(25, 8.6)
+	var center := ground(Vector2(25, 8.6))
 	var wall := World.TerrainBox.new(center, Vector2(0.16, 3.0), Vector2.RIGHT, Vector2.DOWN, 2.0)
 	var key: Vector2i = game.world.cell(center)
 	var items: Array = game.world.terrain_cells.get_or_add(key, [])
