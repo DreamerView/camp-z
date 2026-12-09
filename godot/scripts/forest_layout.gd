@@ -22,14 +22,18 @@ const OPEN := 14.0
 const GROUNDS := 10.0
 ## The wild wood: where it grows (past the world's edge too, so the edge is never bare) and the cells it is
 ## scattered over. With the town (ADR-0017) each cell is its own MultiMesh per kind, culled by the camera and by
-## Quality "forest_range"; without it (ADR-0019) the forest round the compact arena is one MultiMesh per kind, as in
-## 1.18.2: the camera sees most of it at once, and chunks there cost more draw calls than they cull (ADR-0002).
+## Quality "forest_range"; without it (ADR-0019) the forest round the compact arena is scattered as one and binned
+## into CULL_CELLS large cells (no forest_range there: fog and the cells' size would make far cells pop).
 const EDGE := 36.0
 const AREA := Rect2(-150.0, 80.0, 300.0, 350.0) if Rules.TOWN_ENABLED \
 		else Rect2(Rules.ARENA.position - Vector2(EDGE, EDGE), Rules.ARENA.size + Vector2(EDGE, EDGE) * 2.0)
 const CHUNK := 45.0
 ## Forest chunks are separate batches only on the big map with the town.
 const CHUNKED := Rules.TOWN_ENABLED
+## Without the town the wood round the arena is scattered as one, then cut into this many cells (columns, rows) of
+## about 68 × 59 m, one MultiMesh per kind each: few enough draw calls, and the view and the sun's shadow cascades
+## skip the cells behind and beside the camera (2.4.1; one batch per kind drew all 739 trees in every pass).
+const CULL_CELLS := Vector2i(3, 3)
 ## Trees, rocks, brush and grass tried per chunk (a try on the road, in the clearing or too close to the town's
 ## last yards is dropped).
 const TREES := 50

@@ -79,6 +79,8 @@ func _process(delta: float) -> void:
 		Performance.get_monitor(Performance.MEMORY_STATIC) / 1048576.0, Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0,
 		game.enemies.size(), game.projectiles.size(), game.effects.size(),
 		quality.title() if quality != null else "-", (quality.render_scale() if quality != null else 1.0) * 100.0]
+	if OS.has_feature("web"):                # the same numbers for browser probes and remote checks
+		JavaScriptBridge.eval("window.campZPerf = " + JSON.stringify(label.text), true)
 
 static func pick(sorted: PackedFloat32Array, share: float) -> float:
 	if sorted.is_empty():

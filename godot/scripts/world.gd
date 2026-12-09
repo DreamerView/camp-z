@@ -856,8 +856,20 @@ func make_wild_forest(rng: RandomNumberGenerator, town_paths: Array) -> void:
 				if batch != null:
 					forest_chunks.append(batch)
 	if not ForestLayout.CHUNKED:
+		# the same scatter, binned into a few large cells (ForestLayout.CULL_CELLS) so the camera and the sun's
+		# shadow cascades skip the wood behind and beside the view instead of drawing every tree each pass
+		var cells: Vector2i = ForestLayout.CULL_CELLS
+		var cell_size := ForestLayout.AREA.size / Vector2(cells)
 		for id: String in whole:
-			batch_props(id, whole[id], "forest_" + id)
+			var binned := {}
+			for transform: Transform3D in whole[id]:
+				var cell := ((Vector2(transform.origin.x, transform.origin.z) - ForestLayout.AREA.position) / cell_size).floor()
+				var key := Vector2i(clampi(int(cell.x), 0, cells.x - 1), clampi(int(cell.y), 0, cells.y - 1))
+				if not binned.has(key):
+					binned[key] = []
+				binned[key].append(transform)
+			for key: Vector2i in binned:
+				batch_props(id, binned[key], "forest_%d_%d_%s" % [key.x, key.y, id])
 	set_forest_range(forest_range)
 
 ## The forest's chunk batches, and how far from the camera they are drawn (Quality "forest_range"; 0: no limit

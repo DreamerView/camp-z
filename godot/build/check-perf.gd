@@ -10,6 +10,9 @@ const TARGET_SEARCH_MS := 20.0       # Game.nearest_target with all 90 in range 
 const NODE_GROWTH := 450             # nodes over the day count after 4 nights (pools + drops; a leak keeps growing)
 var game
 
+static func LEVELS_BELOW(level: String, than: String) -> bool:
+	return Quality.LEVELS.find(level) < Quality.LEVELS.find(than)
+
 func _initialize() -> void:
 	run.call_deferred()
 
@@ -32,24 +35,54 @@ func run() -> void:
 		assert(is_equal_approx(root.scaling_3d_scale, float(Quality.PRESETS[level].scale) * q.density_cap), "3D scale of " + level)
 		assert(game.world.sun.shadow_enabled == (int(Quality.PRESETS[level].shadows) > 0), "shadows of " + level)
 		assert(is_equal_approx(CrowdAnimator.detail_distance, float(Quality.PRESETS[level].crowd_detail)))
+	# where the scaled pass is the slow path (Chrome over ANGLE Direct3D) every level renders at full size
+	q.scaling_allowed = false
+	for level in Quality.LEVELS:
+		q.choose(level)
+		assert(is_equal_approx(root.scaling_3d_scale, 1.0), "no 3D scaling of %s where it stalls the GPU process" % level)
+		assert(game.world.sun.shadow_enabled == (int(Quality.PRESETS[level].shadows) > 0), "shadows still differ at " + level)
+	q.scaling_allowed = true
 	q.choose("auto")
 	q.level = "high"
+	q.reset_window()
 	q.apply()
-	for i in int(Quality.WINDOW * Quality.SLOW_WINDOWS / 0.03) + 2:
-		q.observe(0.03, true)                              # 33 ms frames: too slow
+	var feed := func(ms: float, seconds: float, playing := true) -> void:
+		for i in int(seconds * 1000.0 / ms) + 1:
+			q.observe(ms / 1000.0, playing)
+	var settle := Quality.SETTLE + 0.1
+	feed.call(30.0, settle + Quality.WINDOW * Quality.SLOW_WINDOWS + 0.2)   # 33 ms frames: 60 FPS missed
 	assert(q.level == "medium", "auto steps down after slow windows (is %s)" % q.level)
-	for i in 400:
-		q.observe(0.03, false)                             # menus and pauses are not judged
+	feed.call(30.0, 20.0, false)                          # menus and pauses are not judged
 	assert(q.level == "medium", "frames outside play are not judged")
-	for i in int(Quality.RAISE_AFTER / 0.008) + int(Quality.WINDOW / 0.008) + 2:
-		q.observe(0.008, true)                             # 8 ms frames for long enough: room to spare
-	assert(q.level == "high", "auto comes back up (is %s)" % q.level)
-	for i in int(Quality.WINDOW * Quality.SLOW_WINDOWS / 0.03) + 2:
-		q.observe(0.03, true)
-	assert(q.level == "medium" and q.ceiling == "medium", "left high twice: high is locked out (ceiling %s)" % q.ceiling)
-	for i in int(Quality.RAISE_AFTER / 0.008) + int(Quality.WINDOW / 0.008) + 2:
-		q.observe(0.008, true)
+	feed.call(16.7, settle + Quality.RAISE_AFTER + Quality.WINDOW * 2.0)   # vsync-locked 60 Hz: keeps up
+	assert(q.level == "high", "auto comes back up on a 60 Hz screen (is %s)" % q.level)
+	feed.call(30.0, settle + Quality.WINDOW * Quality.SLOW_WINDOWS + 0.2)  # fails right after the raise
+	assert(q.level == "medium" and q.ceiling == "medium", "a failed raise locks high out at once (ceiling %s)" % q.ceiling)
+	assert(q.reported == "medium", "the locked level is reported for the next session")
+	feed.call(16.7, settle + Quality.RAISE_AFTER * 2.0)
 	assert(q.level == "medium", "no flip-flop above the ceiling")
+	# P95, not the average: one long frame in eight (avg ~19 ms, P95 50 ms) is a stutter
+	q.choose("auto"); q.level = "high"; q.reset_window(); q.apply()
+	for i in int((settle + Quality.WINDOW * Quality.SLOW_WINDOWS + 0.5) * 60):
+		q.observe((50.0 if i % 8 == 0 else 14.0) / 1000.0, true)
+	assert(LEVELS_BELOW(q.level, "high"), "stutter with a fine average steps down (is %s)" % q.level)
+	# low only has to hold 30 FPS: 30 ms frames stay at low, 45 ms frames go to minimal
+	q.choose("auto"); q.level = "low"; q.reset_window(); q.apply()
+	feed.call(30.0, settle + Quality.WINDOW * 6.0)
+	assert(q.level == "low", "30 FPS is enough at low (is %s)" % q.level)
+	feed.call(45.0, Quality.WINDOW * Quality.SLOW_WINDOWS + 0.3)
+	assert(q.level == "minimal", "under 30 FPS at low: minimal (is %s)" % q.level)
+	# a very slow window steps down at once
+	q.choose("auto"); q.level = "high"; q.reset_window(); q.apply()
+	feed.call(70.0, settle + Quality.WINDOW + 0.2)
+	assert(q.level == "medium", "one very slow window steps down at once (is %s)" % q.level)
+	# start level by the device
+	assert(Quality.device_level("NVIDIA GeForce RTX 3050 Laptop GPU", 16, 16.0) == "high")
+	assert(Quality.device_level("ANGLE (Intel, Intel(R) UHD Graphics 620 Direct3D11 vs_5_0 ps_5_0, D3D11)", 8, 8.0) == "medium")
+	assert(Quality.device_level("ANGLE (Intel, Intel(R) Arc(TM) A770 Graphics Direct3D11)", 16, 16.0) == "high")
+	assert(Quality.device_level("AMD Radeon(TM) Graphics", 4, 8.0) == "low")
+	assert(Quality.device_level("Google SwiftShader", 8, 8.0) == "minimal")
+	assert(Quality.device_level("", 4, 0.0) == "medium" and Quality.device_level("", 0, 0.0) == "high")
 	q.choose("medium")
 	for i in 600:
 		q.observe(0.05, true)
@@ -103,7 +136,7 @@ func run() -> void:
 	for i in 90:
 		game.spawn_enemy()
 	for e in game.enemies:
-		e.at = Vector2.from_angle(randf() * TAU) * randf_range(6.0, 16.0)
+		e.at = game.Rules.CAMP_AT + Vector2.from_angle(randf() * TAU) * randf_range(6.0, 16.0)   # round the camp, inside the world
 	game.set_physics_process(false)
 	var keep: Array = []
 	for e in game.enemies:

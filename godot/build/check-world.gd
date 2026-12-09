@@ -106,7 +106,7 @@ func verify() -> void:
 	quit()
 
 ## Without the town (ADR-0019): a compact arena round the camp, like 1.18.2. The town's houses, stations and vehicles
-## are neither placed nor loaded; the forest round the arena is one batch per kind; the waves, the road to the camp,
+## are neither placed nor loaded; the forest round the arena is binned into a few culling cells; the waves, the road to the camp,
 ## the fighters' grid and the radar work inside the arena.
 func verify_arena(game) -> void:
 	var arena: Rect2 = Rules.WORLD
@@ -143,12 +143,29 @@ func verify_arena(game) -> void:
 			var pixel := Vector2i(((at - Forest.MASK.position) * Forest.MASK_DENSITY).floor())
 			assert(mask.get_pixelv(pixel).r > 0.5, "the road is painted at %s" % at)
 	assert(road_steps > 60, "the road crosses the arena: %d m" % road_steps)
-	# the forest: one batch per kind (no chunks), trees off the road and the clearing, thinner in the siege border
-	assert(not Forest.CHUNKED and game.world.has_node("forest_pine") and game.world.has_node("forest_maple"), "one forest batch per kind")
+	# the forest: scattered as one, binned into a few large culling cells (at most one batch per kind and cell, each
+	# cell's trees inside it), no loading chunks or forest_range; trees off the road and the clearing, thinner in
+	# the siege border
+	assert(not Forest.CHUNKED and game.world.forest_chunks.is_empty(), "no loading chunks round the arena")
+	var cell_size: Vector2 = Forest.AREA.size / Vector2(Forest.CULL_CELLS)
+	var forest_batches := 0
+	var batched_trees := 0
+	var cell_trees := {}                   # culling cell -> trees in its batches
 	for child in game.world.get_children():
-		assert(not (child is MultiMeshInstance3D and String(child.name).count("_") >= 3 and String(child.name).begins_with("forest_")), "no forest chunks: %s" % child.name)
+		if not (child is MultiMeshInstance3D and String(child.name).begins_with("forest_")):
+			continue
+		var parts := String(child.name).split("_")
+		assert(parts.size() == 4 and int(parts[1]) < Forest.CULL_CELLS.x and int(parts[2]) < Forest.CULL_CELLS.y, "a culling cell: %s" % child.name)
+		forest_batches += 1
+		if parts[3] in ["pine", "maple"]:
+			batched_trees += child.multimesh.instance_count
+			var key := Vector2i(int(parts[1]), int(parts[2]))
+			cell_trees[key] = int(cell_trees.get(key, 0)) + child.multimesh.instance_count
+	assert(forest_batches <= Forest.CULL_CELLS.x * Forest.CULL_CELLS.y * 5 and forest_batches >= Forest.CULL_CELLS.x * Forest.CULL_CELLS.y,
+			"one batch per kind and cell: %d" % forest_batches)
 	var trees := 0
 	var near_camp := 0
+	var standing := {}                     # culling cell -> trees standing in it
 	var seen := {}
 	for cell in game.world.terrain_cells.values():
 		for item in cell:
@@ -162,7 +179,12 @@ func verify_arena(game) -> void:
 			assert(not Forest.clear_ground(at, 0.5, Forest.road_segments()), "no tree on the road at %s" % at)
 			if Forest.in_siege(at):
 				near_camp += 1
+			var own := ((at - Forest.AREA.position) / cell_size).floor()
+			var key := Vector2i(clampi(int(own.x), 0, Forest.CULL_CELLS.x - 1), clampi(int(own.y), 0, Forest.CULL_CELLS.y - 1))
+			standing[key] = int(standing.get(key, 0)) + 1
 	assert(trees > 300, "a forest: %d trees" % trees)
+	assert(batched_trees == trees, "every tree is drawn once: %d batched, %d standing" % [batched_trees, trees])
+	assert(standing == cell_trees, "each tree is drawn by its own cell's batch: %s / %s" % [cell_trees, standing])
 	assert(near_camp > 0 and near_camp < trees / 4, "a thinner wood round the camp: %d of %d" % [near_camp, trees])
 	# the night's waves come out of the forest round the camp, inside the arena
 	game.night = 3
@@ -189,5 +211,5 @@ func verify_arena(game) -> void:
 	assert(radar.project(game.hero_at).distance_to(radar.size * 0.5) < 0.01, "the hero is the radar's middle")
 	var mark: Vector2 = radar.project(Rules.CAMP_AT)
 	assert(Rect2(Vector2.ZERO, radar.size).has_point(mark), "the camp is on the map")
-	print("PASS check-world: arena %s round the camp %s without the town, road open and painted, %d trees in one batch per kind (%d in the siege border), waves round the camp, grid %s, radar" % [arena.size, Rules.CAMP_AT, trees, near_camp, region.size])
+	print("PASS check-world: arena %s round the camp %s without the town, road open and painted, %d trees in %d culling batches (%d in the siege border), waves round the camp, grid %s, radar" % [arena.size, Rules.CAMP_AT, trees, forest_batches, near_camp, region.size])
 	quit()

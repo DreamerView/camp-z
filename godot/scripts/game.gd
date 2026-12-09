@@ -302,7 +302,11 @@ func _ready() -> void:
 	world.camera.set_view(int(settings.get_value("options", "view", 1)))
 	quality.name = "Quality"
 	add_child(quality)
-	quality.setup(get_viewport(), world, str(settings.get_value("options", "quality", "auto")))
+	quality.setup(get_viewport(), world, str(settings.get_value("options", "quality", "auto")),
+			str(settings.get_value("options", "quality_auto", "")))
+	quality.settled.connect(func(level: String):    # the level auto found for this device: next session starts there
+		settings.set_value("options", "quality_auto", level)
+		save_profile())
 	perf_overlay = PerfOverlay.new(self)
 	add_child(perf_overlay)
 	if PerfOverlay.wanted_by_page():

@@ -9,6 +9,7 @@ const OPTIMIZED := true
 ## Triangles allowed per model of the optimized set, by file name (first match wins): characters seen close keep
 ## more, the crowd and the props seen from the camera's height less. Anything else: DEFAULT_BUDGET.
 const DEFAULT_BUDGET := 5000
+const KEEP := 1 << 30                     # copied as is, never simplified
 const BUDGETS := [
 	["staff_", 9000],                     # camp guards, medic, armourer, settlement guards (50k originals)
 	["woman_", 16000],                    # heroes (50k originals): the menu shows them close
@@ -25,7 +26,10 @@ const BUDGETS := [
 	["supply_sack.", 1500], ["lamp_post.", 1500], ["ammo_box.", 1200], ["fuel_canister.", 1200],
 	["wooden_fence.", 1200],              # 33 panels in one MultiMesh round the survivors' camp
 	["electro_station.", 8000], ["police_station.", 8000],   # buildings (town only): interiors keep their atlas
-	["pine.", 1400], ["maple.", 800], ["rocks.", 500],   # hundreds of copies in the forest's MultiMesh
+	# the forest (tools/build_foliage.py): leaf and grass cards cut out by their PNG atlas' alpha. Simplifying
+	# breaks the cards and the re-export writes the atlas as JPEG without alpha (2.4.0: trees became dark
+	# boxes), so they are copied byte for byte
+	["pine.", KEEP], ["maple.", KEEP], ["rocks.", KEEP], ["brush.", KEEP], ["grass.", KEEP], ["flowers_", KEEP],
 ]
 
 static func budget(file: String) -> int:

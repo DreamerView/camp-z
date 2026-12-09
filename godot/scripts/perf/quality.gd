@@ -4,9 +4,16 @@
 ## swapped or simplified.
 ##
 ## Levels, best first: high, medium, low, minimal. The player picks one or "auto" (the default):
-##   * auto starts from the device (no sun shadows on touch screens, as before) and steps down one level when
-##     frames stay long during play, back up when there has been room for a while; a level it had to leave
-##     twice is not tried again this session (hysteresis, no flip-flopping);
+##   * auto starts from the device: touch screens at low; desktops by their GPU (integrated graphics at medium,
+##     software rendering at minimal), fewer than five cores or 4 GB at one level lower; a level auto settled
+##     on in an earlier session is the start next time;
+##   * it judges the 95th percentile of the frame (P95), not the average, in windows of play: high and medium
+##     aim at 60 FPS (P95 up to TARGET_60_MS), low only has to hold 30 (TARGET_30_MS) before minimal is used;
+##   * it steps back up after a long run of frames that keep up with a 60 Hz screen (P95 at RAISE_MS: with
+##     vsync a frame never measures under 16.7 ms, so "much faster than needed" can't be the test). A raise that
+##     drops again within PROBE seconds failed: the level above is locked for the session at once; a level left
+##     DROPS_TO_LOCK times is locked too (hysteresis, no flip-flopping);
+##   * the frames right after a level change are not judged (shader and shadow-map warm-up);
 ##   * the 3D scene renders at `scale` of the window's pixels; the HUD stays sharp (it is 2D, drawn on top). On
 ##     dense screens (phones: 2-3 device pixels per CSS pixel) the 3D scale is capped first, so a phone is not
 ##     asked to fill three times the pixels a desktop is.
@@ -36,16 +43,32 @@ const PRESETS := {
 ## Device pixels per CSS pixel the 3D scene is allowed before its scale is capped (phones are 2-3).
 const DENSITY_TARGET := 1.6
 ## Auto: frames are judged in windows of this many seconds of play.
-const WINDOW := 2.0
-## A window whose average frame is longer than this (ms) counts against the level (~45 FPS)...
-const SLOW_MS := 22.0
-## ... and two such windows in a row step the level down.
+const WINDOW := 1.5
+## P95 (ms) allowed at high and medium (60 FPS with room for jitter) and at low (30 FPS) ...
+const TARGET_60_MS := 20.0
+const TARGET_30_MS := 36.0
+## ... SLOW_WINDOWS windows over it in a row step the level down; one window with P95 over SEVERE_MS at once.
 const SLOW_WINDOWS := 2
-## Shorter than this (ms) for RAISE_AFTER seconds in a row: try the level above (~75% of a 60 Hz frame).
-const FAST_MS := 12.5
-const RAISE_AFTER := 30.0
+const SEVERE_MS := 50.0
+## P95 at or under this (ms) for RAISE_AFTER seconds of play: try the level above. From minimal: RAISE_MINIMAL_MS.
+const RAISE_MS := 17.5
+const RAISE_MINIMAL_MS := 22.0
+const RAISE_AFTER := 20.0
+## A drop this soon (s of play) after a raise: the level above is locked for the session.
+const PROBE := 10.0
+## Seconds of play after a level change that are not judged.
+const SETTLE := 0.75
 ## A level auto had to leave this many times is not tried again in the session.
 const DROPS_TO_LOCK := 2
+## Seconds at one level before auto reports it as settled (saved as the next session's start).
+const SETTLED_AFTER := 60.0
+## GPU names (lower case) of integrated graphics and of software rendering.
+const INTEGRATED := ["intel", "iris", "uhd graphics", "hd graphics", "radeon(tm) graphics", "radeon graphics",
+	"vega 3", "vega 6", "vega 8", "mali", "adreno", "powervr", "apple gpu", "videocore"]
+const SOFTWARE := ["swiftshader", "llvmpipe", "softpipe", "software", "basic render"]
+
+## Emitted when auto has stayed at a level for SETTLED_AFTER seconds of play or locked a ceiling.
+signal settled(level: String)
 
 var choice := "auto"
 var level := "high"
@@ -54,18 +77,36 @@ var viewport: Viewport
 var world
 var drops := {}                 # level -> times auto stepped down from it
 var ceiling := "high"           # auto never raises above this
+var samples := PackedFloat32Array()
+var sample_count := 0
 var window_time := 0.0
-var window_frames := 0
 var slow_count := 0
 var fast_time := 0.0
+var settle_left := 0.0
+var since_raise := INF          # seconds of play since auto last stepped up
+var at_level := 0.0             # seconds of play at the current level
+var reported := ""              # last level reported through `settled`
+var last_p95 := 0.0             # P95 of the last judged window (ms), for the overlay and checks
+## False where a 3D scale under 1 costs more than it saves: Chrome's WebGL over ANGLE Direct3D 11 (Windows). Measured
+## in 2.4.1 on Iris Xe with the scene paused behind the menu: high (100%) 20.8 ms a frame, medium (90%) 34.7, low
+## (80%) 48.6, minimal (62%) 41.7, the same GL calls - the scaled pass stalls the GPU process. There the levels
+## differ by shadows, crowd animation and forest range only, and the scene renders at the window's pixels.
+var scaling_allowed := true
+## The GPU's name as the page or the driver reports it ("" headless), read once.
+static var gpu_name := ""
+static var gpu_read := false
 
-func setup(target: Viewport, game_world, saved: String) -> void:
+func setup(target: Viewport, game_world, saved: String, saved_auto := "") -> void:
 	viewport = target
 	world = game_world
 	density_cap = clampf(DENSITY_TARGET / maxf(1.0, screen_density()), 0.5, 1.0)
+	samples.resize(512)
+	scaling_allowed = not (OS.has_feature("web") and gpu().to_lower().contains("direct3d"))
 	choice = saved if CHOICES.has(saved) else "auto"
-	level = start_level() if choice == "auto" else choice
+	reported = saved_auto if LEVELS.has(saved_auto) else ""
+	level = (reported if reported != "" else start_level()) if choice == "auto" else choice
 	ceiling = "high"
+	reset_window()
 	apply()
 
 ## Device pixels per CSS pixel: the browser's devicePixelRatio on the web, the screen scale elsewhere.
@@ -75,16 +116,53 @@ static func screen_density() -> float:
 		return float(ratio) if ratio != null else 1.0
 	return DisplayServer.screen_get_scale()
 
-## Where auto starts: touch screens and phones without the sun's shadow (as the game always did there).
+## Where auto starts: touch screens and phones without the sun's shadow (as the game always did there), other
+## devices by their GPU, cores and memory (device_level).
 static func start_level() -> String:
 	if DisplayServer.is_touchscreen_available() or OS.has_feature("mobile") or OS.has_feature("web_android") or OS.has_feature("web_ios"):
 		return "low"
-	return "high"
+	if OS.has_feature("web"):
+		var cores = JavaScriptBridge.eval("navigator.hardwareConcurrency || 0", true)
+		var memory = JavaScriptBridge.eval("navigator.deviceMemory || 0", true)
+		return device_level(gpu(), int(cores) if cores != null else 0, float(memory) if memory != null else 0.0)
+	if DisplayServer.get_name() == "headless":
+		return "high"
+	return device_level(gpu(), OS.get_processor_count(), float(OS.get_memory_info().get("physical", 0)) / 1073741824.0)
+
+## The GPU's name: on the web the unmasked WebGL renderer (e.g. "ANGLE (Intel, Intel(R) Iris(R) Xe Graphics ...
+## Direct3D11 ...)"), elsewhere the driver's adapter name.
+static func gpu() -> String:
+	if gpu_read:
+		return gpu_name
+	gpu_read = true
+	if OS.has_feature("web"):
+		var name = JavaScriptBridge.eval("""(function(){try{var c=document.createElement('canvas');var g=c.getContext('webgl2')||c.getContext('webgl');if(!g)return '';var e=g.getExtension('WEBGL_debug_renderer_info');var r=e?g.getParameter(e.UNMASKED_RENDERER_WEBGL):g.getParameter(g.RENDERER);var l=g.getExtension('WEBGL_lose_context');if(l)l.loseContext();return String(r||'');}catch(x){return '';}})()""", true)
+		gpu_name = str(name) if name != null else ""
+	elif DisplayServer.get_name() != "headless":
+		gpu_name = RenderingServer.get_video_adapter_name()
+	return gpu_name
+
+## The start level for a GPU name, logical cores and memory in GB (0 = unknown).
+static func device_level(gpu: String, cores: int, memory_gb: float) -> String:
+	var name := gpu.to_lower()
+	for word in SOFTWARE:
+		if name.contains(word):
+			return "minimal"
+	var index := LEVELS.find("high")
+	for word in INTEGRATED:
+		if name.contains(word) and not name.contains("arc"):
+			index = LEVELS.find("medium")
+			break
+	if (cores > 0 and cores <= 4) or (memory_gb > 0.0 and memory_gb <= 4.0):
+		index -= 1
+	return LEVELS[maxi(index, LEVELS.find("low"))]
 
 func choose(value: String) -> void:
 	choice = value if CHOICES.has(value) else "auto"
 	drops.clear()
 	ceiling = "high"
+	since_raise = INF
+	reported = ""
 	level = start_level() if choice == "auto" else choice
 	reset_window()
 	apply()
@@ -101,6 +179,8 @@ func setting(key: String):
 
 ## 3D scale in effect (level times the density cap).
 func render_scale() -> float:
+	if not scaling_allowed:
+		return 1.0
 	return float(setting("scale")) * density_cap
 
 func apply() -> void:
@@ -122,44 +202,65 @@ func apply() -> void:
 
 func reset_window() -> void:
 	window_time = 0.0
-	window_frames = 0
+	sample_count = 0
 	slow_count = 0
 	fast_time = 0.0
+	settle_left = SETTLE
+	at_level = 0.0
 
 ## Called every frame with the frame's length; `playing` is false in menus, pauses and loading, which are not
 ## judged (a loading frame says nothing about the device).
 func observe(delta: float, playing: bool) -> void:
 	if choice != "auto" or not playing or delta <= 0.0 or delta > 0.5:
 		return
-	window_time += delta
-	window_frames += 1
-	if window_time < WINDOW:
+	if settle_left > 0.0:
+		settle_left -= delta
 		return
-	var average_ms := window_time * 1000.0 / window_frames
+	since_raise += delta
+	at_level += delta
+	window_time += delta
+	if sample_count < samples.size():
+		samples[sample_count] = delta * 1000.0
+		sample_count += 1
+	if window_time < WINDOW and sample_count < samples.size():
+		return
 	var span := window_time
+	var window := samples.slice(0, sample_count)
+	window.sort()
+	last_p95 = window[mini(window.size() - 1, int(window.size() * 0.95))]
 	window_time = 0.0
-	window_frames = 0
-	if average_ms > SLOW_MS:
+	sample_count = 0
+	var allowed := TARGET_30_MS if LEVELS.find(level) <= LEVELS.find("low") else TARGET_60_MS
+	if last_p95 > allowed:
 		fast_time = 0.0
 		slow_count += 1
-		if slow_count >= SLOW_WINDOWS:
-			slow_count = 0
+		if slow_count >= SLOW_WINDOWS or last_p95 > SEVERE_MS:
 			step(-1)
-	else:
-		slow_count = 0
-		fast_time = fast_time + span if average_ms < FAST_MS else 0.0
-		if fast_time >= RAISE_AFTER:
-			fast_time = 0.0
-			step(1)
+		return
+	slow_count = 0
+	var raise_ms := RAISE_MINIMAL_MS if level == "minimal" else RAISE_MS
+	fast_time = fast_time + span if last_p95 <= raise_ms else 0.0
+	if fast_time >= RAISE_AFTER:
+		step(1)
+	elif at_level >= SETTLED_AFTER and reported != level:
+		reported = level
+		settled.emit(level)
 
 func step(direction: int) -> void:
 	var index := LEVELS.find(level)
 	var target := clampi(index + direction, 0, LEVELS.find(ceiling))
 	if target == index:
+		fast_time = 0.0
 		return
 	if direction < 0:
 		drops[level] = int(drops.get(level, 0)) + 1
-		if int(drops[level]) >= DROPS_TO_LOCK:
-			ceiling = LEVELS[target]          # it had to leave this level twice: stay below it
+		if int(drops[level]) >= DROPS_TO_LOCK or since_raise < PROBE:
+			ceiling = LEVELS[target]          # a failed probe, or left twice: stay below it this session
+			reported = LEVELS[target]
+			settled.emit(reported)
+		since_raise = INF
+	else:
+		since_raise = 0.0
 	level = LEVELS[target]
+	reset_window()
 	apply()

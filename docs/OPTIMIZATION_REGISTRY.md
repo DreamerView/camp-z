@@ -23,8 +23,8 @@
 | Ожидающие бойцы | поиск и найм выживших в домах | VERIFIED | да | P1 | `squad.gd`, `residence_layout.gd` | дневная сцена 354 → 310 узлов в 1.41.0 | трое выживших в разных домах, модели скрыты до входа в комнату или обнаружения |
 | Дневные встречи и охрана | ограниченная очередь найма и восемь неподвижных постов | VERIFIED | да | P1 | `survivor_config.gd`, `squad.gd`, `game.gd`, `tools/build_web.py` | P99 первой волны 4,1 → 4,2 мс, `check-survivors.gd` проходит восемь маршрутов | до шести ожидающих, поиск на событии рассвета, повторные маршруты и боевые запросы ограничены таймерами |
 | Только лагерь (ADR-0019) | компактная арена вокруг лагеря, город не ставится, не грузится и не попадает в веб-пакеты | IMPLEMENTED | да | P0 | `rules.gd` `TOWN_ENABLED`/`ARENA`, `world.gd` `make_town`, `tools/build_web.py` `TOWN_ONLY`/`NOT_SHIPPED` | см. PERFORMANCE_BENCHMARK, «2.4.0» | городские механики (найм в домах, охрана поселения) ждут возвращения города |
-| Лес одним пакетом на вид (ADR-0019) | лес вокруг арены — один MultiMesh на вид, как в 1.18.2 | IMPLEMENTED | да | P1 | `forest_layout.gd` `CHUNKED`, `world.gd` `make_wild_forest` | см. «2.4.0» | `forest_range` действует только с городом |
-| Облегчённые модели (ADR-0019) | упрощение сеток по бюджетам `ModelSet.BUDGETS`, тот же скелет, клипы и материалы | IMPLEMENTED | да | P0 | `model_set.gd`, `tools/optimize_models.gd`, `assets/*-optimized` | см. «2.4.0» | герои и персонал вблизи проще; бюджеты поднимаются в одном месте |
+| Лес клетками отсечения (ADR-0019, 2.4.1) | лес вокруг арены строится целиком, но раскладывается на 3 × 3 клетки по ~68 × 59 м, у каждой свой MultiMesh на вид | VERIFIED | да | P0 | `forest_layout.gd` `CULL_CELLS`, `world.gd` `make_wild_forest` | A/B одним пакетом против клеток: GPU 2,73 → 1,72 мс, CPU рендера 1,26 → 1,03 мс, P95 3,6 → 2,6 мс, +24 вызова отрисовки | 4 × 4 даёт ещё −7% GPU за +17 вызовов, в вебе вызовы дороже; `forest_range` к клеткам не применяется |
+| Облегчённые модели (ADR-0019) | упрощение сеток по бюджетам `ModelSet.BUDGETS`, тот же скелет, клипы и материалы | IMPLEMENTED | да | P0 | `model_set.gd`, `tools/optimize_models.gd`, `assets/*-optimized` | см. «2.4.0» | герои и персонал вблизи проще; бюджеты поднимаются в одном месте; растительность (сосна, клён, камни, кусты, трава, цветы) копируется без изменений — 2.4.0 упрощал деревья и терял альфу атласа листвы (PNG → JPG) |
 | Ограничение размеров текстур моделей | цвет героя 1024, прочие цвета 512, normal/ORM/metallic 256 | IMPLEMENTED | да | P0 | `tools/texture_budget.py` | см. «2.4.0» | мельче детали у оружия и реквизита вблизи |
 | Distance-Based Activation | активация по дистанции | PARTIAL | да | P2 | animation/crowd_animator.gd | анимации толпы по дистанции | — |
 | Simulation Radius | радиус полной симуляции | NOT_APPLICABLE | да | P3 | — | все зомби идут к лагерю, все важны | — |
@@ -61,7 +61,7 @@
 | Transparency Optimization | дешёвая прозрачность | IMPLEMENTED | да | P1 | world.gd `cut_out` | без сортировки листвы | края листьев жёстче |
 | Camera Far Plane Management | дальность камеры | IMPLEMENTED | да | P1 | world.gd `FAR`, туманная ночь сокращает far | — | — |
 | Render Layer Management | слои рендера | IMPLEMENTED | да | P2 | world.gd `WARM_LAYER` (прогрев) | — | — |
-| Dynamic Resolution Scaling | адаптивное 3D-разрешение | VERIFIED | да | P1 | perf/quality.gd (`scale`, `density_cap`) | 3D-масштаб 1,0/0,9/0,8/0,62 × ограничение DPR | мягче картинка на низких уровнях, HUD чёткий |
+| Dynamic Resolution Scaling | адаптивное 3D-разрешение | VERIFIED | да | P1 | perf/quality.gd (`scale`, `density_cap`) | 3D-масштаб 1,0/0,9/0,8/0,62 × ограничение DPR | мягче картинка на низких уровнях, HUD чёткий; в Chrome на ANGLE Direct3D 11 отключено (`Quality.scaling_allowed`): там уменьшенный масштаб медленнее полного (Iris Xe: 100% — 20,8 мс, 80% — 48,6 мс), 2.4.1 |
 | Post-Processing Optimization | без лишних постэффектов | IMPLEMENTED | да | P2 | world.gd (только тонмаппинг, туман) | glow/SSAO/SSR не используются | — |
 | Reflection Optimization | без дорогих отражений | IMPLEMENTED | да | P2 | — | отражений нет | — |
 
@@ -294,7 +294,7 @@ Godot-физика не используется: столкновения и л
 
 | Технология | Назначение | Статус | WASM | P | Файлы | Замеры | Побочные эффекты |
 |---|---|---|---|---|---|---|---|
-| Adaptive Quality System | авто-подстройка | VERIFIED | да | P1 | perf/quality.gd `observe/step` | check-perf: вниз, вверх, блокировка | смена уровня видна как смена резкости/теней |
+| Adaptive Quality System | авто-подстройка | VERIFIED | да | P1 | perf/quality.gd `observe/step/device_level` | check-perf: P95 вместо среднего, понижение и сразу при P95 > 50 мс, повышение при vsync 60 Гц, мгновенная блокировка после сорванного повышения, «низкая» держит 30 FPS, старт по GPU/ядрам/памяти, сохранённый уровень (2.4.1) | смена уровня даёт кадр прогрева теней: 0,75 с после неё не оцениваются |
 | Device Benchmark | оценка устройства | PARTIAL | да | P2 | авто по первым окнам кадров в игре | — | — |
 | Hardware Capability Detection | возможности устройства | IMPLEMENTED | да | P1 | quality.gd `start_level` (сенсор, mobile), `screen_density` | — | — |
 | Automatic Graphics Presets | автопрофиль | IMPLEMENTED | да | P1 | quality.gd | — | — |
