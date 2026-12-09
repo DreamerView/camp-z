@@ -12,12 +12,17 @@
 ## "Играть кооператив" opens the room panel: create a room (the server gives a code and the panel a link to send)
 ## or join one by code; a link with ?room=CODE joins by itself. The host's "Начать вместе" starts the run for the
 ## whole room through the same start() as solo (straight in, or the loading screen until everything is in).
+##
+## A hero with an intro story (scripts/story/story_library.gd, ADR-0022) shows it before that hero's first solo
+## run; it can be skipped, is remembered per story in [story] of the save file and replays from "История" on the
+## hero page. While the story covers the screen and the game is loaded, the 3D viewport is not drawn.
 extends Node
 
 const HudScript = preload("res://scripts/hud.gd")
 const Style = preload("res://scripts/interface_style.gd")
 const Icons = preload("res://scripts/ui_icons.gd")
 const Rules = preload("res://scripts/rules.gd")
+const Story = preload("res://scripts/story/story_library.gd")
 const GAME_SCENE := "res://main.tscn"
 const SAVE_PATH := "user://camp_z.cfg"
 const BACKGROUND := "res://assets/ui/menu_background.jpg"
@@ -109,6 +114,8 @@ var hero_subtitle: Label
 var preview_picture: TextureRect
 var preview_title: Label
 var preview_caption: Label
+var story_player: StoryPlayer   # the intro on screen, null otherwise
+var story_button: Button        # "История" on the hero page
 
 func _ready() -> void:
 	settings.load(SAVE_PATH)
@@ -204,7 +211,10 @@ func loading_text() -> String:
 	return "Готовим лагерь к ночи…"
 
 func start() -> void:
-	if waiting or orientation_prompt.visible:
+	if waiting or orientation_prompt.visible or story_player != null:
+		return
+	if not (coop != null and coop.in_room()) and Story.pending(hero_id(), settings):
+		play_story(true)
 		return
 	if ready_to_play():
 		game.request_start()
@@ -217,6 +227,8 @@ func start() -> void:
 		game.request_start()
 
 func _process(delta: float) -> void:
+	if story_player != null:
+		get_viewport().disable_3d = ready_to_play()     # loading or warming up: the camp keeps drawing behind
 	show_progress()
 	reveal(delta)
 	if home.visible and not orientation_prompt.visible:
@@ -288,6 +300,42 @@ func restore_menu() -> void:
 	MusicManager.play_menu()
 	show_progress()
 	set_process(true)
+
+# ---------------------------------------------------------------- intro story
+
+## The chosen hero's story over everything; for_run: the run starts when it ends or is skipped.
+func play_story(for_run: bool) -> void:
+	var data := Story.load_story(hero_id())
+	if data.is_empty():
+		return
+	story_player = StoryPlayer.new()
+	story_player.name = "StoryPlayer"
+	story_player.setup(data, content.has.bind("story"), sound_on())
+	story_player.finished.connect(story_finished.bind(str(data.id), for_run))
+	add_child(story_player)
+
+func story_finished(_skipped: bool, story_id: String, for_run: bool) -> void:
+	story_player = null
+	get_viewport().disable_3d = false
+	remember_story(story_id)
+	if for_run:
+		start()
+	else:
+		MusicManager.play_menu()
+
+## Seen (or skipped) once: not shown before the next run. The game's own copy of the save file is written too,
+## or its next save_options would drop the mark.
+func remember_story(story_id: String) -> void:
+	Story.mark_watched(settings, story_id)
+	if game != null:
+		Story.mark_watched(game.settings, story_id)
+		game.save_profile()
+	else:
+		settings.save(SAVE_PATH)
+
+func replay_story() -> void:
+	if story_player == null and not waiting:
+		play_story(false)
 
 func probe_start() -> void:
 	var began := Time.get_ticks_msec()
@@ -681,6 +729,10 @@ func build_hero_page() -> void:
 		look.button_group = looks
 		look_buttons.append(look)
 		place(look, Rect2(842 + index * 144, 444, 138, 48), Rect2(269 + index * 138, 556, 133, 42))
+	story_button = button("История", hero_page, replay_story, false, "book")
+	story_button.name = "Story"
+	story_button.tooltip_text = "Посмотреть вступление героя"
+	place(story_button, Rect2(990, 91, 134, 35), Rect2(380, 89, 160, 46))
 	var play := button("Играть", hero_page, start, true, "play")
 	play.name = "Play"
 	play.add_theme_font_size_override("font_size", 28)
@@ -811,6 +863,9 @@ func update_hero_page() -> void:
 		hero.get_node("Selected").visible = id == hero_class
 	for index in look_buttons.size():
 		look_buttons[index].set_pressed_no_signal(woman == (index == 1))
+	if is_instance_valid(story_button):
+		story_button.modulate.a = 1.0 if Story.has_story(selected) else 0.0
+		story_button.disabled = not Story.has_story(selected)
 
 func frame_menu_hero(selecting: bool) -> void:
 	if game != null and is_instance_valid(game.menu_hero):

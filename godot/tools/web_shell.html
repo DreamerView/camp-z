@@ -164,7 +164,7 @@
 				});
 			}
 			if (typeof buildVersion === 'string') document.getElementById('version').textContent = 'Версия ' + buildVersion;
-			// The packs after index.pck (window.campZPacks: menu.pck, then content.pck; scripts/content_pack.gd). The page
+			// The packs after index.pck (window.campZPacks: menu.pck, content.pck, then story.pck; scripts/content_pack.gd). The page
 			// fetches them one after another, because the browser streams them many times faster than Godot's
 			// HTTPRequest reads them, keeps them in Cache Storage under their hash (a repeat visit reads them from there)
 			// and copies each into the engine's file system as soon as it is in; the game polls campZPackState and

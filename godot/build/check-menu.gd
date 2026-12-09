@@ -18,7 +18,29 @@ func menu_hero(game) -> bool:
 			return true
 	return false
 
+## The developer's [story] marks before the check; every intro counts as seen while the menu is driven (the story
+## path itself is checked once on purpose), and the marks are put back at the end.
+var story_before := {}
+
+func set_story_marks(marks: Dictionary, all_seen: bool) -> void:
+	var profile := ConfigFile.new()
+	profile.load("user://camp_z.cfg")
+	if profile.has_section("story"):
+		profile.erase_section("story")
+	for hero in Rules.heroes():
+		if all_seen:
+			profile.set_value("story", hero + "_intro", true)
+	for key in marks:
+		profile.set_value("story", key, marks[key])
+	profile.save("user://camp_z.cfg")
+
 func verify() -> void:
+	var profile := ConfigFile.new()
+	profile.load("user://camp_z.cfg")
+	if profile.has_section("story"):
+		for key in profile.get_section_keys("story"):
+			story_before[key] = profile.get_value("story", key)
+	set_story_marks({}, true)
 	var menu := boot()
 	assert(not menu.content.pending(), "desktop: one pack, nothing to download")
 	assert(menu.game == null and is_instance_valid(menu.picture), "the still picture shows before the game is built")
@@ -140,7 +162,29 @@ func verify() -> void:
 	assert(second.game.hero_id == "doctor")
 	second.hero_buttons.ranger.pressed.emit()
 	assert(second.hero_title.text == "Лесник" and second.hero_buttons.ranger.button_pressed)
+	# the first run of a hero with an intro story starts with it (ADR-0022); skipped, it is marked and the run starts
+	var story_marks := {}
+	for copy: ConfigFile in [second.settings, second.game.settings]:
+		if copy.has_section("story"):
+			for key in copy.get_section_keys("story"):
+				story_marks[key] = copy.get_value("story", key)
+			copy.erase_section("story")
 	second.hero_page.find_child("Play", true, false).pressed.emit()
+	assert(second.story_player != null and not second.game.active, "an unseen story comes before the run")
+	assert(second.hero_page.find_child("Story", true, false).modulate.a > 0.5, "the hero page offers the story again")
+	var story_node: Node = second.story_player
+	story_node.skip()
+	for i in 10:
+		if second.story_player == null:
+			break
+		story_node._process(0.1)                     # the skip fade runs on real time; step it
+	await process_frame
+	assert(second.story_player == null and bool(second.game.settings.get_value("story", "ranger_intro", false)), "skipped once, remembered")
+	assert(not get_root().get_viewport().disable_3d, "the camp draws again")
+	for copy: ConfigFile in [second.settings, second.game.settings]:     # every story seen again for the rest
+		for key in story_marks:
+			copy.set_value("story", key, story_marks[key])
+	second.game.save_profile()
 	assert(second.game.active and not second.loading.visible and second.game.hero_id == "ranger", "straight into the run")
 	assert(is_equal_approx(second.game.world.camera.fov, second.game.world.camera.GAME_FOV), "entering the run restores the gameplay camera")
 	var world: Node = second.game.world
@@ -166,5 +210,6 @@ func verify() -> void:
 	second.hero_page.find_child("Play", true, false).pressed.emit()
 	assert(second.game.active and camera.menu_travel == null, "starting during camera travel cancels it")
 	second.game.choose_hero("engineer")         # keep the saved hero as the other checks expect
+	set_story_marks(story_before, false)        # the developer's own marks, as before the check
 	print("PASS menu: still picture first, graphics choice before and after the game is built, live camp with the hero once built, loading share, loading screen when early, straight in when loaded")
 	quit()

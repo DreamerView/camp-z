@@ -17,9 +17,13 @@
 ## On the web, the .ogg files live in the later packs (tools/build_web.py): a track whose file is not mounted yet
 ## is remembered and starts on retry() (StartMenu.on_pack_mounted). The browser keeps audio suspended until the
 ## first click or key; the engine resumes it on that input and the track starts from its beginning.
+##
+## STORY is the hero intro (scripts/story/story_player.gd, ADR-0022): story.ogg loops under the motion comic, and
+## the story lowers or raises it per scene with set_level (a second factor on the Music bus, its own Tween, so the
+## player's volume and the crossfade stay as they are). Leaving STORY brings the level back to 1 over FADE_TIME.
 extends Node
 
-enum State { SILENT, MENU, DAY, NIGHT }
+enum State { SILENT, MENU, DAY, NIGHT, STORY }
 
 const BUS := &"Music"
 const FADE_TIME := 3.0
@@ -30,10 +34,13 @@ const TRACKS := {
 	State.MENU: "res://assets/music/menu.ogg",
 	State.DAY: "res://assets/music/day.ogg",
 	State.NIGHT: "res://assets/music/night.ogg",
+	State.STORY: "res://assets/music/story.ogg",
 }
 
 var state: State = State.SILENT
 var volume := DEFAULT_VOLUME
+var level := 1.0                  # the story's scene level, multiplies `volume` on the bus
+var level_tween: Tween
 var muted := false
 var hidden := false               # the page or the app is not in view
 var players: Array[AudioStreamPlayer] = []
@@ -87,13 +94,32 @@ func play_day() -> void:
 func play_night() -> void:
 	switch_to(State.NIGHT)
 
+func play_story() -> void:
+	switch_to(State.STORY)
+
+## The story's scene level, 0..1, reached over `time` seconds (real time). Only meant for STORY.
+func set_level(value: float, time := FADE_TIME) -> void:
+	if level_tween != null:
+		level_tween.kill()
+		level_tween = null
+	value = clampf(value, 0.0, 1.0)
+	if time <= 0.0 or is_equal_approx(value, level):
+		apply_level(value)
+		return
+	level_tween = create_tween().set_ignore_time_scale(true)
+	level_tween.tween_method(apply_level, level, value, time)
+
+func apply_level(value: float) -> void:
+	level = value
+	set_volume(volume)
+
 func stop_music() -> void:
 	switch_to(State.SILENT)
 
 ## Linear 0..1 on the Music bus.
 func set_volume(value: float) -> void:
 	volume = clampf(value, 0.0, 1.0)
-	AudioServer.set_bus_volume_db(AudioServer.get_bus_index(BUS), linear_to_db(maxf(volume, 0.0001)))
+	AudioServer.set_bus_volume_db(AudioServer.get_bus_index(BUS), linear_to_db(maxf(volume * level, 0.0001)))
 	apply_suspension()
 
 func set_muted(value: bool) -> void:
@@ -126,6 +152,8 @@ func switch_to(next: State) -> void:
 		return
 	state = next
 	waiting = false
+	if next != State.STORY and (level < 1.0 or level_tween != null):
+		set_level(1.0, FADE_TIME)
 	fade_to(next)
 
 func fade_to(next: State) -> void:

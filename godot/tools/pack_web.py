@@ -99,7 +99,7 @@ def pack(html, archive, open_server):
         source = source.replace(FETCH, PACKED_FETCH, 1)
         js.write_text(source, encoding="utf-8", newline="\n")
     # The packs after index.pck (tools/build_web.py, scripts/content_pack.gd), fetched in this order behind the menu.
-    later = [html.with_name(name) for name in ("menu.pck", "content.pck") if html.with_name(name).exists()]
+    later = [html.with_name(name) for name in ("menu.pck", "content.pck", "story.pck") if html.with_name(name).exists()]
     later_data = [pack.read_bytes() for pack in later]
     # One revision for the whole build: the patched loader already carries the wasm and pck hashes.
     pack_rev = hashlib.sha256(js.read_bytes() + game_data + b"".join(later_data)).hexdigest()[:12]

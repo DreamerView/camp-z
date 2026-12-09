@@ -18,7 +18,11 @@ signal pack_mounted(name: String)
 const MARKERS := {
 	"menu": "res://assets/animations/mixamo_library.res",
 	"content": "res://assets/animations/zombie_library.res",
+	"story": "res://assets/music/story.ogg",
 }
+## Fetched last and not waited for: the hero intros (frames, voice, story music, ADR-0022). The loading bar and
+## "Начать игру" do not count them; a story waits for its pack on its own screen.
+const OPTIONAL := ["story"]
 const RETRY_DELAY := 3.0
 
 ## {name, url, size, rev, loaded, path, mounted} in fetch order.
@@ -64,11 +68,13 @@ func progress() -> float:
 	var total := 0
 	var loaded := 0
 	for pack in packs:
+		if OPTIONAL.has(pack.name):
+			continue
 		total += int(pack.size)
 		loaded += int(pack.size) if pack.mounted else mini(int(pack.loaded), int(pack.size))
 	if total <= 0:
 		return 1.0
-	return clampf(float(loaded) / total, 0.0, 0.99 if pending() else 1.0)
+	return clampf(float(loaded) / total, 0.0, 0.99 if loaded < total else 1.0)
 
 func _process(delta: float) -> void:
 	if not pending():

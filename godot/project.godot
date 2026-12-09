@@ -2,7 +2,7 @@ config_version=5
 
 [application]
 
-config/version="2.4.4"
+config/version="2.5.0"
 config/name="Camp Z: Last Night 3D"
 run/main_scene="res://boot.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility")

@@ -20,10 +20,13 @@ WEB = PROJECT / "build" / "web"
 #                 the pistol, the forest (houses and vehicles only with the town, ADR-0019), the hero's pistol clips, the sounds and the menu music; once it is in, the
 #                 picture turns into the live camp (scripts/start_menu.gd);
 #   content.pck - the rest of a run: zombies, dogs, the tank, the hunter, rifles, the squad, walls and gates,
-#                 their clips and the day and night music.
+#                 their clips and the day and night music;
+#   story.pck   - the hero intros (ADR-0022): frames, voice lines and the story music, fetched last and not
+#                 waited for (story.json stays in index.pck so the menu knows which heroes have a story).
 # NOT_IN_START: what index.pck leaves out (menu.pck and content.pck); NOT_IN_MENU: what menu.pck leaves out.
-NOT_IN_START = ["assets/models/*", "assets/camp/*", "assets/animations/*", "assets/audio/*", "assets/music/*", "assets/staff/*", "assets/buildings/*"]
-NOT_IN_MENU = [
+STORY = ["assets/story/*.webp", "assets/story/*.ogg", "assets/music/story*"]
+NOT_IN_START = STORY + ["assets/models/*", "assets/camp/*", "assets/animations/*", "assets/audio/*", "assets/music/*", "assets/staff/*", "assets/buildings/*"]
+NOT_IN_MENU = STORY + [
     "assets/animations/zombie_library.res", "assets/animations/tank_library.res", "assets/animations/dog_library.res",
     "assets/animations/zombie_dog_*", "assets/animations/hunter_library.res",
     "assets/animations/rifle_library.res", "assets/animations/assault_library.res",
@@ -78,7 +81,7 @@ html = Path(options.output).resolve()
 
 godot = godot_binary()
 html.parent.mkdir(parents=True, exist_ok=True)
-for old in [*html.parent.glob("index.*"), html.with_name("menu.pck"), html.with_name("content.pck")]:
+for old in [*html.parent.glob("index.*"), html.with_name("menu.pck"), html.with_name("content.pck"), html.with_name("story.pck")]:
     if old.exists():
         old.unlink()
 run(godot, "--headless", "--path", ".", "--editor", "--import")
@@ -113,9 +116,12 @@ try:
     exclude(unused + ", " + patterns(NOT_IN_MENU))
     run(godot, "--headless", "--path", ".", "--export-patch", "Web", html.with_name("menu.pck"),
         "--patches", html.with_suffix(".pck"))
-    exclude(unused)
+    exclude(unused + ", " + patterns(STORY))
     run(godot, "--headless", "--path", ".", "--export-patch", "Web", html.with_name("content.pck"),
         "--patches", f"{html.with_suffix('.pck')},{html.with_name('menu.pck')}")
+    exclude(unused)
+    run(godot, "--headless", "--path", ".", "--export-patch", "Web", html.with_name("story.pck"),
+        "--patches", f"{html.with_suffix('.pck')},{html.with_name('menu.pck')},{html.with_name('content.pck')}")
 finally:
     presets.write_bytes(original_presets.encode("utf-8"))
 if options.ci:

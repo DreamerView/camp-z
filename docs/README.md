@@ -12,6 +12,7 @@
 | [OPTIMIZATION_PLAN.md](OPTIMIZATION_PLAN.md) | что сделано, что отклонено, что дальше |
 | [ENEMY_DETECTION.md](ENEMY_DETECTION.md) | знания игрока, состояния маркеров, события нападения и шум |
 | [WEB_OPTIMIZATION.md](WEB_OPTIMIZATION.md) | экспорт, загрузка, кэш, ограничения WASM, телефоны |
+| [BACKLOG.md](BACKLOG.md) | что осталось сделать: проверка на устройствах, своя сборка WASM, документация, отложенные задачи |
 | [WEB_FIRST_AUDIT.md](WEB_FIRST_AUDIT.md) | аудит 2.4.1 на соответствие Web First: нарушения с приоритетами P0–P3, замеры, что уже соответствует |
 | [adr/](adr/) | принятые архитектурные решения |
 | [../godot/README.md](../godot/README.md) | устройство игры |
@@ -42,3 +43,4 @@
 | [0019](adr/0019-camp-only-arena-and-light-models.md) | только лагерь: компактная арена без города, лес одним пакетом, облегчённые модели и текстуры |
 | [0020](adr/0020-background-music.md) | фоновая музыка: autoload `MusicManager`, кроссфейд, шина `Music`, треки по пакам |
 | [0021](adr/0021-web-frame-commit-without-gpu-sync.md) | вывод кадра в вебе без синхронного `getParameter`: причина ночных тормозов в Chrome/D3D11 |
+| [0022](adr/0022-hero-intro-stories.md) | сюжетные вступления героев: motion comic по `story.json`, `StoryPlayer`, пакет `story.pck`, офлайн-озвучка |
