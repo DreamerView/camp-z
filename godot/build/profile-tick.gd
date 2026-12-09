@@ -1,6 +1,6 @@
 extends SceneTree
 # Freeze audit, part 3: a night fight with Game.tick replaced by the same steps timed one by one, so a long frame
-# says which step it spent its time in. Night 6, a big wave, the specials, the squad, turrets, auto fire.
+# says which step it spent its time in. Night 6, a big wave, the specials, the squad, the camp's guards, auto fire.
 #   godot --path . --rendering-driver opengl3 -s build/profile-tick.gd
 const SLOW_MS := 12.0
 var game
@@ -25,13 +25,12 @@ func tick(delta: float) -> void:
 	var t := Time.get_ticks_usec()
 	step("player", func(): game.step_player(delta), parts)
 	step("phase", func(): game.step_phase(delta), parts)
-	step("buildings", func(): game.step_buildings(delta), parts)
+	step("camp", func(): game.step_camp(delta); game.camp_guards.step(game, game.camp, delta), parts)
 	step("projectiles", func(): game.step_projectiles(delta), parts)
 	step("enemies", func(): game.step_enemies(delta), parts)
 	step("squad", func(): game.squad.step(game, delta), parts)
 	step("effects", func(): game.step_effects(delta), parts)
 	step("light", func(): game.world.light_for_night(game.phase == "night", delta), parts)
-	step("preview", func(): game.update_preview(), parts)
 	game.hud_delay -= delta
 	if game.hud_delay <= 0:
 		game.hud_delay = 0.10
@@ -51,14 +50,17 @@ func run() -> void:
 	for i in 30:
 		await process_frame
 	game.invincible = 99999.0
-	game.camp_hp = 99999.0
+	game.camp.fortify(99999.0)
 	game.gold = 99999
 	game.equip("m4")
 	preload("res://build/check-squad.gd").add_fighters(game, game.Rules.SQUAD_MAX)
-	for spot in [Vector2(4, 4), Vector2(-4, 4), Vector2(4, -4), Vector2(-4, -4)]:
-		game.make_building("turret", spot)
-	for spot in [Vector2(0, 6), Vector2(2, 6), Vector2(-2, 6)]:
-		game.make_building("wall", spot)
+	# the camp at its top: every structure at level 4, three guards on patrol (they stand in for the turrets of
+	# the old benchmark: the same kind of shooting load)
+	for id in game.camp.order:
+		while not game.camp.of(id).maxed():
+			game.camp.start_upgrade(id)
+			game.camp.step(9999.0)
+	game.camp.fortify(99999.0)
 	game.auto_aim = true
 	game.phase_time = 0.0
 	for i in 5:

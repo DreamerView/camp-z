@@ -1,0 +1,6 @@
+[gd_resource type="Resource" script_class="WaveConfig" format=3]
+
+[ext_resource type="Script" path="res://scripts/night/wave_config.gd" id="1_waves"]
+
+[resource]
+script = ExtResource("1_waves")

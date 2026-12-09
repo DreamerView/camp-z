@@ -48,7 +48,6 @@ func verify() -> void:
 	game.start_game()
 	game.sound_on = false
 	game.set_physics_process(false)
-	game.quest = {}
 	for house in World.HOUSES:
 		var id: String = house[0]
 		var route: Array = ROUTES[id]

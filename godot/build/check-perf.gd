@@ -67,7 +67,7 @@ func run() -> void:
 	q.choose("auto")
 	# --- lifetime over several nights
 	game.invincible = 999999.0
-	game.camp_hp = 999999.0
+	game.camp.fortify(99999.0)
 	var day_nodes := int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT))
 	var orphans := Node.get_orphan_node_ids().size()
 	var counts: Array[int] = []

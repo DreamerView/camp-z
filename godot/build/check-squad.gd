@@ -97,7 +97,7 @@ func verify() -> void:
 	game._unhandled_input(key)
 	assert(game.squad.fighters == [first])
 	var second: Squad.Fighter = game.squad.place_recruit(game, house, spots[0], Rules.FIGHTERS[role])
-	game.hurt_camp(400.0)
+	game.hurt_structure("hq", 99999.0)
 	move_inside(game, second)
 	var before_repair: int = game.gold
 	game._unhandled_input(key)
@@ -105,7 +105,7 @@ func verify() -> void:
 	assert(game.squad.fighters == [first] and game.squad.active(first), "fall of the camp keeps the current fighter")
 	assert(not game.squad.sign_recruit(game, second), "camp gate applies to the squad transaction as well")
 	game.place_hero(game.camp_level().interact_point())
-	game.repair_camp()
+	game.repair_structure("hq")
 	assert(game.camp_operational())
 	var before_second: int = game.gold
 	move_inside(game, second)
@@ -139,45 +139,66 @@ func verify() -> void:
 			break
 	assert(gave_chase and game.enemies.is_empty() and returned)
 
-	game.make_building("wall", Vector2(0.0, 8.4))
-	scout.at = Vector2(-2.4, 8.4)
-	var nav_goal := Vector2(2.4, 8.4)
+	# paths go round the camp's solid modules: the first structure with open ground on both of its sides
+	var tent := Rect2()
+	var nav_start := Vector2.ZERO
+	var nav_goal := Vector2.ZERO
+	var inner: Rect2 = game.camp_level().footprint.grow(-0.6)
+	for id in ["armory", "supply", "medpost", "hq"]:
+		var rect: Rect2 = game.camp_level().structure_rect(id)
+		for pair in [[Vector2(rect.position.x - 1.0, rect.get_center().y), Vector2(rect.end.x + 1.0, rect.get_center().y)],
+				[Vector2(rect.get_center().x, rect.position.y - 1.0), Vector2(rect.get_center().x, rect.end.y + 1.0)]]:
+			if tent.size == Vector2.ZERO and inner.has_point(pair[0]) and inner.has_point(pair[1]) 					and not game.camp_level().blocked(pair[0], 0.4) and not game.camp_level().blocked(pair[1], 0.4):
+				tent = rect
+				nav_start = pair[0]
+				nav_goal = pair[1]
+	assert(tent.size != Vector2.ZERO, "a structure with open ground on both sides")
+	scout.at = nav_start
 	game.squad.update_navigation(game)
 	var went_around := false
-	for tick in 170:
+	for tick in 400:
 		scout.path_delay -= 1.0 / 60.0
 		game.squad.move_toward_goal(game, scout, nav_goal, 1.0 / 60.0)
-		if absf(scout.at.y - 8.4) > 0.70:
+		assert(not game.camp_level().blocked(scout.at, 0.05), "never through a solid module")
+		var off: Vector2 = (scout.at - tent.get_center()).abs()
+		if (nav_start.y == nav_goal.y and off.y > tent.size.y * 0.5) or (nav_start.x == nav_goal.x and off.x > tent.size.x * 0.5):
 			went_around = true
-	assert(went_around and scout.at.distance_to(nav_goal) < 0.40)
+		if scout.at.distance_to(nav_goal) < 0.40:
+			break
+	assert(went_around and scout.at.distance_to(nav_goal) < 0.40, "%s → %s at %s, round %s" % [nav_start, nav_goal, scout.at, went_around])
 
+	# a zombie at the closed plate strikes the fence; the blow lands at the clip's impact time
+	game.hero_at = Vector2(30, 30)
 	game.spawn_enemy("zombie")
 	enemy = game.enemies[0]
-	var wall = game.buildings[0]
-	enemy.at = wall.at + Vector2(0, -0.625 - enemy.radius + 0.04)
+	var plate: Rect2 = game.camp_plate()
+	enemy.at = Vector2(plate.get_center().x, plate.end.y + enemy.radius - 0.05)
 	enemy.attack = 0
-	var wall_hp: float = wall.hp
+	var fence_hp: float = game.camp.of("fence").hp
 	game.resolve_enemy_hits(enemy)
-	assert(enemy.strike_kind == "building" and wall.hp == wall_hp)
+	assert(enemy.strike_kind == "camp" and enemy.strike_structure == "fence" and game.camp.of("fence").hp == fence_hp)
 	game.advance_enemy_strike(enemy, float(enemy.strike_impact) - 0.04)
-	assert(wall.hp == wall_hp)
+	assert(game.camp.of("fence").hp == fence_hp)
 	if enemy.anim != null:
 		assert(enemy.anim.is_playing("strike"))
-	else:
-		assert(enemy.pose.right_arm >= 0)
-		assert(not enemy.pose.skeleton.get_bone_pose_rotation(enemy.pose.right_arm).is_equal_approx(Quaternion.IDENTITY))
 	game.advance_enemy_strike(enemy, 0.05)
-	assert(wall.hp < wall_hp and wall.shake > 0)
-	wall_hp = wall.hp
+	assert(game.camp.of("fence").hp < fence_hp and game.camp_shake > 0)
+	fence_hp = game.camp.of("fence").hp
 	game.advance_enemy_strike(enemy, enemy.strike_duration)
-	assert(enemy.strike_time < 0 and is_equal_approx(wall.hp, wall_hp))
-	enemy.at = Vector2(-0.1, 0.0)
+	assert(enemy.strike_time < 0 and is_equal_approx(game.camp.of("fence").hp, fence_hp))
+	# the fence down: the zombie walks in and strikes the structure it touches
+	game.hurt_structure("fence", 99999.0)
+	var supply: Rect2 = game.camp_level().structure_rect("supply")
+	enemy.at = Vector2(supply.get_center().x, supply.end.y + enemy.radius + 0.05)
 	enemy.attack = 0
+	game.targets_cached = false
 	game.resolve_enemy_hits(enemy)
-	assert(enemy.strike_kind == "camp" and game.camp_hp == 380)
+	assert(enemy.strike_kind == "camp" and enemy.strike_structure != "fence" and enemy.strike_structure != "", enemy.strike_structure)
+	var struck: String = enemy.strike_structure
+	var struck_hp: float = game.camp.of(struck).hp
 	game.advance_enemy_strike(enemy, float(enemy.strike_impact) + 0.01)
-	assert(game.camp_hp < 380)
-	print("PASS squad: random houses, concealment, all exits, camp outage and repair, gold and keyboard recruitment, combat and following")
+	assert(game.camp.of(struck).hp < struck_hp)
+	print("PASS squad: random houses, concealment, all exits, tent outage and repair, gold and keyboard recruitment, combat and following, paths round the tent, fence strike, strike through the breach")
 	quit()
 
 func move_inside(game, person: Squad.Fighter) -> void:

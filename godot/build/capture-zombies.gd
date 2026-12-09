@@ -16,7 +16,6 @@ func capture() -> void:
 		game.spawn_enemy()
 		var e = game.enemies[-1]
 		e.at = Vector2(-6.0 + i * 1.9, -9.0 - (i % 3) * 1.4)
-	game.make_building("wall", Vector2(1.4, -4.2))
 	for i in 50:
 		await physics_frame
 	var cam: Camera3D = game.world.camera

@@ -224,7 +224,7 @@ func check_gaits(game) -> void:
 
 func check_crawlers(game) -> void:
 	game.night = 2
-	game.camp_hp = 0.0
+	game.camp.destroy_all()
 	var distances := {}
 	for kind in CRAWLER_CLIPS:
 		game.spawn_enemy(kind)
@@ -281,8 +281,7 @@ func check_crawlers(game) -> void:
 
 func check_house_pursuit(game) -> void:
 	game.start_game()
-	game.camp_hp = 0.0
-	game.buildings.clear()
+	game.camp.destroy_all()
 	game.invincible = INF
 	game.squad.update_navigation(game)
 	for index in [0, 2]:

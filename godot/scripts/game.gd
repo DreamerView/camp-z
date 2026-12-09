@@ -14,7 +14,6 @@ const STEP_HEIGHT := 0.26
 const BASE_REACH := 3.8
 const STRIKE_DURATION := 0.58
 const STRIKE_IMPACT := 0.27
-const ARMOR_CAP := 100.0
 const NO_HIT := 2.0
 const SAVE_PATH := "user://camp_z.cfg"
 # Shared clips for every Mixamo character (tools/build_animations.py). Without it heroes use ActorPose.
@@ -49,29 +48,8 @@ const ANIMATION_SETS := {
 const CORPSE_TIME := 2.6
 const ENEMY_MOVE_SCALE := 1.12
 const TERRAIN_PROBE_RADIUS := 2.50
-const BUILD_REACH := 7.0
-## The turret model's barrel axis (tools/import_prop.py, 1.3 m tall minigun): shots leave at this height.
-const TURRET_HEIGHT := 1.0
-## The camp can be broken (0 HP: the zombies leave it alone) but never ends the run: only the hero's death
-## does. At the fire the hero mends it for gold: up to CAMP_REPAIR_HP (+ per camp level) a press, one gold
-## per CAMP_REPAIR_PER_GOLD HP.
-const CAMP_REPAIR_HP := 60.0
-const CAMP_REPAIR_PER_GOLD := 20.0
-const GATE_POSTS := [Rect2(-0.66, -0.17, 0.19, 0.34), Rect2(0.47, -0.17, 0.19, 0.34)]
-const GATE_HEIGHT := 1.62
-const GATE_HEADER := Rect2(-0.66, -0.17, 1.32, 0.34)
-
-class Building:
-	var kind: String
-	var at: Vector2
-	var node: Node3D
-	var model: Node3D
-	var level := 1
-	var hp: float
-	var max_hp: float
-	var enemy_damage := 0.0
-	var cooldown := 0.0
-	var shake := 0.0
+## The camp is an advantage, never a condition: its five structures (CampState) can all fall and the run goes on;
+## only the hero's death ends it. Money, weapons, rounds, perks, structure levels and the wave are kept.
 
 class Enemy:
 	var detection_id := 0
@@ -100,7 +78,7 @@ class Enemy:
 	var attack := 0.0
 	var strike_time := -1.0
 	var strike_kind := ""
-	var strike_building: Building
+	var strike_structure := ""          # "camp" strikes: the camp structure it hits (the fence while it stands)
 	var strike_fighter
 	var strike_duration := STRIKE_DURATION
 	var strike_impact := STRIKE_IMPACT
@@ -139,7 +117,6 @@ class Projectile:
 	var life: float
 	var damage: float
 	var node: MeshInstance3D
-	var source: Building
 	var by_player := false
 	var travelled := 0.0          # metres flown: the streak never reaches back past the muzzle
 	var pierce := 0               # zombies it still goes through after this one (M14)
@@ -154,9 +131,14 @@ var settings := ConfigFile.new()
 var profile_path := SAVE_PATH
 var ability := HeroAbility.new()
 var frame_time_scale := 1.0
-var camp_model: CampLevel
+var camp_model: Camp
 var camp_status := preload("res://scripts/camp_status.gd").new()
 var camp_config: CampConfig
+## The run's camp: structures, upgrades, damage and repairs (plain data, kept whether its scene is loaded or not).
+var camp := CampState.new()
+var camp_guards := CampGuards.new()
+var economy := Economy.new().setup(EconomyConfig.get_shared())
+var waves := WaveConfig.get_shared()
 ## Built behind the start menu's card (scripts/start_menu.gd) once menu.pck is in: the live camp with the chosen
 ## hero is the menu's background, the HUD stays hidden, the run's models load behind the menu once content.pck is
 ## in (content_arrived), and the menu's loading screen covers "Начать игру" until loaded().
@@ -172,10 +154,8 @@ var hero_animator: CharacterAnimator
 var animation_library: AnimationLibrary
 var animation_libraries := {}       # library path -> AnimationLibrary (loaded once, shared)
 var weapon_model: Node3D
-var preview: MeshInstance3D
-var preview_material := StandardMaterial3D.new()
 var tracer := BoxMesh.new()
-var turret_tracer := BoxMesh.new()
+var guard_tracer := BoxMesh.new()
 var muzzle_flash: MeshInstance3D
 var flash_time := 0.0
 var muzzle_tips := {}               # weapon id -> barrel tip in the weapon model's own space
@@ -199,16 +179,34 @@ var kills := 0
 const KILL_STREAK_WINDOW := 5.0
 var kill_streak := 0
 var kill_streak_left := 0.0
-var built := 0
 var repaired := 0
 var upgraded := 0
-var gold := 0
-const BASE_LEVEL := 1
-var camp_max_hp := 380.0
-var camp_hp := camp_max_hp
-var camp_enemy_damage := 0.0
+## The hero's money (one currency): the Economy's wallet.
+var gold: int:
+	get:
+		return economy.money
+	set(value):
+		economy.money = value
+## The whole camp's health, for the HUD and the camp's card: the structures added up.
+var camp_hp: float:
+	get:
+		return camp.total_hp()
+var camp_max_hp: float:
+	get:
+		return camp.total_max_hp()
 var camp_shake := 0.0
+## The plate when the camp's scene is not loaded (Camp.footprint otherwise).
+var camp_plate_rect := Rect2(-5.0, -5.0, 10.0, 10.0)
 var camp_warning := 0.0
+## The tent menu (scripts/camp/camp_menu.gd) is open: no shooting meanwhile, the game goes on.
+var camp_menu_open := false
+## The hero was in reach of the tent last tick (the menu opens by itself as he walks up by day).
+var at_tent := false
+## Spare rounds by weapon (the pistol's are endless) and medkits carried.
+var reserves := {}
+var medkits := 0
+## Day: seconds before the next wandering zombie.
+var day_spawn := 0.0
 var hero_at := Vector2(0, 2.85)
 var move_velocity := Vector2.ZERO
 var move_local := Vector2.ZERO          # the hero's velocity in the camera's frame (x right, y back)
@@ -227,6 +225,8 @@ const STAMINA_RUN := 17.0             # per second of running: about 6 s from fu
 const STAMINA_WALK := 10.0            # refill per second while walking
 const STAMINA_REST := 22.0            # refill per second standing still
 const STAMINA_BREATH := 0.9           # seconds after running or jumping before it refills
+## How far ahead of the hero the aim point lies on the ground.
+const AIM_REACH := 7.0
 const STAMINA_JUMP := 14.0
 const STAMINA_RECOVER := 35.0
 const WINDED_SPEED := 0.45            # of hero_speed (walking is 0.62, running 1.03)
@@ -256,11 +256,6 @@ var aim_search := 0.0                  # auto aim found nobody in sight: seconds
 ## it casts a sight line to every enemy in range, and a horde out of sight made that every tick.
 const SEARCH_AGAIN := 0.1
 var fire_delay := 0.0
-var quest: Dictionary
-var quest_progress := 0
-var build_mode := false
-var build_kind := "wall"
-var buildings: Array[Building] = []
 var enemies: Array[Enemy] = []
 var corpses: Array[Corpse] = []
 var projectiles: Array[Projectile] = []
@@ -376,7 +371,7 @@ func warm_up() -> void:
 		var item: String = "lib:" + pack[0]
 		if not stream_queue.has(item):
 			stream_queue.append(item)
-	var ids := ["gold", "turret", "medic_post"]
+	var ids := ["gold"]
 	# Only the chosen hero is loaded (begin_warm_up below): every hero shares one textured skinned material, so
 	# its warm-up compiles the others' shaders too, and eight 2048 px heroes kept in memory would cost ~100 MB of
 	# video memory. Another hero loads when picked in the menu (or when a co-op friend plays it).
@@ -384,8 +379,7 @@ func warm_up() -> void:
 		if not ids.has(Rules.ENEMIES[kind].model):
 			ids.append(Rules.ENEMIES[kind].model)
 	ids.append_array(Rules.WEAPONS.keys())
-	for level in range(1, 4):
-		ids.append_array(["wall_%d" % level, "gate_%d" % level])
+	ids.append_array(camp_config.guard_models)
 	for fighter in Rules.FIGHTERS:
 		ids.append(fighter.model)
 	for models: Array in Survivors.GUARD_MODELS.values():
@@ -399,7 +393,7 @@ func warm_up() -> void:
 	tag.no_depth_test = true
 	tag.fixed_size = true
 	var camp_tag := camp_status.warm_up_sprite()
-	world.begin_warm_up([hero_id, "pistol"], [tracer, turret_tracer, impact_mesh, blood_mesh, muzzle_flash.mesh, preview_material, StatusBar.quad(), tag, camp_tag])
+	world.begin_warm_up([hero_id, "pistol"], [tracer, guard_tracer, impact_mesh, blood_mesh, muzzle_flash.mesh, Camp.ruins(), StatusBar.quad(), tag, camp_tag])
 
 ## Loads from the queue for up to `budget_ms`; when it runs dry the warm-up stage is drawn and cleared.
 func stream(budget_ms: int) -> void:
@@ -461,8 +455,8 @@ func set_up_visuals() -> void:
 	# A tracer is a thin bright streak, one metre long at full length (scaled to the distance flown).
 	tracer.size = Vector3(0.022, 0.022, 1.0)
 	tracer.material = glowing(Color(1.0, 0.86, 0.5), true)
-	turret_tracer.size = tracer.size
-	turret_tracer.material = glowing(Color(0.55, 0.9, 1.0), true)
+	guard_tracer.size = tracer.size
+	guard_tracer.material = glowing(Color(0.55, 0.9, 1.0), true)
 	impact_mesh.radial_segments = 8
 	impact_mesh.rings = 3
 	impact_mesh.material = glowing(Color("#fbc789"))
@@ -479,19 +473,9 @@ func set_up_visuals() -> void:
 	muzzle_flash.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	muzzle_flash.hide()
 	add_child(muzzle_flash)
-	preview = MeshInstance3D.new()
-	var floor_mark := BoxMesh.new()
-	floor_mark.size = Vector3(1.32, 0.025, 1.32)
-	preview.mesh = floor_mark
-	preview_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	preview_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	preview.material_override = preview_material
-	preview.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	preview.hide()
-	add_child(preview)
 
 func set_up_audio() -> void:
-	for id in Rules.WEAPONS.keys() + ["turret", "hit", "gold", "phase", "build"]:
+	for id in Rules.WEAPONS.keys() + ["hit", "gold", "phase", "build"]:
 		sounds[id] = load("res://assets/audio/%s.wav" % id)
 	for i in 8:
 		var voice := AudioStreamPlayer.new()
@@ -558,7 +542,7 @@ func activate_ability() -> void:
 		var part: float = ability.stats.heal
 		var self_heal := minf(hero_max_hp - hero_hp, hero_max_hp * part)
 		hero_hp += self_heal
-		healed = self_heal + squad.heal_near(hero_at, ability.stats.radius, part)
+		healed = self_heal + squad.heal_near(hero_at, ability.stats.radius, part, camp_guards.alive())
 		if healed <= 0.0:
 			ui.notice("У тебя и бойцов рядом полное здоровье")
 			return
@@ -650,10 +634,10 @@ func start_game() -> void:
 	stamina_breath = 0.0
 	hero_max_hp = hero.hp
 	hero_speed = hero.speed
-	gold = hero.gold
+	economy.reset(int(hero.gold))
 	armor = 0
-	camp_max_hp = float(camp_config.spec(BASE_LEVEL).max_hp)
-	camp_hp = camp_max_hp
+	medkits = 0
+	reserves.clear()
 	camp_shake = 0
 	night = 1
 	reset_nights()
@@ -663,13 +647,13 @@ func start_game() -> void:
 	kills = 0
 	kill_streak = 0
 	kill_streak_left = 0.0
-	built = 0
 	repaired = 0
 	upgraded = 0
 	remaining = 0
 	bosses_left = 0
 	phase = "day"
 	phase_time = Rules.DAY_TIME
+	day_spawn = waves.day_first
 	camp_warning = 0
 	fire_delay = 0
 	invincible = 1.2
@@ -678,8 +662,8 @@ func start_game() -> void:
 	stepping = 0
 	active = true
 	paused = false
-	build_mode = false
-	build_kind = "wall"
+	set_camp_menu(false)
+	at_tent = false
 	firing = false
 	shoulder_aim = false
 	look_finger = -1
@@ -711,24 +695,22 @@ func start_game() -> void:
 	world.camera.reset()
 	update_camera(0, true)
 	world.light_for_night(false, 3)
-	roll_quest()
 	ui.hide_menu()
-	ui.announce("ДЕНЬ  01", "Ищи выживших в домах и на улицах")
+	ui.announce("ДЕНЬ  01", "Убивай зомби, зарабатывай, улучшай лагерь")
 	prime_sounds()
 	capture_mouse()
 
-## Everything a run left on the field: models, buildings, bullets, effects and their pools.
+## Everything a run left on the field: models, bullets, effects and their pools.
 func clear_run() -> void:
 	stop_ability()
 	squad.reset()
+	camp_guards.reset()
 	hunt_fighters.clear()
-	camp_enemy_damage = 0.0
 	detection.reset()
 	separation_grid.clear()
 	for child in field.get_children():
 		field.remove_child(child)
 		child.queue_free()
-	buildings.clear()
 	enemies.clear()
 	corpses.clear()
 	projectiles.clear()
@@ -753,15 +735,13 @@ func exit_to_menu() -> void:
 	paused = false
 	firing = false
 	shoulder_aim = false
-	build_mode = false
+	set_camp_menu(false)
 	reset_nights()
 	clear_run()
 	remaining = 0
 	bosses_left = 0
 	phase = "day"
 	night = 1
-	camp_max_hp = float(camp_config.spec(BASE_LEVEL).max_hp)
-	camp_hp = camp_max_hp
 	make_starting_camp()
 	hero_at = Vector2(0, 2.85)
 	hero_height = 0.0
@@ -776,54 +756,220 @@ func exit_to_menu() -> void:
 	else:
 		ui.show_menu("start")
 
+## A run starts with every structure at level 1 and whole; the scene stays loaded and only shows that.
 func make_starting_camp() -> void:
-	update_camp_model()
-	# The first buildings stand just outside the camp's plate: a wall row to the north, a turret by the
-	# south side (clear of the gate), the medic post to the east.
-	var plate := camp_level().footprint
-	var north := floorf((plate.position.y - 0.9) / Rules.GRID) * Rules.GRID
-	var south := ceilf((plate.end.y + 0.9) / Rules.GRID) * Rules.GRID
-	var east := ceilf((plate.end.x + 0.9) / Rules.GRID) * Rules.GRID
-	for column in [-1, 0, 1]:
-		make_building("wall", Vector2(column * Rules.GRID, north))
-	make_building("turret", Vector2(2 * Rules.GRID, south))
-	# The turret is in the foreground of the menu camera. The run builds its visible turret in the same spot.
-	buildings.back().node.visible = active
-	make_building("medic", Vector2(east, 0))
+	load_camp_view()
+	camp.reset()
+	camp_guards.reset()
+	show_camp()
 
 # --- camp ----------------------------------------------------------------------------------------------
 
 func set_up_camp() -> void:
 	camp_config = CampConfig.get_shared()
-	camp_model = CampSite.new().setup(camp_config.spec(BASE_LEVEL), camp_holder)
+	camp.setup(camp_config)
+	camp_guards.setup(camp_config)
+	# a hit only changes numbers (the status bar); the scene changes when a level, a ruin or a restoration does
+	camp.changed.connect(func(_id: String): refresh_camp_status())
+	camp.upgraded.connect(structure_upgraded)
+	camp.destroyed.connect(structure_destroyed)
+	camp.restored.connect(func(id: String):
+		show_camp()
+		ui.notice("%s восстановлен%s" % [camp_config.spec(id).title, structure_ending(id)]))
+	load_camp_view()
 
-func camp_level() -> CampLevel:
+func camp_level() -> Camp:
 	return camp_model
+
+## The camp's area loaded: its scene comes in and shows the state as it is now (levels, health, ruins).
+func load_camp_view() -> void:
+	if is_instance_valid(camp_model):
+		return
+	camp_model = CampSite.new().setup(camp_config, camp_holder)
+	camp_plate_rect = camp_model.footprint
+	show_camp()
+
+## The camp's area unloaded: the scene goes, the state (CampState, guards' timers, upgrades) stays and keeps
+## ticking. Rays, collision and zombies treat the camp as the plate alone meanwhile.
+func unload_camp_view() -> void:
+	if not is_instance_valid(camp_model):
+		return
+	camp_holder.remove_child(camp_model)
+	camp_model.queue_free()
+	camp_model = null
+	world.set_fire(null)
+	world.set_lantern(null)
+	camp_status.hide()
+	squad.navigation_dirty = true
+
+## The scene shows the state: levels, the breach in a broken fence, darkened ruins; paths follow the boxes.
+func show_camp() -> void:
+	if not is_instance_valid(camp_model):
+		return
+	if camp_model.show_structures(camp):
+		squad.navigation_dirty = true
+	update_camp_model()
+	refresh_camp_status()
 
 func update_camp_model() -> void:
 	camp_model.rotation.z = 0.0
 	sync_camp_fire()
-	squad.navigation_dirty = true
 
 func sync_camp_fire() -> void:
 	var fire_light := camp_level().fire_light()
 	world.set_fire(fire_light)
+	world.set_lantern(camp_level().lantern_light())
 	camp_status.visible = active and fire_light != null
-	if fire_light != null:
+	if fire_light != null and fire_light.is_inside_tree() and camp_status.is_inside_tree():
 		camp_status.global_position = fire_light.global_position + Vector3.UP * 1.05
 
 func refresh_camp_status() -> void:
 	if camp_status.visible:
-		camp_status.set_values(camp_hp, camp_max_hp, squad.fighters.size())
+		var hq := camp.of(CampState.HQ)
+		camp_status.set_values(hq.hp, hq.max_hp, squad.fighters.size())
 
+func structure_ending(id: String) -> String:
+	return "а" if id in ["hq", "fence"] else ""
+
+func structure_upgraded(id: String, level: int) -> void:
+	show_camp()
+	upgraded += 1
+	award_construction()
+	var spec := camp_config.spec(id)
+	ui.notice("%s · уровень %d · %s" % [spec.title, level, spec.level(level).benefit])
+	if active:
+		play_sound("build", -8.0)
+
+func structure_destroyed(id: String) -> void:
+	show_camp()
+	detection.stop_target(camp_target(id))
+	camp_warning = 3.2
+	var spec := camp_config.spec(id)
+	match id:
+		CampState.HQ: ui.notice("Палатка разрушена: развитие и замена охраны на паузе")
+		CampState.FENCE: ui.notice("Ограждение пробито: зомби идут в лагерь")
+		_: ui.notice("%s разрушен" % spec.title)
+
+## Detection target id of a structure's attack (ADR-0008: stable ids). The fence keeps the camp's old id.
+static func camp_target(id: String) -> StringName:
+	return &"camp" if id == CampState.FENCE else StringName("camp_" + id)
+
+## The tent stands: it shelters the squad, runs the recruitment and the camp's development.
 func camp_operational() -> bool:
-	return camp_hp > 0.0
+	return camp.operational(CampState.HQ)
+
+## The fence stands: the plate keeps zombies out and whoever is inside it is out of their reach.
+func camp_closed() -> bool:
+	return camp.operational(CampState.FENCE)
 
 func camp_shelters(at: Vector2) -> bool:
-	return camp_operational() and camp_model.footprint.has_point(at)
+	return camp_closed() and is_instance_valid(camp_model) and camp_model.footprint.has_point(at)
+
+## A structure's benefit, nothing while it lies in ruins.
+func camp_effect(id: String, key: String, fallback: Variant = null) -> Variant:
+	return camp.of(id).effect(key, fallback)
+
+## Within reach of the tent (its menu, its restoration).
+func near_tent(at := Vector2.INF) -> bool:
+	if not is_instance_valid(camp_model):
+		return false
+	return camp_model.structure_distance(CampState.HQ, hero_at if not at.is_finite() else at) <= camp_config.menu_reach
+
+func set_camp_menu(open: bool) -> void:
+	if camp_menu_open == open:
+		return
+	camp_menu_open = open
+	firing = false
+	shoulder_aim = false
+	if open:
+		ui.reset_touch()
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	elif active and not paused:
+		capture_mouse()
+	ui.refresh()
+
+## B, E at the tent, the touch button: the menu opens at the tent; elsewhere it says where it is.
+func toggle_camp_menu() -> void:
+	if not active or paused or hero_hp <= 0:
+		return
+	if camp_menu_open:
+		set_camp_menu(false)
+	elif near_tent():
+		set_camp_menu(true)
+	else:
+		ui.notice("Меню лагеря — у палатки")
+
+## Opens the menu by itself as the hero walks up to the tent by day; leaving the tent closes it.
+func watch_tent() -> void:
+	var near := near_tent()
+	if near and not at_tent and phase == "day" and not firing and pinned_by == null:
+		set_camp_menu(true)
+	elif not near and camp_menu_open:
+		set_camp_menu(false)
+	at_tent = near
+
+func structure_upgrade_price(id: String) -> int:
+	return camp.upgrade_cost(id)
+
+## The tent menu's "Улучшить": paid now, done when its timer runs out (day or night, wherever the hero is).
+func upgrade_structure(id: String) -> bool:
+	if not active:
+		return false
+	var blocked := camp.upgrade_block(id)
+	var price := camp.upgrade_cost(id)
+	if blocked == "" and not economy.can_afford(price):
+		blocked = "Нужно $%d" % price
+	if blocked != "":
+		ui.notice(blocked)
+		return false
+	economy.spend(price)
+	camp.start_upgrade(id)
+	var item := camp.of(id)
+	if item.upgrading():
+		ui.notice("%s: улучшение до уровня %d · %d с" % [camp_config.spec(id).title, item.level + 1, ceili(item.upgrade_left)])
+	play_sound("build", -9.0)
+	ui.refresh()
+	return true
+
+## What a full repair of `id` costs (the engineer's discount included).
+func structure_repair_price(id: String) -> int:
+	var price := camp.repair_price(id)
+	return 0 if price <= 0.0 else repair_cost(price)
+
+## "Восстановить": the whole health back for money; the level stays. A destroyed tent is always restorable.
+func repair_structure(id: String) -> bool:
+	if not active:
+		return false
+	var blocked := camp.repair_block(id)
+	var price := structure_repair_price(id)
+	if blocked == "" and not economy.can_afford(price):
+		blocked = "Для ремонта нужно $%d" % price
+	if blocked != "":
+		ui.notice(blocked)
+		return false
+	var enemy_damage := camp.of(id).enemy_damage
+	economy.spend(price)
+	var restored := camp.repair(id)
+	credit_repair(restored, enemy_damage)
+	repaired += 1
+	play_sound("build", -8.0)
+	ui.refresh()
+	return true
+
+## The medical post heals the hero (and at its top level the fighters and guards) within its radius.
+func step_medpost(delta: float) -> void:
+	var heal := float(camp_effect("medpost", "heal", 0.0))
+	if heal <= 0.0 or not is_instance_valid(camp_model):
+		return
+	var center := camp_model.structure_rect("medpost").get_center()
+	var radius := float(camp_effect("medpost", "radius", 0.0))
+	if hero_hp > 0.0 and hero_at.distance_squared_to(center) < radius * radius:
+		hero_hp = minf(hero_max_hp, hero_hp + heal * delta)
+	if camp_effect("medpost", "allies", false):
+		squad.heal_near(center, radius, heal * delta / 100.0, camp_guards.alive())
 
 func recruit_nearby() -> void:
-	if not active or paused or ui.portrait or build_mode or hero_hp <= 0 or pinned_by != null:
+	if not active or paused or ui.portrait or hero_hp <= 0 or pinned_by != null:
 		return
 	if phase != "day":
 		ui.notice("Найм доступен днём")
@@ -838,7 +984,7 @@ func recruit_nearby() -> void:
 		return
 	var price: int = Survivors.ROLES[person.role].cost
 	if gold < price:
-		ui.notice("Для найма нужно %d золота" % price)
+		ui.notice("Для найма нужно $%d" % price)
 		return
 	if squad.sign_recruit(self, person):
 		gold -= price
@@ -886,8 +1032,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		if not active:
 			return
 		if event.physical_keycode in [KEY_ESCAPE, KEY_P]:
-			if build_mode and event.physical_keycode == KEY_ESCAPE:
-				set_build_mode(false)
+			if camp_menu_open and event.physical_keycode == KEY_ESCAPE:
+				set_camp_menu(false)
 			else:
 				set_pause(not paused)
 			get_viewport().set_input_as_handled()
@@ -898,7 +1044,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				KEY_J:
 					recruit_nearby()
 					get_viewport().set_input_as_handled()
-				KEY_B: set_build_mode(not build_mode)
+				KEY_B: toggle_camp_menu()
 				KEY_SPACE: jump()
 				KEY_TAB:
 					if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
@@ -919,19 +1065,8 @@ func _unhandled_input(event: InputEvent) -> void:
 				KEY_F6, KEY_F7, KEY_F8, KEY_F9, KEY_F10:
 					if OS.is_debug_build():
 						night_dev_key(event.physical_keycode)
-				KEY_1, KEY_2, KEY_3, KEY_4:
-					if build_mode:
-						choose_building(["wall", "turret", "medic", "gate"][event.physical_keycode - KEY_1])
-					else:
-						switch_weapon(event.physical_keycode - KEY_1)
-				KEY_5:
-					if build_mode: buy_armor()
-					else: switch_weapon(4)
-				KEY_6, KEY_7, KEY_8, KEY_9, KEY_0:
-					# Build menu: buy or take a weapon, in Rules.WEAPONS order (6, 7, 8, 9, 0).
-					var index: int = 4 if event.physical_keycode == KEY_0 else event.physical_keycode - KEY_6
-					if build_mode and index < Rules.WEAPONS.size():
-						equip(Rules.WEAPONS.keys()[index])
+				KEY_1, KEY_2, KEY_3, KEY_4, KEY_5:
+					switch_weapon(event.physical_keycode - KEY_1)
 	elif event is InputEventJoypadButton and event.pressed and active:
 		match event.button_index:
 			JOY_BUTTON_START: set_pause(not paused)
@@ -947,15 +1082,15 @@ func _unhandled_input(event: InputEvent) -> void:
 			JOY_BUTTON_A:
 				if not paused: jump()
 			JOY_BUTTON_B:
-				if not paused and build_mode: try_build()
+				if not paused and camp_menu_open: set_camp_menu(false)
 	elif active and not paused:
 		if event is InputEventMouseMotion:
 			if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED or shoulder_aim:
 				world.camera.orbit(event.screen_relative)
 		elif event is InputEventMouseButton and event.pressed:
 			if event.button_index == MOUSE_BUTTON_LEFT:
-				if build_mode:
-					try_build()
+				if camp_menu_open:
+					pass                    # the menu's own buttons take the clicks; the world does not
 				elif Input.mouse_mode == Input.MOUSE_MODE_VISIBLE and not shoulder_aim and not ui.has_touch:
 					capture_mouse()
 				else:
@@ -1046,14 +1181,14 @@ func tick(delta: float) -> void:
 		if kill_streak_left == 0.0:
 			kill_streak = 0
 	step_phase(delta)
-	step_buildings(delta)
+	step_camp(delta)
 	step_projectiles(delta)
 	step_enemies(delta)
 	squad.step(self, delta)
+	camp_guards.step(self, camp, delta)
 	gold_sound = maxf(0.0, gold_sound - delta)
 	step_effects(delta)
 	world.light_for_night(phase == "night", delta)
-	update_preview()
 	if hero_hp <= 0:
 		finish()
 		return
@@ -1084,6 +1219,16 @@ func step_phase(delta: float) -> void:
 	if phase == "day":
 		if phase_time <= 0:
 			start_night()
+			return
+		# wanderers by day: a few at a time, so there is always something to hunt for money
+		day_spawn -= delta
+		if day_spawn <= 0.0:
+			day_spawn = waves.day_interval * randf_range(0.7, 1.3)
+			if enemies.size() < waves.day_cap(night):
+				group_edge = randi() % 4
+				var half := Rules.WAVE_BOUNDS.y if group_edge < 2 else Rules.WAVE_BOUNDS.x
+				group_along = randf_range(-half * 0.8, half * 0.8)
+				spawn_enemy(Rules.enemy_type(maxi(1, night - 1)))
 		return
 	if remaining > 0 and enemies.size() < Rules.MAX_ENEMIES:
 		spawn_delay -= delta
@@ -1114,7 +1259,7 @@ func step_phase(delta: float) -> void:
 func start_night() -> void:
 	if not active or paused or phase != "day":
 		return
-	set_build_mode(false)
+	set_camp_menu(false)
 	phase = "night"
 	squad.hide_waiting()
 	# rolled once here; a second press can not reroll it (the manager keeps tonight until dawn)
@@ -1158,22 +1303,18 @@ func start_group() -> void:
 
 func start_day() -> void:
 	var reward := nights.context.reward if nights.context != null else 1.0
-	var bonus := roundi((20 + mini(50, night * 5)) * float(night_mods.dawn_bonus) * reward)
+	var bonus := economy.dawn_bonus(night, float(night_mods.dawn_bonus), reward)
 	reset_nights()
-	gold += bonus
+	economy.earn(bonus, "dawn")
 	night += 1
 	phase = "day"
 	squad.dawn(self)
 	phase_time = Rules.DAY_TIME
+	day_spawn = waves.day_first
 	hero_hp = minf(hero_max_hp, hero_hp + 14)
-	if camp_hp > 0:                 # a broken camp stands up only by repairs at the fire
-		var restored := minf(18.0, camp_max_hp - camp_hp)
-		camp_hp += restored
-		camp_enemy_damage = maxf(0.0, camp_enemy_damage - restored)
-	ammo = magazine(weapon)
+	top_up(weapon)
 	reload_time = 0
-	roll_quest()
-	ui.announce("РАССВЕТ", "Награда за ночь   +%d золота" % bonus)
+	ui.announce("РАССВЕТ", "Награда за ночь   +$%d" % bonus)
 	play_sound("phase", -8.0)
 	offer_perks()
 
@@ -1309,25 +1450,6 @@ func night_dev_key(key: int) -> void:
 			nights.clear_force()
 			ui.notice("DEV: случайные ночи")
 
-func roll_quest() -> void:
-	var choices: Array[Dictionary] = []
-	for entry in Rules.QUESTS:
-		if entry.action == "armor" and armor >= ARMOR_CAP:
-			continue
-		if entry.action == "weapon" and weapons.size() >= Rules.WEAPONS.size():
-			continue
-		choices.append(entry)
-	quest = choices.pick_random()
-	quest_progress = 0
-
-func progress(action: String) -> void:
-	if quest.is_empty() or quest.action != action or quest_progress >= int(quest.count):
-		return
-	quest_progress += 1
-	if quest_progress == int(quest.count):
-		gold += quest.reward
-		ui.notice("Задание выполнено   +%d золота" % quest.reward)
-
 func finish() -> void:
 	stop_ability()
 	active = false
@@ -1412,7 +1534,7 @@ func step_player(delta: float) -> void:
 	if strafing():
 		direction = world.camera.forward_on_ground()
 	aim_hold = maxf(0.0, aim_hold - delta)
-	if aim_hold > 0.0 and not build_mode:
+	if aim_hold > 0.0 and not camp_menu_open:
 		direction = aim_facing        # auto aim keeps facing the zombie between shots
 	if pinned_by != null:
 		direction = hero_at.direction_to(pinned_by.at) if hero_at.distance_squared_to(pinned_by.at) > 0.0001 else direction
@@ -1421,13 +1543,10 @@ func step_player(delta: float) -> void:
 	if reload_time > 0:
 		reload_time = maxf(0, reload_time - delta)
 		if reload_time == 0:
-			ammo = magazine(weapon)
+			top_up(weapon)
 	if perks.has("medic") and hero_hp > 0:
 		hero_hp = minf(hero_max_hp, hero_hp + perk_value("medic") * delta)
-	for b in buildings:
-		if b.kind == "medic" and b.at.distance_squared_to(hero_at) < pow(2.05 + b.level * 0.4, 2):
-			hero_hp = minf(hero_max_hp, hero_hp + (1.3 + b.level * 0.95) * delta)
-	if not build_mode and pinned_by == null:
+	if not camp_menu_open and pinned_by == null:
 		aim_search = maxf(0.0, aim_search - delta)
 		if auto_aim and fire_delay <= 0 and reload_time <= 0 and aim_search <= 0:
 			var target := nearest_target(hero_at, float(Rules.WEAPONS[weapon].range), null, 0.15)
@@ -1488,13 +1607,13 @@ func update_camera(delta: float, immediate := false) -> void:
 	var at := World.to_3d(hero_at, hero_altitude())
 	world.camera.track(at, shoulder_aim, delta, clip_camera, immediate)
 	world.aim_headlamp(at)
-	aiming_point = world.camera.reticle_ground(hero_at, BUILD_REACH)
+	aiming_point = world.camera.reticle_ground(hero_at, AIM_REACH)
 
 ## The hero faces the camera and moves in any direction under it (backs up, steps aside), as in mobile
 ## shooters: always on touch screens, and with the mouse while aiming or building. Otherwise
 ## (keyboard, behind the shoulder) he turns to where he runs.
 func strafing() -> bool:
-	return ui.has_touch or shoulder_aim or build_mode
+	return ui.has_touch or shoulder_aim
 
 ## V: close, normal, far behind the shoulder (as in GTA).
 func cycle_view() -> void:
@@ -1575,17 +1694,31 @@ func equip(id: String) -> void:
 		set_weapon(id)
 		ammo = int(magazines.get(id, ammo))
 	else:
-		if gold < int(spec.cost):
-			ui.notice("Для покупки нужно %d золота" % spec.cost)
+		var blocked := weapon_block(id)
+		if blocked != "":
+			ui.notice(blocked)
 			return
-		gold -= int(spec.cost)
+		economy.spend(int(spec.cost))
 		weapons[id] = true
+		reserves[id] = magazine(id) * economy.config.reserve_start
 		magazines[weapon] = ammo
 		set_weapon(id)
-	progress("weapon")
 	ui.notice("Выбрано оружие · %s" % spec.title)
 
-## Outside the build menu 1, 2 ... switch between weapons the hero already owns.
+## Why a weapon cannot be bought now ("" when it can): the armory must stand and its level have it on sale.
+func weapon_block(id: String) -> String:
+	if weapons.has(id):
+		return ""
+	var spec: Dictionary = Rules.WEAPONS[id]
+	if camp.of("armory").destroyed():
+		return "Оружейный пост разрушен"
+	if not (camp_effect("armory", "weapons", []) as Array).has(id):
+		return "%s: нужен оружейный пост выше" % spec.title
+	if not economy.can_afford(int(spec.cost)):
+		return "Для покупки нужно $%d" % spec.cost
+	return ""
+
+## 1, 2 ... switch between weapons the hero already owns.
 func switch_weapon(index: int) -> void:
 	if index >= Rules.WEAPONS.size():
 		return
@@ -1593,11 +1726,38 @@ func switch_weapon(index: int) -> void:
 	if weapons.has(id):
 		equip(id)
 	else:
-		ui.notice("%s продаётся в меню стройки (B) · %d золота" % [Rules.WEAPONS[id].title, Rules.WEAPONS[id].cost])
+		ui.notice("%s продаётся в лагере (оружейный пост) · $%d" % [Rules.WEAPONS[id].title, Rules.WEAPONS[id].cost])
+
+## Spare rounds of a weapon (-1: endless, the pistol).
+func reserve(id: String) -> int:
+	return -1 if id == "pistol" else int(reserves.get(id, 0))
+
+## The most spare rounds a weapon carries, with the supply point's level.
+func reserve_cap(id: String) -> int:
+	var scale := maxf(1.0, float(camp_effect("supply", "reserve", 1.0)))
+	return roundi(magazine(id) * economy.config.reserve_cap * scale)
+
+## The magazine filled from the spare rounds (the reload's end, dawn).
+func top_up(id: String) -> void:
+	var need := magazine(id) - ammo
+	var spare := reserve(id)
+	if need <= 0:
+		return
+	if spare < 0:
+		ammo += need
+		return
+	var taken := mini(need, spare)
+	ammo += taken
+	reserves[id] = spare - taken
 
 func start_reload() -> void:
 	var spec: Dictionary = Rules.WEAPONS[weapon]
 	if reload_time <= 0 and ammo < magazine(weapon):
+		if reserve(weapon) == 0:
+			if ammo == 0:
+				ui.notice("Нет патронов к %s — пункт снабжения в лагере" % spec.title)
+				equip("pistol")
+			return
 		reload_time = float(spec.reload) * (1.0 - perk_value("hands"))
 		if hero_animator != null:
 			hero_animator.play("reload", reload_time)
@@ -1653,7 +1813,7 @@ static func barrel_tip(model: Node3D) -> Vector3:
 
 ## Fires the current weapon toward `aim` (a world point; without one, along `direction` tilted by `elevation`).
 func shoot(elevation := 0.0, aim := Vector3.INF) -> void:
-	if build_mode or fire_delay > 0 or reload_time > 0:
+	if camp_menu_open or fire_delay > 0 or reload_time > 0:
 		return
 	if ammo == 0:
 		start_reload()
@@ -1690,16 +1850,89 @@ func shoot(elevation := 0.0, aim := Vector3.INF) -> void:
 		if ammo == 0:
 			start_reload()
 
+## Supply point, level 3: a vest.
+func armor_block() -> String:
+	if not camp_effect("supply", "armor", false):
+		return "Пункт снабжения разрушен" if camp.of("supply").destroyed() else "Бронежилеты — пункт снабжения ур. 3"
+	if armor >= economy.config.armor_cap:
+		return "Броня уже полная"
+	var price := economy.vest_price(float(camp_effect("supply", "discount", 0.0)))
+	if not economy.can_afford(price):
+		return "Для брони нужно $%d" % price
+	return ""
+
 func buy_armor() -> void:
 	if not active or paused:
 		return
-	if armor >= ARMOR_CAP or gold < 55:
-		ui.notice("Броня уже полная" if armor >= ARMOR_CAP else "Для брони нужно 55 золота")
+	var blocked := armor_block()
+	if blocked != "":
+		ui.notice(blocked)
 		return
-	gold -= 55
-	armor = minf(ARMOR_CAP, armor + 45)
-	progress("armor")
+	economy.spend(economy.vest_price(float(camp_effect("supply", "discount", 0.0))))
+	armor = minf(economy.config.armor_cap, armor + economy.config.vest_armor)
 	play_sound("build", -9.0)
+	ui.refresh()
+
+## A pack of rounds for `id`, or 0 when there is nothing to buy.
+func ammo_price(id: String) -> int:
+	return economy.pack_price(int(Rules.WEAPONS[id].cost), float(camp_effect("supply", "discount", 0.0)))
+
+## Supply point: rounds for the weapon in hand (level 1) or for any owned weapon (level 2).
+func ammo_block(id: String) -> String:
+	if id == "pistol" or not weapons.has(id):
+		return "Патроны к пистолету бесконечны" if id == "pistol" else "Нет такого оружия"
+	if not camp_effect("supply", "ammo", false):
+		return "Пункт снабжения разрушен"
+	if id != weapon and not camp_effect("supply", "ammo_all", false):
+		return "Патроны к оружию не в руках — пункт снабжения ур. 2"
+	if reserve(id) >= reserve_cap(id):
+		return "Запас полный"
+	if not economy.can_afford(ammo_price(id)):
+		return "Нужно $%d" % ammo_price(id)
+	return ""
+
+func buy_ammo(id: String) -> void:
+	if not active or paused:
+		return
+	var blocked := ammo_block(id)
+	if blocked != "":
+		ui.notice(blocked)
+		return
+	economy.spend(ammo_price(id))
+	reserves[id] = mini(reserve_cap(id), reserve(id) + magazine(id) * economy.config.pack_magazines)
+	if id == weapon and ammo == 0 and reload_time <= 0:
+		start_reload()
+	play_sound("build", -10.0)
+	ui.refresh()
+
+## Medical post, level 3: medkits, used by themselves when health runs low (use_medkit).
+func medkit_block() -> String:
+	if not camp_effect("medpost", "medkits", false):
+		return "Медпункт разрушен" if camp.of("medpost").destroyed() else "Аптечки — медпункт ур. 3"
+	if medkits >= economy.config.medkit_max:
+		return "Больше не унести"
+	if not economy.can_afford(economy.config.medkit_price):
+		return "Нужно $%d" % economy.config.medkit_price
+	return ""
+
+func buy_medkit() -> void:
+	if not active or paused:
+		return
+	var blocked := medkit_block()
+	if blocked != "":
+		ui.notice(blocked)
+		return
+	economy.spend(economy.config.medkit_price)
+	medkits += 1
+	play_sound("build", -10.0)
+	ui.refresh()
+
+func use_medkit() -> void:
+	if medkits <= 0 or hero_hp <= 0.0 or hero_hp >= hero_max_hp * economy.config.medkit_trigger:
+		return
+	medkits -= 1
+	hero_hp = minf(hero_max_hp, hero_hp + economy.config.medkit_heal)
+	ui.notice("Аптечка  +%d HP  ·  осталось %d" % [roundi(economy.config.medkit_heal), medkits])
 
 func hurt_hero(amount: float, protection := 0.42) -> void:
 	if amount <= 0.0 or hero_hp <= 0.0 or invincible > 0:
@@ -1714,6 +1947,7 @@ func hurt_hero(amount: float, protection := 0.42) -> void:
 	invincible = protection
 	play_sound("hit", -3.0)
 	ui.hurt_flash(amount - absorbed)
+	use_medkit()
 	if hero_animator != null:
 		if hero_hp <= 0:
 			hero_animator.die()
@@ -1729,21 +1963,59 @@ func enemy_hurt_hero(e: Enemy, amount: float, protection := 0.42) -> void:
 	if audible:
 		detection.hear(e.detection_id, e.at, hero_at)
 
-func hurt_camp(amount: float) -> void:
-	if camp_hp <= 0:
+## Enemy damage to a camp structure (the fence while it stands, else what they reach). Losing a structure costs its
+## benefit only (structure_destroyed); the run goes on.
+func hurt_structure(id: String, amount: float) -> void:
+	if camp.damage(id, amount) <= 0.0:
 		return
-	var lost := minf(camp_hp, amount)
-	camp_hp -= lost
-	camp_enemy_damage += lost
-	if camp_hp <= 0:
-		detection.stop_target(&"camp")
 	camp_shake = 0.18
-	if camp_hp <= 0:
-		ui.notice("Лагерь разрушен. Найм закрыт до ремонта")
+	if camp.operational(id) and camp_warning <= 0:
+		ui.notice("%s под атакой" % camp_config.spec(id).title)
 		camp_warning = 3.2
-	elif camp_warning <= 0:
-		ui.notice("Лагерь под атакой")
-		camp_warning = 3.2
+
+## The structure a zombie at `at` goes for: the fence while it stands, else the nearest standing one ("" if none).
+func camp_target_structure(at: Vector2) -> String:
+	if camp_closed():
+		return CampState.FENCE
+	var best := INF
+	var result := ""
+	for id in camp.order:
+		if id == CampState.FENCE or not camp.operational(id):
+			continue
+		var distance := camp_structure_distance(id, at)
+		if distance < best:
+			best = distance
+			result = id
+	return result
+
+## Distance from `at` to a structure: the plate for the fence, its modules' rectangle for the rest.
+func camp_structure_distance(id: String, at: Vector2) -> float:
+	if id == CampState.FENCE:
+		return camp_plate_distance(at)
+	if not is_instance_valid(camp_model):
+		return camp_plate_distance(at)       # the area unloaded: the plate stands for every structure
+	return camp_model.structure_distance(id, at)
+
+func camp_plate() -> Rect2:
+	return camp_model.footprint if is_instance_valid(camp_model) else camp_plate_rect
+
+func camp_plate_distance(at: Vector2) -> float:
+	var plate := camp_plate()
+	return at.clamp(plate.position, plate.end).distance_to(at)
+
+## Where a zombie aims for a structure.
+func camp_structure_point(id: String) -> Vector2:
+	if id == CampState.FENCE or not is_instance_valid(camp_model) or not camp_model.structure_rects.has(id):
+		return Vector2.ZERO
+	return camp_model.structure_rect(id).get_center()
+
+## Damage and the detection event of a blow on a camp structure.
+func strike_structure(e: Enemy, id: String, amount: float) -> void:
+	hurt_structure(id, amount)
+	if camp.operational(id):
+		detection.attack(e.detection_id, camp_target(id), camp_structure_point(id), e.at)
+	else:
+		detection.stop_target(camp_target(id))
 
 func spawn_enemy(kind := "") -> void:
 	var e := Enemy.new()
@@ -1762,7 +2034,7 @@ func spawn_enemy(kind := "") -> void:
 	var index := night - 1
 	e.hp = roundf((float(p.hp) + index * float(p.hp_step)) * (1.0 + index * 0.06 + maxi(0, night - 5) * 0.035))
 	if e.kind == "mutant":
-		e.hp = roundf(NightContext.mutant_hp(float(p.hp), night, BASE_LEVEL, weapons.size()))
+		e.hp = roundf(NightContext.mutant_hp(float(p.hp), night, camp.of(CampState.HQ).level, weapons.size()))
 	e.hp = roundf(e.hp * float(night_mods.enemy_hp) * (1.3 if e.golden else 1.0))
 	e.speed = (float(p.speed) + index * float(p.speed_step)) * (1 + minf(0.28, index * 0.018)) / 40.0 * float(night_mods.enemy_speed)
 	e.max_hp = e.hp
@@ -2053,82 +2325,83 @@ func part(a: Enemy, b: Enemy) -> void:
 	a.at = bound(a.at - normal * overlap * share, a.radius)
 	b.at = bound(b.at + normal * overlap * (1.0 - share), b.radius)
 
-## What step_enemies looks up for every enemy, gathered once a tick: the night's focus, the fighters, and the
-## buildings worth a zombie's attention (not gates) with their pull. Whatever falls during the tick (a building
-## broken, a fighter down) is still checked where it is used, so the picks are the same as without the cache.
+## What step_enemies looks up for every enemy, gathered once a tick: the night's focus, the fighters (the squad, the
+## settlement's guards and the camp's guards) and the camp structures worth a zombie's attention. Whatever falls
+## during the tick (a structure broken, a fighter down) is still checked where it is used.
 var targets_cached := false
 var hunt_fighters: Array = []
-var hunt_buildings: Array[Building] = []
-var hunt_pull := PackedFloat32Array()
+## Standing camp structures other than the fence -> where zombies aim for them (once the fence is down).
+var camp_points := {}
+var camp_closed_now := true
 var hero_focus := 1.0
 var camp_focus := 1.0
-var camp_now: CampLevel
 
 func cache_targets() -> void:
 	hero_focus = float(night_mods.hero_focus)
 	camp_focus = float(night_mods.camp_focus)
-	camp_now = camp_level()
 	hunt_fighters.clear()
 	hunt_fighters.append_array(squad.fighters)
 	hunt_fighters.append_array(squad.guards)
-	hunt_buildings.clear()
-	hunt_pull.clear()
-	for b in buildings:
-		if b.kind != "gate":
-			hunt_buildings.append(b)
-			hunt_pull.append((0.72 if b.kind == "wall" else 0.5) / camp_focus)
+	hunt_fighters.append_array(camp_guards.alive())
+	camp_closed_now = camp_closed()
+	camp_points.clear()
+	if not camp_closed_now:
+		for id in camp.order:
+			if id != CampState.FENCE and camp.operational(id):
+				camp_points[id] = camp_structure_point(id)
 
 func enemy_target(at: Vector2) -> Vector2:
 	if not targets_cached:
 		cache_targets()
 	var target := hero_at
-	# blood night: the hero looks closer than he is; siege: the camp and its buildings do
+	# blood night: the hero looks closer than he is; siege: the camp does
 	var best := at.distance_squared_to(hero_at) / hero_focus
 	for unit in hunt_fighters:
 		var distance := at.distance_squared_to(unit.at)
 		if unit.down <= 0.0 and distance < best and (unit.role == "follower" or distance < Survivors.GUARD_THREAT_RADIUS * Survivors.GUARD_THREAT_RADIUS):
 			best = distance
 			target = unit.at
-	var camp_distance := at.length_squared() * 0.46 / camp_focus
-	if camp_hp > 0 and camp_distance < minf(best, 324.0 * camp_focus):
-		best = camp_distance
-		target = Vector2.ZERO
-	var building_cap := 110.25 * camp_focus
-	for i in hunt_buildings.size():
-		var b := hunt_buildings[i]
-		if b.hp <= 0:
-			continue
-		var distance := at.distance_squared_to(b.at) * hunt_pull[i]
-		if distance < minf(best, building_cap):
-			best = distance
-			target = b.at
+	# the camp: its plate while the fence stands, else the nearest standing structure inside; a camp in ruins
+	# draws no one
+	var point := Vector2.ZERO
+	var camp_distance := INF
+	if camp_closed_now:
+		camp_distance = at.length_squared()
+	else:
+		for id in camp_points:
+			var distance := at.distance_squared_to(camp_points[id])
+			if distance < camp_distance:
+				camp_distance = distance
+				point = camp_points[id]
+	camp_distance *= 0.46 / camp_focus
+	if camp_distance < minf(best, 324.0 * camp_focus):
+		target = point
 	return target
 
 func resolve_enemy_hits(e: Enemy) -> void:
-	# The camp's plate is solid for enemies: touching it is attacking the camp.
-	var camp := camp_now if targets_cached else camp_level()
-	if camp_hp > 0 and camp.plate_distance(e.at) < e.radius:
-		e.at = camp.push_off_plate(e.at, e.radius)
-		start_enemy_strike(e, "camp")
-	else:
-		# a building further than its widest corner (a wall's, 0.89 m) plus the enemy cannot push it
-		var near := pow(e.radius + 0.9, 2)
-		for b in buildings:
-			if e.at.distance_squared_to(b.at) > near:
-				continue
-			var safe := push_building(e.at, e.radius, b)
-			if safe == e.at:
-				continue
-			e.at = safe
-			start_enemy_strike(e, "building", b)
-			break
+	if not targets_cached:
+		cache_targets()
+	if camp_closed_now:
+		# the camp's plate is solid for enemies while the fence stands: touching it is hitting the fence
+		if camp_plate_distance(e.at) < e.radius:
+			e.at = Camp.push_out_of_rect(e.at, e.radius, camp_plate())
+			start_enemy_strike(e, "camp", CampState.FENCE)
+	elif not camp_points.is_empty() and camp_plate_distance(e.at) < e.radius + 1.0:
+		# through the breach: the camp's objects are solid, touching a structure is hitting it
+		if is_instance_valid(camp_model):
+			e.at = camp_model.push_out(e.at, e.radius, e.floor_height)
+			for id in camp_points:
+				if camp_model.structure_distance(id, e.at) < e.radius + 0.12:
+					start_enemy_strike(e, "camp", id)
+					break
+		elif camp_plate_distance(e.at) < e.radius:
+			e.at = Camp.push_out_of_rect(e.at, e.radius, camp_plate())
+			start_enemy_strike(e, "camp", camp_target_structure(e.at))
 	if e.at.distance_squared_to(hero_at) < pow(e.radius + PLAYER_RADIUS, 2) and absf(hero_altitude() - e.floor_height) < 0.66 and not camp_shelters(hero_at):
 		e.at = push_circle(e.at, hero_at, e.radius + PLAYER_RADIUS)   # it stops at the hero, not inside him
 		start_enemy_strike(e, "hero")
 		return
 	var touch := pow(e.radius + Squad.RADIUS, 2)
-	if not targets_cached:
-		cache_targets()
 	for unit in hunt_fighters:
 		if unit.down <= 0 and e.at.distance_squared_to(unit.at) < touch and absf(unit.floor_height - e.floor_height) < 0.66 and not camp_shelters(unit.at):
 			e.at = push_circle(e.at, unit.at, e.radius + Squad.RADIUS)
@@ -2137,14 +2410,14 @@ func resolve_enemy_hits(e: Enemy) -> void:
 				e.strike_fighter = unit
 			break
 
-func start_enemy_strike(e: Enemy, kind: String, building: Building = null) -> void:
+func start_enemy_strike(e: Enemy, kind: String, structure := "") -> void:
 	if e.attack > 0 or e.strike_time >= 0:
 		return
 	var p: Dictionary = Rules.ENEMIES[e.kind]
 	e.attack = float(p.attack) / float(night_mods.attack_rate)
 	e.strike_time = 0
 	e.strike_kind = kind
-	e.strike_building = building
+	e.strike_structure = structure
 	e.strike_move = "strike"
 	var moves: Dictionary = p.get("moves", {})
 	if moves.has("swipe") and randf() < float(p.get("swipe_chance", 0.0)) and e.anim != null and e.anim.has_role("swipe"):
@@ -2214,8 +2487,8 @@ func advance_enemy_strike(e: Enemy, delta: float) -> void:
 		target = hero_at
 	elif e.strike_kind == "fighter" and e.strike_fighter != null:
 		target = e.strike_fighter.at
-	elif e.strike_building != null:
-		target = e.strike_building.at
+	elif e.strike_kind == "camp":
+		target = camp_structure_point(e.strike_structure)
 	var heading := e.at.direction_to(target)
 	var before := e.strike_time
 	e.strike_time += delta
@@ -2234,7 +2507,7 @@ func advance_enemy_strike(e: Enemy, delta: float) -> void:
 	if e.strike_time >= e.strike_duration:
 		detection.stop_attack(e.detection_id)
 		e.strike_time = -1.0
-		e.strike_building = null
+		e.strike_structure = ""
 		e.strike_fighter = null
 
 func advance_enemy_jump(e: Enemy, delta: float) -> void:
@@ -2263,29 +2536,18 @@ func land_enemy_jump(e: Enemy, jump: Dictionary) -> void:
 	if jump.has("pin") and can_pin(e, float(jump.reach)):
 		start_pin(e, jump)
 		return
-	if camp_operational() and camp_level().plate_distance(e.at) < e.radius:
-		e.at = camp_level().push_off_plate(e.at, e.radius)
-	for b in buildings:
-		e.at = push_building(e.at, e.radius, b)
+	if camp_closed() and camp_plate_distance(e.at) < e.radius:
+		e.at = Camp.push_out_of_rect(e.at, e.radius, camp_plate())
+	elif is_instance_valid(camp_model):
+		e.at = camp_model.push_out(e.at, e.radius, e.floor_height)
 	e.node.position = World.to_3d(e.at, e.floor_height)
 	var reach := float(jump.reach)
 	var damage := e.damage * float(jump.damage)
 	hit_around(e, reach, damage, float(jump.push), false)
 	var p: Dictionary = Rules.ENEMIES[e.kind]
-	for b in buildings:
-		if b.hp > 0 and push_building(e.at, reach, b) != e.at:
-			hurt_building(b, damage * float(p.building) * 0.5)
-			b.shake = 0.24
-			if b.hp > 0:
-				detection.attack(e.detection_id, StringName("building_%d" % b.get_instance_id()), b.at, e.at)
-			else:
-				detection.stop_target(StringName("building_%d" % b.get_instance_id()))
-	if camp_hp > 0 and camp_level().plate_distance(e.at) < reach:
-		hurt_camp(damage * float(p.building) * 0.4)
-		if camp_hp > 0:
-			detection.attack(e.detection_id, &"camp", Vector2.ZERO, e.at)
-		else:
-			detection.stop_target(&"camp")
+	var struck := camp_target_structure(e.at)
+	if struck != "" and camp_structure_distance(struck, e.at) < reach:
+		strike_structure(e, struck, damage * float(p.building) * 0.4)
 	spark(e.at, 0.15, 0.5)
 	if e.at.distance_squared_to(hero_at) < 196:
 		play_sound("hit", -8.0)
@@ -2309,7 +2571,7 @@ func hit_around(e: Enemy, reach: float, damage: float, push: float, front_only: 
 		spark(e.at.lerp(unit.at, 0.5), 1.0, 0.1)
 
 ## Who a hunter goes after: the nearest living one (hero or fighter) within its "hunts" range, the camp and
-## buildings only when nobody is near. Other enemies take the usual target.
+## structures only when nobody is near. Other enemies take the usual target.
 func hunt_target(e: Enemy) -> Vector2:
 	var reach := e.hunts
 	if reach <= 0.0:
@@ -2367,7 +2629,7 @@ func start_pin(e: Enemy, jump: Dictionary) -> void:
 	move_velocity = Vector2.ZERO
 	move_local = Vector2.ZERO
 	jump_speed = 0.0
-	set_build_mode(false)
+	set_camp_menu(false)
 	direction = hero_at.direction_to(e.at)
 	hero_model.rotation.y = facing(direction)
 	if hero_animator != null:
@@ -2413,10 +2675,8 @@ func release_pin(alive := true) -> void:
 		var jump: Dictionary = Rules.ENEMIES[e.kind].moves.jump_attack
 		var away := hero_at.direction_to(e.at) if hero_at.distance_squared_to(e.at) > 0.0001 else Vector2.UP
 		e.at = bound(e.at + away * 1.1, e.radius)
-		if camp_operational() and camp_level().plate_distance(e.at) < e.radius:
-			e.at = camp_level().push_off_plate(e.at, e.radius)
-		for b in buildings:
-			e.at = push_building(e.at, e.radius, b)
+		if camp_closed() and camp_plate_distance(e.at) < e.radius:
+			e.at = Camp.push_out_of_rect(e.at, e.radius, camp_plate())
 		e.node.position = World.to_3d(e.at, e.floor_height)
 		e.jump_cooldown = float(jump.cooldown)
 		e.attack = maxf(e.attack, 1.0)
@@ -2449,19 +2709,9 @@ func land_enemy_strike(e: Enemy, target: Vector2) -> void:
 			spark(e.at.lerp(unit.at, 0.5), 1.0, 0.1)
 		return
 	var damage := e.damage * damage_scale * float(p.building)
-	if e.strike_kind == "camp" and camp_hp > 0 and camp_level().plate_distance(e.at) <= e.radius + 0.22:
-		hurt_camp(damage * 0.82)
-		if camp_hp > 0:
-			detection.attack(e.detection_id, &"camp", Vector2.ZERO, e.at)
-		else:
-			detection.stop_target(&"camp")
-	elif e.strike_building != null and push_building(e.at, e.radius + 0.22, e.strike_building) != e.at:
-		hurt_building(e.strike_building, damage)
-		e.strike_building.shake = 0.18
-		if e.strike_building.hp > 0:
-			detection.attack(e.detection_id, StringName("building_%d" % e.strike_building.get_instance_id()), e.strike_building.at, e.at)
-		else:
-			detection.stop_target(StringName("building_%d" % e.strike_building.get_instance_id()))
+	var id := e.strike_structure
+	if e.strike_kind == "camp" and camp.operational(id) and camp_structure_distance(id, e.at) <= e.radius + 0.22:
+		strike_structure(e, id, damage * 0.82)
 	else:
 		return
 	spark(e.at.lerp(target, 0.45), 0.68, 0.12)
@@ -2485,6 +2735,10 @@ func damage_enemy(e: Enemy, amount: float, by_player := false) -> void:
 			if by_player and amount > 0.0:
 				kill_streak += 1
 				kill_streak_left = KILL_STREAK_WINDOW
+				var streak_pay := economy.streak_bonus(kill_streak)
+				if streak_pay > 0:
+					economy.earn(streak_pay, "streak")
+					ui.notice("Серия %d убийств  +$%d" % [kill_streak, streak_pay])
 			kill_enemy(index, e)
 			if bullet_time_hit:
 				ability.award(12.0)
@@ -2515,8 +2769,12 @@ func kill_enemy(index: int, e: Enemy) -> void:
 			var amount := coin * pay
 			paid += maxi(1, floori(amount) + (1 if randf() < amount - floorf(amount) else 0))
 			coins_paid += 1
+	var bounty := economy.bounty(e.kind)
+	if bounty > 0:
+		economy.earn(bounty, "bounty")
+		ui.notice("%s уничтожен  +$%d" % [p.get("title", "Особый враг"), bounty])
 	if paid > 0:
-		gold += paid
+		economy.earn(paid, "kill")
 		if gold_sound <= 0.0:
 			gold_sound = 0.12
 			play_sound("gold", -13.0)
@@ -2535,184 +2793,43 @@ func kill_enemy(index: int, e: Enemy) -> void:
 	else:
 		e.node.queue_free()
 
-func make_building(kind: String, at: Vector2) -> void:
-	var b := Building.new()
-	b.kind = kind
-	b.at = at
-	b.max_hp = float(Rules.BUILDINGS[kind].hp)
-	b.hp = b.max_hp
-	b.node = Node3D.new()
-	field.add_child(b.node)
-	b.node.position = World.to_3d(at)
-	world.add_shadow(b.node, Vector2(1.44, 0.98))
-	update_building_model(b)
-	buildings.append(b)
-	squad.navigation_dirty = true
-
-func update_building_model(b: Building) -> void:
-	if is_instance_valid(b.model):
-		b.model.queue_free()
-	var id := b.kind
-	if id in ["wall", "gate"]:
-		id += "_%d" % b.level
-	elif id == "medic":
-		id = "medic_post"
-	b.model = world.instance_model(id)
-	b.node.add_child(b.model)
-	if b.kind in ["medic", "turret"]:
-		b.model.scale *= 1.0 + (b.level - 1) * 0.055
-
-func step_buildings(delta: float) -> void:
+## The camp's tick: upgrade timers (game time, unscaled by Bullet Time), the medical post, the shake of a blow and
+## the tent menu opening as the hero walks up. The state ticks wherever the hero is.
+func step_camp(delta: float) -> void:
+	camp.step(delta / frame_time_scale * build_speed())
+	step_medpost(delta)
+	watch_tent()
 	camp_shake = maxf(0, camp_shake - delta)
 	if is_instance_valid(camp_model):
 		camp_model.rotation.z = sin(camp_shake * 78.0) * camp_shake * 0.03
-	for i in range(buildings.size() - 1, -1, -1):
-		var b := buildings[i]
-		if b.hp <= 0:
-			spark(b.at, 0.5, 0.37)
-			b.node.queue_free()
-			buildings.remove_at(i)
-			squad.navigation_dirty = true
-			continue
-		b.shake = maxf(0, b.shake - delta)
-		b.model.rotation.z = sin(b.shake * 78.0) * b.shake * 0.38
-		if b.kind != "turret":
-			continue
-		b.cooldown = maxf(0, b.cooldown - delta)
-		if b.cooldown <= 0 and projectiles.size() < Rules.MAX_PROJECTILES:
-			var target := nearest_target(b.at, (270 + b.level * 42) / 40.0, b, 0.22)
-			if target == null:
-				b.cooldown = SEARCH_AGAIN
-				continue
-			var heading := b.at.direction_to(target.at)
-			b.model.rotation.y = facing(heading)
-			b.cooldown = maxf(0.52, 1.18 - b.level * 0.13)
-			# Turrets fire level from the barrel; at an enemy lower than that they tilt down onto it.
-			var tilt := minf(0.0, (aim_height(target, TURRET_HEIGHT) - TURRET_HEIGHT) / maxf(0.4, b.at.distance_to(target.at)))
-			make_projectile(b.at, heading, (520 + b.level * 45) / 40.0, 1.05, 10 + b.level * 8, b, tilt)
-			if b.at.distance_squared_to(hero_at) < 225:
-				play_sound("turret", -15.0)
 
+## The gamepad's Y and the touch button: break free, else at the tent its menu (or, in ruins, its restoration).
 func contextual_action() -> void:
 	if struggle():
 		return
-	if not active or paused:
-		return
-	if build_mode:
-		set_build_mode(false)
-		return
-	if can_repair_camp():
-		repair_camp()
-		return
-	var b := nearby_building()
-	if b != null:
-		interact(b)
-	else:
-		set_build_mode(true)
+	interact_nearby()
 
+## E: break free, else the tent: restore it when it lies in ruins, open its menu otherwise.
 func interact_nearby() -> void:
 	if struggle():
 		return
 	if not active or paused:
 		return
-	if can_repair_camp():
-		repair_camp()
+	if near_tent() and camp.of(CampState.HQ).destroyed() and not camp_menu_open:
+		repair_structure(CampState.HQ)
 		return
-	var b := nearby_building()
-	if b == null:
-		ui.notice("Подойди ближе к постройке")
+	if camp_menu_open or near_tent():
+		toggle_camp_menu()
 	else:
-		interact(b)
+		ui.notice("Подойди к палатке лагеря")
 
-## At the fire with the camp damaged (or broken): E, the gamepad's Y and the touch button mend it first.
-func can_repair_camp() -> bool:
-	return camp_hp < camp_max_hp and camp_level() != null 		and hero_at.distance_to(camp_level().interact_point()) <= BASE_REACH
-
-## HP one press mends and what it costs.
-func camp_repair() -> Vector2i:
-	var rate: float = ability.stats.repair if engineer_in_run() else 1.0
-	var amount := minf(camp_max_hp - camp_hp, CAMP_REPAIR_HP * rate)
-	return Vector2i(ceili(amount), repair_cost(amount / CAMP_REPAIR_PER_GOLD))
+## The engineer's "repair" stat (ADR-0009): upgrades run this many times faster while he is in the run.
+func build_speed() -> float:
+	return float(ability.stats.repair) if engineer_in_run() else 1.0
 
 func repair_cost(price: float) -> int:
 	var discount: float = ability.stats.discount if engineer_in_run() else 0.0
 	return maxi(1, ceili(price * (1.0 - discount)))
-
-func repair_camp() -> void:
-	if not active or paused or not can_repair_camp():
-		return
-	var repair := camp_repair()
-	if gold < repair.y:
-		ui.notice("Для ремонта лагеря нужно %d золота" % repair.y)
-		return
-	var was_broken := camp_hp <= 0
-	gold -= repair.y
-	var restored := minf(float(repair.x), camp_max_hp - camp_hp)
-	camp_hp += restored
-	repaired += 1
-	progress("repair")
-	ui.notice("Лагерь восстановлен" if was_broken else ("Лагерь отремонтирован" if camp_hp >= camp_max_hp else "Лагерь %d / %d" % [ceili(camp_hp), int(camp_max_hp)]))
-	camp_enemy_damage -= credit_repair(restored, camp_enemy_damage)
-	play_sound("build", -8.0)
-
-func nearby_building() -> Building:
-	return building_near(hero_at, 2.65)
-
-func building_near(at: Vector2, radius: float) -> Building:
-	var best := radius * radius
-	var result: Building
-	for b in buildings:
-		var distance := at.distance_squared_to(b.at)
-		if b.hp > 0 and distance < best:
-			best = distance
-			result = b
-	return result
-
-func interact(b: Building) -> void:
-	if not active or paused or b.hp <= 0.0:
-		return
-	var spec: Dictionary = Rules.BUILDINGS[b.kind]
-	var missing := b.max_hp - b.hp
-	var repair := missing > 0
-	if not repair and b.level >= int(spec.level_cap):
-		ui.notice("У постройки максимальный уровень")
-		return
-	var cost := building_repair_cost(b) if repair else int(spec.upgrade) + b.level * int(spec.upgrade_step)
-	if gold < cost:
-		ui.notice("Нужно %d золота" % cost)
-		return
-	gold -= cost
-	if repair:
-		var restored := building_repair_hp(b)
-		b.hp += restored
-		repaired += 1
-		progress("repair")
-		ui.notice("Постройка отремонтирована")
-		b.enemy_damage -= credit_repair(restored, b.enemy_damage)
-	else:
-		b.level += 1
-		b.max_hp += float(spec.hp_step)
-		b.hp = b.max_hp
-		b.enemy_damage = 0.0
-		upgraded += 1
-		progress("upgrade")
-		update_building_model(b)
-		ui.notice("%s · уровень %d" % [spec.title, b.level])
-		award_construction()
-	play_sound("build", -8.0)
-
-func hurt_building(b: Building, amount: float) -> void:
-	if b.hp > 0.0:
-		var lost := minf(b.hp, amount)
-		b.hp -= lost
-		b.enemy_damage += lost
-
-func building_repair_hp(b: Building) -> float:
-	var rate: float = ability.stats.repair if engineer_in_run() else 1.0
-	return minf(b.max_hp - b.hp, (34.0 + b.level * 11.0) * rate)
-
-func building_repair_cost(b: Building) -> int:
-	return repair_cost((b.max_hp - b.hp) / 44.0)
 
 func credit_repair(restored: float, enemy_damage: float) -> float:
 	var eligible := minf(restored, enemy_damage)
@@ -2720,80 +2837,14 @@ func credit_repair(restored: float, enemy_damage: float) -> float:
 		ability.award(eligible / 10.0)
 	return eligible
 
-func set_build_mode(value: bool) -> void:
-	build_mode = value
-	firing = false
-	update_preview()
-	ui.refresh()
-
-func choose_building(kind: String) -> void:
-	build_kind = kind
-	set_build_mode(true)
-
-func update_preview() -> void:
-	preview.visible = build_mode
-	if preview.visible:
-		var at := aiming_point.snapped(Vector2.ONE * Rules.GRID)
-		preview.position = World.to_3d(at, 0.015)
-		var valid := can_build(at) and gold >= int(Rules.BUILDINGS[build_kind].cost)
-		preview_material.albedo_color = Color(0.61, 0.80, 0.44, 0.64) if valid else Color(0.95, 0.32, 0.25, 0.64)
-
-func can_build(at: Vector2) -> bool:
-	if buildings.size() >= Rules.MAX_BUILDINGS or at.abs() != at.abs().min(Rules.BOUNDS - Vector2.ONE * 1.5):
-		return false
-	if at.distance_squared_to(hero_at) > pow(BUILD_REACH + Rules.GRID * 0.75, 2):
-		return false
-	var compact := build_kind in ["wall", "gate"]
-	if at.distance_squared_to(hero_at) < pow(0.875 if compact else 1.075, 2):
-		return false
-	if camp_level().footprint.grow(1.0 if compact else 1.2).has_point(at):
-		return false
-	if World.near_building(at, 0.0, World.SCENERY_BUILDINGS):
-		return false
-	for guard in squad.guards:
-		if at.distance_squared_to(guard.post) < 1.0:
-			return false
-	for b in buildings:
-		if b.hp > 0:
-			var offset := (b.at - at).abs()
-			if maxf(offset.x, offset.y) < Rules.GRID * 0.75:
-				return false
-	var clearance := 0.75 if compact else 0.95
-	for item in world.terrain_near(at, at, 1.7):
-		var occupied: bool = item.overlaps(at, clearance) if item is World.TerrainBox \
-			else at.distance_squared_to(item.pos) < pow(float(item.radius) + clearance, 2)
-		if occupied:
-			return false
-	return true
-
-func try_build() -> void:
-	if not active or paused or not build_mode:
-		return
-	var at := aiming_point.snapped(Vector2.ONE * Rules.GRID)
-	var cost := int(Rules.BUILDINGS[build_kind].cost)
-	if gold < cost:
-		ui.notice("Для постройки нужно %d золота" % cost)
-	elif not can_build(at):
-		ui.notice("Эта клетка недоступна для строительства")
-	else:
-		gold -= cost
-		make_building(build_kind, at)
-		built += 1
-		progress("build")
-		if build_kind == "wall":
-			progress("wall")
-		play_sound("build", -9.0)
-		award_construction()
-
 ## The nearest enemy within `radius` that a shot from `at` can reach. A sight line costs far more than a
 ## distance, so the ones in range are sorted nearest first (by distance, then list order) and tested in that
 ## order until one is clear: the same pick as testing all of them, with a horde in range a few tests, not 90.
-func nearest_target(at: Vector2, radius: float, source: Building, clearance: float) -> Enemy:
+func nearest_target(at: Vector2, radius: float, _source: Object, clearance: float) -> Enemy:
 	var near := in_range(at, radius)
 	for item in near:
 		var e := enemies[int(item.y)]
-		var muzzle := muzzle_height() if source == null else TURRET_HEIGHT
-		if obstacle_hit(World.to_3d(at, muzzle), World.to_3d(e.at, aim_height(e)), source, clearance) > 1.0:
+		if obstacle_hit(World.to_3d(at, muzzle_height()), World.to_3d(e.at, aim_height(e)), null, clearance) > 1.0:
 			return e
 	return null
 
@@ -2808,12 +2859,13 @@ func in_range(at: Vector2, radius: float) -> Array[Vector2]:
 	near.sort()
 	return near
 
-func make_projectile(at: Vector2, heading: Vector2, speed: float, life: float, damage: float, source: Building, elevation := 0.0, origin_height := -1.0) -> void:
+## A fighter's or guard's shot (origin_height: its muzzle) or, without one, a shot from the hero's chest.
+func make_projectile(at: Vector2, heading: Vector2, speed: float, life: float, damage: float, _source: Object, elevation := 0.0, origin_height := -1.0) -> void:
 	var ray := World.to_3d(heading, elevation).normalized()
-	var height := origin_height if origin_height >= 0 else (muzzle_height() if source == null else TURRET_HEIGHT)
+	var height := origin_height if origin_height >= 0 else muzzle_height()
 	var center := World.to_3d(at, height)
 	var muzzle := center + ray * (0.38 if origin_height >= 0 else 0.64)
-	fire_bullet(center, muzzle, ray, speed, life, damage, source, tracer if source == null and origin_height < 0 else turret_tracer)
+	fire_bullet(center, muzzle, ray, speed, life, damage, null, tracer if origin_height < 0 else guard_tracer)
 
 ## Bullets fly BULLET_SPEED times faster than the balance numbers in Rules (life is cut to match, so the reach
 ## is the same): a shot reads as a shot, a bright streak from the muzzle to where it lands in a few frames.
@@ -2821,8 +2873,8 @@ const BULLET_SPEED := 3.0
 
 ## One bullet from `muzzle` along `ray`. `from` is where the shooter stands (the chest): a muzzle poking through
 ## a wall must not shoot through it.
-func fire_bullet(from: Vector3, muzzle: Vector3, ray: Vector3, speed: float, life: float, damage: float, source: Building, look: Mesh, pierce := 0, by_player := false) -> void:
-	var obstruction := obstacle_hit(from, muzzle, source, 0.045)
+func fire_bullet(from: Vector3, muzzle: Vector3, ray: Vector3, speed: float, life: float, damage: float, _source: Object, look: Mesh, pierce := 0, by_player := false) -> void:
+	var obstruction := obstacle_hit(from, muzzle, null, 0.045)
 	if obstruction <= 1.0:
 		var hit := from.lerp(muzzle, obstruction)
 		spark(planar(hit), hit.y, 0.085)
@@ -2832,7 +2884,6 @@ func fire_bullet(from: Vector3, muzzle: Vector3, ray: Vector3, speed: float, lif
 	p.velocity = ray * speed * BULLET_SPEED
 	p.life = life / BULLET_SPEED
 	p.damage = damage
-	p.source = source
 	p.by_player = by_player
 	p.pierce = pierce
 	p.node = pooled(tracer_pool, look)
@@ -2876,7 +2927,7 @@ func step_projectiles(delta: float) -> void:
 		var p := projectiles[i]
 		p.life -= delta
 		var end := p.at + p.velocity * delta
-		var best := obstacle_hit(p.at, end, p.source, 0.045)
+		var best := obstacle_hit(p.at, end, null, 0.045)
 		var target := -1
 		for index in enemies.size():
 			var e := enemies[index]
@@ -2910,11 +2961,11 @@ func step_projectiles(delta: float) -> void:
 			p.at = end
 			place_tracer(p)
 
-func solid_hit(a: Vector2, b: Vector2, ignore: Building, pad: float) -> float:
-	var height := muzzle_height() if ignore == null else TURRET_HEIGHT
-	return obstacle_hit(World.to_3d(a, height), World.to_3d(b, 1.02), ignore, pad)
+func solid_hit(a: Vector2, b: Vector2, _ignore: Object, pad: float) -> float:
+	return obstacle_hit(World.to_3d(a, muzzle_height()), World.to_3d(b, 1.02), null, pad)
 
-func obstacle_hit(a: Vector3, b: Vector3, ignore: Building, pad: float, for_walking := false) -> float:
+## `_ignore` is kept for the callers' signature (it named the turret that fired); nothing is skipped now.
+func obstacle_hit(a: Vector3, b: Vector3, _ignore: Object, pad: float, for_walking := false) -> float:
 	var best := a.y / (a.y - b.y) if a.y > 0 and b.y < 0 else NO_HIT
 	if camp_level() != null:
 		best = minf(best, camp_level().segment_hit(a, b, pad, NO_HIT))
@@ -2925,22 +2976,6 @@ func obstacle_hit(a: Vector3, b: Vector3, ignore: Building, pad: float, for_walk
 	var low := Vector2(minf(a.x, b.x), minf(a.z, b.z)) - Vector2.ONE * 0.002
 	var high := Vector2(maxf(a.x, b.x), maxf(a.z, b.z)) + Vector2.ONE * 0.002
 	var low_y := minf(a.y, b.y)
-	for item in buildings:
-		if item == ignore or item.hp <= 0:
-			continue
-		var height := building_height(item)
-		var reach := (0.66 if item.kind == "gate" else (0.625 if item.kind == "wall" else 0.65)) + pad
-		if low_y > height or item.at.x + reach < low.x or item.at.x - reach > high.x \
-				or item.at.y + reach < low.y or item.at.y - reach > high.y:
-			continue
-		if item.kind == "wall":
-			best = minf(best, segment_box(a, b, item.at, reach, height))
-		elif item.kind == "gate":
-			for post in GATE_POSTS:
-				best = minf(best, segment_building_rect(a, b, item.at, post.grow(pad), 0.0, height))
-			best = minf(best, segment_building_rect(a, b, item.at, GATE_HEADER.grow(pad), 1.44, height))
-		else:
-			best = minf(best, cylinder_hit(a, b, item.at, reach, height))
 	# the cells World.terrain_near would gather (2.3 m around the segment), walked in place
 	var first := world.cell(planar(a).min(planar(b)) - Vector2.ONE * 2.30)
 	var last := world.cell(planar(a).max(planar(b)) + Vector2.ONE * 2.30)
@@ -2965,13 +3000,6 @@ func obstacle_hit(a: Vector3, b: Vector3, ignore: Building, pad: float, for_walk
 
 static func planar(at: Vector3) -> Vector2:
 	return Vector2(at.x, at.z)
-
-static func building_height(item: Building) -> float:
-	if item.kind == "gate":
-		return GATE_HEIGHT
-	if item.kind == "wall":
-		return 1.52 if item.level >= 3 else 1.35
-	return (1.0 if item.kind == "turret" else 0.76) * (1.0 + (item.level - 1) * 0.055)
 
 static func cylinder_hit(a: Vector3, b: Vector3, center: Vector2, radius: float, height: float, base := 0.0) -> float:
 	var rise := b.y - a.y
@@ -3004,24 +3032,13 @@ static func circle_hit(a: Vector2, b: Vector2, center: Vector2, radius: float) -
 	var t := (-along - sqrt(discriminant)) / length
 	return t if t <= 1.0 else NO_HIT
 
-static func segment_box(a: Vector3, b: Vector3, center: Vector2, half: float, height: float) -> float:
-	return segment_building_rect(a, b, center, Rect2(Vector2.ONE * -half, Vector2.ONE * (2.0 * half)), 0.0, height)
-
-static func segment_building_rect(a: Vector3, b: Vector3, center: Vector2, footprint: Rect2, bottom: float, top: float) -> float:
-	var box := AABB(World.to_3d(center + footprint.position, bottom), Vector3(footprint.size.x, top - bottom, footprint.size.y))
-	if box.has_point(a):
-		return 0.0
-	var hit: Variant = box.intersects_segment(a, b)
-	var length := a.distance_to(b)
-	return a.distance_to(hit) / length if hit is Vector3 and length > 0 else NO_HIT
-
 func resolve_hero(at: Vector2) -> Vector2:
 	return resolve_ground_actor(at, PLAYER_RADIUS, hero_altitude())
 
 func resolve_ground_actor(at: Vector2, radius: float, feet: float) -> Vector2:
 	return clip_ground_actor(at, radius, feet, feet, world.terrain_near(at, at, 2.50), false)
 
-## A ground move and its support share one terrain-cell lookup. Enemy attacks still resolve buildings separately.
+## A ground move and its support share one terrain-cell lookup. Enemy attacks resolve the camp separately.
 func terrain_movement(at: Vector2, radius: float, feet: float, reachable: float, enemy: bool) -> Vector3:
 	var items := world.terrain_near(at, at, TERRAIN_PROBE_RADIUS)
 	var safe := clip_ground_actor(at, radius, feet, reachable, items, enemy)
@@ -3031,9 +3048,6 @@ func clip_ground_actor(at: Vector2, radius: float, feet: float, reachable: float
 	if not enemy:
 		if camp_level() != null:
 			at = camp_level().push_out(at, radius, feet)
-		for b in buildings:
-			if feet < building_height(b):
-				at = push_building(at, radius, b)
 	for item in items:
 		if item is World.TerrainBox:
 			if item.blocks_actor(at, feet, maxf(0.0, reachable - feet)):
@@ -3041,28 +3055,6 @@ func clip_ground_actor(at: Vector2, radius: float, feet: float, reachable: float
 		elif feet < float(item.height) and (not enemy or float(item.height) > 0.3):
 			at = push_circle(at, item.pos, float(item.radius) + radius)
 	return bound(at, radius)
-
-static func push_building(at: Vector2, radius: float, b: Building) -> Vector2:
-	if b.hp <= 0:
-		return at
-	if b.kind == "gate":
-		var local := at - b.at
-		if absf(local.x) >= 0.66 + radius or absf(local.y) >= 0.17 + radius:
-			return at
-		var previous := local
-		for post in GATE_POSTS:
-			local = CampLevel.push_out_of_rect(local, radius, post)
-		return at if local == previous else b.at + local
-	if b.kind != "wall":
-		return push_circle(at, b.at, radius + 0.65)
-	var offset := at - b.at
-	var extent := Vector2.ONE * 0.625
-	var nearest := offset.clamp(-extent, extent)
-	if offset != nearest:
-		return push_circle(at, b.at + nearest, radius)
-	if absf(offset.x) > absf(offset.y):
-		return b.at + Vector2((0.625 + radius) * (1 if offset.x >= 0 else -1), offset.y)
-	return b.at + Vector2(offset.x, (0.625 + radius) * (1 if offset.y >= 0 else -1))
 
 static func push_circle(at: Vector2, center: Vector2, radius: float) -> Vector2:
 	var offset := at - center

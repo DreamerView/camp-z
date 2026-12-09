@@ -18,8 +18,8 @@ func capture() -> void:
 		await process_frame
 	game.set_physics_process(false)
 	game.hero_model.visible = false
-	for b in game.buildings:
-		b.node.visible = false
+	if game.camp_level() != null:
+		game.camp_level().visible = false
 	var spot := Vector3(14, 0, 14)
 	for id in ["engineer", "doctor", "ranger", "follower_1", "zombie", "zombie_woman", "zombie_hunter", "gromila", "tank", "zombie_dog", "zombie_dog_2"]:
 		var pair := []
@@ -45,16 +45,15 @@ func capture() -> void:
 			node.queue_free()
 		await process_frame
 	game.camp_holder.visible = false
-	for level in [1, 4]:
-		for k in 2:
-			var folder := "res://assets/camp/" if k == 0 else "res://assets/camp-optimized/"
-			var scene: Node3D = load(folder + "level_%d.tscn" % level).instantiate()
-			game.field.add_child(scene)
-			scene.position = Vector3.ZERO
-			game.world.camera.look_at_from_position(Vector3(6.5, 3.6, 8.5), Vector3(0, 0.9, 0))
-			await save("models-camp-%d-%s" % [level, "original" if k == 0 else "optimized"])
-			scene.queue_free()
-			await process_frame
+	for k in 2:
+		var folder := "res://assets/camp/" if k == 0 else "res://assets/camp-optimized/"
+		var scene: Node3D = load(folder + "Camp.tscn").instantiate()
+		game.field.add_child(scene)
+		scene.position = Vector3.ZERO
+		game.world.camera.look_at_from_position(Vector3(6.5, 3.6, 8.5), Vector3(0, 0.9, 0))
+		await save("models-camp-%s" % ("original" if k == 0 else "optimized"))
+		scene.queue_free()
+		await process_frame
 	print("PASS models captured")
 	quit()
 

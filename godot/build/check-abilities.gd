@@ -51,7 +51,6 @@ func verify() -> void:
 func start(game, id: String) -> void:
 	game.hero_id = id
 	game.start_game()
-	game.quest = {}
 	game.ui.adapt_layout()
 
 func check_thresholds() -> void:
@@ -163,44 +162,34 @@ func check_medic(game) -> void:
 func check_engineer(game) -> void:
 	start(game, "engineer")
 	assert(game.ability.xp == 0.0 and not game.ui.ability_touch.visible)
-	game.hero_at = game.camp_level().interact_point()
-	var wall = game.buildings[0]
+	game.hero_at = Vector2(9, 9)
 	for index in XP.size():
 		set_level(game, index)
-		game.gold = 50
-		game.hurt_camp(250.0)
-		var hp: float = game.camp_hp
-		var restored: float = 60.0 * REPAIR[index]
-		var price := ceili(restored / 20.0 * (1.0 - DISCOUNT[index]))
-		assert(game.camp_repair() == Vector2i(restored, price))
-		game.repair_camp()
-		assert(is_equal_approx(game.camp_hp, hp + restored) and game.gold == 50 - price)
-		assert(is_equal_approx(game.ability.xp, minf(XP[-1], XP[index] + restored / 10.0)))
-		game.camp_hp = game.camp_max_hp
-		game.camp_enemy_damage = 0.0
-		wall.hp = wall.max_hp
-		wall.enemy_damage = 0.0
-		wall.hp -= 1.0
+		# a repair of damage zombies did: cheaper by the level's discount, XP for the restored enemy damage
+		game.gold = 1000
+		game.hurt_structure("fence", 250.0)
+		var base: float = game.camp.repair_price("fence")
+		var price := ceili(base * (1.0 - DISCOUNT[index]))
+		assert(game.structure_repair_price("fence") == price)
+		game.repair_structure("fence")
+		assert(game.camp.of("fence").hp == game.camp.of("fence").max_hp and game.gold == 1000 - price)
+		assert(is_equal_approx(game.ability.xp, minf(XP[-1], XP[index] + 25.0)))
+		# damage not done by zombies pays no XP
+		game.camp.of("fence").hp -= 1.0
 		var xp_before: float = game.ability.xp
-		assert(game.building_repair_cost(wall) == 1)
-		game.interact(wall)
-		assert(wall.hp == wall.max_hp and game.ability.xp == xp_before)
-		game.hurt_building(wall, 70.0)
-		hp = wall.hp
-		game.interact(wall)
-		assert(is_equal_approx(wall.hp - hp, minf(70.0, 45.0 * REPAIR[index])))
+		game.repair_structure("fence")
+		assert(game.ability.xp == xp_before)
+		# the level's "repair" stat speeds up the camp's upgrades
+		assert(is_equal_approx(game.build_speed(), REPAIR[index]))
 		assert(not game.ability.can_activate(game.ability.now()))
 	set_level(game, 0)
-	wall.hp = wall.max_hp
-	game.interact(wall)
-	assert(game.ability.xp == 50.0)
-	game.gold = 1000
-	game.choose_building("gate")
-	game.hero_at = Vector2(-7.0, 4.2)
-	game.aiming_point = Vector2(-8.4, 2.8)
-	game.try_build()
-	game.try_build()
-	assert(game.ability.xp == 100.0)
+	game.gold = 5000
+	assert(game.upgrade_structure("supply"))
+	var left: float = game.camp.of("supply").upgrade_left
+	game.step_camp(1.0)
+	assert(is_equal_approx(game.camp.of("supply").upgrade_left, left - REPAIR[0]))
+	game.camp.step(left)
+	assert(game.camp.of("supply").level == 2 and game.ability.xp == 50.0, "a finished upgrade pays the engineer")
 
 
 func check_tank(game) -> void:

@@ -24,8 +24,6 @@ func verify():
 	game.hero_height = 0
 	var terrain = game.world.terrain_cells.duplicate()
 	game.world.terrain_cells.clear()
-	var buildings = game.buildings.duplicate()
-	game.buildings.clear()
 	var d = game.detection
 	var e = enemy(Vector2(20, 7))
 	var behind = enemy(Vector2(20, 18))
@@ -49,13 +47,15 @@ func verify():
 	assert(d.known.has(e.detection_id), "memory remains for ten seconds")
 	d.step(game, 1.1)
 	assert(not d.known.has(e.detection_id), "memory expires")
-	# Real wall geometry, then terrain (tree) geometry using the existing segment query.
+	# Real camp geometry (the tent between), then terrain (tree) geometry using the existing segment query.
 	game.direction = Vector2.UP
-	e.at = Vector2(20, 7)
-	game.make_building("wall", Vector2(20, 9))
+	var tent: Vector2 = game.camp_level().structure_rect("hq").get_center()
+	game.hero_at = tent + Vector2(0, 2.6)
+	e.at = tent + Vector2(0, -2.4)
 	scan()
-	assert(not d.known.has(e.detection_id), "wall hides the enemy")
-	game.buildings.clear()
+	assert(not d.known.has(e.detection_id), "the tent hides the enemy")
+	game.hero_at = Vector2(20, 12)
+	e.at = Vector2(20, 7)
 	var tree = {"pos": Vector2(20, 9), "radius": 0.5, "height": 4.0}
 	game.world.terrain_cells[game.world.cell(tree.pos)] = [tree]
 	scan()
@@ -82,14 +82,14 @@ func verify():
 	assert(d.known[behind.detection_id].state == "noise", "damage attribution alone cannot reveal position")
 	var unknown = enemy(Vector2(25, 18))
 	game.damage_enemy(unknown, 0.5, false)
-	assert(not d.known.has(unknown.detection_id), "squad and turret damage do not discover enemies")
+	assert(not d.known.has(unknown.detection_id), "squad and guard damage do not discover enemies")
 	# Real projectile attribution: the hero and a fighter can both have source == null.
 	game.hero_model.position = game.World.to_3d(game.hero_at)
 	game.fire_delay = 0
 	game.shoot(0, game.World.to_3d(e.at, 1.0))
 	assert(not game.projectiles.is_empty() and game.projectiles[-1].by_player, "hero bullets preserve player ownership")
 	game.make_projectile(game.hero_at, Vector2.UP, 25, 0.5, 1.0, null, 0.0, 1.0)
-	assert(not game.projectiles[-1].by_player, "fighter bullets with a null building source remain non-player")
+	assert(not game.projectiles[-1].by_player, "fighter bullets with a null source remain non-player")
 	# An audible hit from behind provides only an approximate hint.
 	game.invincible = 0
 	game.enemy_hurt_hero(behind, 1.0)
@@ -115,6 +115,7 @@ func verify():
 	assault.at = game.camp_level().push_off_plate(Vector2(0, 3), assault.radius)
 	game.hero_at = Vector2(40, 20)
 	assault.strike_kind = "camp"
+	assault.strike_structure = "fence"
 	assault.strike_move = "strike"
 	assert(not d.known.has(assault.detection_id))
 	game.land_enemy_strike(assault, Vector2.ZERO)

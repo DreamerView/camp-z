@@ -11,8 +11,8 @@ const SPAWN_CLEARANCE := 10.0
 const GUARD_SEARCH_INTERVAL := 0.32
 const GUARD_MOVE_INTERVAL := 0.35
 const GUARD_THREAT_RADIUS := 16.0
+## Hired guards of the settlement's buildings. The camp has its own watch (CampGuards, assets/camp/camp.tres).
 const GUARD_MODELS := {
-	"camp": ["staff_guard_1", "staff_guard_2"],
 	"hospital": ["staff_doctor_1", "staff_doctor_2"],
 	"police": ["staff_cop_1", "staff_cop_2"],
 	"power": ["staff_electric_1", "staff_electric_2"],
@@ -20,7 +20,6 @@ const GUARD_MODELS := {
 
 const ROLES := {
 	"follower": {"title": "Последователь", "cost": Rules.RECRUIT_COST, "limit": Rules.SQUAD_MAX, "weight": 4},
-	"camp": {"title": "Охранник лагеря", "cost": 45, "limit": 2, "weight": 2},
 	"hospital": {"title": "Охранник больницы", "cost": 40, "limit": 2, "weight": 2},
 	"police": {"title": "Полицейский", "cost": 45, "limit": 2, "weight": 2},
 	"power": {"title": "Охранник электростанции", "cost": 40, "limit": 2, "weight": 2},
@@ -39,7 +38,6 @@ const OUTDOOR := [
 ]
 
 const POSTS := {
-	"camp": [Vector2(-5.6, 1.4), Vector2(5.6, 3.9)],
 	"hospital": [Vector2(33.7, 1.3), Vector2(39.5, 1.7)],
 	"police": [Vector2(57.0, 2.3), Vector2(62.0, 2.5)],
 	"power": [Vector2(86.7, 28.4), Vector2(93.0, 28.4)],

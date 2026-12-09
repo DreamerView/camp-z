@@ -188,7 +188,7 @@ func place_recruit(game, site: Array, spot: Vector2, spec: Dictionary) -> Fighte
 	return person
 
 func nearby_recruit(game) -> Fighter:
-	if not game.active or game.phase != "day" or game.paused or game.hero_hp <= 0 or game.pinned_by != null or game.build_mode:
+	if not game.active or game.phase != "day" or game.paused or game.hero_hp <= 0 or game.pinned_by != null or game.camp_menu_open:
 		return null
 	var nearest: Fighter
 	var limit := RECRUIT_REACH * RECRUIT_REACH
@@ -289,7 +289,7 @@ func step(game, delta: float) -> void:
 		var home: Vector2 = game.resolve_ground_actor(slot_position(game, slot), RADIUS, 0.0)
 		if unit.down > 0:
 			# a broken camp takes no one back: the fallen wait (at the end of their count) until it is mended
-			unit.down = maxf(unit.down - delta, 0.0 if game.camp_hp > 0 else WAIT_FOR_CAMP)
+			unit.down = maxf(unit.down - delta, 0.0 if game.camp_operational() else WAIT_FOR_CAMP)
 			if unit.down <= 0:
 				rejoin(game, unit, home)
 			continue
@@ -355,6 +355,9 @@ func hurt(game, unit: Fighter, amount: float) -> void:
 	show_bar(unit)
 	if unit.hp > 0:
 		return
+	if unit.role == CampGuards.ROLE:
+		game.camp_guards.fall(game, unit)
+		return
 	if unit.role != "follower":
 		unit.down = INF
 		guards.erase(unit)
@@ -367,10 +370,10 @@ func hurt(game, unit: Fighter, amount: float) -> void:
 	unit.strike = -1
 	unit.model.visible = false
 	game.spark(unit.at, 0.9, 0.2)
-	if game.camp_hp > 0:
+	if game.camp_operational():
 		game.ui.notice("%s выбыл — вернётся через %d с" % [unit.spec.name, int(Rules.FIGHTER_RESPAWN)])
 	else:
-		game.ui.notice("%s выбыл — вернётся, только когда лагерь починят" % unit.spec.name)
+		game.ui.notice("%s выбыл — вернётся, когда палатку восстановят" % unit.spec.name)
 
 func rejoin(game, unit: Fighter, home: Vector2) -> void:
 	unit.down = 0.0
@@ -392,10 +395,11 @@ func show_bar(unit: Fighter) -> void:
 func active(unit: Fighter) -> bool:
 	return unit.down <= 0
 
-func heal_near(at: Vector2, radius: float, fraction: float) -> float:
+## Heals fighters (and `extra` units: the camp's guards) within `radius` by `fraction` of their health.
+func heal_near(at: Vector2, radius: float, fraction: float, extra: Array = []) -> float:
 	var healed := 0.0
 	var reach := radius * radius
-	for unit in fighters + guards:
+	for unit in fighters + guards + extra:
 		if not active(unit) or unit.hp <= 0.0 or unit.at.distance_squared_to(at) > reach:
 			continue
 		var amount := minf(unit.max_hp - unit.hp, unit.max_hp * fraction)
@@ -581,13 +585,10 @@ func update_navigation(game) -> void:
 		for id in occupied_navigation_cells:
 			navigation.set_point_solid(id, occupied_navigation_cells[id])
 	occupied_navigation_cells.clear()
-	var camp: CampLevel = game.camp_level()
+	var camp: Camp = game.camp_level()
 	if camp != null:
 		for index in camp.box_count():
 			mark_rect(camp.box_rect(index).grow(RADIUS))
-	for building in game.buildings:
-		if building.kind != "gate" and building.hp > 0:
-			mark_obstacle(building.at, 0.65 + RADIUS, building.kind == "wall", null, true)
 	for unit in fighters:
 		unit.path_delay = 0
 	for unit in guards:

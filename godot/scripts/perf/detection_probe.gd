@@ -60,7 +60,7 @@ func run(menu):
 	game.set_physics_process(false)
 	game.sound_on = false
 	game.invincible = 99999.0
-	game.camp_hp = 99999.0
+	game.camp.fortify(99999.0)
 	game.phase_time = 99999.0
 	game.squad.fighters.clear()
 	game.hero_at = Vector2(20, 12)

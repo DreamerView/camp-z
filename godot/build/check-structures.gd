@@ -1,0 +1,235 @@
+extends SceneTree
+## The modular camp (ADR-0016): five independent structures with their own level, health, timed upgrade and
+## repair; the camp's guards; the money loop; the camp as an advantage, never a condition of the run.
+## Scenarios: independent upgrades, an upgrade finishing far away with the camp's area unloaded, guard death and
+## respawn (paused while the tent is low), tent damage, the whole camp destroyed while waves go on, a ruined
+## tent restored, the area unloaded and loaded again, money from kills/streaks/bounties/dawn, rounds and medkits,
+## the day's wanderers.
+
+const Rules = preload("res://scripts/rules.gd")
+
+func _initialize() -> void:
+	verify.call_deferred()
+
+func verify() -> void:
+	var game = load("res://main.tscn").instantiate()
+	root.add_child(game)
+	game.hero_id = "engineer"
+	game.settings.set_value("ability.engineer", "xp", 0.0)
+	game.request_start()
+	game.start_game()
+	game.set_physics_process(false)
+	game.sound_on = false
+	var camp: CampState = game.camp
+	var config: CampConfig = game.camp_config
+
+	# ---- the balance lives in Resources: five structures, four levels each, the tent's guards 0..3
+	assert(config.ids() == PackedStringArray(["hq", "medpost", "armory", "supply", "fence"]))
+	for id in config.ids():
+		var spec: StructureSpec = config.spec(id)
+		assert(spec.max_level() == 4 and spec.title != "" and spec.level(1).max_hp > 0, id)
+		for n in range(2, 5):
+			assert(spec.level(n).cost > 0 and spec.level(n).build_seconds > 0 and spec.level(n).benefit != "", "%s %d" % [id, n])
+	for n in 4:
+		assert(int(config.spec("hq").level(n + 1).effects.get("guards", -1)) == n)
+	assert(game.economy.config.resource_path == EconomyConfig.PATH and game.waves.resource_path != "")
+
+	# ---- independent upgrades: two at once, each its own price and timer; the others stay as they are
+	game.gold = 5000
+	assert(game.upgrade_structure("armory") and game.upgrade_structure("medpost"))
+	assert(game.gold == 5000 - config.spec("armory").level(2).cost - config.spec("medpost").level(2).cost)
+	assert(camp.of("armory").upgrading() and camp.of("medpost").upgrading() and not camp.of("supply").upgrading())
+	assert(not game.upgrade_structure("armory"), "one upgrade at a time per structure")
+	var armory_time: float = config.spec("armory").level(2).build_seconds
+	var fence_time: float = config.spec("medpost").level(2).build_seconds
+	assert(armory_time != fence_time)
+	camp.step(minf(armory_time, fence_time) + 0.01)
+	var first := "armory" if armory_time < fence_time else "medpost"
+	var second := "medpost" if first == "armory" else "armory"
+	assert(camp.of(first).level == 2 and not camp.of(first).upgrading())
+	assert(camp.of(second).level == 1 and camp.of(second).upgrading())
+	assert(game.upgraded == 1 and game.ability.xp > 0.0, "the engineer earns XP for a finished upgrade")
+	camp.step(absf(armory_time - fence_time) + 0.01)
+	assert(camp.of(second).level == 2 and game.upgraded == 2)
+	assert(camp.of("medpost").max_hp == config.spec("medpost").level(2).max_hp and camp.of("medpost").hp == camp.of("medpost").max_hp)
+	assert(camp.of("hq").level == 1 and camp.of("fence").level == 1 and camp.of("supply").level == 1)
+	# the armory's level puts weapons on sale
+	assert(game.weapon_block("m4") == "" and game.weapon_block("ak47") != "")
+	# the scene shows each structure's own level (the fence still at its first level)
+	var view: Camp = game.camp_level()
+	assert(view.modules_of("armory", 2).size() > view.modules_of("armory", 1).size())
+	for module in view.modules_of("armory", 2):
+		assert(module.visible)
+	for module in view.modules_of("fence"):
+		assert(module.visible == (view.level_of(module) <= 1))
+
+	# ---- an upgrade finishing far away, the camp's area unloaded meanwhile; loaded again it shows the new level
+	assert(game.upgrade_structure("supply"))
+	game.hero_at = Vector2(80, 80)
+	game.unload_camp_view()
+	assert(game.camp_level() == null and not game.near_tent() and not game.camp_shelters(Vector2.ZERO))
+	for i in 200:
+		game.step_camp(0.5)
+	assert(camp.of("supply").level == 2, "upgrades run wherever the hero is")
+	game.load_camp_view()
+	view = game.camp_level()
+	assert(view != null and view.footprint.has_point(Vector2.ZERO))
+	for module in view.modules_of("supply", 2):
+		assert(module.visible)
+	assert(game.camp_shelters(Vector2.ZERO))
+
+	# ---- guards: the tent's level calls them, they fall, they come back on the timer
+	assert(game.camp_guards.wanted(camp) == 0)
+	game.hero_at = Vector2(1, 6)
+	assert(game.upgrade_structure("hq"))
+	camp.step(config.spec("hq").level(2).build_seconds + 0.01)
+	assert(camp.of("hq").level == 2 and game.camp_guards.wanted(camp) == 1)
+	game.camp_guards.step(game, camp, 0.1)
+	var guards: Array = game.camp_guards.alive()
+	assert(guards.size() == 1 and guards[0].role == CampGuards.ROLE and not game.squad.fighters.has(guards[0]), "guards are not followers")
+	assert(guards[0].model.is_inside_tree())
+	# a guard goes for a zombie in sight and comes back to the route
+	var foe_spot := Vector2(guards[0].at.x + 6.0, guards[0].at.y)
+	game.spawn_enemy("zombie")
+	var foe = game.enemies[-1]
+	foe.at = foe_spot
+	foe.hp = 9999.0
+	for i in 20:
+		game.camp_guards.step(game, camp, 0.1)
+	assert(guards[0].enemy == foe, "the guard picks the zombie in sight")
+	foe.hp = 0.0
+	game.kill_enemy(game.enemies.find(foe), foe)
+	for i in 4:
+		game.camp_guards.step(game, camp, 0.1)
+	assert(guards[0].enemy == null)
+	# death and the respawn timer
+	game.squad.hurt(game, guards[0], 9999.0)
+	assert(game.camp_guards.alive().is_empty() and game.camp_guards.next_return() == config.guard_respawn)
+	game.camp_guards.step(game, camp, config.guard_respawn * 0.5)
+	assert(game.camp_guards.alive().is_empty())
+	# the tent below the threshold pauses the count
+	camp.damage("hq", camp.of("hq").max_hp * (1.0 - config.guard_pause_below) + 5.0)
+	assert(not game.camp_guards.respawn_open(camp))
+	game.camp_guards.step(game, camp, config.guard_respawn)
+	assert(game.camp_guards.alive().is_empty(), "no replacement while the tent is low")
+	assert(game.camp_status.health_label.text == "%d / %d" % [ceili(camp.of("hq").hp), int(camp.of("hq").max_hp)])
+	game.repair_structure("hq")
+	assert(camp.of("hq").hp == camp.of("hq").max_hp and game.camp_guards.respawn_open(camp))
+	game.camp_guards.step(game, camp, config.guard_respawn * 0.5 + 0.1)
+	assert(game.camp_guards.alive().size() == 1, "the replacement comes once the tent stands")
+
+	# ---- the tent destroyed: upgrades pause, the others cannot be repaired, guards stay down; it is restorable
+	assert(game.upgrade_structure("medpost"))
+	var left: float = camp.of("medpost").upgrade_left
+	game.hurt_structure("hq", 99999.0)
+	assert(camp.of("hq").destroyed() and not game.camp_operational())
+	camp.step(5.0)
+	assert(camp.of("medpost").upgrade_left == left, "upgrades wait for the tent")
+	assert(game.upgrade_structure("supply") == false)
+	camp.damage("supply", 10.0)
+	assert(camp.repair_block("supply") != "" and camp.repair_block("hq") == "")
+	var ruin_price: int = game.structure_repair_price("hq")
+	assert(ruin_price > 0)
+	game.gold = 5000
+	assert(game.repair_structure("hq") and game.gold == 5000 - ruin_price and camp.of("hq").level == 2)
+	camp.step(left + 0.1)
+	assert(camp.of("medpost").level == 3)
+	assert(game.repair_structure("supply"))
+
+	# ---- damage removes a structure's benefit, repair brings it back at the same level
+	game.hurt_structure("armory", 99999.0)
+	assert(game.weapon_block("m4") != "" and camp.of("armory").level == 2)
+	game.repair_structure("armory")
+	assert(game.weapon_block("m4") == "")
+	# the fence down: the plate opens, zombies go for the nearest structure
+	game.hurt_structure("fence", 99999.0)
+	assert(not game.camp_closed() and not game.camp_shelters(Vector2.ZERO))
+	assert(game.camp_target_structure(Vector2(0, 9)) != "" and game.camp_target_structure(Vector2(0, 9)) != "fence")
+	for module in game.camp_level().modules_of("fence"):
+		assert(not module.visible, "a broken fence leaves a breach")
+	var repair_before: int = game.structure_repair_price("fence")
+	game.repair_structure("fence")
+	assert(game.camp_closed() and repair_before > 0)
+
+	# ---- the whole camp destroyed: the run goes on, waves come, the hero keeps everything
+	game.equip("shotgun")
+	var gold_kept: int = game.gold
+	for id in camp.order:
+		game.hurt_structure(id, 99999.0)
+	assert(camp.all_destroyed() and game.active)
+	game.start_night()
+	assert(game.phase == "night" and game.remaining > 0)
+	for i in 30:
+		game.step_phase(0.7)
+	assert(game.enemies.size() > 0 and game.active and game.weapons.has("shotgun") and game.gold == gold_kept)
+	assert(game.camp_target_structure(Vector2(0, 9)) == "", "nothing left to strike")
+	for e in game.enemies.duplicate():
+		game.kill_enemy(game.enemies.find(e), e)
+	game.remaining = 0
+	game.phase_time = 0.0
+	game.step_phase(0.0)
+	assert(game.phase == "day", "dawn comes with no camp")
+	if not game.perk_choices.is_empty():
+		game.pick_perk(game.perk_choices[0])
+	game.gold = 99999
+	for id in camp.order:
+		assert(game.repair_structure(id), id)
+	assert(not camp.all_destroyed())
+
+	# ---- money: streaks, bounties, dawn; spent on rounds and medkits
+	var economy: Economy = game.economy
+	assert(economy.streak_bonus(economy.config.streak_every) == economy.config.streak_reward)
+	assert(economy.streak_bonus(economy.config.streak_every * 2) == economy.config.streak_reward + economy.config.streak_step)
+	assert(economy.streak_bonus(economy.config.streak_every + 1) == 0)
+	assert(economy.bounty("tank") == 60 and economy.bounty("zombie") == 0)
+	assert(economy.dawn_bonus(1, 1.0, 1.0) == economy.config.dawn_base + economy.config.dawn_per_night)
+	assert(economy.dawn_bonus(99, 1.0, 1.0) == economy.config.dawn_base + economy.config.dawn_night_cap)
+	var earned_before: int = economy.money
+	economy.earn(7, "kill")
+	assert(economy.money == earned_before + 7 and int(economy.totals.kill) >= 7)
+	# rounds: the reserve fills from the supply point, the cap rises with its level
+	game.equip("shotgun")
+	game.reserves["shotgun"] = 0
+	var price: int = game.ammo_price("shotgun")
+	game.gold = 1000
+	game.buy_ammo("shotgun")
+	assert(game.reserve("shotgun") == game.magazine("shotgun") * economy.config.pack_magazines and game.gold == 1000 - price)
+	var cap_two: int = game.reserve_cap("shotgun")
+	camp.of("supply").level = 4
+	assert(game.reserve_cap("shotgun") > cap_two)
+	# reload draws from the reserve; the pistol is endless
+	game.ammo = 0
+	game.reload_time = 0
+	var spare: int = game.reserve("shotgun")
+	game.start_reload()
+	game.reload_time = 0.001
+	game.tick(0.01)
+	assert(game.ammo == game.magazine("shotgun") and game.reserve("shotgun") == spare - game.magazine("shotgun"))
+	assert(game.reserve("pistol") < 0)
+	# medkits: medical post level 3, used by themselves below the threshold
+	camp.of("medpost").level = 2
+	assert(game.medkit_block() != "")
+	camp.of("medpost").level = 3
+	game.buy_medkit()
+	assert(game.medkits == 1)
+	game.invincible = 0
+	game.hero_hp = game.hero_max_hp * 0.35
+	game.hurt_hero(game.hero_max_hp * 0.1, 0.0)
+	assert(game.medkits == 0 and game.hero_hp > game.hero_max_hp * 0.3, "the medkit is used by itself")
+
+	# ---- the day's wanderers: a few zombies by day, under the cap
+	assert(game.phase == "day")
+	for e in game.enemies.duplicate():
+		game.kill_enemy(game.enemies.find(e), e)
+	game.phase_time = 999.0
+	for i in 80:
+		game.step_phase(1.0)
+	assert(game.enemies.size() > 0 and game.enemies.size() <= game.waves.day_cap(game.night), "zombies come by day too")
+
+	# ---- a new run: the camp starts again at level 1, guards gone
+	game.start_game()
+	for id in camp.order:
+		assert(camp.of(id).level == 1 and camp.of(id).hp == camp.of(id).max_hp and not camp.of(id).upgrading())
+	assert(game.camp_guards.alive().is_empty() and game.medkits == 0)
+	print("PASS check-structures: independent upgrades, far upgrade with the area unloaded, guards fight/die/respawn/pause, tent damage and restore, benefits lost and kept levels, breach, whole camp destroyed with waves, money, rounds, medkits, day wanderers, new run")
+	quit()

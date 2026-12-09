@@ -12,14 +12,14 @@ func verify() -> void:
 	game.start_game()
 	game.set_physics_process(false)
 	game.sound_on = false
-	game.quest = {}         # a "buy a weapon" quest would pay out and skew the gold checks
 	preload("res://build/check-squad.gd").add_fighters(game)
 	var unit = game.squad.fighters[0]
 	assert(unit.anim != null and unit.pose == null and unit.anim.profile == AnimationProfile.named("assault"), "recruit plays the Shooter Pack")
 	assert(unit.anim.has_role("fire") and unit.anim.has_role("walk_left") and unit.anim.has_role("dead"))
 	assert(unit.model.find_children("*", "BoneAttachment3D", true, false).size() == 1, "rifle in the recruit's hand")
 	assert(unit.spec.weapon == "m4" and unit.anim.play("fire") and unit.anim.is_playing("fire"))
-	# the hero buys each rifle: Shooter Pack on the hero, the rifle in the hand
+	# the hero buys each rifle (the armory at its top level sells them all): Shooter Pack on the hero, the rifle in the hand
+	game.camp.of("armory").level = 4
 	for id in ["m4", "ak47", "m14"]:
 		game.gold = 1000
 		game.equip(id)
@@ -38,12 +38,13 @@ func verify() -> void:
 	assert(game.squad.active(unit) and unit.model.visible and unit.hp == unit.max_hp and unit.armor == unit.max_armor)
 	# a broken camp: the living fight on, the fallen stay out however long it takes, until it is repaired
 	var camp_hp: float = game.camp_hp
-	game.camp_hp = 0.0
+	game.camp.destroy_all()
 	assert(game.squad.active(unit), "the living stay")
 	game.squad.hurt(game, unit, 999.0)
 	game.squad.step(game, Rules.FIGHTER_RESPAWN * 3.0)
 	assert(not game.squad.active(unit) and not unit.model.visible, "no one rejoins a broken camp")
-	game.camp_hp = camp_hp
+	for id in game.camp.order:
+		game.camp.repair(id)
 	game.squad.step(game, 0.05)
 	assert(game.squad.active(unit) and unit.model.visible and unit.hp == unit.max_hp, "back once it is repaired")
 

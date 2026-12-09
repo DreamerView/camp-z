@@ -11,10 +11,10 @@ const NIGHT_END_THRESHOLD := 30.0
 const MAX_ENEMIES := 170
 const MAX_WAVE := 260
 const MAX_PROJECTILES := 240
-const MAX_BUILDINGS := 520
 const MAX_LOOT := 180
 
-# Camp levels (cost, health, model) live in assets/camp/camp_levels.tres (CampConfig).
+# The camp's five structures (levels, prices, upgrade times, health, benefits) and its guards live in
+# assets/camp/camp.tres (CampConfig); money rewards and shop prices in assets/economy.tres (EconomyConfig).
 
 # The hero's followers: at most SQUAD_MAX. Each role has its own model (follower_N.glb) and a
 # rifle of its own ("weapon": the model, the sound and the clip pack of Rules.WEAPONS); the role's numbers
@@ -85,7 +85,7 @@ const PERKS := {
 	"legs": {"title": "Быстрые ноги", "text": "+6% скорости бега", "max": 3, "step": 0.06},
 	"lungs": {"title": "Выносливость", "text": "бег тратит на 20% меньше сил", "max": 3, "step": 0.20},
 	"medic": {"title": "Полевая медицина", "text": "+0,8 здоровья в секунду", "max": 3, "step": 0.8},
-	"looter": {"title": "Мародёр", "text": "+20% золота за убийства", "max": 3, "step": 0.20},
+	"looter": {"title": "Мародёр", "text": "+20% денег за убийства", "max": 3, "step": 0.20},
 }
 
 # Enemy kinds: "model" GLB + "animation" set (game.gd ENEMY_ANIMATIONS: clip library and profile).
@@ -169,22 +169,6 @@ const ENEMIES := {
 		}},
 }
 const BOSS_FIRST_NIGHT := 3
-
-const BUILDINGS := {
-	"wall": {"title": "Стена", "cost": 12, "hp": 135, "level_cap": 3, "upgrade": 18, "upgrade_step": 14, "hp_step": 45},
-	"gate": {"title": "Калитка", "cost": 10, "hp": 90, "level_cap": 3, "upgrade": 12, "upgrade_step": 10, "hp_step": 26},
-	"turret": {"title": "Турель", "cost": 45, "hp": 105, "level_cap": 5, "upgrade": 40, "upgrade_step": 28, "hp_step": 24},
-	"medic": {"title": "Медпост", "cost": 35, "hp": 125, "level_cap": 5, "upgrade": 32, "upgrade_step": 22, "hp_step": 28},
-}
-
-const QUESTS := [
-	{"title": "Построй 3 стены", "action": "wall", "count": 3, "reward": 26},
-	{"title": "Построй 2 любые постройки", "action": "build", "count": 2, "reward": 24},
-	{"title": "Почини 1 постройку", "action": "repair", "count": 1, "reward": 22},
-	{"title": "Улучши 1 постройку", "action": "upgrade", "count": 1, "reward": 30},
-	{"title": "Купи броню", "action": "armor", "count": 1, "reward": 24},
-	{"title": "Купи дробовик", "action": "weapon", "count": 1, "reward": 30},
-]
 
 ## Common zombies: each comes out equally often.
 ## Zombie dogs: each breed comes out equally often.

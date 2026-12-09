@@ -135,7 +135,6 @@ func check_game(catalog: NightCatalog) -> void:
 	game.start_game()
 	game.set_physics_process(false)
 	game.sound_on = false
-	game.quest = {}
 	assert(game.nights.run_seed == 4242 and not game.nights.active())
 	# night 1: the plain night, the wave as before
 	game.start_night()
@@ -210,7 +209,7 @@ func check_game(catalog: NightCatalog) -> void:
 	game.step_phase(0.01)
 	var mutant = game.enemies[-1]
 	assert(mutant.kind == "mutant" and game.mutants_left == 0 and mutant.node.scale.x > 1.2)
-	assert(mutant.max_hp == roundf(NightContext.mutant_hp(900, 8, game.BASE_LEVEL, game.weapons.size())))
+	assert(mutant.max_hp == roundf(NightContext.mutant_hp(900, 8, game.camp.of("hq").level, game.weapons.size())))
 	assert(mutant.anim != null and mutant.anim.has_role("jump_attack"))
 	var meshes: Array = mutant.node.find_children("*", "MeshInstance3D", true, false)
 	assert(meshes.any(func(m): return m.material_overlay != null), "glows")

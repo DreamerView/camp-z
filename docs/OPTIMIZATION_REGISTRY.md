@@ -13,6 +13,10 @@
 | Spatial Partitioning | быстрый поиск ближайших | IMPLEMENTED | да | P1 | world.gd `terrain_cells`, `cell()`; game.gd `separation_grid` | клетки 4 м для ландшафта, 1,6 м для расталкивания зомби | — |
 | Коллизии зданий | движение, опора и попадания у домов и станций | IMPLEMENTED | да | P1 | `residence_layout.gd`, world.gd `TerrainBox`, game.gd `terrain_movement`, squad.gd `path_between` | замеры в `PERFORMANCE_BENCHMARK.md` | стены и поверхности используют сетку ландшафта. Поиск пути использует сетку отряда |
 | Расширенная арена поселения | грунтовые улицы, группы леса на окраинах, обновление временных препятствий | VERIFIED | да | P1 | `residence_layout.gd`, `world.gd`, `ground.gdshader`, `squad.gd` | `check-settlement.gd`, замеры 1.37.0 | одна маска дорог. Сетка постоянных препятствий готовится за меню. На окраинах небольшие группы деревьев отсекаются камерой |
+| Модульный лагерь | одна сцена `assets/camp/Camp.tscn`; модули с метаданными `structure`/`level` показываются по уровню своей постройки (ADR-0015, ADR-0016) | VERIFIED | да | P1 | `scripts/camp/camp.gd`, `camp_config.gd`, `check-camp.gd` | замеры 2.0.0 в `PERFORMANCE_BENCHMARK.md` | общие модели, без скриптов и `_process`; MultiMesh не используется (не больше 4 копий модели) |
+| Состояние лагеря отдельно от сцены | `CampState` (данные, 5 таймеров) тикает без сцены; сцена перестраивается только при смене уровня, разрушении, восстановлении; удар меняет только числа | VERIFIED | да | P1 | `scripts/camp/camp_state.gd`, `Game.show_camp`, `check-structures.gd` | `profile-tick`: шаг лагеря с тремя охранниками 0,34 мс/кадр, медленных тиков 0 (было 15) | повторный `show_structures` с теми же уровнями ничего не делает |
+| Упрощённая охрана вдали | охрана лагеря не считается дальше 45 м от героя без зомби у лагеря, идут только таймеры возврата | IMPLEMENTED | да | P2 | `scripts/camp/camp_guards.gd` | — | тела, пути и выстрелы — общие с отрядом |
+| Ленивое меню палатки | ~150 элементов меню создаются при первом открытии, в открытом меню меняется только текст | VERIFIED | да | P2 | `scripts/camp/camp_menu.gd` | узлов днём 519 → 360 | закрытое меню не обновляется |
 | Общие атласы зданий | фасады и интерьеры семи домов и трёх станций | VERIFIED | да | P1 | `assets/buildings/exterior_atlas.jpg`, `assets/buildings/interior_atlas.jpg`, `check-models.gd` | замеры 1.38.0 в `PERFORMANCE_BENCHMARK.md` | два материала на здание в прежнем MultiMesh. До 1000 треугольников на интерьер дома или медпункта, до 2500 на интерьер завода или участка |
 | Парковки транспорта | девять статических машин и их укрытия | VERIFIED | да | P1 | `tools/import_prop.py`, `world.gd`, `residence_layout.gd` | GLB 830 → 3,9 МБ, замеры 1.39.0 в `PERFORMANCE_BENCHMARK.md` | один материал на машину, общая партия контактных теней и типовые коллизии в сетке ландшафта |
 | Ожидающие бойцы | поиск и найм выживших в домах | VERIFIED | да | P1 | `squad.gd`, `residence_layout.gd` | дневная сцена 354 → 310 узлов в 1.41.0 | трое выживших в разных домах, модели скрыты до входа в комнату или обнаружения |
@@ -80,9 +84,9 @@
 | Blob Shadows | простые тени под персонажами | VERIFIED | да | P1 | world.gd `add_shadow`, `shadow_plane` | остаются при выключенных тенях солнца | — |
 | Shadow Distance Culling | тени только вблизи | VERIFIED | да | P1 | perf/quality.gd `shadow_distance` | high 34 м, medium 24 м | дальние тени исчезают раньше |
 | Shadow Resolution Scaling | разрешение карт теней | PARTIAL | да | P1 | perf/quality.gd (каскады 2 → 1 → выкл.) | тени = 55% примитивов | — |
-| Dynamic Light Budget | лимит источников | IMPLEMENTED | да | P2 | world.gd (солнце, костёр, фонарь — 3) | — | — |
+| Dynamic Light Budget | лимит источников | IMPLEMENTED | да | P2 | world.gd (солнце, костёр, налобный фонарь), `Camp.tscn` (керосиновый фонарь только ночью) — до 4 | — | фонарь лагеря освещает только слой `Camp.PROP_LAYER`, без теней |
 | Light Distance Culling | далёкий свет выкл. | IMPLEMENTED | да | P2 | `omni_range`/`spot_range` | — | — |
-| Light Influence Optimization | малый радиус света | IMPLEMENTED | да | P2 | world.gd костёр 11,5 м, фонарь 17 м | — | — |
+| Light Influence Optimization | малый радиус света | IMPLEMENTED | да | P2 | world.gd костёр 11,5 м, налобный фонарь 17 м, фонарь лагеря 3,4 м | — | — |
 | Emissive Material Illusion | свечение без света | IMPLEMENTED | да | P2 | game.gd `glow` (золотые зомби, мутант), шейдер вспышки | — | — |
 | Reflection Probe Optimization | пробы отражений | NOT_APPLICABLE | — | — | — | проб нет | — |
 
@@ -94,7 +98,7 @@ Godot-физика не используется: столкновения и л
 |---|---|---|---|---|---|---|---|
 | Physics Sleeping | сон тел | NOT_APPLICABLE | — | — | — | тел нет | — |
 | Distance-Based Physics | физика по дистанции | NOT_APPLICABLE | — | — | — | — | — |
-| Simplified Collision Shapes | простые коллизии | IMPLEMENTED | да | P1 | круги, прямоугольники, коробки лагеря | — | — |
+| Simplified Collision Shapes | простые коллизии | IMPLEMENTED | да | P1 | круги, прямоугольники, коробки лагеря (`camp/camp.gd` собирает их из AABB видимых модулей при смене стадии) | 54 коробки лагеря против 57 в 1.44.0 | наклонный объект режется на 2–4 коробки |
 | Collision Layer Filtering | фильтр слоёв | NOT_APPLICABLE | — | — | — | — | — |
 | Collision Mask Optimization | маски | NOT_APPLICABLE | — | — | — | — | — |
 | Static Body Optimization | статические тела | NOT_APPLICABLE | — | — | — | — | — |

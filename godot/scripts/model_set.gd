@@ -9,4 +9,4 @@ static func models() -> String:
 	return "res://assets/models-optimized/" if OPTIMIZED else "res://assets/models/"
 
 static func camp_config() -> String:
-	return "res://assets/camp-optimized/camp_levels.tres" if OPTIMIZED else "res://assets/camp/camp_levels.tres"
+	return "res://assets/camp-optimized/camp.tres" if OPTIMIZED else "res://assets/camp/camp.tres"

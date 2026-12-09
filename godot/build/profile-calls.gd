@@ -31,7 +31,7 @@ func run() -> void:
 		await process_frame
 	await timed("start_game", func(): menu.start())
 	game.invincible = 99999.0
-	game.camp_hp = 99999.0
+	game.camp.fortify(99999.0)
 	game.gold = 99999
 	for i in 60:
 		await process_frame
@@ -41,12 +41,12 @@ func run() -> void:
 	await timed("equip shotgun", func(): game.equip("shotgun"))
 	await timed("equip m4", func(): game.equip("m4"))
 	await timed("equip ak47", func(): game.equip("ak47"))
-	await timed("set_build_mode on", func(): game.set_build_mode(true))
-	await timed("set_build_mode off", func(): game.set_build_mode(false))
-	await timed("set_build_mode on again", func(): game.set_build_mode(true))
-	game.set_build_mode(false)
-	await timed("make wall", func(): game.make_building("wall", game.hero_at + Vector2(3, 3)))
-	await timed("make turret", func(): game.make_building("turret", game.hero_at + Vector2(-3, 3)))
+	await timed("camp menu on", func(): game.set_camp_menu(true))
+	await timed("camp menu off", func(): game.set_camp_menu(false))
+	await timed("camp menu on again", func(): game.set_camp_menu(true))
+	game.set_camp_menu(false)
+	await timed("armory upgrade done", func(): game.camp.start_upgrade("armory"); game.camp.step(9999.0))
+	await timed("guard reports", func(): game.camp.start_upgrade("hq"); game.camp.step(9999.0); game.camp_guards.step(game, game.camp, 0.1))
 	var before_recruit: Vector2 = game.hero_at
 	var candidate = game.squad.waiting[0]
 	game.place_hero(candidate.at + Vector2(0.12, 0))

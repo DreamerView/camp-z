@@ -22,7 +22,7 @@ func verify() -> void:
 	var menu := boot()
 	assert(not menu.content.pending(), "desktop: one pack, nothing to download")
 	assert(menu.game == null and is_instance_valid(menu.picture), "the still picture shows before the game is built")
-	assert(not ResourceLoader.has_cached("res://assets/camp/level_1.tscn"), "the still menu loads nothing of the game")
+	assert(not ResourceLoader.has_cached("res://assets/camp/Camp.tscn"), "the still menu loads nothing of the game")
 	assert(menu.hero_page.find_children("Hero_*", "Button", true, false).size() == 4 and menu.look_buttons.size() == 2, "four class cards and the look switch")
 	assert(menu.home.visible and not menu.hero_page.visible)
 	assert(menu.start_button.disabled and not menu.start_button.find_child("StartTitle", true, false).visible and menu.start_button.find_child("StartLoading", true, false).visible, "start shows loading and cannot be pressed until the main scene is built")
@@ -151,7 +151,8 @@ func verify() -> void:
 	assert(is_equal_approx(world.horizon.get_shader_parameter("night"), 1.0) and world.headlamp.visible)
 	world.light_for_night(false, 3.0)
 	assert(is_equal_approx(world.horizon.get_shader_parameter("night"), world.DAY_SKY) and not world.headlamp.visible)
-	assert(second.game.buildings.any(func(building): return building.kind == "turret" and building.node.visible), "the starting turret is visible during gameplay")
+	assert(second.game.camp_level() != null and second.game.camp_level().is_visible_in_tree(), "the camp is visible during gameplay")
+	assert(second.game.camp_level().modules_of("hq", 1).all(func(module): return module.visible), "the tent stands from the start")
 	await process_frame
 	assert(camera.menu_travel == null and camera.h_offset == 0.0 and camera.v_offset == 0.0, "no menu movement or offsets during play")
 	second.game.set_pause(true)

@@ -1,0 +1,161 @@
+## Camp guards: the tent's own watch, apart from the hero's followers (Squad). Their number is the tent level's
+## `guards` effect. They walk the patrol route, look for the nearest zombie in sight, shoot it, chase no further
+## than the leash from the camp and walk back to their route. A fallen guard comes back after
+## CampConfig.guard_respawn seconds; while the tent is below CampConfig.guard_pause_below of its health (or in
+## ruins) the count pauses, and the living keep fighting.
+##
+## Bodies, clips, paths and shots are the squad's (Squad.make_fighter, move_toward_goal, can_see, fire_at,
+## update_model): nothing is duplicated. Zombies see them through Game.cache_targets like any fighter, and
+## Squad.hurt hands a guard's fall back here.
+##
+## Far from the hero with no zombie near the camp, guards stand where they are and only the respawn timers run
+## (the simplified simulation): their state is kept, so nothing resets when the hero comes back.
+class_name CampGuards
+extends RefCounted
+
+const Squad = preload("res://scripts/squad.gd")
+
+const ROLE := "camp_guard"
+
+var config: CampConfig
+## One entry per slot (the tent's level decides how many): the guard, or null while it waits to come back.
+var units: Array = []
+## Seconds left before each empty slot's guard comes back.
+var respawn: Array[float] = []
+var spawned := 0
+
+func setup(source: CampConfig) -> CampGuards:
+	config = source
+	return self
+
+func reset() -> void:
+	for unit in units:
+		if unit != null and is_instance_valid(unit.model):
+			unit.model.queue_free()
+	units.clear()
+	respawn.clear()
+	spawned = 0
+
+## Living guards, for zombies' targets and the doctor's heal.
+func alive() -> Array:
+	return units.filter(func(unit): return unit != null and unit.down <= 0.0)
+
+func wanted(state: CampState) -> int:
+	return int(state.of(CampState.HQ).current().effects.get("guards", 0))
+
+## The tent standing high enough for the fallen to come back.
+func respawn_open(state: CampState) -> bool:
+	var hq: CampStructure = state.of(CampState.HQ)
+	return hq.operational() and hq.hp >= hq.max_hp * config.guard_pause_below
+
+func step(game, state: CampState, delta: float) -> void:
+	var count := wanted(state)
+	while units.size() < count:
+		units.append(null)
+		respawn.append(0.0)        # a new slot's guard reports at once (if the tent allows it)
+	var open := respawn_open(state)
+	var near: bool = game.hero_at.length() < config.far_distance or zombies_near(game)
+	for slot in units.size():
+		var unit = units[slot]
+		if unit == null:
+			if open:
+				respawn[slot] = maxf(0.0, respawn[slot] - delta)
+				if respawn[slot] == 0.0:
+					units[slot] = spawn(game, slot)
+			continue
+		if near:
+			step_guard(game, unit, delta)
+
+func zombies_near(game) -> bool:
+	var reach := config.guard_leash + config.guard_sight
+	for e in game.enemies:
+		if e.at.length_squared() < reach * reach:
+			return true
+	return false
+
+func spawn(game, slot: int) -> Squad.Fighter:
+	var stats: Dictionary = config.guard_stats.duplicate()
+	stats["model"] = config.guard_models[slot % config.guard_models.size()]
+	stats["name"] = config.guard_names[slot % config.guard_names.size()]
+	var point := patrol_point(slot)
+	var unit: Squad.Fighter = game.squad.make_fighter(game, stats, point, 0.0, Vector2.DOWN)
+	unit.role = ROLE
+	unit.post = point
+	unit.stationed = false
+	unit.phase = float(slot)
+	unit.bar = StatusBar.attach(unit.model, 2.08)
+	game.squad.show_bar(unit)
+	spawned += 1
+	return unit
+
+## Slot n starts at a different point of the route so the watch spreads round the camp.
+func patrol_point(index: int) -> Vector2:
+	return config.patrol[posmod(index, config.patrol.size())]
+
+func step_guard(game, unit: Squad.Fighter, delta: float) -> void:
+	unit.cooldown = maxf(0.0, unit.cooldown - delta)
+	unit.recoil = maxf(0.0, unit.recoil - delta)
+	unit.path_delay -= delta
+	unit.search_delay -= delta
+	var previous := unit.at
+	var enemy = unit.enemy
+	if enemy != null and (enemy.hp <= 0 or enemy.at.length() > config.guard_leash):
+		unit.enemy = null
+		enemy = null
+		unit.path.clear()
+	if enemy == null and unit.search_delay <= 0.0 and not game.enemies.is_empty():
+		unit.search_delay = config.guard_search
+		enemy = find_target(game, unit)
+		unit.enemy = enemy
+	if enemy != null:
+		var reach := float(unit.spec.range) + float(enemy.radius)
+		var visible := Squad.can_see(game, unit, enemy.at, game.aim_height(enemy, 1.05))
+		if not visible or unit.at.distance_squared_to(enemy.at) > reach * reach:
+			walk_to(game, unit, enemy.at, delta)
+		else:
+			unit.heading = unit.at.direction_to(enemy.at)
+			if unit.cooldown <= 0.0:
+				game.squad.fire_at(game, unit, enemy)
+	else:
+		if unit.at.distance_squared_to(unit.post) < 0.16:
+			# next point of the route
+			var index := config.patrol.find(unit.post)
+			unit.post = patrol_point(index + 1)
+			unit.path.clear()
+		walk_to(game, unit, unit.post, delta, float(unit.spec.speed) * 0.55)
+	game.squad.update_model(game, unit, previous, delta)
+
+## The guards' paths use the squad's throttled grid paths; `post` stays the patrol point it returns to.
+func walk_to(game, unit: Squad.Fighter, goal: Vector2, delta: float, speed := -1.0) -> void:
+	game.squad.move_toward_goal(game, unit, goal, delta, speed)
+
+## The nearest zombie in sight within the leash (nearest first, sight lines only until one is clear).
+func find_target(game, unit: Squad.Fighter):
+	for item in game.in_range(unit.at, config.guard_sight):
+		var enemy = game.enemies[int(item.y)]
+		if enemy.hp > 0 and enemy.at.length() <= config.guard_leash and Squad.can_see(game, unit, enemy.at, game.aim_height(enemy, 1.05)):
+			return enemy
+	return null
+
+## Squad.hurt: a guard down. Its slot waits CampConfig.guard_respawn seconds (paused while the tent is low).
+func fall(game, unit: Squad.Fighter) -> void:
+	var slot := units.find(unit)
+	unit.down = INF
+	unit.enemy = null
+	if is_instance_valid(unit.model):
+		unit.model.hide()
+		unit.model.queue_free()
+	game.spark(unit.at, 0.9, 0.2)
+	if slot < 0:
+		return
+	units[slot] = null
+	respawn[slot] = config.guard_respawn
+	game.ui.notice("%s погиб — замена через %d с" % [unit.spec.name, int(config.guard_respawn)])
+
+## Seconds until the next guard comes back (INF: nobody is waiting), for the tent menu.
+func next_return() -> float:
+	var best := INF
+	for slot in units.size():
+		if units[slot] == null:
+			best = minf(best, respawn[slot])
+	return best

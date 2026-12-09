@@ -16,11 +16,12 @@ PROJECT = Path(__file__).resolve().parents[1]
 WEB = PROJECT / "build" / "web"
 # The web build comes in three packs, fetched in this order (scripts/content_pack.gd, tools/web_shell.html):
 #   index.pck   - scripts, shaders, ground textures, the menu picture: the still start menu shows at once;
-#   menu.pck    - what the live 3D menu shows: the first camp, the heroes, the pistol, the forest, houses, the
+#   menu.pck    - what the live 3D menu shows: the camp (assets/camp/Camp.tscn and its props), the heroes,
+#                 the pistol, the forest, houses, the
 #                 pickup, the starting buildings, the hero's pistol clips and the sounds; once it is in, the
 #                 picture turns into the live camp (scripts/start_menu.gd);
 #   content.pck - the rest of a run: zombies, dogs, the tank, the hunter, rifles, the squad, walls and gates,
-#                 camp levels 2-4 and their clips.
+#                 and their clips.
 # NOT_IN_START: what index.pck leaves out (menu.pck and content.pck); NOT_IN_MENU: what menu.pck leaves out.
 NOT_IN_START = ["assets/models/*", "assets/camp/*", "assets/animations/*", "assets/audio/*", "assets/staff/*"]
 NOT_IN_MENU = [
@@ -32,7 +33,7 @@ NOT_IN_MENU = [
     "assets/models/shotgun*", "assets/models/m4*", "assets/models/ak47*", "assets/models/m14*",
     "assets/models/wall_2*", "assets/models/wall_3*", "assets/models/gate_*", "assets/models/gold*",
     # older models no script loads
-    "assets/models/ally_*", "assets/models/scout*", "assets/models/medic.glb*", "assets/models/rifle*", "assets/models/camp*",
+    "assets/models/ally_*", "assets/models/scout*", "assets/models/medic.glb*", "assets/models/rifle*", "assets/models/camp.glb*", "assets/models/camp_*",
 ]
 
 

@@ -118,14 +118,17 @@ func run() -> void:
 	await scenario("buy shotgun", func(): game.equip("shotgun"), 1.5)
 	await scenario("buy m4", func(): game.equip("m4"), 1.5)
 	await scenario("fire m4", func(): game.firing = true; await hold(2.0); game.firing = false)
-	await scenario("build mode", func(): game.set_build_mode(true), 1.0)
-	await scenario("place walls", func():
-		for kind in ["wall", "turret", "medic"]:
-			if Rules.BUILDINGS.has(kind):
-				game.choose_building(kind)
-				game.make_building(kind, game.hero_at + Vector2(randf_range(-4, 4), randf_range(2.5, 4.5)))
-				await hold(0.6), 0.5)
-	game.set_build_mode(false)
+	var before_tent: Vector2 = game.hero_at
+	game.place_hero(game.camp_level().structure_rect("hq").get_center() + Vector2(0, 2.2))
+	await scenario("tent menu", func(): game.set_camp_menu(true), 1.0)
+	await scenario("upgrades finish", func():
+		for id in game.camp.order:
+			game.upgrade_structure(id)
+			game.camp.step(9999.0)
+			await hold(0.4), 0.5)
+	await scenario("guards report", func(): game.camp_guards.step(game, game.camp, 0.1), 1.0)
+	game.set_camp_menu(false)
+	game.place_hero(before_tent)
 	var before_recruit: Vector2 = game.hero_at
 	var candidate = game.squad.waiting[0]
 	game.place_hero(candidate.at + Vector2(0.12, 0))
@@ -137,7 +140,7 @@ func run() -> void:
 	game.night = 6
 	game.remaining = 60
 	game.spawn_interval = 0.08
-	game.camp_hp = 99999.0
+	game.camp.fortify(99999.0)
 	game.auto_aim = true
 	await scenario("wave night 6", func(): pass, 10.0)
 	await scenario("specials", func():

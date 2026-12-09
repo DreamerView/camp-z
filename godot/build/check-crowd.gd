@@ -22,7 +22,6 @@ func verify() -> void:
 	game.set_physics_process(false)
 	game.sound_on = false
 	game.invincible = 99999.0
-	game.quest = {}
 
 	# --- open field round the camp, a thinner wood on the arena
 	for key in game.world.terrain_cells:

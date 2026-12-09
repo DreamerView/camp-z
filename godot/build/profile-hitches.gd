@@ -1,6 +1,6 @@
 extends SceneTree
 # First-session hitches: run with the shader cache deleted (a new player, a new browser). Menu warm-up, start,
-# a look all round (car, forest), nights with every kind (golden glow, mutant, fog, dogs), building a turret.
+# a look all round (car, forest), nights with every kind (golden glow, mutant, fog, dogs), a tent upgrade with its guard.
 # Prints every frame over 30 ms with what happened in it.
 #   rm -r "%APPDATA%/Godot/app_userdata/Camp Z- Last Night 3D/shader_cache"; godot --path . -s build/profile-hitches.gd
 var game
@@ -44,8 +44,9 @@ func run() -> void:
 	game.hero_at = Vector2(6, 2)
 	await wait("by car", 1.0)
 	game.gold = 999
-	game.make_building("turret", Vector2(-4.2, 7.0))
-	await wait("turret built", 1.0)
+	game.camp.start_upgrade("hq")
+	game.camp.step(9999.0)
+	await wait("tent upgraded, guard reports", 1.0)
 	for kinds in [["normal"], ["wild"], ["golden"], ["fog"], ["mutant"], ["black"], ["blood", "siege"]]:
 		if game.phase == "night":
 			game.start_day()

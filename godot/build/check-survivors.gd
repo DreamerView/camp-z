@@ -75,7 +75,7 @@ func verify() -> void:
 			assert(game.squad.guards.has(unit) and unit.post == Survivors.POSTS[role][slot])
 			price_sum += int(Survivors.ROLES[role].cost)
 			index += 1
-	assert(game.gold == 1000 - price_sum and game.squad.guards.size() == 8 and game.squad.fighters.is_empty())
+	assert(game.gold == 1000 - price_sum and game.squad.guards.size() == 6 and game.squad.fighters.is_empty())
 	var excess := candidate(game, "hospital", 2)
 	gold = game.gold
 	game.recruit_nearby()
@@ -90,8 +90,8 @@ func verify() -> void:
 		assert(unit.stationed and unit.at.distance_to(unit.post) < 0.5, "%s stuck at %s on route to %s" % [unit.role, unit.at, unit.post])
 		assert(unit.anim != null and unit.anim.has_role("fire"))
 		check_body_and_grip(game, unit)
-	print("PASS stations: eight assigned guards walk from residential rooms to all eight posts")
-	var guard: Squad.Fighter = game.squad.guards[2]
+	print("PASS stations: six assigned guards walk from residential rooms to all six posts")
+	var guard: Squad.Fighter = game.squad.guards[0]
 	var position := guard.at
 	game.spawn_enemy("zombie")
 	var enemy = game.enemies[0]
@@ -113,8 +113,8 @@ func verify() -> void:
 	assert(enemy.strike_kind == "fighter" and enemy.strike_fighter == guard)
 	game.advance_enemy_strike(enemy, enemy.strike_impact + 0.02)
 	assert(not game.squad.guards.has(guard) and guard.down == INF and game.squad.role_count("hospital") == 1)
-	game.hurt_camp(game.camp_max_hp)
-	assert(game.squad.guards.size() == 7)
+	game.hurt_structure("hq", 99999.0)
+	assert(game.squad.guards.size() == 5)
 	game.exit_to_menu()
 	assert(game.squad.guards.is_empty() and game.squad.waiting.is_empty())
 	game.start_game()

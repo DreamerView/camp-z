@@ -1,0 +1,210 @@
+[gd_resource type="Resource" script_class="CampConfig" format=3]
+
+[ext_resource type="Script" path="res://scripts/camp/camp_config.gd" id="1_config"]
+[ext_resource type="Script" path="res://scripts/camp/structure_level.gd" id="2_level"]
+[ext_resource type="Script" path="res://scripts/camp/structure_spec.gd" id="3_spec"]
+
+[sub_resource type="Resource" id="hq_1"]
+script = ExtResource("2_level")
+cost = 0
+build_seconds = 0.0
+max_hp = 300.0
+benefit = "Штаб лагеря, охраны нет"
+effects = {"guards": 0}
+
+[sub_resource type="Resource" id="hq_2"]
+script = ExtResource("2_level")
+cost = 180
+build_seconds = 40.0
+max_hp = 380.0
+benefit = "1 охранник, ящик снаряжения"
+effects = {"guards": 1}
+
+[sub_resource type="Resource" id="hq_3"]
+script = ExtResource("2_level")
+cost = 320
+build_seconds = 70.0
+max_hp = 470.0
+benefit = "2 охранника, мешок со снаряжением"
+effects = {"guards": 2}
+
+[sub_resource type="Resource" id="hq_4"]
+script = ExtResource("2_level")
+cost = 520
+build_seconds = 100.0
+max_hp = 580.0
+benefit = "3 охранника, полный склад"
+effects = {"guards": 3}
+
+[sub_resource type="Resource" id="spec_hq"]
+script = ExtResource("3_spec")
+id = "hq"
+title = "Палатка"
+icon = "camp"
+role = "Штаб: охранники лагеря и развитие построек"
+levels = Array[ExtResource("2_level")]([SubResource("hq_1"), SubResource("hq_2"), SubResource("hq_3"), SubResource("hq_4")])
+
+[sub_resource type="Resource" id="medpost_1"]
+script = ExtResource("2_level")
+cost = 0
+build_seconds = 0.0
+max_hp = 160.0
+benefit = "Лечение 2,5 HP/с рядом"
+effects = {"heal": 2.5, "radius": 4.5}
+
+[sub_resource type="Resource" id="medpost_2"]
+script = ExtResource("2_level")
+cost = 120
+build_seconds = 35.0
+max_hp = 220.0
+benefit = "Ускоренное лечение 5 HP/с"
+effects = {"heal": 5.0, "radius": 5.0}
+
+[sub_resource type="Resource" id="medpost_3"]
+script = ExtResource("2_level")
+cost = 220
+build_seconds = 60.0
+max_hp = 290.0
+benefit = "Продажа аптечек"
+effects = {"heal": 5.0, "radius": 5.5, "medkits": true}
+
+[sub_resource type="Resource" id="medpost_4"]
+script = ExtResource("2_level")
+cost = 380
+build_seconds = 90.0
+max_hp = 370.0
+benefit = "Лечение 8 HP/с, лечит союзников"
+effects = {"heal": 8.0, "radius": 6.5, "medkits": true, "allies": true}
+
+[sub_resource type="Resource" id="spec_medpost"]
+script = ExtResource("3_spec")
+id = "medpost"
+title = "Медпункт"
+icon = "heart"
+role = "Лечит тебя, затем бойцов, продаёт аптечки"
+levels = Array[ExtResource("2_level")]([SubResource("medpost_1"), SubResource("medpost_2"), SubResource("medpost_3"), SubResource("medpost_4")])
+
+[sub_resource type="Resource" id="armory_1"]
+script = ExtResource("2_level")
+cost = 0
+build_seconds = 0.0
+max_hp = 180.0
+benefit = "Дробовик"
+effects = {"weapons": ["shotgun"]}
+
+[sub_resource type="Resource" id="armory_2"]
+script = ExtResource("2_level")
+cost = 150
+build_seconds = 40.0
+max_hp = 240.0
+benefit = "Автомат M4"
+effects = {"weapons": ["shotgun", "m4"]}
+
+[sub_resource type="Resource" id="armory_3"]
+script = ExtResource("2_level")
+cost = 260
+build_seconds = 60.0
+max_hp = 310.0
+benefit = "АК-47"
+effects = {"weapons": ["shotgun", "m4", "ak47"]}
+
+[sub_resource type="Resource" id="armory_4"]
+script = ExtResource("2_level")
+cost = 400
+build_seconds = 90.0
+max_hp = 390.0
+benefit = "Винтовка M14"
+effects = {"weapons": ["shotgun", "m4", "ak47", "m14"]}
+
+[sub_resource type="Resource" id="spec_armory"]
+script = ExtResource("3_spec")
+id = "armory"
+title = "Оружейный пост"
+icon = "weapon"
+role = "Открывает оружие"
+levels = Array[ExtResource("2_level")]([SubResource("armory_1"), SubResource("armory_2"), SubResource("armory_3"), SubResource("armory_4")])
+
+[sub_resource type="Resource" id="supply_1"]
+script = ExtResource("2_level")
+cost = 0
+build_seconds = 0.0
+max_hp = 180.0
+benefit = "Патроны к оружию в руках"
+effects = {"ammo": true, "reserve": 1.0}
+
+[sub_resource type="Resource" id="supply_2"]
+script = ExtResource("2_level")
+cost = 130
+build_seconds = 35.0
+max_hp = 240.0
+benefit = "Патроны ко всему оружию, запас ×1,25"
+effects = {"ammo": true, "ammo_all": true, "reserve": 1.25}
+
+[sub_resource type="Resource" id="supply_3"]
+script = ExtResource("2_level")
+cost = 240
+build_seconds = 60.0
+max_hp = 310.0
+benefit = "Бронежилеты"
+effects = {"ammo": true, "ammo_all": true, "armor": true, "reserve": 1.25}
+
+[sub_resource type="Resource" id="supply_4"]
+script = ExtResource("2_level")
+cost = 400
+build_seconds = 90.0
+max_hp = 390.0
+benefit = "Запас ×1,6, скидка 25%"
+effects = {"ammo": true, "ammo_all": true, "armor": true, "reserve": 1.6, "discount": 0.25}
+
+[sub_resource type="Resource" id="spec_supply"]
+script = ExtResource("3_spec")
+id = "supply"
+title = "Пункт снабжения"
+icon = "shop"
+role = "Патроны и бронежилеты"
+levels = Array[ExtResource("2_level")]([SubResource("supply_1"), SubResource("supply_2"), SubResource("supply_3"), SubResource("supply_4")])
+
+[sub_resource type="Resource" id="fence_1"]
+script = ExtResource("2_level")
+cost = 0
+build_seconds = 0.0
+max_hp = 260.0
+benefit = "Деревянные баррикады"
+effects = {}
+
+[sub_resource type="Resource" id="fence_2"]
+script = ExtResource("2_level")
+cost = 150
+build_seconds = 40.0
+max_hp = 420.0
+benefit = "Мешки с песком"
+effects = {}
+
+[sub_resource type="Resource" id="fence_3"]
+script = ExtResource("2_level")
+cost = 280
+build_seconds = 60.0
+max_hp = 620.0
+benefit = "Металлические заграждения"
+effects = {}
+
+[sub_resource type="Resource" id="fence_4"]
+script = ExtResource("2_level")
+cost = 450
+build_seconds = 90.0
+max_hp = 880.0
+benefit = "Укреплённый периметр"
+effects = {}
+
+[sub_resource type="Resource" id="spec_fence"]
+script = ExtResource("3_spec")
+id = "fence"
+title = "Ограждение"
+icon = "build"
+role = "Держит зомби за периметром"
+levels = Array[ExtResource("2_level")]([SubResource("fence_1"), SubResource("fence_2"), SubResource("fence_3"), SubResource("fence_4")])
+
+[resource]
+script = ExtResource("1_config")
+scene = "res://assets/camp-optimized/Camp.tscn"
+structures = Array[ExtResource("3_spec")]([SubResource("spec_hq"), SubResource("spec_medpost"), SubResource("spec_armory"), SubResource("spec_supply"), SubResource("spec_fence")])

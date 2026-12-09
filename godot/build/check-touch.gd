@@ -1,6 +1,6 @@
 extends SceneTree
-# Touch layout: stick, fire / jump / reload / aim, context buttons near a building and the campfire, build bar,
-# shop sheet, weapon chip, portrait "turn the phone" screen that pauses the game.
+# Touch layout: stick, fire / jump / reload / aim, context buttons near a fighter and the tent, the tent menu
+# (structures and gear), weapon chip, portrait "turn the phone" screen that pauses the game.
 const Hud = preload("res://scripts/hud.gd")
 const Rules = preload("res://scripts/rules.gd")
 func _initialize() -> void:
@@ -19,8 +19,8 @@ func verify() -> void:
 	ui.root.size = Vector2(863, 420)
 	ui.adapt_layout()
 	ui.refresh()
-	assert(not ui.rotate_screen.visible and not ui.bag_panel.visible and not ui.quest_panel.visible)
-	for widget in [ui.fire_button, ui.jump_button, ui.reload_button, ui.scope_button, ui.menu_toggle, ui.shop_toggle, ui.build_toggle]:
+	assert(not ui.rotate_screen.visible and not ui.bag_panel.visible and not ui.camp_menu.visible)
+	for widget in [ui.fire_button, ui.jump_button, ui.reload_button, ui.scope_button, ui.menu_toggle, ui.shop_toggle]:
 		assert(widget.visible and widget.size.x >= 54, "big round buttons")
 	assert(ui.fire_button.size.x >= 150 and ui.jump_button.size.x >= 96 and ui.reload_button.size.x >= 80, "thumb-sized fire, jump, reload")
 	assert(ui.stick.RADIUS >= 90.0, "big stick")
@@ -28,7 +28,7 @@ func verify() -> void:
 	# no button overlaps another
 	var boxes := []
 	assert(ui.map_position_panel.visible and not ui.radar.visible, "position stays visible on a compact touch screen")
-	for widget in [ui.fire_button, ui.jump_button, ui.reload_button, ui.scope_button, ui.menu_toggle, ui.shop_toggle, ui.build_toggle, ui.view_toggle, ui.gold_chip, ui.weapon_chip, ui.night_pill, ui.context_button, ui.vital_panel, ui.clock_panel, ui.map_position_panel]:
+	for widget in [ui.fire_button, ui.jump_button, ui.reload_button, ui.scope_button, ui.menu_toggle, ui.shop_toggle, ui.view_toggle, ui.gold_chip, ui.weapon_chip, ui.night_pill, ui.context_button, ui.vital_panel, ui.clock_panel, ui.map_position_panel]:
 		var box: Rect2 = widget.get_global_rect()
 		for other in boxes:
 			assert(not box.grow(-2).intersects(other), "%s overlaps" % widget)
@@ -86,9 +86,9 @@ func verify() -> void:
 	game.hero_floor = candidate.floor_height
 	ui.root.size = Vector2(780, 420)
 	ui.adapt_layout()
-	game.hurt_camp(500.0)
+	game.hurt_structure("hq", 99999.0)
 	ui.refresh()
-	assert(ui.context_button.visible and ui.context_button.disabled and ui.context_button.text == "Последователь\nНанять · 30 зол.")
+	assert(ui.context_button.visible and ui.context_button.disabled and ui.context_button.text == "Последователь\nНанять · $30")
 	for button in [ui.jump_button, ui.fire_button, ui.reload_button]:
 		assert(not ui.context_button.get_global_rect().intersects(button.get_global_rect()), "recruitment leaves the right thumb controls clear")
 	var before_recruit: int = game.gold
@@ -100,12 +100,11 @@ func verify() -> void:
 	recruit_tap.pressed = false
 	ui.context_button._gui_input(recruit_tap)
 	assert(game.gold == before_recruit and game.squad.fighters.is_empty() and candidate.discovered)
-	game.place_hero(game.camp_level().interact_point())
-	game.repair_camp()
+	game.repair_structure("hq")
 	game.place_hero(candidate.at + Vector2(0.14, 0))
 	game.hero_floor = candidate.floor_height
 	ui.refresh()
-	assert(ui.context_button.visible and not ui.context_button.disabled and ui.context_button.text == "Последователь\nНанять · 30 зол.")
+	assert(ui.context_button.visible and not ui.context_button.disabled and ui.context_button.text == "Последователь\nНанять · $30")
 	before_recruit = game.gold
 	recruit_tap.pressed = true
 	ui.context_button._gui_input(recruit_tap)
@@ -113,39 +112,35 @@ func verify() -> void:
 	ui.context_button._gui_input(recruit_tap)
 	assert(game.squad.fighters.has(candidate) and game.gold == before_recruit - game.Rules.RECRUIT_COST)
 	assert(not ui.context_button.visible)
-	game.place_hero(game.camp_level().interact_point())
-	game.camp_hp = game.camp_max_hp
+	# at the tent: the context button opens its menu; big rows and buttons, inside the screen, the thumbs' fire
+	# controls hidden meanwhile; the game is not paused
+	var tent: Vector2 = game.camp_level().structure_rect("hq").get_center()
+	game.place_hero(tent + Vector2(0, 2.2))
 	ui.root.size = Vector2(863, 420)
 	ui.adapt_layout()
 	ui.refresh()
-	assert(not ui.context_button.visible, "a healthy camp has no upgrade button")
-	# build mode: bar, the fire button places
-	ui.build_toggle.press()
-	ui.refresh()
-	assert(game.build_mode and ui.build_bar.visible and not ui.jump_button.visible and not ui.context_button.visible)
-	assert(ui.fire_button.caption == "Поставить")
-	assert(not ui.build_bar.get_global_rect().intersects(ui.fire_button.get_global_rect()))
-	var gold: int = game.gold
-	var count: int = game.buildings.size()
-	game.hero_at = Vector2(-7.0, 4.2)
-	game.aiming_point = Vector2(-8.4, 2.8)
-	ui.fire_button.press()
-	ui.fire_button.release()
-	assert(game.buildings.size() == count + 1 and game.gold < gold, "placed a wall")
-	ui.build_toggle.press()
-	ui.refresh()
-	assert(not game.build_mode and not ui.build_bar.visible)
-	# near the wall: the context button repairs / upgrades it
-	game.hero_at = game.buildings[-1].at + Vector2(0.9, 0.9)
-	ui.refresh()
-	assert(ui.context_button.visible and ui.context_button.text.begins_with("Стена 1 → 2"), ui.context_button.text)
-	# weapon chip with only the pistol opens the shop; buying there works and does not pause
-	ui.cycle_weapon()
-	assert(ui.shop_sheet.visible and not game.paused)
+	assert(game.near_tent() and ui.context_button.visible and ui.context_button.text == "Меню лагеря", ui.context_button.text)
+	ui.use_context()
+	assert(game.camp_menu_open and ui.camp_menu.visible and not game.paused)
+	assert(not ui.fire_button.visible and not ui.jump_button.visible and not ui.context_button.visible)
+	await process_frame
+	var menu_rect: Rect2 = ui.camp_menu.get_global_rect()
+	assert(Rect2(Vector2.ZERO, ui.root.size).encloses(menu_rect), "the menu fits the phone screen: %s" % menu_rect)
+	for id in ui.camp_menu.rows:
+		assert(ui.camp_menu.rows[id].upgrade.size.y >= 40, "thumb-sized upgrade buttons")
 	game.gold = 500
-	ui.shop_cards.shotgun.pressed.emit()
+	ui.camp_menu.rows.supply.upgrade.pressed.emit()
+	assert(game.camp.of("supply").upgrading() and game.gold < 500)
+	assert(ui.camp_menu.rows.supply.upgrade.disabled and ui.camp_menu.rows.supply.line.text.begins_with("Улучшение до ур. 2"))
+	ui.camp_menu.tabs.shop.pressed.emit()
+	assert(ui.camp_menu.tab == "shop" and ui.camp_menu.pages.shop.visible and not ui.camp_menu.pages.camp.visible)
+	ui.camp_menu.gear["weapon:shotgun"].act.pressed.emit()
 	assert(game.weapon == "shotgun" and game.weapons.has("shotgun"))
-	ui.close_shop()
+	assert(ui.camp_menu.gear["ammo:shotgun"].card.visible and not ui.camp_menu.gear["ammo:m4"].card.visible)
+	game.set_camp_menu(false)
+	ui.refresh()
+	assert(not ui.camp_menu.visible and ui.fire_button.visible)
+	# the weapon chip with more than one weapon cycles them
 	ui.cycle_weapon()
 	assert(game.weapon == "pistol", "chip cycles owned weapons")
 	ui.root.size = Vector2(905, 420)

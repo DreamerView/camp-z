@@ -17,7 +17,7 @@ func _initialize() -> void:
 	var args := OS.get_cmdline_user_args()
 	if not args.is_empty() and args[0].is_valid_int():
 		budget = int(args[0])
-	var only := args.slice(1)           # optional file names (level_1.glb ...): just those
+	var only := args.slice(1)           # optional file names (campfire.glb ...): just those
 	for pair in SETS:
 		DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(pair[1]))
 		for file in DirAccess.get_files_at(pair[0]):
@@ -274,7 +274,8 @@ func make_camp_scenes() -> void:
 	var to: String = SETS[1][1]
 	for file in DirAccess.get_files_at(from):
 		if file.ends_with(".tscn") or file.ends_with(".tres") or file.ends_with(".json"):
-			var text := FileAccess.get_file_as_string(from + file).replace(from, to)
+			# the modular camp scene instances props from assets/models: the light copy points at the light props
+			var text := FileAccess.get_file_as_string(from + file).replace(from, to).replace(SETS[0][0], SETS[0][1])
 			text = strip_uids(text)
 			var out := FileAccess.open(ProjectSettings.globalize_path(to + file), FileAccess.WRITE)
 			out.store_string(text)

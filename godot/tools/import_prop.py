@@ -5,7 +5,9 @@ blender --background --python tools/import_prop.py -- <source.glb> <model_id> [l
   length_m             the longest horizontal side in metres (default 4.4, a car); with fit "height", the height
   fit                  "length" (default): longest side along Z, centred on the bounding box - a still prop;
                        "height": scaled to the height, orientation kept (front along the source's +Y glTF / +Z
-                       Godot), centred on the base (lowest 15 %) - for things that turn on the spot (a turret)
+                       Godot), centred on the base (lowest 15 %) - for things that turn on the spot (a turret);
+                       "keep": orientation kept as with "height", longest horizontal side scaled to length_m,
+                       centred on the bounding box - camp props whose front matters (tent entrance, radio)
   triangles            triangle budget of assets/models/<id>.glb (default 16000)
   texture_px           longest side of the base-colour texture (default 1024); normal and metal/roughness get half
   optimized_triangles  budget of assets/models-optimized/<id>.glb (default 5000, the optimized set's limit)
@@ -85,7 +87,7 @@ if FIT == "height":
     centre = Matrix.Translation((-(base[:, 0].min() + base[:, 0].max()) / 2, -(base[:, 1].min() + base[:, 1].max()) / 2, -low[2]))
     scale = LENGTH / float(size[2])
 else:
-    turn = Matrix.Rotation(np.pi / 2, 4, "Z") if size[0] > size[1] else Matrix.Identity(4)
+    turn = Matrix.Rotation(np.pi / 2, 4, "Z") if size[0] > size[1] and FIT != "keep" else Matrix.Identity(4)
     centre = Matrix.Translation((-(low[0] + high[0]) / 2, -(low[1] + high[1]) / 2, -low[2]))
     scale = LENGTH / float(max(size[0], size[1]))
 obj.data.transform(Matrix.Scale(scale, 4) @ turn @ centre)

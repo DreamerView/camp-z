@@ -43,9 +43,9 @@ const HERO_VERTICAL_FRAME_PORTRAIT := Vector2(224, 337)
 const HERO_CARD_SCALE := 0.7
 const HERO_TEXT := {
 	"ranger": "Самый высокий запас здоровья среди героев.",
-	"doctor": "Быстрее других героев и начинает с большим запасом золота.",
-	"engineer": "Средний запас здоровья и больше стартового золота, чем у Лесника.",
-	"heavy": "Больше всех здоровья, но медленнее остальных и начинает с меньшим запасом золота.",
+	"doctor": "Быстрее других героев и начинает с большим запасом денег.",
+	"engineer": "Средний запас здоровья и больше стартовых денег, чем у Лесника.",
+	"heavy": "Больше всех здоровья, но медленнее остальных и начинает с меньшим запасом денег.",
 }
 const HERO_SUBTITLE := {"ranger": "Опытный выживший в лесу", "doctor": "Самый быстрый герой", "engineer": "Боец с запасом снаряжения", "heavy": "Живой щит лагеря"}
 
@@ -748,7 +748,7 @@ func show_equipment() -> void:
 	show_utility("Снаряжение")
 	var rows := PackedStringArray()
 	for weapon in Rules.WEAPONS.values():
-		rows.append("%s  ·  %s" % [weapon.title, "%d золота" % weapon.cost if weapon.cost > 0 else "стартовое оружие"])
+		rows.append("%s  ·  %s" % [weapon.title, "$%d" % weapon.cost if weapon.cost > 0 else "стартовое оружие"])
 	utility_text.text = "\n".join(rows)
 	utility_text.show()
 
@@ -800,7 +800,7 @@ func update_hero_page() -> void:
 	hero_description.text = HERO_TEXT[hero_class]
 	hero_stats[0].text = "Здоровье   %d HP" % spec.hp
 	hero_stats[1].text = "Скорость   %.2f м/с" % spec.speed
-	hero_stats[2].text = "Стартовое золото   %d" % spec.gold
+	hero_stats[2].text = "Стартовые деньги   $%d" % spec.gold
 	for id in hero_buttons:
 		var hero: Button = hero_buttons[id]
 		hero.set_pressed_no_signal(id == hero_class)

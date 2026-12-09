@@ -17,48 +17,29 @@ func verify() -> void:
 	game.start_game()
 	game.set_physics_process(false)
 	game.sound_on = false
-	game.quest = {}
 	assert(game.phase == "day" and game.phase_time == 48)
 	var clock_skin: StyleBox = game.ui.clock_panel.get_theme_stylebox("panel")
 	assert(clock_skin.get_content_margin(SIDE_TOP) == 10 and clock_skin.get_content_margin(SIDE_BOTTOM) == 10)
-	assert(game.buildings.size() == 5 and game.camp_hp == 380 and game.gold == 95)
+	# one permanent camp of five structures at level 1, each with its own health (CampState, check-structures)
+	assert(game.camp.order.size() == 5 and game.camp_hp == game.camp.total_max_hp() and game.camp_hp > 0 and game.gold == 95)
+	for id in game.camp.order:
+		assert(game.camp.of(id).level == 1 and game.camp.of(id).operational())
 	assert(game.weapon_model != null and game.ammo == 14)
-	var price_before: int = game.gold
-	game.choose_building("gate")
-	game.hero_at = Vector2(-7.0, 4.2)
-	game.aiming_point = Vector2(-8.4, 2.8)
-	game.try_build()
-	assert(game.buildings.size() == 6 and game.gold == price_before - 10)
-	var gate = game.buildings[-1]
-	var entry: Vector2 = gate.at
-	var post := entry + Vector2(0.55, 0)
-	assert(game.push_building(entry, game.PLAYER_RADIUS, gate) == entry)
-	assert(game.push_building(post, game.PLAYER_RADIUS, gate).distance_to(post) > 0.35)
-	for y in [0.8, 1.53]:
-		var start := Vector3(entry.x, y, entry.y - 0.35)
-		var end := start + Vector3.BACK * 0.7
-		assert((game.obstacle_hit(start, end, null, 0.0) <= 1.0) == (y > 1.0))
-		assert(game.obstacle_hit(start + Vector3.RIGHT * 0.55, end + Vector3.RIGHT * 0.55, null, 0.0) <= 1.0)
-	var wall = game.buildings[0]
-	game.hero_at = wall.at + Vector2(0, -1.0)
-	wall.hp -= 20
-	game.interact(wall)
-	assert(game.repaired == 1 and wall.hp == wall.max_hp)
-	game.interact(wall)
-	assert(game.upgraded == 1 and wall.level == 2)
-	assert(game.segment_box(Vector3(-2, 0.5, 0), Vector3(2, 0.5, 0), Vector2.ZERO, 0.6, 1.0) < 1.0)
+	# the fence closes the plate: zombies stop at it and the hero inside is sheltered
+	assert(game.camp_closed() and game.camp_shelters(Vector2.ZERO) and not game.camp_shelters(Vector2(9, 0)))
+	var tent: Vector2 = game.camp_level().structure_rect("hq").get_center()
+	assert(game.obstacle_hit(Vector3(tent.x - 3.0, 0.5, tent.y), Vector3(tent.x + 3.0, 0.5, tent.y), null, 0.0) <= 1.0, "camp modules stop shots")
 	game.gold = 200
 	assert(Rules.WEAPONS.keys() == ["pistol", "shotgun", "m4", "ak47", "m14"] and Rules.HEROES.keys() == ["engineer", "ranger", "doctor", "heavy"] and Rules.heroes().size() == 8)
 	assert(game.hero_animator.profile == AnimationProfile.named("shooter"))
 	game.ammo = 3
 	game.equip("shotgun")
-	assert(game.weapon == "shotgun" and game.ammo == 6 and game.gold == 70)
+	assert(game.weapon == "shotgun" and game.ammo == 6 and game.gold == 70 and game.reserve("shotgun") == 18)
 	assert(game.hero_animator.profile == AnimationProfile.named("rifle") and game.hero_animator.has_role("run_fl"))
 	assert(game.hero_model.find_children("*", "AnimationTree", true, false).size() == 1, "old pistol tree removed")
 	assert(game.hero_model.find_children("*", "BoneAttachment3D", true, false).size() == 1)
 	game.fire_delay = 0
 	game.reload_time = 0
-	game.set_build_mode(false)
 	var shots_before: int = game.projectiles.size()
 	game.shoot()
 	assert(game.projectiles.size() - shots_before == 6 and game.ammo == 5)
@@ -71,10 +52,14 @@ func verify() -> void:
 	assert(game.weapon == "shotgun" and game.ammo == 5 and game.gold == 70)
 	game.equip("pistol")
 	game.gold = 200
+	assert(game.armor_block() != "", "vests need the supply point at level 3")
+	game.buy_armor()
+	assert(game.armor == 0 and game.gold == 200)
+	game.camp.of("supply").level = 3
 	game.buy_armor()
 	assert(game.armor == 45 and game.gold == 145)
 	game.start_night()
-	assert(game.remaining == 15 and game.phase_time == 39 and not game.build_mode)
+	assert(game.remaining == 15 and game.phase_time == 39 and not game.camp_menu_open)
 	game.step_phase(0.7)
 	assert(game.remaining == 14 and game.enemies.size() == 1)
 	var foe = game.enemies[0]
@@ -94,9 +79,12 @@ func verify() -> void:
 	assert(game.phase == "night")
 	game.kill_enemy(0, foe)
 	game.hero_hp = 50
-	game.camp_hp = 300
+	game.camp.damage("fence", 40.0)
+	var gold_at_dusk: int = game.gold
 	game.step_phase(0.0)
-	assert(game.phase == "day" and game.night == 2 and game.camp_hp == 318 and game.hero_hp == 64)
+	assert(game.phase == "day" and game.night == 2 and game.hero_hp == 64)
+	assert(game.camp.of("fence").hp == game.camp.of("fence").max_hp - 40.0, "dawn does not mend the camp")
+	assert(game.gold > gold_at_dusk and int(game.economy.totals.get("dawn", 0)) > 0, "surviving the night pays")
 	# dawn offers perks and waits for the pick: no pause menu meanwhile, the pick makes the hero stronger
 	assert(game.paused and game.perk_choices.size() == 3 and game.ui.overlay.visible, "dawn offers three perks")
 	game.set_pause(false)
@@ -108,34 +96,45 @@ func verify() -> void:
 	game.perks["firepower"] = 2
 	assert(is_equal_approx(game.perk_value("firepower"), 0.24))
 	game.perks.erase("firepower")
-	# a broken camp does not end the run; the hero mends it at the fire for gold
-	game.camp_hp = 5
-	game.hurt_camp(50)
-	assert(game.camp_hp == 0)
+	# the whole camp destroyed does not end the run: money, weapons, perks and the wave stay
+	var gold_now: int = game.gold
+	var night_now: int = game.night
+	for id in game.camp.order:
+		game.camp.damage(id, 99999.0)
+	assert(game.camp.all_destroyed() and game.camp_hp == 0)
 	game.tick(0.01)
 	assert(game.active, "only the hero's death ends the run")
-	game.hurt_camp(50)
-	assert(game.camp_hp == 0)
+	assert(game.gold == gold_now and game.night == night_now and game.weapons.has("shotgun") and game.perks.vitality == 1)
 	game.start_day()
 	game.pick_perk(game.perk_choices[0])
-	assert(game.camp_hp == 0, "dawn does not mend a broken camp")
+	assert(game.camp.all_destroyed(), "dawn does not mend a broken camp")
 	game.ui.refresh()
 	assert(game.camp_status.visible and game.camp_status.health_label.text == "Разрушен" and game.camp_status.health_bar.value == 0.0)
-	game.quest = {}                 # the day's random quest may pay out for a repair and skew the gold
-	game.hero_at = game.camp_level().interact_point() + Vector2(1.0, 0)
-	assert(game.can_repair_camp())
+	# the tent is always restorable at the tent; the others wait for it
+	game.hero_at = game.camp_level().structure_rect("hq").get_center() + Vector2(0, 2.0)
+	assert(game.near_tent())
+	assert(game.camp.repair_block("armory") != "", "the other structures wait for the tent")
+	assert(game.ui.context_action().get("do", "") == "tent")
 	game.gold = 2
 	game.interact_nearby()
-	assert(game.camp_hp == 0 and game.gold == 2, "not enough gold")
-	game.gold = 100
-	var fix: Vector2i = game.camp_repair()
-	assert(fix == Vector2i(90, 4))
+	assert(game.camp.of("hq").destroyed() and game.gold == 2, "not enough money")
+	game.gold = 1000
+	var price: int = game.structure_repair_price("hq")
 	game.interact_nearby()
-	assert(game.camp_hp == 90 and game.gold == 96)
-	assert(game.ui.context_action().get("do", "") == "camp_repair")
-	while game.camp_hp < game.camp_max_hp:
-		game.contextual_action()
-	assert(game.camp_hp == game.camp_max_hp and not game.can_repair_camp())
+	assert(game.camp.of("hq").operational() and game.gold == 1000 - price and game.repaired == 1)
+	assert(game.camp.of("hq").level == 1, "the level stays")
+	# E at a standing tent opens its menu
+	game.interact_nearby()
+	assert(game.camp_menu_open)
+	game.ui.refresh()
+	assert(game.ui.camp_menu.visible)
+	game.set_camp_menu(false)
+	game.ui.refresh()
+	assert(not game.ui.camp_menu.visible)
+	for id in game.camp.order:
+		game.repair_structure(id)
+	assert(game.camp_hp == game.camp_max_hp)
+	game.hero_at = Vector2(9, 9)
 	# stamina: running drains it, empty means winded (slow, no run or jump) until it refills to the threshold
 	assert(game.stamina == game.STAMINA_MAX and not game.winded)
 	game.ui.refresh()
@@ -155,7 +154,6 @@ func verify() -> void:
 	assert(game.ui.stamina_panel.visible)
 	assert(game.ui.stamina.value == game.stamina and game.ui.stamina_caption.text == "Выносливость")
 	assert(game.ui.stamina_value.text == str(floori(game.stamina)))
-	game.set_build_mode(false)
 	await process_frame
 	assert(game.ui.stamina_panel.get_global_rect().end.y <= game.ui.action_panel.get_global_rect().position.y)
 	game.stamina = 0.0
@@ -166,7 +164,6 @@ func verify() -> void:
 	game.winded = false
 	game.ui.refresh()
 	assert(not game.ui.stamina_panel.visible)
-	game.camp_hp = 318
 	game.set_pause(true)
 	assert(game.paused and game.ui.overlay.visible)
 	game.set_pause(false)
@@ -178,7 +175,7 @@ func verify() -> void:
 	assert(leave != null, "the pause menu has «Выйти в меню»")
 	leave.pressed.emit()
 	assert(not game.active and not game.paused and game.ui.menu_mode == "start" and game.ui.overlay.visible)
-	assert(game.camp_config.count() == 1 and game.squad.waiting.is_empty() and game.enemies.is_empty() and game.squad.fighters.is_empty())
+	assert(game.camp.of("hq").level == 1 and game.camp_hp == game.camp_max_hp and game.camp.of("supply").level == 1 and game.squad.waiting.is_empty() and game.enemies.is_empty() and game.squad.fighters.is_empty())
 	assert(int(game.settings.get_value("records", "nights", 0)) == records, "leaving writes no record")
 	var menu_heroes := 0
 	for child in game.field.get_children():
@@ -186,10 +183,9 @@ func verify() -> void:
 			menu_heroes += 1
 	assert(menu_heroes == 1, "the hero stands by the fire again")
 	game.start_game()
-	assert(game.active and game.night == 1 and game.buildings.size() == 5)
-	game.camp_hp = 0
+	assert(game.active and game.night == 1 and game.camp.order.size() == 5 and game.gold == 95 and game.medkits == 0 and game.reserve("shotgun") == 0)
 	game.finish()
 	assert(not game.active and game.ui.menu_mode == "result")
-	print("PASS: start, building, gates, collision, repair, upgrade, weapon, armor, wave, damage, dawn, stamina, pause, exit to menu, result")
+	print("PASS: start, camp structures, shelter, weapon, reserve, armor gate, wave, damage, dawn pay, camp ruin without game over, tent restore, tent menu, stamina, pause, exit to menu, result")
 	quit()
 

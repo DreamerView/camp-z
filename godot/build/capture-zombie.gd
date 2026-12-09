@@ -14,7 +14,6 @@ func capture() -> void:
 	game.ui.signal_panel.hide()
 	game.world.light_for_night(true, 4)
 	game.world.headlamp.hide()
-	game.make_building("wall", Vector2(-3.5, 0.0))
 	for slot in 2:
 		game.spawn_enemy()
 		var enemy = game.enemies[-1]

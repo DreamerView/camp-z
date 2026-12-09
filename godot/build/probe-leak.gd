@@ -21,7 +21,7 @@ func run() -> void:
 	for i in 60:
 		await process_frame
 	game.invincible = 999999.0
-	game.camp_hp = 999999.0
+	game.camp.fortify(99999.0)
 	print("DAY nodes %d tree %d orphans %d objects %d" % [Performance.get_monitor(Performance.OBJECT_NODE_COUNT), tree_count(), Node.get_orphan_node_ids().size(), Performance.get_monitor(Performance.OBJECT_COUNT)])
 	for night in 7:
 		game.phase_time = 0.0
@@ -38,6 +38,6 @@ func run() -> void:
 		game.phase_time = 0.0
 		for i in 60 * 14:
 			await process_frame
-		print("  drops %d effects %d pool fx %d tracers %d corpses %d buildings %d" % [game.drops.size(), game.effects.size(), game.effect_pool.size(), game.tracer_pool.size(), game.corpses.size(), game.buildings.size()])
+		print("  drops %d effects %d pool fx %d tracers %d corpses %d guards %d" % [game.drops.size(), game.effects.size(), game.effect_pool.size(), game.tracer_pool.size(), game.corpses.size(), game.camp_guards.alive().size()])
 		print("NIGHT %d nodes %d tree %d orphans %d objects %d" % [night + 1, Performance.get_monitor(Performance.OBJECT_NODE_COUNT), tree_count(), Node.get_orphan_node_ids().size(), Performance.get_monitor(Performance.OBJECT_COUNT)])
 	quit()

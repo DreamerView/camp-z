@@ -94,7 +94,7 @@ class TerrainBox extends TerrainObstacle:
 		var point := local_point(at)
 		if not footprint.grow(clearance).has_point(point):
 			return at
-		var edge := CampLevel.push_out_of_rect(point, clearance, section)
+		var edge := Camp.push_out_of_rect(point, clearance, section)
 		return at if edge == point else pos + across * edge.x + along * edge.y
 
 	func segment_hit(a: Vector3, b: Vector3, pad: float, none: float) -> float:
@@ -139,6 +139,8 @@ var camera := OrbitCamera.new()
 var sun := DirectionalLight3D.new()
 var fire := OmniLight3D.new()
 var embers: CPUParticles3D
+var flames: CPUParticles3D
+var lantern: OmniLight3D
 var headlamp := SpotLight3D.new()
 var environment := Environment.new()
 var paint := ShaderMaterial.new()
@@ -221,6 +223,7 @@ func _ready() -> void:
 	fire.omni_range = 11.5
 	add_child(fire)
 	make_embers()
+	make_flames()
 	headlamp.light_color = Color("#f1e9cf")
 	headlamp.spot_range = 17
 	headlamp.spot_angle = 32
@@ -260,7 +263,9 @@ func light_for_night(is_night: bool, delta: float) -> void:
 		ground_paint.set_shader_parameter("night", night_light)
 		for material in [paint, foliage_paint, grass_paint, board_paint]:
 			material.set_shader_parameter("night", night_light)
-	var glow := 0.08 * sin(Time.get_ticks_msec() * 0.009)
+	# two unrelated waves: the fire breathes unevenly instead of pulsing (one light, no per-object script)
+	var now := Time.get_ticks_msec()
+	var glow := 0.08 * sin(now * 0.009) + 0.06 * sin(now * 0.0231 + 1.7) + 0.03 * sin(now * 0.057)
 	var tint := Color(mood.tint_r, mood.tint_g, mood.tint_b)
 	var tinted := float(mood.tint) * night_light
 	var fogged := float(mood.fog) * night_light
@@ -278,10 +283,16 @@ func light_for_night(is_night: bool, delta: float) -> void:
 		fire.light_energy = (lerpf(0.69, 2.5, night_light) + glow) * lerpf(1.0, mood.fire, night_light)
 	if embers != null:
 		embers.emitting = mood.fire > 0.3 or night_light < 0.5
+	if flames != null:
+		flames.emitting = embers.emitting
+	# the camp lantern: a small warm pool on the camp's props after dusk, off (and not drawn) by day
+	if is_instance_valid(lantern):
+		lantern.visible = night_light > 0.04
+		lantern.light_energy = night_light * (0.85 + glow * 0.6)
 	headlamp.visible = night_light > 0.04
 	headlamp.light_energy = night_light * 1.95 * mood.headlamp
 
-## The camp level brings its own fire light (CampLevel FireLight): the world drives that one from now on
+## The camp brings its own fire light (Camp Lighting/FireLight): the world drives that one from now on
 ## and moves the embers over it.
 func set_fire(light: OmniLight3D) -> void:
 	if light == null or light == fire:
@@ -291,8 +302,63 @@ func set_fire(light: OmniLight3D) -> void:
 		fire.queue_free()
 	fire = light
 	fire.light_energy = energy
+	var at := to_local(light.global_position) if light.is_inside_tree() and is_inside_tree() else light.position
 	if embers != null:
-		embers.position = light.position + light.get_parent().position + Vector3(0.0, 0.59 - 1.21, 0.0)
+		embers.position = at + Vector3(0.0, 0.59 - 1.21, 0.0)
+	if flames != null:
+		flames.position = at + Vector3(0.0, 0.16 - 1.21, 0.0)
+
+## The camp's kerosene lantern (Camp Lighting/LanternLight), driven with the fire in light_for_night.
+func set_lantern(light: OmniLight3D) -> void:
+	lantern = light
+
+## Low flames over the camp fire's logs: a dozen soft additive cards, one shared material, no shadow.
+func make_flames() -> void:
+	flames = CPUParticles3D.new()
+	flames.amount = 12
+	flames.lifetime = 0.62
+	flames.preprocess = 0.62
+	flames.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+	flames.emission_sphere_radius = 0.13
+	flames.direction = Vector3.UP
+	flames.spread = 12.0
+	flames.gravity = Vector3(0.0, 0.55, 0.0)
+	flames.initial_velocity_min = 0.25
+	flames.initial_velocity_max = 0.5
+	flames.scale_amount_min = 0.7
+	flames.scale_amount_max = 1.1
+	flames.scale_amount_curve = Curve.new()
+	flames.scale_amount_curve.add_point(Vector2(0.0, 0.55))
+	flames.scale_amount_curve.add_point(Vector2(0.35, 1.0))
+	flames.scale_amount_curve.add_point(Vector2(1.0, 0.15))
+	var ramp := Gradient.new()
+	ramp.set_color(0, Color(1.0, 0.78, 0.38, 0.9))
+	ramp.set_color(1, Color(0.85, 0.22, 0.04, 0.0))
+	flames.color_ramp = ramp
+	var spot := GradientTexture2D.new()
+	spot.width = 32
+	spot.height = 32
+	spot.fill = GradientTexture2D.FILL_RADIAL
+	spot.fill_from = Vector2(0.5, 0.5)
+	spot.fill_to = Vector2(0.5, 0.0)
+	var fade := Gradient.new()
+	fade.set_color(0, Color(1, 1, 1, 1))
+	fade.set_color(1, Color(1, 1, 1, 0))
+	spot.gradient = fade
+	var card := QuadMesh.new()
+	card.size = Vector2(0.3, 0.42)
+	var material := StandardMaterial3D.new()
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	material.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	material.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	material.vertex_color_use_as_albedo = true
+	material.albedo_texture = spot
+	material.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	card.material = material
+	flames.mesh = card
+	flames.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(flames)
 
 func make_embers() -> void:
 	embers = CPUParticles3D.new()

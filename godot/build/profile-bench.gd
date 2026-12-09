@@ -1,5 +1,5 @@
 extends SceneTree
-# Freeze audit, part 4: a frozen night fight (90 zombies around the camp, turrets, walls, the squad) and each
+# Freeze audit, part 4: a frozen night fight (90 zombies around the camp, its guards, the squad) and each
 # per-tick piece of Game.tick called many times in a row, in microseconds per call: stable numbers to compare
 # before / after an optimization, unlike a live fight.
 #   godot --path . --rendering-driver opengl3 -s build/profile-bench.gd
@@ -25,14 +25,15 @@ func run() -> void:
 	for i in 30:
 		await process_frame
 	game.invincible = 99999.0
-	game.camp_hp = 99999.0
+	game.camp.fortify(99999.0)
 	game.gold = 99999
 	game.equip("m4")
 	preload("res://build/check-squad.gd").add_fighters(game, game.Rules.SQUAD_MAX)
-	for spot in [Vector2(4, 4), Vector2(-4, 4), Vector2(4, -4), Vector2(-4, -4)]:
-		game.make_building("turret", spot)
-	for spot in [Vector2(0, 6), Vector2(2, 6), Vector2(-2, 6)]:
-		game.make_building("wall", spot)
+	for id in game.camp.order:
+		while not game.camp.of(id).maxed():
+			game.camp.start_upgrade(id)
+			game.camp.step(9999.0)
+	game.camp.fortify(99999.0)
 	game.phase_time = 0.0
 	for i in 5:
 		await process_frame
@@ -46,7 +47,7 @@ func run() -> void:
 	await process_frame
 	var d := 1.0 / 60.0
 	var hero_range := float(game.Rules.WEAPONS[game.weapon].range)
-	print("enemies %d, fighters %d, buildings %d" % [game.enemies.size(), game.squad.fighters.size(), game.buildings.size()])
+	print("enemies %d, fighters %d, guards %d" % [game.enemies.size(), game.squad.fighters.size(), game.camp_guards.alive().size()])
 	bench("nearest_target hero", 400, func(): game.nearest_target(game.hero_at, hero_range, null, 0.15))
 	bench("obstacle_hit", 4000, func(): game.obstacle_hit(Vector3(0, 1, 9), Vector3(9, 1, -9), null, 0.1))
 	bench("solid_hit", 4000, func(): game.solid_hit(game.hero_at, Vector2(8, 8), null, 0.15))
@@ -70,10 +71,9 @@ func run() -> void:
 	bench("step_player + auto aim", 200, func(): game.auto_aim = true; game.fire_delay = 0; game.reload_time = 0; game.ammo = 30; game.step_player(d))
 	game.auto_aim = false
 	bench("squad.step", 400, func(): game.squad.step(game, d))
-	bench("step_buildings", 400, func():
-		for b in game.buildings:
-			b.cooldown = 0
-		game.step_buildings(d)
+	bench("camp + guards", 400, func():
+		game.step_camp(d)
+		game.camp_guards.step(game, game.camp, d)
 		for p in game.projectiles:
 			game.release(game.tracer_pool, p.node)
 		game.projectiles.clear())
