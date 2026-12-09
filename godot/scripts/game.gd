@@ -138,7 +138,6 @@ var camp_config: CampConfig
 var camp := CampState.new()
 var camp_guards := CampGuards.new()
 var economy := Economy.new().setup(EconomyConfig.get_shared())
-var waves := WaveConfig.get_shared()
 ## Built behind the start menu's card (scripts/start_menu.gd) once menu.pck is in: the live camp with the chosen
 ## hero is the menu's background, the HUD stays hidden, the run's models load behind the menu once content.pck is
 ## in (content_arrived), and the menu's loading screen covers "Начать игру" until loaded().
@@ -198,15 +197,12 @@ var camp_shake := 0.0
 ## The plate when the camp's scene is not loaded (Camp.footprint otherwise).
 var camp_plate_rect := Rect2(-5.0, -5.0, 10.0, 10.0)
 var camp_warning := 0.0
-## The tent menu (scripts/camp/camp_menu.gd) is open: no shooting meanwhile, the game goes on.
+## The tent menu (scripts/camp/camp_menu.gd) is open: the game goes on and the hero fires by himself meanwhile
+## (auto-aim for as long as it is open; his own setting comes back when it closes).
 var camp_menu_open := false
-## The hero was in reach of the tent last tick (the menu opens by itself as he walks up by day).
-var at_tent := false
 ## Spare rounds by weapon (the pistol's are endless) and medkits carried.
 var reserves := {}
 var medkits := 0
-## Day: seconds before the next wandering zombie.
-var day_spawn := 0.0
 var hero_at := Vector2(0, 2.85)
 var move_velocity := Vector2.ZERO
 var move_local := Vector2.ZERO          # the hero's velocity in the camera's frame (x right, y back)
@@ -653,7 +649,6 @@ func start_game() -> void:
 	bosses_left = 0
 	phase = "day"
 	phase_time = Rules.DAY_TIME
-	day_spawn = waves.day_first
 	camp_warning = 0
 	fire_delay = 0
 	invincible = 1.2
@@ -663,7 +658,6 @@ func start_game() -> void:
 	active = true
 	paused = false
 	set_camp_menu(false)
-	at_tent = false
 	firing = false
 	shoulder_aim = false
 	look_finger = -1
@@ -899,14 +893,10 @@ func toggle_camp_menu() -> void:
 	else:
 		ui.notice("Меню лагеря — у палатки")
 
-## Opens the menu by itself as the hero walks up to the tent by day; leaving the tent closes it.
+## The menu opens only by E / B / the touch button (toggle_camp_menu); walking away from the tent closes it.
 func watch_tent() -> void:
-	var near := near_tent()
-	if near and not at_tent and phase == "day" and not firing and pinned_by == null:
-		set_camp_menu(true)
-	elif not near and camp_menu_open:
+	if camp_menu_open and not near_tent():
 		set_camp_menu(false)
-	at_tent = near
 
 func structure_upgrade_price(id: String) -> int:
 	return camp.upgrade_cost(id)
@@ -1220,15 +1210,6 @@ func step_phase(delta: float) -> void:
 		if phase_time <= 0:
 			start_night()
 			return
-		# wanderers by day: a few at a time, so there is always something to hunt for money
-		day_spawn -= delta
-		if day_spawn <= 0.0:
-			day_spawn = waves.day_interval * randf_range(0.7, 1.3)
-			if enemies.size() < waves.day_cap(night):
-				group_edge = randi() % 4
-				var half := Rules.WAVE_BOUNDS.y if group_edge < 2 else Rules.WAVE_BOUNDS.x
-				group_along = randf_range(-half * 0.8, half * 0.8)
-				spawn_enemy(Rules.enemy_type(maxi(1, night - 1)))
 		return
 	if remaining > 0 and enemies.size() < Rules.MAX_ENEMIES:
 		spawn_delay -= delta
@@ -1310,7 +1291,6 @@ func start_day() -> void:
 	phase = "day"
 	squad.dawn(self)
 	phase_time = Rules.DAY_TIME
-	day_spawn = waves.day_first
 	hero_hp = minf(hero_max_hp, hero_hp + 14)
 	top_up(weapon)
 	reload_time = 0
@@ -1546,9 +1526,9 @@ func step_player(delta: float) -> void:
 			top_up(weapon)
 	if perks.has("medic") and hero_hp > 0:
 		hero_hp = minf(hero_max_hp, hero_hp + perk_value("medic") * delta)
-	if not camp_menu_open and pinned_by == null:
+	if pinned_by == null:
 		aim_search = maxf(0.0, aim_search - delta)
-		if auto_aim and fire_delay <= 0 and reload_time <= 0 and aim_search <= 0:
+		if firing_by_itself() and fire_delay <= 0 and reload_time <= 0 and aim_search <= 0:
 			var target := nearest_target(hero_at, float(Rules.WEAPONS[weapon].range), null, 0.15)
 			if target == null:
 				aim_search = SEARCH_AGAIN
@@ -1557,7 +1537,7 @@ func step_player(delta: float) -> void:
 				aim_facing = direction
 				aim_hold = 0.5
 				shoot(0.0, World.to_3d(target.at, aim_height(target)))
-		elif not auto_aim and (firing or ui.touch_fire or joy_fire):
+		elif not firing_by_itself() and (firing or ui.touch_fire or joy_fire):
 			var target := reticle_target(float(Rules.WEAPONS[weapon].range))
 			var horizontal := planar(target) - hero_at
 			if horizontal.length_squared() > 0.01:
@@ -1812,8 +1792,12 @@ static func barrel_tip(model: Node3D) -> Vector3:
 	return Vector3(sum.x / count, sum.y / count, front + 0.01)
 
 ## Fires the current weapon toward `aim` (a world point; without one, along `direction` tilted by `elevation`).
+## Auto-aim: the player's setting, or for as long as the tent menu is open (hands on the menu, the hero still fights).
+func firing_by_itself() -> bool:
+	return auto_aim or camp_menu_open
+
 func shoot(elevation := 0.0, aim := Vector3.INF) -> void:
-	if camp_menu_open or fire_delay > 0 or reload_time > 0:
+	if fire_delay > 0 or reload_time > 0:
 		return
 	if ammo == 0:
 		start_reload()
@@ -2794,7 +2778,7 @@ func kill_enemy(index: int, e: Enemy) -> void:
 		e.node.queue_free()
 
 ## The camp's tick: upgrade timers (game time, unscaled by Bullet Time), the medical post, the shake of a blow and
-## the tent menu opening as the hero walks up. The state ticks wherever the hero is.
+## the tent menu closing as the hero walks away. The state ticks wherever the hero is.
 func step_camp(delta: float) -> void:
 	camp.step(delta / frame_time_scale * build_speed())
 	step_medpost(delta)

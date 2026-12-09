@@ -4,7 +4,7 @@ extends SceneTree
 ## Scenarios: independent upgrades, an upgrade finishing far away with the camp's area unloaded, guard death and
 ## respawn (paused while the tent is low), tent damage, the whole camp destroyed while waves go on, a ruined
 ## tent restored, the area unloaded and loaded again, money from kills/streaks/bounties/dawn, rounds and medkits,
-## the day's wanderers.
+## no zombies by day, the tent menu only by the button, auto-fire while it is open.
 
 const Rules = preload("res://scripts/rules.gd")
 
@@ -32,7 +32,7 @@ func verify() -> void:
 			assert(spec.level(n).cost > 0 and spec.level(n).build_seconds > 0 and spec.level(n).benefit != "", "%s %d" % [id, n])
 	for n in 4:
 		assert(int(config.spec("hq").level(n + 1).effects.get("guards", -1)) == n)
-	assert(game.economy.config.resource_path == EconomyConfig.PATH and game.waves.resource_path != "")
+	assert(game.economy.config.resource_path == EconomyConfig.PATH)
 
 	# ---- independent upgrades: two at once, each its own price and timer; the others stay as they are
 	game.gold = 5000
@@ -217,14 +217,50 @@ func verify() -> void:
 	game.hurt_hero(game.hero_max_hp * 0.1, 0.0)
 	assert(game.medkits == 0 and game.hero_hp > game.hero_max_hp * 0.3, "the medkit is used by itself")
 
-	# ---- the day's wanderers: a few zombies by day, under the cap
+	# ---- no zombies by day: the day is for the camp and hiring, the waves come at night
 	assert(game.phase == "day")
 	for e in game.enemies.duplicate():
 		game.kill_enemy(game.enemies.find(e), e)
 	game.phase_time = 999.0
 	for i in 80:
 		game.step_phase(1.0)
-	assert(game.enemies.size() > 0 and game.enemies.size() <= game.waves.day_cap(game.night), "zombies come by day too")
+	assert(game.enemies.is_empty(), "no zombies by day")
+
+	# ---- the tent menu opens only by the button, never by walking up; walking away closes it
+	game.set_camp_menu(false)
+	var hq_at: Vector2 = game.camp_level().structure_rect("hq").get_center()
+	game.place_hero(hq_at + Vector2(0, 2.2))
+	assert(game.near_tent())
+	for i in 10:
+		game.step_camp(0.1)
+	assert(not game.camp_menu_open, "walking up does not open the menu")
+	game.toggle_camp_menu()
+	assert(game.camp_menu_open)
+
+	# ---- auto-fire while the menu is open, the player's own setting back once it closes
+	game.auto_aim = false
+	assert(game.firing_by_itself(), "the hero fires by himself while the menu is open")
+	game.reload_time = 0.0
+	game.fire_delay = 0.0
+	game.aim_search = 0.0
+	game.ammo = game.magazine(game.weapon)
+	game.spawn_enemy("zombie")
+	var near_foe = game.enemies[-1]
+	near_foe.at = game.hero_at + Vector2(4.0, 0.0)
+	near_foe.hp = 9999.0
+	var rounds: int = game.ammo
+	for i in 10:
+		game.step_player(0.05)
+	assert(game.ammo < rounds, "auto-fire with the menu open")
+	game.toggle_camp_menu()
+	assert(not game.camp_menu_open and not game.auto_aim and not game.firing_by_itself(), "manual again after the menu")
+	game.auto_aim = true
+	assert(game.firing_by_itself())
+	game.toggle_camp_menu()
+	game.place_hero(hq_at + Vector2(0, 40.0))
+	game.step_camp(0.1)
+	assert(not game.camp_menu_open, "walking away closes the menu")
+	game.kill_enemy(game.enemies.find(near_foe), near_foe)
 
 	# ---- a new run: the camp starts again at level 1, guards gone
 	game.start_game()
