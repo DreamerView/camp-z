@@ -11,3 +11,6 @@ desktop.ini
 
 # Local browser verification artifacts
 .playwright-cli/
+
+# codebase-memory-mcp: общий снимок графа (индекс живёт в ~/.cache/codebase-memory-mcp)
+.codebase-memory/

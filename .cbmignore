@@ -1,0 +1,35 @@
+# codebase-memory-mcp: что не попадает в граф кода (синтаксис .gitignore).
+# .gitignore уже применяется (godot/.godot/, godot/build/*, исходники ассетов в godot/tools/).
+# Здесь исключаются отслеживаемые git тяжёлые и не-кодовые файлы.
+
+# Игровые ассеты: модели, текстуры, звук, сцены импорта
+/godot/assets/
+/godot/export_templates/
+/img/
+*.import
+*.uid
+*.glb
+*.gltf
+*.fbx
+*.blend
+*.png
+*.jpg
+*.jpeg
+*.webp
+*.svg
+*.wav
+*.ogg
+*.mp3
+*.res
+*.zip
+*.wasm
+*.pck
+
+# Артефакты сборки и проверок (на случай, если .gitignore поменяется)
+/godot/.godot/
+/godot/build/web/
+/.playwright-cli/
+/.osp/
+
+# Чужой резервный файл, не часть проекта
+/godot/build/backup-*.gd
