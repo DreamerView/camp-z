@@ -36,6 +36,15 @@
 ## cuts its boxes at that height (a watchtower: its legs block the way, the sentry on its platform sees over them). Nothing here runs per frame: the boxes are plain data
 ## that collision, paths and rays read, and the state lives in CampState whether or not this scene is loaded.
 ##
+## A fence module with `gate` metadata (the palisade's gate, the outpost's metal gate) is a closed gate (ADR-0025):
+## as solid as the fence, it fills the whole opening; the hero passes it by E from either side (Game.use_gate) and
+## his followers with him or by the same way (Squad.move_toward_goal). `gates` lists the visible ones (rebuilt with
+## the boxes); the breach hides them with the fence, and then the camp is open.
+##
+## A module with `tower` metadata (the outpost's watchtowers) has a deck the hero climbs to by E at its stairs' foot
+## and leaves by E on it (Game.use_tower): `deck` (AABB in module space: the floor's rectangle, its height and the
+## headroom under the roof), `deck_arrive` and `deck_foot` (module space). `towers` lists the visible ones.
+##
 ## All positions are in the game's 2-D plane (x, z) unless stated otherwise; the entrance faces +z (south). The scene
 ## stands at Rules.CAMP_AT (CampSite.setup): rects, boxes and markers are in world space, `footprint` alone is local
 ## (plate() gives it in the world).
@@ -68,6 +77,13 @@ var shown_camp := 1
 ## and heal centres use these; `structure_rects` holds the union of all.
 var structure_parts := {}
 var structure_home := {}
+## The visible gates, world space (x, z): {centre, along (unit, across the opening), inward (unit, to the camp's
+## middle), half (half the width), depth (half the thickness)}.
+var gates: Array[Dictionary] = []
+## The visible watchtowers the hero may climb (ADR-0025), world space: {module, deck (Rect2: where he may stand),
+## floor (deck height), ceiling (the roof's underside), roof (Rect2: the roof over the deck, for the camera),
+## arrive (where E puts him on the deck), foot (where E puts him at the stairs' foot), out (unit, deck to foot)}.
+var towers: Array[Dictionary] = []
 
 func _ready() -> void:
 	for module in modules():
@@ -237,6 +253,8 @@ func show_levels(levels: Dictionary, camp_level := 1) -> bool:
 	var rebuilt := moved or boxes.is_empty()
 	if rebuilt:
 		rebuild_boxes()
+		rebuild_gates()
+		rebuild_towers()
 	measure_structures()
 	return rebuilt
 
@@ -338,9 +356,91 @@ func rebuild_boxes() -> void:
 			add_boxes(result, part[0], part[1])
 	boxes = result
 
+## The visible gates (`gate` metadata) from their bounds: the opening they close and the camp's side of it.
+func rebuild_gates() -> void:
+	gates.clear()
+	for module in modules():
+		if not module.visible or not module.has_meta(&"gate"):
+			continue
+		for part: Array in solid_parts(module):
+			var place: Transform3D = part[0]
+			var box: AABB = part[1]
+			var middle := place * box.get_center()
+			var across := place.basis * Vector3(box.size.x * 0.5, 0.0, 0.0)
+			var through := place.basis * Vector3(0.0, 0.0, box.size.z * 0.5)
+			var centre := Vector2(middle.x, middle.z)
+			var along := Vector2(across.x, across.z)
+			var inward := along.orthogonal().normalized()
+			if inward.dot(origin() - centre) < 0.0:
+				inward = -inward
+			gates.append({"centre": centre, "along": along.normalized(), "inward": inward, "half": along.length(),
+					"depth": Vector2(through.x, through.z).length()})
+
+## The visible watchtowers' decks (`tower` metadata) in world space.
+func rebuild_towers() -> void:
+	towers.clear()
+	for module in modules():
+		if not module.visible or not module.has_meta(&"tower"):
+			continue
+		var place := relative(module)
+		var deck: AABB = module.get_meta(&"deck")
+		var corners := PackedVector2Array()
+		for corner in [Vector3(0, 0, 0), Vector3(1, 0, 0), Vector3(0, 0, 1), Vector3(1, 0, 1)]:
+			var at: Vector3 = place * (deck.position + deck.size * (corner as Vector3))
+			corners.append(Vector2(at.x, at.z))
+		var rect := Rect2(corners[0], Vector2.ZERO)
+		for corner in corners:
+			rect = rect.expand(corner)
+		var arrive := place * (module.get_meta(&"deck_arrive") as Vector3)
+		var foot := place * (module.get_meta(&"deck_foot") as Vector3)
+		var arrive_2d := Vector2(arrive.x, arrive.z)
+		var foot_2d := Vector2(foot.x, foot.z)
+		towers.append({"module": module, "deck": rect, "floor": place.origin.y + deck.position.y,
+				"ceiling": place.origin.y + deck.end.y, "roof": rect.grow(0.45), "arrive": arrive_2d, "foot": foot_2d,
+				"out": arrive_2d.direction_to(foot_2d)})
+
+## The watchtower whose stairs' foot `at` stands by (within `reach`), {} when none.
+func tower_near(at: Vector2, reach: float) -> Dictionary:
+	for tower in towers:
+		if at.distance_squared_to(tower.foot) <= reach * reach:
+			return tower
+	return {}
+
+## True while `tower` (an entry of `towers`) still stands visible in the scene.
+func tower_stands(tower: Dictionary) -> bool:
+	return towers.any(func(entry: Dictionary): return entry.module == tower.get("module"))
+
+## The gate `at` stands at: in front of its opening (or a little to the side of it) within `reach` of its face on
+## either side; {} when none is.
+func gate_near(at: Vector2, reach: float) -> Dictionary:
+	for gate in gates:
+		var offset: Vector2 = at - gate.centre
+		if absf(offset.dot(gate.along)) <= float(gate.half) + 0.3 and absf(offset.dot(gate.inward)) <= float(gate.depth) + reach:
+			return gate
+	return {}
+
+## The nearest visible gate to `at` ({} when the camp has none).
+func nearest_gate(at: Vector2) -> Dictionary:
+	var best := {}
+	var distance := INF
+	for gate in gates:
+		var to: float = at.distance_squared_to(gate.centre)
+		if to < distance:
+			best = gate
+			distance = to
+	return best
+
+## The spot in front of a gate's middle on `at`'s side (`other`: on the far side), `clearance` metres off its face.
+static func gate_spot(gate: Dictionary, at: Vector2, clearance: float, other := false) -> Vector2:
+	var side := 1.0 if (at - gate.centre).dot(gate.inward) >= 0.0 else -1.0
+	if other:
+		side = -side
+	return gate.centre + gate.inward * side * (float(gate.depth) + clearance)
+
 ## The boxes of one solid part (a module, or a batch's piece): one, or a few along it when it is turned off the grid.
 static func add_boxes(result: PackedFloat32Array, place: Transform3D, local: AABB) -> void:
-	var turn := fposmod(place.basis.get_euler().y, PI * 0.5)
+	# a scaled piece (a fence panel stretched to its run) still turns by its rotation alone
+	var turn := fposmod(place.basis.orthonormalized().get_euler().y, PI * 0.5)
 	var off_grid := minf(turn, PI * 0.5 - turn) > deg_to_rad(4.0)
 	var long_x := local.size.x >= local.size.z
 	var pieces := 1

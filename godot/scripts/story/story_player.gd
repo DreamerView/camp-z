@@ -52,6 +52,7 @@ var curtain := ColorRect.new()
 var subtitle_box := PanelContainer.new()
 var subtitle := Label.new()
 var title := Label.new()
+var kicker := Label.new()      # credits: optional lines before the title ("kicker"), one after another
 var tagline := Label.new()
 var status := Label.new()
 var controls := HBoxContainer.new()
@@ -89,7 +90,8 @@ func _ready() -> void:
 		stage.add_child(picture)
 	title.text = str(story.get("credits", {}).get("title", "CAMP-Z"))
 	tagline.text = str(story.get("credits", {}).get("text", ""))
-	for caption: Label in [title, tagline, status]:
+	kicker.text = str(story.get("credits", {}).get("kicker", ""))
+	for caption: Label in [kicker, title, tagline, status]:
 		caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		caption.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		caption.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -97,7 +99,8 @@ func _ready() -> void:
 		caption.modulate.a = 0.0
 		add_child(caption)
 	title.add_theme_font_override("font", bold)
-	title.add_theme_color_override("font_color", Color("#ff9b42"))
+	title.add_theme_color_override("font_color", Color(str(story.get("credits", {}).get("title_color", "#ff9b42"))))
+	kicker.add_theme_color_override("font_color", Color("#e8dcc6"))
 	title.add_theme_color_override("font_shadow_color", Color("#3a1d0c"))
 	tagline.add_theme_color_override("font_color", Color("#e8dcc6"))
 	status.add_theme_color_override("font_color", Color("#c9b88f"))
@@ -300,6 +303,7 @@ func layout() -> void:
 	subtitle_box.position = Vector2((size.x - box_size.x) * 0.5, minf(stage.position.y + stage.size.y, size.y) - box_size.y - size.y * 0.07)
 	title.add_theme_font_size_override("font_size", int(clampf(size.y * 0.12, 40.0, 110.0)))
 	tagline.add_theme_font_size_override("font_size", int(clampf(size.y * 0.032, 15.0, 30.0)))
+	kicker.add_theme_font_size_override("font_size", int(clampf(size.y * 0.03, 14.0, 28.0)))
 	status.add_theme_font_size_override("font_size", int(clampf(size.y * 0.028, 14.0, 24.0)))
 	var middle := size.y * 0.5
 	title.position = Vector2(0, middle - size.y * 0.16)
@@ -308,6 +312,8 @@ func layout() -> void:
 	tagline.size = Vector2(size.x * 0.8, size.y * 0.12)
 	status.position = Vector2(0, middle - 20.0)
 	status.size = Vector2(size.x, 40.0)
+	kicker.position = Vector2(0, middle - size.y * 0.31)
+	kicker.size = Vector2(size.x, size.y * 0.14)
 	var button_size := int(clampf(size.y * 0.026, 13.0, 20.0))
 	for button in [pause_button, skip_button]:
 		button.add_theme_font_size_override("font_size", button_size)
@@ -324,8 +330,10 @@ func draw() -> void:
 		var c := t - credits_start
 		var length := float(plan.total) - credits_start
 		var out := clampf((length - c) / 1.2, 0.0, 1.0)
-		title.modulate.a = clampf(c / 1.2, 0.0, 1.0) * out
-		tagline.modulate.a = clampf((c - 1.6) / 1.2, 0.0, 1.0) * out
+		var lead := 1.0 if kicker.text != "" else 0.0     # the kicker first, then the title and the line
+		kicker.modulate.a = clampf(c / 1.0, 0.0, 1.0) * out if lead > 0.0 else 0.0
+		title.modulate.a = clampf((c - lead) / 1.2, 0.0, 1.0) * out
+		tagline.modulate.a = clampf((c - lead - 1.6) / 1.2, 0.0, 1.0) * out
 		return
 	var i := frame_at(t)
 	var frame: Dictionary = frames[i]

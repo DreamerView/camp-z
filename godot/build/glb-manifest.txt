@@ -168,8 +168,8 @@ d6c6665ac8432573c5de56512d886b6a6e17e0d0e8a0e1f7db5a888e94f960d6  res://assets/m
 c563fdee381b7ef7b47b17b740dd179efee7fcf1ff390b837b326d785e867a5e  res://assets/models-optimized/medic_post.glb
 0266b3a9322d6d8a474a0916bca749593220f5b2e9768dee7b9a1fdd6c8b1d26  res://assets/models-optimized/medical_cabinet.glb
 961c16bfc2f5aa411a01cad7d6e90e793fbdf4d30257e2372905efb3a1f73a3c  res://assets/models-optimized/metal_barrel.glb
-596f6ff7a333c04dc0741b7879f88b2975c54ae7af4cf6069332eda99c0b0e3b  res://assets/models-optimized/metal_fence.glb
-804edbb74e89736ece43f454d438fefb720d840b304cb646208459429ba7e41f  res://assets/models-optimized/metal_gate.glb
+4ae2cb3074721fbf24c9bd195f50ecc6cf96f8d2d4a5cce97949329e70376912  res://assets/models-optimized/metal_fence.glb
+e6f5777454116ed733feb4693e3508e532237ae97c27861e8ae7658f45b4afb1  res://assets/models-optimized/metal_gate.glb
 19f178a86b9d4ccd4de423aef835c32032b2a0465058124eb4db3f9763e8b2f5  res://assets/models-optimized/military_barracks.glb
 fbd9f4997c9aff8d9d1c6ed2da6b07d3cf119a8f4b44d53f0e8bd943d22ecd1c  res://assets/models-optimized/military_floodlight.glb
 a175899e48a15e6d200c01936cd8ca04a6a4cbc1956f00f5f48c497c70952923  res://assets/models-optimized/military_tent.glb
@@ -199,7 +199,7 @@ e9efdbb3106dcf0ab949b610814bb528bc7fa0a58596fe91e5d36ec676a704f3  res://assets/m
 47e9f88013bb0d9cc7ae414d982b7e143c3f1e7a23da8ec2633ba0b727bd60ce  res://assets/models-optimized/wall_1.glb
 2853114cf14314ba5152a4f4a5e616b8dc68a988b1d1cb1fb919868fdc71d946  res://assets/models-optimized/wall_2.glb
 66f80d91fcd4e8733d90eda9b83acc59b5f38e6863af76613235d5298261b360  res://assets/models-optimized/wall_3.glb
-1da4dd1905889be6c29211cc0a3cb9f8ed2e6ea1075be245023d31d568935066  res://assets/models-optimized/watchtower.glb
+95f3b6ddcd3405fd02ced5e1305abe5cc8cae02174e3f5a29ad46181903859d3  res://assets/models-optimized/watchtower.glb
 6b3b4df1e1de333f3c4967be31fdb3b96be5d4ad4abfab92b50062ff70472d53  res://assets/models-optimized/weapon_rack.glb
 84bb045ee2dae12dd8dc2699dc969a768a4c2f458522ecbcd68e4ba33ba58cec  res://assets/models-optimized/weapon_table.glb
 f199f0391fa12d8c7d6a970d5049825ee59cd8a589579c83ccb1439cf294cca7  res://assets/models-optimized/woman_doctor.glb
@@ -208,8 +208,8 @@ f199f0391fa12d8c7d6a970d5049825ee59cd8a589579c83ccb1439cf294cca7  res://assets/m
 0fb2bc39644757f2f3fed3890a46a97e91e211453b0a031d0a6842fdd80bb306  res://assets/models-optimized/woman_ranger.glb
 7952a04aaaaf4af50ac7f0f1a4241bd427a845a6bb4ea39aa6a814f0c1e7c942  res://assets/models-optimized/wooden_barricade.glb
 687c2706c2cf48f8624ffcee285f5baed024ef4781351c7511b010d8d158efed  res://assets/models-optimized/wooden_chair.glb
-d857c35f80a6cac84efbd215f1f78345fe95227f93c395e91246f0a824e42fdd  res://assets/models-optimized/wooden_fence.glb
-8f9afbe69fdfe63613cda400b5daf423269a1865a01a62a8d8eb521b3953f2ac  res://assets/models-optimized/wooden_gate.glb
+1ce36b46438b785f3b5dc9eeada5f2f08c6e65520077020c88653c473d1135cb  res://assets/models-optimized/wooden_fence.glb
+cf3cd28ae4addddb2dd686f82456ceba3d919d19ed3f9249c4f3b0fd1fd27320  res://assets/models-optimized/wooden_gate.glb
 5c27c010ac29edf4ac5cd2b363096ac87f4b695263825a4a00134738de551ffc  res://assets/models-optimized/zombie.glb
 58798bec7256e144c695e41833e479056b609e40a0d3b7087fa9458502579e14  res://assets/models-optimized/zombie_afr.glb
 bb1f069e14bce0876a6a3d9ba1d3de38ed5df77a8d131cc94fa1fc20597cad0f  res://assets/models-optimized/zombie_afr_woman.glb
@@ -278,8 +278,8 @@ b3c77cc9694455d97bfc21d384c3b062de1b8c6f86e3a46c0d7be1406b11fe47  res://assets/m
 c563fdee381b7ef7b47b17b740dd179efee7fcf1ff390b837b326d785e867a5e  res://assets/models/medic_post.glb
 9eb8c7530ee587c2202b02a40525d624132c1985ba2c73ab1abd1c788a26acb1  res://assets/models/medical_cabinet.glb
 25ddfc237d16e56c6b9f90b9cd72d893cabe49b2a55ecefa4594574545bf566f  res://assets/models/metal_barrel.glb
-596f6ff7a333c04dc0741b7879f88b2975c54ae7af4cf6069332eda99c0b0e3b  res://assets/models/metal_fence.glb
-804edbb74e89736ece43f454d438fefb720d840b304cb646208459429ba7e41f  res://assets/models/metal_gate.glb
+4ae2cb3074721fbf24c9bd195f50ecc6cf96f8d2d4a5cce97949329e70376912  res://assets/models/metal_fence.glb
+e6f5777454116ed733feb4693e3508e532237ae97c27861e8ae7658f45b4afb1  res://assets/models/metal_gate.glb
 19f178a86b9d4ccd4de423aef835c32032b2a0465058124eb4db3f9763e8b2f5  res://assets/models/military_barracks.glb
 fbd9f4997c9aff8d9d1c6ed2da6b07d3cf119a8f4b44d53f0e8bd943d22ecd1c  res://assets/models/military_floodlight.glb
 43a0405aedc1e9d9fd2cf1c29ad15e0628c67e70b710a0d0647ff52857d06170  res://assets/models/military_tent.glb
@@ -309,7 +309,7 @@ e5a774f67b3029756a9e8916764fdddfb818933e6653aad1c63e744c22e0464c  res://assets/m
 47e9f88013bb0d9cc7ae414d982b7e143c3f1e7a23da8ec2633ba0b727bd60ce  res://assets/models/wall_1.glb
 2853114cf14314ba5152a4f4a5e616b8dc68a988b1d1cb1fb919868fdc71d946  res://assets/models/wall_2.glb
 66f80d91fcd4e8733d90eda9b83acc59b5f38e6863af76613235d5298261b360  res://assets/models/wall_3.glb
-1da4dd1905889be6c29211cc0a3cb9f8ed2e6ea1075be245023d31d568935066  res://assets/models/watchtower.glb
+95f3b6ddcd3405fd02ced5e1305abe5cc8cae02174e3f5a29ad46181903859d3  res://assets/models/watchtower.glb
 fb112889a8425948958781970892e930955d86f6652a5e036c02da0c7351bf82  res://assets/models/weapon_rack.glb
 0d0aa97af4e1dfd870c2c1c5eac9d66d0e59c10447b42d101ea4eb69c79c86b7  res://assets/models/weapon_table.glb
 985249d2aaa7886fa1a2ec7564641525ed44632e93405ced4ddddef5766586e2  res://assets/models/woman_doctor.glb
@@ -318,8 +318,8 @@ e36e07fed88136615eee9ef9dac58c5083e2d7cf344c0a21be8bc58a7f44c04a  res://assets/m
 84d0702c3ae898adbc4f349f7692f0373c86e06915cd4c29b7b2bd39fe1e566e  res://assets/models/woman_ranger.glb
 98f2397879e00b2fbf78e99c2b0550fe3f5d04d9486991c765ca10bc9740effd  res://assets/models/wooden_barricade.glb
 0f8fd8d876bbebc8607a959a9ee5695650714acdc12358998843b0780b8150ae  res://assets/models/wooden_chair.glb
-aac5904063209b822bd6e8ae438a176eb8ea229e52a4ceb68dee6bc4fbf7b50e  res://assets/models/wooden_fence.glb
-1a07c30d7cacbb2ed31f1886c7d447a1fe7a09679d6f8f5e4a217a93c353ee52  res://assets/models/wooden_gate.glb
+1ce36b46438b785f3b5dc9eeada5f2f08c6e65520077020c88653c473d1135cb  res://assets/models/wooden_fence.glb
+cf3cd28ae4addddb2dd686f82456ceba3d919d19ed3f9249c4f3b0fd1fd27320  res://assets/models/wooden_gate.glb
 ee566228825480a601786218a2df5696f6786e2460f0fa1444a07b7cad0f9060  res://assets/models/zombie.glb
 0348ac1922e3032ab37ff4229bb9dd213b9ad1d44e3e25a891a8cd88de324e94  res://assets/models/zombie_afr.glb
 bb4c0d263ec936313e56ec71937136f7f71bfcca1d97432502d36c58c55b6e66  res://assets/models/zombie_afr_woman.glb

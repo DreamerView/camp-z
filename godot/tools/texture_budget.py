@@ -25,8 +25,8 @@ RULES = [
     (r"^assets/camp(-optimized)?/", 1024),                                           # camp normal / ORM
     # 2.4.0 (ADR-0019, approved by the owner): smaller limits, video memory is the web build's main risk.
     (r"^assets/models(-optimized)?/[^/]*_atlas\.png$", None),                         # foliage cards: as imported
-    # the outpost's wire cards (tools/import_wire_card.py): chain link 1.5 px wide at 1024 px, gone at 512
-    (r"^assets/models(-optimized)?/(metal_fence|metal_gate)_[^/]*card[^/]*\.png$", 1024),
+    # wire cards (tools/import_wire_card.py): chain link 1.5 px wide at 1024 px, gone at 512
+    (r"^assets/models(-optimized)?/[^/]*_card\.png$", 1024),
     (r"^assets/models(-optimized)?/(pistol|shotgun|m4|m14|ak47|rifle)_[^/]*_(normal|metallic)[^/]*$", 256),
     (r"^assets/models(-optimized)?/(pistol|shotgun|m4|m14|ak47|rifle)_", 512),        # weapon colour
     (r"^assets/(models|staff)(-optimized)?/[^/]*_(normal|orm|metallic)[^/]*$", 256),  # normal / ORM / metallic

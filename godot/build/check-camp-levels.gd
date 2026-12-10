@@ -5,18 +5,21 @@ extends SceneTree
 ## done the territory, palisade, zones, lamps and people come in without a new scene or duplicates, and the wave,
 ## the hour, money, health, weapons, squad and structures stay (no free repair); the medical ward heals, the
 ## armory's counter opens the same shop, the guard post adds a guard on the new route, the lamps burn at night;
-## allies find the way in through the entrance, zombies stop at the palisade and come in through the breach; the
+## the gate is shut (ADR-0025): E or the touch button takes the hero and his followers through, a straggler walks to it
+## and comes through by himself; zombies stop at the palisade and come in through the breach; the
 ## area unloaded and loaded again, a snapshot restored and a new run show exactly their level.
 ##
 ## The military outpost (camp level 3, verify_outpost) on top of it, in the same run: the tent at level 3 first, paid
 ## once, built by night and by day, waiting while someone stands where its buildings appear; the metal fence and
 ## gate replace the palisade (one perimeter), four watchtowers with sentries on their platforms who see and shoot
-## over the fence, the barracks (one more follower) and the workshop (cheaper repairs) open the same tent menu, the
+## over the fence and the hero climbs by E (verify_towers), the barracks (one more follower) and the workshop (cheaper
+## repairs) open the same tent menu, the
 ## floodlights take over the camp's three electric lights; the wave, the hour, money, health, weapons, squad and
-## structures stay; allies walk in through the new entrance, zombies stop at the metal fence and come in through
+## structures stay; the metal gate is shut and passed by E the same way, zombies stop at the metal fence and come in through
 ## the breach; the area unloaded and loaded again and a snapshot restored show level 3.
 
 const Rules = preload("res://scripts/rules.gd")
+const Squad = preload("res://scripts/squad.gd")
 
 func _initialize() -> void:
 	verify.call_deferred()
@@ -122,7 +125,7 @@ func verify() -> void:
 		var id := Camp.structure_of(module)
 		assert(module.visible == (id == "" or Camp.level_of(module) <= camp.of(id).level), "%s shows at camp level 2" % module.name)
 	assert(game.camp_plate() == Rect2(Rules.CAMP_AT + second.territory.position, second.territory.size))
-	assert(game.camp_shelters(Rules.CAMP_AT + Vector2(-8.5, 8.5)) and not game.camp_shelters(Rules.CAMP_AT + Vector2(0, 9.6)))
+	assert(game.camp_shelters(Rules.CAMP_AT + Vector2(-8.5, 8.5)) and not game.camp_shelters(Rules.CAMP_AT + Vector2(0, 9.9)))
 	assert(game.camp_guards.staff.size() == 2)
 	var staff: Array = game.camp_guards.staff.values()
 	for person in staff:
@@ -175,27 +178,13 @@ func verify() -> void:
 	for point in second.patrol:
 		assert(not view.blocked(Rules.CAMP_AT + point, 0.4), "patrol point %s is free" % point)
 
-	# ---- paths: allies walk in through the entrance; the palisade is not crossed
-	game.squad.update_navigation(game)
-	var outside := Rules.CAMP_AT + Vector2(-0.4, 12.0)
-	for goal in [Rules.CAMP_AT + Vector2(0.2, 2.8), Rules.CAMP_AT + Vector2(-5.4, -5.0), counter, Rules.CAMP_AT + Vector2(-6.4, 2.4)]:
-		var path: PackedVector2Array = game.squad.path_between(outside, goal, false)
-		assert(path.size() > 1 and path[-1].distance_to(goal) < 1.0, "a path in to %s" % (goal - Rules.CAMP_AT))
-		for i in range(1, path.size()):
-			for step in 9:
-				var at: Vector2 = path[i - 1].lerp(path[i], step / 8.0)
-				assert(not view.blocked(at, 0.12), "the path keeps off the boxes at %s" % (at - Rules.CAMP_AT))
-		var entered := false
-		for point in path:
-			var local: Vector2 = point - Rules.CAMP_AT
-			if absf(local.y - 9.18) < 0.6:
-				assert(local.x > -1.9 and local.x < 1.1, "in through the foot entrance, not over the palisade (%s)" % local)
-				entered = true
-		assert(entered)
+	# ---- the shut gate (ADR-0025): no way in on foot; E takes the hero and his followers through, both ways
+	verify_gate(game, view, Rules.CAMP_AT + Vector2(-0.4, 12.0), [Rules.CAMP_AT + Vector2(0.2, 2.8), Rules.CAMP_AT + Vector2(-5.4, -5.0),
+			counter, Rules.CAMP_AT + Vector2(-6.4, 2.4)])
 	# zombies: the plate (the palisade line) stops them while the fence stands, the breach lets them in
 	game.spawn_enemy("zombie")
 	var foe = game.enemies[-1]
-	foe.at = Rules.CAMP_AT + Vector2(3.0, 9.25)
+	foe.at = Rules.CAMP_AT + Vector2(3.0, 9.8)
 	foe.attack = 0.0
 	foe.strike_time = -1.0
 	game.camp_closed_now = game.camp_closed()
@@ -203,6 +192,7 @@ func verify() -> void:
 	assert(game.camp_plate_distance(foe.at) >= foe.radius - 0.01 and foe.strike_structure == CampState.FENCE)
 	game.hurt_structure("fence", 99999.0)
 	assert(not game.camp_closed() and not view.get_node("Defense/Palisade").visible and not game.camp_shelters(Rules.CAMP_AT))
+	assert(not game.camp_gated() and view.gates.is_empty() and game.gate_between(Rules.CAMP_AT + Vector2(-0.4, 12.0), Rules.CAMP_AT).is_empty(), "the breach opens the camp")
 	game.gold = 99999
 	assert(game.repair_structure("fence") and view.get_node("Defense/Palisade").visible)
 	game.kill_enemy(game.enemies.find(foe), foe)
@@ -244,7 +234,7 @@ func verify() -> void:
 	for light in view.electric_lights(true):
 		assert(not light.visible)
 	assert(game.camp_guards.sentries.is_empty() and game.squad.role_limit("follower") == Rules.SQUAD_MAX, "a new run has no sentries, no barracks")
-	print("PASS camp levels (outpost: tent 3 first, paid once, timer by night and day, waits for clear ground, metal fence and gate replace the palisade, 4 towers with sentries shooting over the fence, barracks +1 follower, workshop repairs -15%, menu at the barracks and the workshop, floodlights, wave/hour/money/health/weapons/squad kept, paths in, breach, unload/load and snapshot): first level as before, tent first, price paid once, timer by day and night and paused with the tent in ruins, level 2 in the same scene without duplicates, wave/hour/money/health/weapons kept, no free repair, ward heals, counter opens the shop, +1 guard on the new route, lamps at night, paths in through the entrance, palisade and breach, staff away while in ruins, unload/load and snapshot, new run at level 1")
+	print("PASS camp levels (outpost: tent 3 first, paid once, timer by night and day, waits for clear ground, metal fence and gate replace the palisade, 4 towers with sentries shooting over the fence, the hero up a tower by E (deck holds him, camera under the roof, squad waits below) and down again, barracks +1 follower, workshop repairs -15%, menu at the barracks and the workshop, floodlights, wave/hour/money/health/weapons/squad kept, shut metal gate passed by E with the squad, breach, unload/load and snapshot): first level as before, tent first, price paid once, timer by day and night and paused with the tent in ruins, level 2 in the same scene without duplicates, wave/hour/money/health/weapons kept, no free repair, ward heals, counter opens the shop, +1 guard on the new route, lamps at night, shut gate passed by E and the touch button (squad with the hero, a straggler on his own), palisade and breach, staff away while in ruins, unload/load and snapshot, new run at level 1")
 	quit()
 
 ## Camp level 3 on top of level 2 in the same run.
@@ -433,25 +423,18 @@ func verify_outpost(game) -> void:
 	assert(game.repair_structure("supply") and game.repair_structure("armory"))
 	assert(game.camp_guards.staff["Engineer"].model.visible)
 
-	# ---- paths: in through the new foot entrance to the barracks' door and into the workshop; zombies at the fence
+	# ---- the shut metal gate: no way in on foot to the barracks' door or the workshop; E through it, both ways;
+	# from its inner side the walk goes on to the door and the bench; zombies at the fence
+	verify_gate(game, view, Rules.CAMP_AT + Vector2(-1.2, 15.0), [door, bench, Rules.CAMP_AT + Vector2(0.2, 2.8), Rules.CAMP_AT + Vector2(7.2, -1.0)])
 	game.squad.update_navigation(game)
-	var outside := Rules.CAMP_AT + Vector2(-1.2, 15.0)
+	var inner := Camp.gate_spot(view.gates[0], Rules.CAMP_AT, game.GATE_CLEARANCE)
 	for goal in [door, bench, Rules.CAMP_AT + Vector2(0.2, 2.8), Rules.CAMP_AT + Vector2(7.2, -1.0)]:
-		var path: PackedVector2Array = game.squad.path_between(outside, goal, false)
-		assert(path.size() > 1 and path[-1].distance_to(goal) < 1.0, "a path in to %s" % (goal - Rules.CAMP_AT))
+		var path: PackedVector2Array = game.squad.path_between(inner, goal, false)
+		assert(path.size() > 1 and path[-1].distance_to(goal) < 1.0, "a path from the gate to %s" % (goal - Rules.CAMP_AT))
 		for i in range(1, path.size()):
 			for step in 9:
 				var at: Vector2 = path[i - 1].lerp(path[i], step / 8.0)
 				assert(not view.blocked(at, 0.12), "the path keeps off the boxes at %s" % (at - Rules.CAMP_AT))
-		var entered := false
-		for i in range(1, path.size()):
-			var a: Vector2 = path[i - 1] - Rules.CAMP_AT
-			var b: Vector2 = path[i] - Rules.CAMP_AT
-			if (a.y - 12.3) * (b.y - 12.3) <= 0.0 and a.y != b.y:
-				var x := lerpf(a.x, b.x, (12.3 - a.y) / (b.y - a.y))
-				assert(x > -2.6 and x < 0.05, "in through the foot entrance, not through the metal fence (%s)" % x)
-				entered = true
-		assert(entered)
 	game.spawn_enemy("zombie")
 	foe = game.enemies[-1]
 	foe.at = Rules.CAMP_AT + Vector2(5.0, 12.5)
@@ -466,6 +449,7 @@ func verify_outpost(game) -> void:
 	game.gold = 99999
 	assert(game.repair_structure("fence") and view.get_node("Defense/MetalFence").visible)
 	game.kill_enemy(game.enemies.find(foe), foe)
+	verify_towers(game, view)
 
 	# ---- unloaded and loaded again: level 3 once; a snapshot brings it back
 	game.hero_at = Rules.CAMP_AT + Vector2(90, 90)
@@ -482,6 +466,114 @@ func verify_outpost(game) -> void:
 	camp.restore(saved)
 	game.show_camp()
 	assert(camp.camp_level == 3 and view.get_node("Defense/MetalFence").visible)
+
+## The outpost's watchtowers (ADR-0025): E at a stairs' foot puts the hero on the deck beside the sentry, the deck
+## holds him and keeps him inside its railing, the camera stays under the roof, he shoots over the fence from there,
+## zombies cannot reach him, the squad waits at the stairs' foot; E (or the touch button) brings him down; a tower
+## gone from under him drops him at its foot.
+func verify_towers(game, view: Camp) -> void:
+	assert(view.towers.size() == 4)
+	for follower in game.squad.fighters:
+		assert(follower != null)
+	for tower: Dictionary in view.towers:
+		var deck: Rect2 = tower.deck
+		assert(not view.blocked(tower.foot, 0.32), "the stairs' foot is free at %s" % (tower.foot - Rules.CAMP_AT))
+		assert(view.blocked(deck.get_center(), 0.32), "the tower's legs block the ground under its deck")
+		assert(absf(float(tower.floor) - 2.924) < 0.01 and float(tower.ceiling) - float(tower.floor) >= 2.0, "headroom on the deck")
+		game.place_hero(game.resolve_hero(tower.foot))
+		assert(not game.tower_at_hero().is_empty() and game.ui.context_action().get("do", "") == "tower")
+		assert(game.ui.tower_prompt(true) == "E  Подняться на вышку")
+		game.interact_nearby()
+		assert(not game.hero_tower.is_empty() and deck.has_point(game.hero_at), "E takes the hero up")
+		assert(is_equal_approx(game.hero_floor, float(tower.floor)) and game.ui.tower_prompt(true) == "E  Спуститься")
+		assert(game.gate_at_hero().is_empty(), "no gate from the deck")
+		for sentry in game.camp_guards.sentries:
+			if sentry != null and deck.grow(1.0).has_point(sentry.at):
+				assert(game.hero_at.distance_to(sentry.at) >= game.PLAYER_RADIUS + Squad.RADIUS - 0.01, "the hero stands beside the sentry")
+		# the deck holds him: no fall, no walking off it however he runs
+		game.move_velocity = (deck.get_center() - tower.foot).normalized() * 30.0
+		for i in 40:
+			game.move_local = Vector2(0, -6.0)
+			game.step_player(0.05)
+			assert(deck.grow(0.01).has_point(game.hero_at) and absf(game.hero_altitude() - float(tower.floor)) < 0.01, "the deck holds the hero")
+		# the camera looks at him from under the roof, never from inside or above it
+		for pitch in [0.2, 0.8, 1.3]:
+			game.world.camera.pitch = pitch
+			game.update_camera(0.0, true)
+			var eye: Vector3 = game.world.camera.global_position
+			assert(eye.y < float(tower.ceiling) - 0.05 or not (tower.roof as Rect2).has_point(Vector2(eye.x, eye.z)), "the camera stays under the roof (pitch %s)" % pitch)
+		game.world.camera.pitch = deg_to_rad(15)
+		# he sees over the fence from the deck; a zombie at the tower's foot cannot hit him
+		var out: Vector2 = (deck.get_center() - Rules.CAMP_AT).normalized()
+		var far := deck.get_center() + out * 12.0
+		assert(game.obstacle_hit(Vector3(game.hero_at.x, game.muzzle_height(), game.hero_at.y), Vector3(far.x, 1.0, far.y), null, 0.065) > 1.0, "the hero shoots over the fence from the deck")
+		assert(absf(game.hero_altitude() - 0.0) >= 0.66, "a zombie on the ground does not reach the deck")
+		# the squad waits below, at the stairs' foot
+		assert(game.squad_anchor() == tower.foot and Squad.slot_position(game, 0).distance_to(tower.foot) < 2.5)
+		game.ui.use_context()
+		assert(game.hero_tower.is_empty() and game.hero_altitude() == 0.0 and game.hero_at.distance_to(tower.foot) < 0.5, "the touch button brings him down")
+	# a tower gone from under him (the camp level gone, a new run): he lands at its foot
+	var first: Dictionary = view.towers[0]
+	game.place_hero(game.resolve_hero(first.foot))
+	game.use_tower()
+	assert(not game.hero_tower.is_empty())
+	first.module.visible = false
+	view.rebuild_towers()
+	game.step_player(0.05)
+	assert(game.hero_tower.is_empty() and game.hero_altitude() < 0.01 and game.hero_at.distance_to(first.foot) < 0.5, "a tower gone drops him at its foot")
+	first.module.visible = true
+	view.rebuild_towers()
+	game.place_hero(Rules.CAMP_AT + Vector2(0.2, 2.8))
+
+## A camp level's shut gate (ADR-0025): no path from `outside` to any of `goals`; E at its inner side takes the hero
+## and the followers with him out, the touch button brings them back in; a follower left outside walks to the gate
+## and comes through on his own; nobody chases a zombie through it; away from it there is no prompt.
+func verify_gate(game, view: Camp, outside: Vector2, goals: Array) -> void:
+	game.squad.update_navigation(game)
+	for goal: Vector2 in goals:
+		assert(game.squad.path_between(outside, goal, false).is_empty(), "no way in past the shut gate to %s" % (goal - Rules.CAMP_AT))
+	assert(game.camp_gated() and view.gates.size() == 1)
+	for e in game.enemies.duplicate():
+		game.kill_enemy(game.enemies.find(e), e)
+	var had: Array = game.squad.fighters.duplicate()
+	if had.is_empty():
+		preload("res://build/check-squad.gd").add_fighters(game, 2)    # sent away again at the end
+	var gate: Dictionary = view.gates[0]
+	var inner := Camp.gate_spot(gate, Rules.CAMP_AT, game.GATE_CLEARANCE)
+	var outer := Camp.gate_spot(gate, Rules.CAMP_AT, game.GATE_CLEARANCE, true)
+	assert(game.inside_gates(inner) and not game.inside_gates(outer))
+	assert(not game.gate_between(inner, outer).is_empty() and game.gate_between(inner, Rules.CAMP_AT).is_empty())
+	game.place_hero(inner + Vector2(0.0, 0.0))
+	game.direction = -gate.inward
+	for slot in game.squad.fighters.size():
+		game.squad.place(game, game.squad.fighters[slot], game.resolve_ground_actor(inner - gate.inward * 1.4 + gate.along * (slot - 0.5) * 1.2, 0.32, 0.0))
+	game.ui.refresh()
+	assert(game.ui.context_action().get("do", "") == "gate" and game.ui.gate_prompt(true) == "E  Выйти из лагеря")
+	game.interact_nearby()
+	assert(not game.inside_gates(game.hero_at) and game.hero_at.distance_to(outer) < 0.6, "E takes the hero out (%s)" % (game.hero_at - Rules.CAMP_AT))
+	for unit in game.squad.fighters:
+		assert(not game.inside_gates(unit.at) and not view.blocked(unit.at, 0.3), "%s comes out with the hero" % unit.spec.name)
+	assert(game.ui.gate_prompt(false) == "Войти в лагерь")
+	game.ui.use_context()
+	assert(game.inside_gates(game.hero_at) and game.hero_at.distance_to(inner) < 0.6, "the touch button brings the hero in")
+	for unit in game.squad.fighters:
+		assert(game.inside_gates(unit.at), "%s comes in with the hero" % unit.spec.name)
+	# a follower left outside finds the gate and comes in to the hero by himself
+	var straggler = game.squad.fighters[0]
+	game.place_hero(Rules.CAMP_AT + Vector2(0.2, 2.8))
+	game.squad.place(game, straggler, game.resolve_ground_actor(outer + Vector2(3.5, 2.5), 0.32, 0.0))
+	assert(not game.inside_gates(straggler.at))
+	for i in 240:
+		game.squad.step(game, 0.05)
+	assert(game.inside_gates(straggler.at) and straggler.at.distance_to(game.hero_at) < 4.0, "the straggler comes through the gate (%s)" % (straggler.at - Rules.CAMP_AT))
+	assert(game.gate_at_hero().is_empty() and game.ui.context_action().get("do", "") != "gate", "no gate prompt away from it")
+	# the camp's own guards stay inside (they never pass the gate)
+	for unit in game.camp_guards.alive():
+		assert(game.inside_gates(unit.at), "%s keeps inside" % unit.spec.name)
+	for unit in game.squad.fighters.duplicate():
+		if not had.has(unit):
+			game.squad.fighters.erase(unit)
+			unit.model.queue_free()
 
 static func count_nodes(node: Node) -> int:
 	var total := 1

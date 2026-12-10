@@ -4,9 +4,10 @@
 ##
 ## It never touches the save: Game keeps its settings in memory and does not write user://camp_z.cfg (nor does the
 ## start menu); turning the mode off reads the file again, so options, records, ability XP and watched stories are
-## as they were. A dev run starts as any other (camp level 1, the pistol, the saved ability level) with three
-## allowances: endless money (Game.top_up_dev_money), an unbreakable camp (Game.hurt_structure) and endless health
-## (Game.hurt_hero). Balance numbers are not changed. Co-op runs get nothing: the room's state stays the same for
+## as they were. A dev run starts as any other (camp level 1, the pistol, the saved ability level) with four
+## allowances: endless money (Game.top_up_dev_money), an unbreakable camp (Game.hurt_structure), endless health
+## (Game.hurt_hero) and instant building: upgrades and camp levels are done as soon as they are bought
+## (Game.complete_dev_builds). Balance numbers are not changed. Co-op runs get nothing: the room's state stays the same for
 ## everyone.
 class_name DevMode
 extends RefCounted

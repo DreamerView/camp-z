@@ -216,10 +216,10 @@ territory = Rect2(-5, -5, 10, 10)
 [sub_resource type="Resource" id="camp_level_2"]
 script = ExtResource("4_camp_level")
 title = "Лагерь выживших"
-benefit = "Частокол 18 × 18 м с воротами, медзона, оружейный пост, пост охраны (+1 охранник), генератор и фонари"
+benefit = "Частокол 19 × 19 м с воротами, медзона, оружейный пост, пост охраны (+1 охранник), генератор и фонари"
 cost = 450
 build_seconds = 120.0
-territory = Rect2(-9.3, -9.3, 18.6, 18.6)
+territory = Rect2(-9.75, -9.75, 19.5, 19.5)
 requires = {"hq": 2}
 hp_bonus = {"fence": 240}
 effects = {"guards": 1}
@@ -231,12 +231,12 @@ title = "Военный аванпост"
 benefit = "Металлический забор 25 × 25 м с воротами, 4 вышки с часовыми, казарма (+1 боец в отряде), мастерская (ремонт −15%), прожекторы; ограждению +360 HP"
 cost = 900
 build_seconds = 180.0
-territory = Rect2(-12.4, -12.4, 24.8, 24.8)
+territory = Rect2(-12.85, -12.85, 25.7, 25.7)
 requires = {"hq": 3}
 hp_bonus = {"fence": 360}
 effects = {"guards": 1, "squad": 1, "repair_discount": 0.15}
 patrol = PackedVector2Array(-0.4, 7.6, 3.4, 6.9, 5.4, 2.6, 5.4, 0, 4.3, -6.3, -1.8, -7, -5.4, -6.6, -5.4, -1.6, -6.4, 2.4, -4.4, 6.4)
-posts = PackedVector3Array(10.48, 2.92, -10.81, -10.68, 2.92, -10.81, 10.68, 2.92, 10.81, -10.48, 2.92, 10.81)
+posts = PackedVector3Array(11.2, 2.924, -11.2, -11.2, 2.924, -11.2, 11.2, 2.924, 11.2, -11.2, 2.924, 11.2)
 
 [resource]
 script = ExtResource("1_config")

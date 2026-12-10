@@ -2,19 +2,19 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dqycnuvey01h2"
-path="res://.godot/imported/metal_fence_metal_fence_card.png-521712b4b996c23a55e2777532b77329.ctex"
+uid="uid://cfe038bv3me8m"
+path="res://.godot/imported/metal_gate_texture_pbr_20250901.jpg-765e1d17f7570c15e540205e1ad1ad0c.ctex"
 metadata={
 "vram_texture": false
 }
 generator_parameters={
-"md5": "f972b3363ee8e01fd811f258343640af"
+"md5": "a4ebc0e054459ed6cfa75a0c7d7871d9"
 }
 
 [deps]
 
-source_file="res://assets/models-optimized/metal_fence_metal_fence_card.png"
-dest_files=["res://.godot/imported/metal_fence_metal_fence_card.png-521712b4b996c23a55e2777532b77329.ctex"]
+source_file="res://assets/models-optimized/metal_gate_texture_pbr_20250901.jpg"
+dest_files=["res://.godot/imported/metal_gate_texture_pbr_20250901.jpg-765e1d17f7570c15e540205e1ad1ad0c.ctex"]
 
 [params]
 
@@ -39,5 +39,5 @@ process/premult_alpha=false
 process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
-process/size_limit=1024
+process/size_limit=512
 detect_3d/compress_to=1

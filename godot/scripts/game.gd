@@ -213,6 +213,8 @@ var move_velocity := Vector2.ZERO
 var move_local := Vector2.ZERO          # the hero's velocity in the camera's frame (x right, y back)
 var hero_height := 0.0
 var hero_floor := 0.0
+## The watchtower the hero stands on (Camp.towers entry, ADR-0025), {} on the ground.
+var hero_tower := {}
 var jump_speed := 0.0
 var hero_hp := 100.0
 var hero_speed := 6.625
@@ -727,6 +729,7 @@ func start_game() -> void:
 	move_local = Vector2.ZERO
 	hero_height = 0
 	hero_floor = 0.0
+	hero_tower = {}
 	jump_speed = 0
 	weapons = {"pistol": true}
 	magazines.clear()
@@ -762,6 +765,7 @@ func start_game() -> void:
 ## Everything a run left on the field: models, bullets, effects and their pools.
 func clear_run() -> void:
 	stop_ability()
+	drop_camp_story()
 	dev_run_on = false
 	squad.reset()
 	camp_guards.reset()
@@ -807,6 +811,7 @@ func exit_to_menu() -> void:
 	hero_at = Rules.CAMP_AT + Vector2(0, 2.85)
 	hero_height = 0.0
 	hero_floor = 0.0
+	hero_tower = {}
 	world.frame_menu()
 	ui.reset_touch()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -833,6 +838,20 @@ var dev_run_on := false
 
 func dev_run() -> bool:
 	return DevMode.enabled and (coop_players == null or not coop_players.client.in_room())
+
+## The dev mode's instant building: a structure's upgrade or the camp's next level just started is done at once (its
+## timer runs out now; a camp level still waits, as in any run, while someone stands where its buildings appear).
+## The building times themselves (camp.tres) are not changed.
+func complete_dev_builds() -> void:
+	if not dev_run_on:
+		return
+	for id in camp.order:
+		var item := camp.of(id)
+		if item.upgrading():
+			item.upgrade_left = CampState.WAIT_LEFT
+	if camp.camp_left > CampState.WAIT_LEFT:
+		camp.camp_left = CampState.WAIT_LEFT
+	camp.step(CampState.WAIT_LEFT)
 
 ## The start of a dev run: only the money; the camp and the hero are spared in hurt_structure and hurt_hero.
 func apply_dev_mode() -> void:
@@ -987,6 +1006,99 @@ func camp_level_built(level: int) -> void:
 	ui.notice("Лагерь · уровень %d «%s» построен" % [level, spec.title])
 	if active:
 		play_sound("build", -8.0)
+		queue_camp_story(level)
+
+# --- camp cutscenes (ADR-0026) ----------------------------------------------------------------------------
+## A camp level with a cutscene (assets/story/camp/level_<N>, the hero intros' StoryPlayer) shows it once per run,
+## after that level is actually built, at the first safe moment: by day (a night's wave is over first), the hero alive
+## and inside the camp, no enemy near, not just hit, the tent standing, nothing else on screen. The run is paused
+## meanwhile (`paused`: no timers, no fight) and goes on from the same moment; the new camp works while it waits.
+## The narrator is the chosen hero's voice profile (Story.voice_profile). Never in a co-op room: the others play on.
+const Story = preload("res://scripts/story/story_library.gd")
+const STORY_MARKER := "res://assets/music/story.ogg"     # story.pck is mounted (ContentPack.MARKERS)
+const STORY_THREAT := 18.0           # m: no enemy this close to the hero
+const STORY_CHECK := 0.5             # s between two looks for a safe moment
+
+var camp_story: StoryPlayer = null   # the camp cutscene on screen
+var camp_story_due := 0              # the camp level whose cutscene waits for a safe moment (0: none)
+var camp_story_state := {}           # this run: level -> "pending", "playing", "completed" or "skipped"
+var camp_story_check := 0.0
+
+func queue_camp_story(level: int) -> void:
+	if coop_players != null and coop_players.client.in_room() or camp_story_state.has(level):
+		return
+	if not Story.load_camp(level).is_empty():
+		camp_story_state[level] = "pending"
+		camp_story_due = level
+
+## Looked at twice a second while a cutscene waits (and story.pck is in, so the player never sees a loading
+## screen for it); nothing at all otherwise.
+func step_camp_story(delta: float) -> void:
+	if camp_story_due == 0 or camp_story != null:
+		return
+	camp_story_check -= delta
+	if camp_story_check > 0.0:
+		return
+	camp_story_check = STORY_CHECK
+	if camp_story_safe():
+		play_camp_story(camp_story_due)
+
+func camp_story_safe() -> bool:
+	if not active or paused or ui.portrait or hero_hp <= 0 or camp_menu_open or not perk_choices.is_empty():
+		return false
+	if phase != "day" or pinned_by != null or invincible > 0.0 or ability.is_running():
+		return false
+	if not camp_operational() or not is_instance_valid(camp_model) or not camp_plate().has_point(hero_at):
+		return false
+	return in_range(hero_at, STORY_THREAT).is_empty() and camp_story_files()
+
+func camp_story_files() -> bool:
+	return ResourceLoader.exists(STORY_MARKER)
+
+func play_camp_story(level: int) -> void:
+	camp_story_due = 0
+	var data := Story.with_voice(Story.load_camp(level), Story.voice_profile(hero_id))
+	if data.is_empty():
+		camp_story_state.erase(level)
+		return
+	camp_story_state[level] = "playing"
+	paused = true
+	firing = false
+	shoulder_aim = false
+	look_finger = -1
+	ui.reset_touch()
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	camp_story = StoryPlayer.new()
+	camp_story.name = "CampStory"
+	camp_story.setup(data, camp_story_files, sound_on)
+	camp_story.finished.connect(camp_story_finished.bind(level, str(data.id)))
+	add_child(camp_story)
+	get_viewport().disable_3d = true     # the story covers the screen: the camp is not drawn behind it
+
+func camp_story_finished(skipped: bool, level: int, story_id: String) -> void:
+	camp_story = null
+	camp_story_state[level] = "skipped" if skipped else "completed"
+	get_viewport().disable_3d = false
+	Story.mark_watched(settings, story_id)    # the profile's history ([story]); the run's rule is camp_story_state
+	save_profile()
+	if not active:
+		return
+	if phase == "night":
+		MusicManager.play_night()
+	else:
+		MusicManager.play_day()
+	paused = false
+	capture_mouse()
+
+## A new run or the way out: a cutscene on screen goes without a word, a waiting one is dropped, and the next run
+## may show them again.
+func drop_camp_story() -> void:
+	camp_story_due = 0
+	camp_story_state.clear()
+	if camp_story != null:
+		camp_story.queue_free()
+		camp_story = null
+		get_viewport().disable_3d = false
 
 func structure_destroyed(id: String) -> void:
 	show_camp()
@@ -1012,6 +1124,116 @@ func camp_closed() -> bool:
 
 func camp_shelters(at: Vector2) -> bool:
 	return camp_closed() and is_instance_valid(camp_model) and camp_plate().has_point(at)
+
+# --- gates (ADR-0025) -----------------------------------------------------------------------------------
+
+## Metres from a gate's face within which E takes the hero through it, and how far from its far face he comes out.
+const GATE_REACH := 1.9
+const GATE_CLEARANCE := 1.1
+
+## The camp's gates are shut: the fence stands and the camp's level has a gate (camp levels 2 and 3). The breach
+## hides the gate with the fence, and then anyone walks in and out.
+func camp_gated() -> bool:
+	return camp_closed() and is_instance_valid(camp_model) and not camp_model.gates.is_empty()
+
+## Inside the closed perimeter: the camp's plate (the fence line runs along its edge).
+func inside_gates(at: Vector2) -> bool:
+	return camp_plate().has_point(at)
+
+## The shut gate between `from` and `to` when they lie on its two sides, {} otherwise.
+func gate_between(from: Vector2, to: Vector2) -> Dictionary:
+	if not camp_gated() or inside_gates(from) == inside_gates(to):
+		return {}
+	return camp_model.nearest_gate(from)
+
+## The gate the hero stands at and may pass now ({} when none): on the ground, not in the tent menu, not held.
+func gate_at_hero() -> Dictionary:
+	if not active or paused or hero_hp <= 0 or camp_menu_open or pinned_by != null or not camp_gated() or hero_altitude() > 0.4:
+		return {}
+	return camp_model.gate_near(hero_at, GATE_REACH)
+
+## E (or the touch button) at a gate: the hero comes out in front of it on the other side, and the followers who
+## were with him on this side come through with him (Squad.cross_with_hero). True when the gate was used.
+func use_gate() -> bool:
+	var gate := gate_at_hero()
+	if gate.is_empty():
+		return false
+	var was_inside := inside_gates(hero_at)
+	var target := resolve_hero(Camp.gate_spot(gate, hero_at, GATE_CLEARANCE, true))
+	if inside_gates(target) == was_inside:
+		ui.notice("Проход у ворот перекрыт")
+		return true
+	var from := hero_at
+	place_hero(target)
+	squad.cross_with_hero(self, gate, from, was_inside)
+	play_sound("build", -14.0, 0.8)
+	ui.refresh()
+	return true
+
+# --- watchtowers (ADR-0025) ------------------------------------------------------------------------------
+
+## Metres from a watchtower's stairs' foot within which E takes the hero up.
+const TOWER_REACH := 1.6
+
+## The watchtower the hero may climb or leave now ({} when none): the one he stands on, or one whose stairs' foot
+## he stands by on the ground; not in the tent menu, not held, not dead.
+func tower_at_hero() -> Dictionary:
+	if not active or paused or hero_hp <= 0 or camp_menu_open or pinned_by != null or not is_instance_valid(camp_model):
+		return {}
+	if not hero_tower.is_empty():
+		return hero_tower
+	if hero_altitude() > 0.4:
+		return {}
+	return camp_model.tower_near(hero_at, TOWER_REACH)
+
+## E (or the touch button) at a watchtower: up its stairs onto the deck beside the sentry, or back down to their
+## foot. There are no climbing clips, so the way up is a step, as through a gate. True when a tower was used.
+func use_tower() -> bool:
+	var tower := tower_at_hero()
+	if tower.is_empty():
+		return false
+	if hero_tower.is_empty():
+		place_hero(tower.arrive)
+		hero_tower = tower
+		hero_floor = float(tower.floor)
+		hero_at = deck_position(hero_at)
+		hero_model.position = World.to_3d(hero_at, hero_floor)
+		update_camera(0.0, true)
+	else:
+		leave_tower()
+	play_sound("build", -16.0, 1.1)
+	ui.refresh()
+	return true
+
+## Back down to the foot of the stairs (E on the deck, or the tower is gone from under him).
+func leave_tower() -> void:
+	var tower := hero_tower
+	if tower.is_empty():
+		return
+	place_hero(resolve_hero(tower.foot))
+
+## A place on the hero's deck for `at`: inside its railing and clear of the sentry standing there.
+func deck_position(at: Vector2) -> Vector2:
+	var deck: Rect2 = (hero_tower.deck as Rect2).grow(-PLAYER_RADIUS)
+	at = at.clamp(deck.position, deck.end)
+	for sentry in camp_guards.sentries:
+		if sentry != null and deck.grow(1.0).has_point(sentry.at):
+			at = push_circle(at, sentry.at, PLAYER_RADIUS + Squad.RADIUS)
+	return at.clamp(deck.position, deck.end)
+
+## True while the hero's watchtower still stands; a tower that went away (a new run, the camp level gone) drops him
+## at its foot.
+func keep_on_tower() -> void:
+	if not hero_tower.is_empty() and (not is_instance_valid(camp_model) or not camp_model.tower_stands(hero_tower)):
+		leave_tower()
+
+## Where the squad gathers: round the hero, or round the stairs' foot while he is up a watchtower (they wait below).
+func squad_anchor() -> Vector2:
+	return hero_at if hero_tower.is_empty() else (hero_tower.foot as Vector2)
+
+## The way the squad's formation faces: the hero's, or off the tower while he is up one.
+func squad_facing() -> Vector2:
+	return direction if hero_tower.is_empty() else (hero_tower.out as Vector2)
 
 ## A structure's benefit, nothing while it lies in ruins.
 func camp_effect(id: String, key: String, fallback: Variant = null) -> Variant:
@@ -1102,6 +1324,7 @@ func upgrade_camp() -> bool:
 		return false
 	economy.spend(price)
 	camp.start_camp_level()
+	complete_dev_builds()
 	if camp.camp_building():
 		ui.notice("Лагерь: строится уровень %d «%s» · %d с" % [camp.camp_level + 1, camp.camp_next().title, ceili(camp.camp_left)])
 	play_sound("build", -9.0)
@@ -1124,6 +1347,7 @@ func upgrade_structure(id: String) -> bool:
 		return false
 	economy.spend(price)
 	camp.start_upgrade(id)
+	complete_dev_builds()
 	var item := camp.of(id)
 	if item.upgrading():
 		ui.notice("%s: улучшение до уровня %d · %d с" % [camp_config.spec(id).title, item.level + 1, ceili(item.upgrade_left)])
@@ -1211,6 +1435,7 @@ func place_hero(at: Vector2) -> void:
 	jump_speed = 0.0
 	hero_height = 0.0
 	hero_floor = 0.0
+	hero_tower = {}
 	firing = false
 	hero_model.position = World.to_3d(hero_at)
 	update_camera(0.0, true)
@@ -1378,6 +1603,7 @@ func _process(delta: float) -> void:
 		save_profile()
 	if not is_physics_processing():
 		return
+	step_camp_story(real_delta)
 	if ability.is_running() or ability.time_scale < 1.0:
 		ability.step(ability.now(), real_delta, active and not paused and not ui.portrait)
 		# The frame's scaled delta has already been calculated by Godot.
@@ -1420,7 +1646,7 @@ func tick(delta: float) -> void:
 		ui.refresh()
 
 func set_pause(value: bool) -> void:
-	if not active or not perk_choices.is_empty():
+	if not active or not perk_choices.is_empty() or camp_story != null:
 		return
 	paused = value
 	firing = false
@@ -1730,6 +1956,7 @@ func step_player(delta: float) -> void:
 	var grip := 3.5 if ui.has_touch else 1.0
 	move_local = move_local.move_toward(input * speed, delta * grip * (24 if input.is_zero_approx() else 17))
 	move_velocity = world.camera.right_on_ground() * move_local.x - world.camera.forward_on_ground() * move_local.y
+	keep_on_tower()
 	var grounded := hero_height <= 0.0 and jump_speed <= 0.0
 	var previous_height := hero_altitude()
 	var feet := previous_height
@@ -1744,6 +1971,10 @@ func step_player(delta: float) -> void:
 	if clear != hero_at:
 		movement = terrain_movement(clear, PLAYER_RADIUS, feet, reachable, false)
 		hero_at = planar(movement)
+	if not hero_tower.is_empty():
+		# on a watchtower's deck: its floor holds him, its railing keeps him on it (ADR-0025)
+		hero_at = deck_position(previous + move_velocity * delta)
+		movement = Vector3(hero_at.x, float(hero_tower.floor), hero_at.y)
 	hero_floor = movement.y
 	hero_height = maxf(0.0, feet - hero_floor)
 	if grounded and hero_height <= STEP_HEIGHT:
@@ -1843,7 +2074,20 @@ func cycle_view() -> void:
 	save_options()
 
 func clip_camera(start: Vector3, end: Vector3) -> float:
-	return minf(1.0, obstacle_hit(start, end, null, 0.14))
+	var hit := minf(1.0, obstacle_hit(start, end, null, 0.14))
+	if not hero_tower.is_empty():
+		hit = minf(hit, roof_hit(start, end))
+	return hit
+
+## Where the camera's arm from `start` to `end` meets the roof over the hero's watchtower deck (1 when it does not):
+## the view stays under the roof instead of sinking into it or looking at the hero through it.
+func roof_hit(start: Vector3, end: Vector3) -> float:
+	var under := float(hero_tower.ceiling) - 0.12
+	if end.y <= under or start.y >= under:
+		return 1.0
+	var t := (under - start.y) / (end.y - start.y)
+	var at := start.lerp(end, t)
+	return t if (hero_tower.roof as Rect2).has_point(Vector2(at.x, at.z)) else 1.0
 
 ## Height a shot is aimed at: chest height, lower for short enemies (a zombie dog) so bullets do not fly over.
 static func aim_height(e: Enemy, chest := 1.02) -> float:
@@ -3054,7 +3298,7 @@ func contextual_action() -> void:
 		return
 	interact_nearby()
 
-## E: break free, else the tent: restore it when it lies in ruins, open its menu otherwise.
+## E: break free, else the tent: restore it when it lies in ruins, open its menu otherwise; at a shut gate: through it.
 func interact_nearby() -> void:
 	if struggle():
 		return
@@ -3065,7 +3309,7 @@ func interact_nearby() -> void:
 		return
 	if camp_menu_open or menu_spot() != "":
 		toggle_camp_menu()
-	else:
+	elif not use_tower() and not use_gate():
 		ui.notice("Подойди к палатке лагеря")
 
 ## The engineer's "repair" stat (ADR-0009): upgrades run this many times faster while he is in the run.

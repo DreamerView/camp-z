@@ -8,8 +8,9 @@ SOURCE_DIR defaults to ~/Desktop/camp/cutscene. With no step flag, all three ste
 Source layout (the owner's folder; prompt.txt is the scene description the story.json is written from):
     <class>/intro/<male|female>/frame_01.png ... frame_NN.png, prompt.txt
     music.wav
+    camp/level-N/frame_01.png ... frame_NN.png       (camp level cutscenes, ADR-0026)
 <class> is the hero class folder: forester or ranger -> ranger, doctor, engineer, heavy or tank -> heavy;
-female adds the "woman_" prefix (scripts/rules.gd hero ids).
+female adds the "woman_" prefix (scripts/rules.gd hero ids). camp/level-N -> assets/story/camp/level_N.
 
 Steps:
   --frames  frame_NN.png -> assets/story/<hero>/intro/frame_NN.webp: WebP q86, no upscale, at most 1920x1080,
@@ -19,6 +20,9 @@ Steps:
   --voice   every phrase of assets/story/<hero>/intro/story.json is spoken by the voice of its "voice" block,
             trimmed, normalised to VOICE_LUFS and written as mono OGG Vorbis voice_FF_LL.ogg (the engine's MP3 or
             WAV stays in a temporary folder); story.json gets each phrase's "voice" file and "seconds".
+            A camp cutscene (assets/story/camp/level_N/story.json, ADR-0026) has a "voices" block instead: every
+            profile (male, female) speaks the same phrases into voice/<profile>/, "seconds" is {profile: length}.
+            --hero takes the story id there (camp_upgrade_level_02).
             Engines ("voice": {"engine": ...}):
               edge (default) - Microsoft Edge neural voices through the `edge-tts` package (ru-RU-DmitryNeural,
                                ru-RU-SvetlanaNeural, ru-RU-DariyaNeural; "pitch" like "-10Hz", "rate" like "-8%").
@@ -84,20 +88,24 @@ def hero_of(class_dir: str, gender: str) -> str:
 
 
 def sources(root: Path):
-    """(hero, folder with the frames) for every <class>/intro/<gender>/ in the owner's folder."""
+    """(name, output folder, folder with the frames) for every <class>/intro/<gender>/ and camp/level-N/ in the
+    owner's folder."""
     for folder in sorted(root.glob("*/intro/*")):
         if folder.is_dir() and any(folder.glob("frame_*.png")):
             hero = hero_of(folder.parent.parent.name, folder.name)
             if hero:
-                yield hero, folder
+                yield hero, STORY / hero / "intro", folder
+    for folder in sorted(root.glob("camp/level-*")):
+        level = folder.name.split("-")[-1]
+        if folder.is_dir() and level.isdigit() and any(folder.glob("frame_*.png")):
+            yield f"camp_level_{level}", STORY / "camp" / f"level_{level}", folder
 
 
 def build_frames(root: Path, only: str):
     from PIL import Image
-    for hero, folder in sources(root):
+    for hero, out, folder in sources(root):
         if only and hero != only:
             continue
-        out = STORY / hero / "intro"
         out.mkdir(parents=True, exist_ok=True)
         before = after = 0
         for png in sorted(folder.glob("frame_*.png")):
@@ -217,45 +225,68 @@ def speak_edge(lines, voice: dict, temp: Path) -> list:
 ENGINES = {"edge": speak_edge, "onecore": speak_onecore}
 
 
-def build_voice(only: str):
+def speak_story(lines, voice: dict, label: str, out: Path) -> dict:
+    """Speak (frame, line, phrase) with one voice into out/voice_FF_LL.ogg; {key: (file name, seconds)}."""
     import numpy as np
     import pyloudnorm
     import soundfile
-    for path in sorted(STORY.glob("*/intro/story.json")):
+    engine = ENGINES.get(str(voice.get("engine", "edge")))
+    if engine is None:
+        raise SystemExit(f"{label}: unknown voice engine {voice.get('engine')!r} (edge or onecore)")
+    out.mkdir(parents=True, exist_ok=True)
+    result = {}
+    with tempfile.TemporaryDirectory() as temp:
+        temp = Path(temp)
+        spoken = engine([(f"{f:02d}_{l:02d}", line["text"]) for f, l, line in lines], voice, temp)
+        total_bytes = total_seconds = 0
+        for (f, l, line), source in zip(lines, spoken):
+            samples, rate = soundfile.read(source, dtype="float64")
+            if samples.ndim > 1:
+                samples = samples.mean(axis=1)
+            samples = trim(samples, rate)
+            meter = pyloudnorm.Meter(rate, block_size=min(0.4, len(samples) / rate * 0.9))
+            gain = VOICE_LUFS - meter.integrated_loudness(samples)
+            peak = 20 * np.log10(max(np.abs(samples).max(), 1e-9))
+            samples *= 10 ** (min(gain, VOICE_PEAK_DB - peak) / 20)
+            name = f"voice_{f:02d}_{l:02d}.ogg"
+            write_ogg(out / name, samples, rate, VOICE_COMPRESSION)
+            result[(f, l)] = (name, round(len(samples) / rate, 2))
+            total_bytes += (out / name).stat().st_size
+            total_seconds += len(samples) / rate
+    print(f"{label}: {len(lines)} voice lines, {total_seconds:.1f}s, {total_bytes / 1024:.0f} KB "
+          f"(~{total_bytes * 8 / max(total_seconds, 0.1) / 1000:.0f} kbps)")
+    return result
+
+
+def build_voice(only: str):
+    """Hero intros: one "voice" block, files next to story.json. Camp cutscenes (ADR-0026): a "voices" block with one
+    profile per narrator (male, female); each profile speaks the same phrases into voice/<profile>/ and every phrase
+    keeps its file name in "voice" and each track's length in "seconds": {profile: s}."""
+    paths = sorted(STORY.glob("*/intro/story.json")) + sorted(STORY.glob("camp/*/story.json"))
+    for path in paths:
         story = json.loads(path.read_text(encoding="utf-8"))
+        name = str(story.get("id", path.parent.parent.name))
         hero = path.parent.parent.name
-        if only and hero != only:
+        if only and only not in (hero, name):
             continue
-        voice = story.get("voice", {})
-        engine = ENGINES.get(str(voice.get("engine", "edge")))
-        if engine is None:
-            raise SystemExit(f"{hero}: unknown voice engine {voice.get('engine')!r} (edge or onecore)")
-        with tempfile.TemporaryDirectory() as temp:
-            temp = Path(temp)
-            lines = []
-            for f, frame in enumerate(story["frames"], 1):
-                for l, line in enumerate(frame.get("lines", []), 1):
-                    lines.append((f, l, line))
-            spoken = engine([(f"{f:02d}_{l:02d}", line["text"]) for f, l, line in lines], voice, temp)
-            total_bytes = total_seconds = 0
-            for (f, l, line), source in zip(lines, spoken):
-                samples, rate = soundfile.read(source, dtype="float64")
-                if samples.ndim > 1:
-                    samples = samples.mean(axis=1)
-                samples = trim(samples, rate)
-                meter = pyloudnorm.Meter(rate, block_size=min(0.4, len(samples) / rate * 0.9))
-                gain = VOICE_LUFS - meter.integrated_loudness(samples)
-                peak = 20 * np.log10(max(np.abs(samples).max(), 1e-9))
-                samples *= 10 ** (min(gain, VOICE_PEAK_DB - peak) / 20)
-                name = f"voice_{f:02d}_{l:02d}.ogg"
-                write_ogg(path.parent / name, samples, rate, VOICE_COMPRESSION)
-                line["voice"] = name
-                line["seconds"] = round(len(samples) / rate, 2)
-                total_bytes += (path.parent / name).stat().st_size
-                total_seconds += len(samples) / rate
+        lines = []
+        for f, frame in enumerate(story["frames"], 1):
+            for l, line in enumerate(frame.get("lines", []), 1):
+                lines.append((f, l, line))
+        if "voices" in story:
+            for profile, voice in story["voices"].items():
+                spoken = speak_story(lines, voice, f"{name} ({profile})", path.parent / "voice" / profile)
+                for f, l, line in lines:
+                    file, seconds = spoken[(f, l)]
+                    line["voice"] = file
+                    if not isinstance(line.get("seconds"), dict):
+                        line["seconds"] = {}
+                    line["seconds"][profile] = seconds
+        else:
+            spoken = speak_story(lines, story.get("voice", {}), hero, path.parent)
+            for f, l, line in lines:
+                line["voice"], line["seconds"] = spoken[(f, l)]
         path.write_text(json.dumps(story, ensure_ascii=False, indent="\t") + "\n", encoding="utf-8")
-        print(f"{hero}: {len(lines)} voice lines, {total_seconds:.1f}s, {total_bytes / 1024:.0f} KB "
-              f"(~{total_bytes * 8 / max(total_seconds, 0.1) / 1000:.0f} kbps)")
 
 
 def main():
@@ -264,7 +295,7 @@ def main():
     parser.add_argument("--frames", action="store_true")
     parser.add_argument("--music", action="store_true")
     parser.add_argument("--voice", action="store_true")
-    parser.add_argument("--hero", default="", help="only this hero id (ranger, woman_doctor, ...)")
+    parser.add_argument("--hero", default="", help="only this hero id or story id (ranger, camp_upgrade_level_02, ...)")
     options = parser.parse_args()
     every = not (options.frames or options.music or options.voice)
     if every or options.frames:

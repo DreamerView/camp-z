@@ -11,6 +11,8 @@ const RECRUIT_REACH := 2.8
 const CELL := 0.82
 const STRIKE_TIME := 0.50
 const LEASH := 23.0
+## An ally this close to the spot in front of a shut gate goes through it (move_toward_goal).
+const GATE_USE := 0.9
 
 class Fighter:
 	var spec: Dictionary
@@ -305,6 +307,10 @@ func step(game, delta: float) -> void:
 	for slot in fighters.size():
 		var unit := fighters[slot]
 		var home: Vector2 = game.resolve_ground_actor(slot_position(game, slot), RADIUS, 0.0)
+		var anchor: Vector2 = game.squad_anchor()
+		if game.camp_gated() and game.inside_gates(home) != game.inside_gates(anchor):
+			# the hero stands by the fence and his slot falls on its far side: the place beside him instead
+			home = game.resolve_ground_actor(anchor - game.squad_facing() * 0.9, RADIUS, 0.0)
 		if unit.down > 0:
 			# a broken camp takes no one back: the fallen wait (at the end of their count) until it is mended
 			unit.down = maxf(unit.down - delta, 0.0 if game.camp_operational() else WAIT_FOR_CAMP)
@@ -332,7 +338,7 @@ func step_guard(game, unit: Fighter, delta: float) -> void:
 	var previous := unit.at
 	if not unit.stationed:
 		if not follow_through_door(game, unit, delta, true):
-			move_toward_goal(game, unit, unit.post, delta)
+			move_toward_goal(game, unit, unit.post, delta, -1.0, true, true)
 			unit.stationed = unit.at.distance_squared_to(unit.post) < 0.25
 	elif unit.cooldown <= 0.0 and unit.search_delay <= 0.0 and not game.enemies.is_empty():
 		unit.search_delay = Survivors.GUARD_SEARCH_INTERVAL
@@ -445,7 +451,7 @@ func keep_formation(game, unit: Fighter, home: Vector2, delta: float) -> void:
 		wanted = minf(float(unit.spec.speed), home_speed + gap * 2.6)
 	unit.pace = move_toward(unit.pace, wanted, delta * 14.0)
 	if unit.pace > 0.05:
-		move_toward_goal(game, unit, home, delta, unit.pace)
+		move_toward_goal(game, unit, home, delta, unit.pace, true, true)
 	else:
 		unit.returning = false
 	unit.search_delay -= delta
@@ -468,7 +474,7 @@ func handle_target(game, unit: Fighter, home: Vector2, delta: float) -> void:
 	unit.obscured = 0.0 if visible else unit.obscured + delta
 	if unit.obscured > 2.35:
 		order_return(unit)
-		move_toward_goal(game, unit, home, delta)
+		move_toward_goal(game, unit, home, delta, -1.0, true, true)
 		return
 	var reach := float(unit.spec.range) + float(enemy.radius)
 	if unit.strike >= 0:
@@ -548,7 +554,20 @@ func clip_body(game, at: Vector2, feet: float, radius: float, mover: Fighter = n
 				at = game.push_circle(at, unit.at, touching)
 	return at
 
-func move_toward_goal(game, unit: Fighter, goal: Vector2, delta: float, speed := -1.0, use_navigation := true) -> void:
+## `through_gate`: a shut camp gate between the unit and its goal (Game.gate_between) is passed the hero's way - the
+## unit walks to the spot in front of it and comes out on the far side (ADR-0025). Followers going back to the hero
+## and hired guards going to their posts use it; nobody chases a zombie through it, and the camp's own guards stay in.
+func move_toward_goal(game, unit: Fighter, goal: Vector2, delta: float, speed := -1.0, use_navigation := true, through_gate := false) -> void:
+	if through_gate:
+		var gate: Dictionary = game.gate_between(unit.at, goal)
+		if not gate.is_empty():
+			var front := Camp.gate_spot(gate, unit.at, game.GATE_CLEARANCE)
+			if unit.at.distance_squared_to(front) < GATE_USE * GATE_USE:
+				var through: Vector2 = game.resolve_ground_actor(Camp.gate_spot(gate, unit.at, game.GATE_CLEARANCE, true), RADIUS, 0.0)
+				if game.inside_gates(through) != game.inside_gates(unit.at):
+					place(game, unit, through)
+					return
+			goal = front
 	var target := goal
 	if use_navigation and unit.post.is_finite():
 		if unit.path_delay <= 0.0 or unit.path_goal != goal:
@@ -588,8 +607,11 @@ func move_toward_goal(game, unit: Fighter, goal: Vector2, delta: float, speed :=
 static func can_see(game, unit: Fighter, target: Vector2, height := 1.05) -> bool:
 	return game.obstacle_hit(World.to_3d(unit.at, 1.18 + unit.floor_height), World.to_3d(target, height), null, 0.065) > 1.0
 
+## A follower's place in the formation: round the hero, or round the stairs' foot while he is up a watchtower
+## (Game.squad_anchor: they wait below).
 static func slot_position(game, slot: int) -> Vector2:
-	return game.hero_at + game.direction.rotated(2.02 + float(slot) * 2.39996) * (1.68 + float(slot) * 0.25)
+	var facing: Vector2 = game.squad_facing()
+	return game.squad_anchor() + facing.rotated(2.02 + float(slot) * 2.39996) * (1.68 + float(slot) * 0.25)
 
 func update_navigation(game) -> void:
 	var low := Vector2i((Rules.WORLD.position / CELL).floor())
@@ -661,6 +683,22 @@ func occupy_navigation_cell(id: Vector2i) -> void:
 	if not occupied_navigation_cells.has(id):
 		occupied_navigation_cells[id] = navigation.is_point_solid(id)
 	navigation.set_point_solid(id)
+
+## The hero went through a gate (Game.use_gate) from `from`: the followers who were with him on the side he left
+## (up and within the leash) come out round him on the other side; a slot that falls behind the fence takes the
+## spot in front of the gate instead. Those elsewhere find the way later through the same gate (move_toward_goal).
+func cross_with_hero(game, gate: Dictionary, from: Vector2, was_inside: bool) -> void:
+	var out_of := Camp.gate_spot(gate, game.hero_at, 0.0)
+	var away: Vector2 = (game.hero_at - out_of).normalized() if game.hero_at != out_of else -gate.inward
+	for slot in fighters.size():
+		var unit := fighters[slot]
+		if not active(unit) or game.inside_gates(unit.at) != was_inside or unit.at.distance_squared_to(from) > LEASH * LEASH:
+			continue
+		var spot: Vector2 = game.resolve_ground_actor(slot_position(game, slot), RADIUS, 0.0)
+		if game.inside_gates(spot) == was_inside:
+			spot = game.resolve_ground_actor(game.hero_at + away * (0.8 + 0.5 * slot) + gate.along * (0.9 if slot % 2 == 0 else -0.9), RADIUS, 0.0)
+		if game.inside_gates(spot) != was_inside:
+			place(game, unit, spot)
 
 ## Put a fighter somewhere at once: no path, no pace, standing.
 func place(game, unit: Fighter, at: Vector2) -> void:

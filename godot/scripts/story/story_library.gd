@@ -6,10 +6,15 @@
 ## story.json is small and ships in index.pck so the menu knows which heroes have a story at once; the frames, the
 ## voice and the story music come in story.pck, the last web pack (tools/build_web.py).
 ##
+## Camp cutscenes (ADR-0026) are the same kind of story, in res://assets/story/camp/level_<N>/: one set of frames,
+## subtitles, motion, sounds and music for every hero, and one voice track per profile ("voices": male, female) in
+## voice/<profile>/. with_voice() picks the chosen hero's track; a story without it plays with subtitles only.
+##
 ## Watched stories are remembered per story id in the [story] section of user://camp_z.cfg (no format change: one
 ## more section, older builds ignore it).
 extends RefCounted
 
+const Rules = preload("res://scripts/rules.gd")
 const ROOT := "res://assets/story"
 const SECTION := "story"
 const READ_CPS := 14.0        # subtitle reading speed, characters a second
@@ -32,14 +37,57 @@ static func has_story(hero: String) -> bool:
 static func load_story(hero: String) -> Dictionary:
 	if not has_story(hero):
 		return {}
-	var data = JSON.parse_string(FileAccess.get_file_as_string(folder(hero) + "/story.json"))
-	if typeof(data) != TYPE_DICTIONARY or typeof(data.get("frames")) != TYPE_ARRAY or data.frames.is_empty():
-		push_warning("story.json of %s does not parse" % hero)
+	return load_folder(folder(hero), hero + "_intro")
+
+## The parsed story.json in that folder, {} when there is none or it does not parse; id: when the file names none.
+static func load_folder(path: String, id: String) -> Dictionary:
+	if not FileAccess.file_exists(path + "/story.json"):
 		return {}
-	data["folder"] = folder(hero)
+	var data = JSON.parse_string(FileAccess.get_file_as_string(path + "/story.json"))
+	if typeof(data) != TYPE_DICTIONARY or typeof(data.get("frames")) != TYPE_ARRAY or data.frames.is_empty():
+		push_warning("%s/story.json does not parse" % path)
+		return {}
+	data["folder"] = path
 	if not data.has("id"):
-		data["id"] = hero + "_intro"
+		data["id"] = id
 	return data
+
+## The cutscene of the camp's level (ADR-0026), {} when that level has none.
+static func camp_folder(level: int) -> String:
+	return "%s/camp/level_%d" % [ROOT, level]
+
+static func load_camp(level: int) -> Dictionary:
+	return load_folder(camp_folder(level), "camp_level_%d" % level)
+
+## The narrator's voice profile of a hero: from the hero table's own "woman" field (scripts/rules.gd), never from
+## the id, the title or the model. "" for an unknown hero.
+static func voice_profile(hero: String) -> String:
+	var heroes := Rules.heroes()
+	if not heroes.has(hero):
+		return ""
+	return "female" if bool(heroes[hero].get("woman", false)) else "male"
+
+## The story with one narrator: each phrase's "voice" becomes voice/<profile>/<file> and its "seconds" that track's
+## length. A profile the story has no track for (or a missing file) leaves the phrase unvoiced: subtitles, music and
+## sounds still play. Stories with a single voice (the hero intros) come back as they are.
+static func with_voice(story: Dictionary, profile: String) -> Dictionary:
+	if not story.has("voices"):
+		return story
+	var out := story.duplicate(true)
+	var voiced: bool = (story.voices as Dictionary).has(profile)
+	for frame in out.get("frames", []):
+		for line in frame.get("lines", []):
+			var seconds = line.get("seconds", {})
+			var file := "voice/%s/%s" % [profile, line.get("voice", "")]
+			if voiced and str(line.get("voice", "")) != "" and typeof(seconds) == TYPE_DICTIONARY and seconds.has(profile) \
+					and ResourceLoader.exists(str(out.folder) + "/" + file):
+				line["voice"] = file
+				line["seconds"] = float(seconds[profile])
+			else:
+				line.erase("voice")
+				line.erase("seconds")
+	out["voice_profile"] = profile if voiced else ""
+	return out
 
 static func watched(settings: ConfigFile, story_id: String) -> bool:
 	return bool(settings.get_value(SECTION, story_id, false))

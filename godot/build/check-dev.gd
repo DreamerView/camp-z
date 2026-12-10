@@ -1,8 +1,9 @@
 extends SceneTree
 ## The dev mode (scripts/dev_mode.gd, ADR-0024). Scenarios: off by default (no URL, no command line flag) and only
 ## Ctrl+Shift+D toggles it; a normal run as before (start money, the pistol, camp level 1, the saved ability level);
-## the dev mode on: the run starts the same (nothing opened) with three allowances: endless money (whatever is spent
-## comes back), an unbreakable camp (no structure is hurt) and endless health (no loss, no death); the "DEV" mark is
+## the dev mode on: the run starts the same (nothing opened) with four allowances: endless money (whatever is spent
+## comes back), an unbreakable camp (no structure is hurt), endless health (no loss, no death) and instant building
+## (upgrades and camp levels 2 and 3 done as soon as bought); the "DEV" mark is
 ## on screen; while it is on nothing is written to the save file (options, records, ability XP, the start menu's own
 ## saves); the dev mode off: the settings are the file's again, the next normal run is exactly the first one and
 ## money, the camp and the hero lose as usual.
@@ -63,7 +64,7 @@ func verify() -> void:
 	var camp: CampState = game.camp
 	# endless money: an upgrade and the camp level are paid by the usual rules and the wallet stays full
 	assert(game.upgrade_structure(CampState.HQ), "the tent upgrade is bought")
-	assert(camp.of(CampState.HQ).upgrading())
+	assert(not camp.of(CampState.HQ).upgrading() and camp.of(CampState.HQ).level == 2, "instant building: the tent is level 2 at once")
 	assert(game.gold == DevMode.MONEY, "money back after the upgrade")
 	assert(game.economy.spend(DevMode.MONEY))
 	assert(game.gold == DevMode.MONEY, "money back after spending all of it")
@@ -84,6 +85,13 @@ func verify() -> void:
 	game.hurt_hero(game.hero_max_hp * 3.0, 0.0)
 	assert(game.hero_hp == game.hero_max_hp)
 	assert(game.camp_level() != null and camp.camp_level == 1, "nothing opened: camp level 1")
+	# instant building: the camp's next levels come in as soon as they are bought (the hero away from their sites)
+	game.place_hero(Rules.CAMP_AT + Vector2(0.2, 2.8))
+	assert(game.upgrade_camp() and camp.camp_level == 2 and not camp.camp_building(), "camp level 2 at once")
+	assert(game.camp_level().get_node("Defense/Palisade").visible and game.camp_gated())
+	assert(game.upgrade_structure(CampState.HQ) and camp.of(CampState.HQ).level == 3)
+	assert(game.upgrade_camp() and camp.camp_level == 3 and not camp.camp_building(), "camp level 3 at once")
+	assert(game.camp_level().get_node("Defense/MetalGate").visible and game.gold == DevMode.MONEY)
 	# the mark, in a session of main.tscn on its own
 	var mark: CanvasLayer = DevMode.make_mark()
 	assert(mark.visible and (mark.find_child("Text", true, false) as Label).text == "DEV")
@@ -119,6 +127,8 @@ func verify() -> void:
 	assert(again == normal, "the normal run is the same after the dev mode: %s vs %s" % [again, normal])
 	assert(game.economy.spend(again.money))
 	assert(game.gold == 0, "no top-up in a normal run")
+	game.economy.earn(1000, "kill")
+	assert(game.upgrade_structure(CampState.HQ) and game.camp.of(CampState.HQ).upgrading(), "a normal run waits for the timer")
 	assert(game.weapon_block("m14") != "")
 	var fence: CampStructure = game.camp.of(CampState.FENCE)
 	var fence_hp := fence.hp
@@ -133,7 +143,7 @@ func verify() -> void:
 	game.queue_free()
 	await process_frame
 	DirAccess.remove_absolute(path)
-	print("PASS check-dev: off by default, a normal start with endless money, camp and health in the dev mode, save and normal run untouched")
+	print("PASS check-dev: off by default, a normal start with endless money, camp, health and instant building in the dev mode, save and normal run untouched")
 	quit()
 
 func key(code: Key, ctrl: bool, shift: bool) -> InputEventKey:

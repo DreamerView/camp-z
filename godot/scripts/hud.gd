@@ -875,7 +875,19 @@ func context_action() -> Dictionary:
 		return {"text": recruit_prompt(role, false), "do": "recruit", "disabled": disabled}
 	if game.near_tent():
 		return {"text": tent_prompt(false), "do": "tent"}
+	if not game.tower_at_hero().is_empty():
+		return {"text": tower_prompt(false), "do": "tower"}
+	if not game.gate_at_hero().is_empty():
+		return {"text": gate_prompt(false), "do": "gate"}
 	return {}
+
+## A watchtower (ADR-0025): up to its deck from the stairs' foot, down from the deck.
+func tower_prompt(key_hint: bool) -> String:
+	return "%s%s" % ["E  " if key_hint else "", "Спуститься" if not game.hero_tower.is_empty() else "Подняться на вышку"]
+
+## A shut gate (ADR-0025): out of the camp from inside, into it from outside.
+func gate_prompt(key_hint: bool) -> String:
+	return "%s%s" % ["E  " if key_hint else "", "Выйти из лагеря" if game.inside_gates(game.hero_at) else "Войти в лагерь"]
 
 ## What the tent offers: its restoration when in ruins, its menu otherwise.
 func tent_prompt(key_hint: bool) -> String:
@@ -893,6 +905,10 @@ func use_context() -> void:
 		game.interact_nearby()
 	elif action.get("do", "") == "recruit":
 		game.recruit_nearby()
+	elif action.get("do", "") == "tower":
+		game.use_tower()
+	elif action.get("do", "") == "gate":
+		game.use_gate()
 	refresh()
 
 func pill(title: String, parent: Control, action: Callable, strong := false) -> TapButton:
@@ -1180,11 +1196,17 @@ func refresh() -> void:
 	else:
 		var recruit = game.squad.nearby_recruit(game) if not game.camp_menu_open else null
 		var tent: bool = not game.camp_menu_open and game.active and game.near_tent()
-		building_info.visible = recruit != null or tent
+		var tower: bool = recruit == null and not tent and not game.tower_at_hero().is_empty()
+		var gate: bool = recruit == null and not tent and not tower and not game.gate_at_hero().is_empty()
+		building_info.visible = recruit != null or tent or tower or gate
 		if recruit != null:
 			building_label.text = recruit_prompt(game.Survivors.ROLES[recruit.role], true)
 		elif tent:
 			building_label.text = tent_prompt(true)
+		elif tower:
+			building_label.text = tower_prompt(true)
+		elif gate:
+			building_label.text = gate_prompt(true)
 		radar.queue_redraw()
 	refresh_stamina()
 	reticle.queue_redraw()
