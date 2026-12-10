@@ -199,7 +199,7 @@ e9efdbb3106dcf0ab949b610814bb528bc7fa0a58596fe91e5d36ec676a704f3  res://assets/m
 47e9f88013bb0d9cc7ae414d982b7e143c3f1e7a23da8ec2633ba0b727bd60ce  res://assets/models-optimized/wall_1.glb
 2853114cf14314ba5152a4f4a5e616b8dc68a988b1d1cb1fb919868fdc71d946  res://assets/models-optimized/wall_2.glb
 66f80d91fcd4e8733d90eda9b83acc59b5f38e6863af76613235d5298261b360  res://assets/models-optimized/wall_3.glb
-95f3b6ddcd3405fd02ced5e1305abe5cc8cae02174e3f5a29ad46181903859d3  res://assets/models-optimized/watchtower.glb
+1da4dd1905889be6c29211cc0a3cb9f8ed2e6ea1075be245023d31d568935066  res://assets/models-optimized/watchtower.glb
 6b3b4df1e1de333f3c4967be31fdb3b96be5d4ad4abfab92b50062ff70472d53  res://assets/models-optimized/weapon_rack.glb
 84bb045ee2dae12dd8dc2699dc969a768a4c2f458522ecbcd68e4ba33ba58cec  res://assets/models-optimized/weapon_table.glb
 f199f0391fa12d8c7d6a970d5049825ee59cd8a589579c83ccb1439cf294cca7  res://assets/models-optimized/woman_doctor.glb
@@ -309,7 +309,7 @@ e5a774f67b3029756a9e8916764fdddfb818933e6653aad1c63e744c22e0464c  res://assets/m
 47e9f88013bb0d9cc7ae414d982b7e143c3f1e7a23da8ec2633ba0b727bd60ce  res://assets/models/wall_1.glb
 2853114cf14314ba5152a4f4a5e616b8dc68a988b1d1cb1fb919868fdc71d946  res://assets/models/wall_2.glb
 66f80d91fcd4e8733d90eda9b83acc59b5f38e6863af76613235d5298261b360  res://assets/models/wall_3.glb
-95f3b6ddcd3405fd02ced5e1305abe5cc8cae02174e3f5a29ad46181903859d3  res://assets/models/watchtower.glb
+1da4dd1905889be6c29211cc0a3cb9f8ed2e6ea1075be245023d31d568935066  res://assets/models/watchtower.glb
 fb112889a8425948958781970892e930955d86f6652a5e036c02da0c7351bf82  res://assets/models/weapon_rack.glb
 0d0aa97af4e1dfd870c2c1c5eac9d66d0e59c10447b42d101ea4eb69c79c86b7  res://assets/models/weapon_table.glb
 985249d2aaa7886fa1a2ec7564641525ed44632e93405ced4ddddef5766586e2  res://assets/models/woman_doctor.glb

@@ -479,7 +479,7 @@ func verify_towers(game, view: Camp) -> void:
 		var deck: Rect2 = tower.deck
 		assert(not view.blocked(tower.foot, 0.32), "the stairs' foot is free at %s" % (tower.foot - Rules.CAMP_AT))
 		assert(view.blocked(deck.get_center(), 0.32), "the tower's legs block the ground under its deck")
-		assert(absf(float(tower.floor) - 2.924) < 0.01 and float(tower.ceiling) - float(tower.floor) >= 2.0, "headroom on the deck")
+		assert(absf(float(tower.floor) - 2.92) < 0.01 and float(tower.ceiling) - float(tower.floor) >= 1.6, "headroom on the deck")
 		game.place_hero(game.resolve_hero(tower.foot))
 		assert(not game.tower_at_hero().is_empty() and game.ui.context_action().get("do", "") == "tower")
 		assert(game.ui.tower_prompt(true) == "E  Подняться на вышку")

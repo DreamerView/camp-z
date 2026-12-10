@@ -28,9 +28,9 @@ const BUDGETS := [
 	# one file for both sets): the palisade's 19 panels are one MultiMesh
 	["wooden_fence.", 2000], ["wooden_gate.", 3000],
 	# the military outpost (camp level 3, tools/import_prop.py at these budgets, so both sets hold the same file):
-	# the steel fence's 27 panels are one MultiMesh; fence, gate and watchtower are the owner's 2.9.0 models
-	# (riveted steel plates, a tower with stairs; ADR-0025)
-	["metal_fence.", 2500], ["metal_gate.", 4000], ["watchtower.", 6000], ["military_barracks.", 5000],
+	# the steel fence's 27 panels are one MultiMesh; fence and gate are the owner's 2.9.0 models (riveted steel
+	# plates), the watchtower the 2.7.0 one (back in 2.9.1; ADR-0025)
+	["metal_fence.", 2500], ["metal_gate.", 4000], ["watchtower.", 4500], ["military_barracks.", 5000],
 	["engineering_workshop.", 5000], ["engineering_workbench.", 2000], ["military_floodlight.", 1500],
 	["electro_station.", 8000], ["police_station.", 8000],   # buildings (town only): interiors keep their atlas
 	# the forest (tools/build_foliage.py): leaf and grass cards cut out by their PNG atlas' alpha. Simplifying

@@ -396,7 +396,7 @@ func rebuild_towers() -> void:
 		var arrive_2d := Vector2(arrive.x, arrive.z)
 		var foot_2d := Vector2(foot.x, foot.z)
 		towers.append({"module": module, "deck": rect, "floor": place.origin.y + deck.position.y,
-				"ceiling": place.origin.y + deck.end.y, "roof": rect.grow(0.45), "arrive": arrive_2d, "foot": foot_2d,
+				"ceiling": place.origin.y + deck.end.y, "roof": rect.grow(0.2), "arrive": arrive_2d, "foot": foot_2d,
 				"out": arrive_2d.direction_to(foot_2d)})
 
 ## The watchtower whose stairs' foot `at` stands by (within `reach`), {} when none.
