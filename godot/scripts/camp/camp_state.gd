@@ -215,25 +215,6 @@ func finish_camp_level() -> void:
 	camp_grown.emit(camp_level)
 	changed.emit(CAMP)
 
-## The dev mode (DevMode): every camp level and every structure level at once, whole, without build timers and
-## without each step's signals (no notices, no XP); the caller shows the camp afterwards.
-func complete_all() -> void:
-	set_block_signals(true)
-	while not camp_maxed():
-		finish_camp_level()
-	for id in order:
-		var item: CampStructure = structures[id]
-		item.upgrade_left = 0.0
-		item.upgrade_total = 0.0
-		while not item.maxed():
-			finish_upgrade(item)
-		item.hp = item.max_hp
-		item.enemy_damage = 0.0
-	set_block_signals(false)
-	for id in order:
-		changed.emit(id)
-	changed.emit(CAMP)
-
 ## A benefit of the camp's level (each level lists its full set).
 func camp_effect(key: String, fallback: Variant = null) -> Variant:
 	var spec := camp_spec()

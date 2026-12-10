@@ -296,8 +296,6 @@ static var glow_materials := {}
 func _ready() -> void:
 	DevMode.from_launch()
 	settings.load(profile_path)
-	if DevMode.enabled:
-		open_dev_abilities()
 	hero_id = settings.get_value("options", "hero", "engineer")
 	if not Rules.heroes().has(hero_id):
 		hero_id = Rules.heroes().keys()[0]
@@ -829,40 +827,21 @@ func make_starting_camp() -> void:
 
 # --- dev mode (scripts/dev_mode.gd) -------------------------------------------------------------------------
 
-## This run is a dev run: everything open, money topped up. Never saved, never in a co-op room.
+## This run is a dev run: endless money, an unbreakable camp and an immortal hero; the run itself starts as any
+## other (camp level 1, the pistol, the saved ability level). Never saved, never in a co-op room.
 var dev_run_on := false
 
 func dev_run() -> bool:
 	return DevMode.enabled and (coop_players == null or not coop_players.client.in_room())
 
-## Every class's ability at its top level and ready, in the in-memory settings of the dev mode.
-func open_dev_abilities() -> void:
-	for id in HeroAbility.Data.LEVELS:
-		var section := "ability." + str(id)
-		settings.set_value(section, "xp", float(HeroAbility.Data.XP[-1]))
-		settings.set_value(section, "level", HeroAbility.Data.XP.size())
-		settings.set_value(section, "ready_at", 0.0)
-
-## The start of a dev run: the money, every weapon with full spare rounds and magazines, a full vest and medkits,
-## every camp level and structure level built and whole, the ability at level 5. Prices and rules stay as they are.
+## The start of a dev run: only the money; the camp and the hero are spared in hurt_structure and hurt_hero.
 func apply_dev_mode() -> void:
 	dev_run_on = true
-	open_dev_abilities()
-	ability.select(Rules.hero_class(hero_id), settings)
 	economy.money = DevMode.MONEY
-	camp.complete_all()
-	show_camp()
-	for id in Rules.WEAPONS:
-		weapons[id] = true
-		magazines[id] = magazine(id)
-		if id != "pistol":
-			reserves[id] = reserve_cap(id)
-	ammo = magazine(weapon)
-	armor = economy.config.armor_cap
-	medkits = economy.config.medkit_max
 
+## Endless money: whatever is spent comes back at once (prices and checks stay as they are).
 func top_up_dev_money(money: int) -> void:
-	if dev_run_on and money < DevMode.MONEY_FLOOR:
+	if dev_run_on and money < DevMode.MONEY:
 		economy.money = DevMode.MONEY
 
 ## The start menu turns the dev mode on or off (only between runs). The settings are read again from the file:
@@ -875,8 +854,6 @@ func set_dev_mode(on: bool) -> void:
 	DevMode.enabled = on
 	settings = ConfigFile.new()
 	settings.load(profile_path)
-	if on:
-		open_dev_abilities()
 	var saved_hero := str(settings.get_value("options", "hero", hero_id))
 	if Rules.heroes().has(saved_hero) and saved_hero != hero_id:
 		choose_hero(saved_hero, false)
@@ -2186,6 +2163,8 @@ func use_medkit() -> void:
 func hurt_hero(amount: float, protection := 0.42) -> void:
 	if amount <= 0.0 or hero_hp <= 0.0 or invincible > 0:
 		return
+	if dev_run_on:                  # the dev mode's endless health: no loss, no death (scripts/dev_mode.gd)
+		return
 	if ability.id == "heavy" and ability.is_running():
 		var before := minf(amount, armor + hero_hp)
 		amount *= 1.0 - float(ability.effect.reduction)
@@ -2215,6 +2194,8 @@ func enemy_hurt_hero(e: Enemy, amount: float, protection := 0.42) -> void:
 ## Enemy damage to a camp structure (the fence while it stands, else what they reach). Losing a structure costs its
 ## benefit only (structure_destroyed); the run goes on.
 func hurt_structure(id: String, amount: float) -> void:
+	if dev_run_on:                  # the dev mode's endless camp: no structure is hurt or falls
+		return
 	if camp.damage(id, amount) <= 0.0:
 		return
 	camp_shake = 0.18
