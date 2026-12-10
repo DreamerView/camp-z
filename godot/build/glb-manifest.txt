@@ -166,10 +166,10 @@ f396bb5aeaff41f0437c29d97f0af0dca3cd8e4d8dbf5c4c85f328bfea0323f3  res://assets/m
 b3c77cc9694455d97bfc21d384c3b062de1b8c6f86e3a46c0d7be1406b11fe47  res://assets/models-optimized/med_station.glb
 d6c6665ac8432573c5de56512d886b6a6e17e0d0e8a0e1f7db5a888e94f960d6  res://assets/models-optimized/medic.glb
 c563fdee381b7ef7b47b17b740dd179efee7fcf1ff390b837b326d785e867a5e  res://assets/models-optimized/medic_post.glb
-0266b3a9322d6d8a474a0916bca749593220f5b2e9768dee7b9a1fdd6c8b1d26  res://assets/models-optimized/medical_cabinet.glb
+9f2fdc4b71cd65f5d4bdf3f87c6737dff3586f5029612c6277ede060df098006  res://assets/models-optimized/medical_cabinet.glb
 961c16bfc2f5aa411a01cad7d6e90e793fbdf4d30257e2372905efb3a1f73a3c  res://assets/models-optimized/metal_barrel.glb
 4ae2cb3074721fbf24c9bd195f50ecc6cf96f8d2d4a5cce97949329e70376912  res://assets/models-optimized/metal_fence.glb
-e6f5777454116ed733feb4693e3508e532237ae97c27861e8ae7658f45b4afb1  res://assets/models-optimized/metal_gate.glb
+feff363e2f3ec575973705b2681870b47e89dcc5df8d7fbac4360e00e3d2a949  res://assets/models-optimized/metal_gate.glb
 19f178a86b9d4ccd4de423aef835c32032b2a0465058124eb4db3f9763e8b2f5  res://assets/models-optimized/military_barracks.glb
 fbd9f4997c9aff8d9d1c6ed2da6b07d3cf119a8f4b44d53f0e8bd943d22ecd1c  res://assets/models-optimized/military_floodlight.glb
 a175899e48a15e6d200c01936cd8ca04a6a4cbc1956f00f5f48c497c70952923  res://assets/models-optimized/military_tent.glb
@@ -200,7 +200,7 @@ e9efdbb3106dcf0ab949b610814bb528bc7fa0a58596fe91e5d36ec676a704f3  res://assets/m
 2853114cf14314ba5152a4f4a5e616b8dc68a988b1d1cb1fb919868fdc71d946  res://assets/models-optimized/wall_2.glb
 66f80d91fcd4e8733d90eda9b83acc59b5f38e6863af76613235d5298261b360  res://assets/models-optimized/wall_3.glb
 1da4dd1905889be6c29211cc0a3cb9f8ed2e6ea1075be245023d31d568935066  res://assets/models-optimized/watchtower.glb
-6b3b4df1e1de333f3c4967be31fdb3b96be5d4ad4abfab92b50062ff70472d53  res://assets/models-optimized/weapon_rack.glb
+359a484fd5b7439409babb36c6c48f6ca8a66eaa969cb59ba72eba9290e5bdc9  res://assets/models-optimized/weapon_rack.glb
 84bb045ee2dae12dd8dc2699dc969a768a4c2f458522ecbcd68e4ba33ba58cec  res://assets/models-optimized/weapon_table.glb
 f199f0391fa12d8c7d6a970d5049825ee59cd8a589579c83ccb1439cf294cca7  res://assets/models-optimized/woman_doctor.glb
 7dd8e349f197c2c6870e881268b618a1d07248a74c2c6df8c5dcde41e479d627  res://assets/models-optimized/woman_engineer.glb
@@ -276,10 +276,10 @@ f396bb5aeaff41f0437c29d97f0af0dca3cd8e4d8dbf5c4c85f328bfea0323f3  res://assets/m
 b3c77cc9694455d97bfc21d384c3b062de1b8c6f86e3a46c0d7be1406b11fe47  res://assets/models/med_station.glb
 87c7d49384a80a546604bbf1266f26bdb6f48e52ac820854ee9f0e9ccc16a299  res://assets/models/medic.glb
 c563fdee381b7ef7b47b17b740dd179efee7fcf1ff390b837b326d785e867a5e  res://assets/models/medic_post.glb
-9eb8c7530ee587c2202b02a40525d624132c1985ba2c73ab1abd1c788a26acb1  res://assets/models/medical_cabinet.glb
+9f2fdc4b71cd65f5d4bdf3f87c6737dff3586f5029612c6277ede060df098006  res://assets/models/medical_cabinet.glb
 25ddfc237d16e56c6b9f90b9cd72d893cabe49b2a55ecefa4594574545bf566f  res://assets/models/metal_barrel.glb
 4ae2cb3074721fbf24c9bd195f50ecc6cf96f8d2d4a5cce97949329e70376912  res://assets/models/metal_fence.glb
-e6f5777454116ed733feb4693e3508e532237ae97c27861e8ae7658f45b4afb1  res://assets/models/metal_gate.glb
+feff363e2f3ec575973705b2681870b47e89dcc5df8d7fbac4360e00e3d2a949  res://assets/models/metal_gate.glb
 19f178a86b9d4ccd4de423aef835c32032b2a0465058124eb4db3f9763e8b2f5  res://assets/models/military_barracks.glb
 fbd9f4997c9aff8d9d1c6ed2da6b07d3cf119a8f4b44d53f0e8bd943d22ecd1c  res://assets/models/military_floodlight.glb
 43a0405aedc1e9d9fd2cf1c29ad15e0628c67e70b710a0d0647ff52857d06170  res://assets/models/military_tent.glb
@@ -310,7 +310,7 @@ e5a774f67b3029756a9e8916764fdddfb818933e6653aad1c63e744c22e0464c  res://assets/m
 2853114cf14314ba5152a4f4a5e616b8dc68a988b1d1cb1fb919868fdc71d946  res://assets/models/wall_2.glb
 66f80d91fcd4e8733d90eda9b83acc59b5f38e6863af76613235d5298261b360  res://assets/models/wall_3.glb
 1da4dd1905889be6c29211cc0a3cb9f8ed2e6ea1075be245023d31d568935066  res://assets/models/watchtower.glb
-fb112889a8425948958781970892e930955d86f6652a5e036c02da0c7351bf82  res://assets/models/weapon_rack.glb
+359a484fd5b7439409babb36c6c48f6ca8a66eaa969cb59ba72eba9290e5bdc9  res://assets/models/weapon_rack.glb
 0d0aa97af4e1dfd870c2c1c5eac9d66d0e59c10447b42d101ea4eb69c79c86b7  res://assets/models/weapon_table.glb
 985249d2aaa7886fa1a2ec7564641525ed44632e93405ced4ddddef5766586e2  res://assets/models/woman_doctor.glb
 e36e07fed88136615eee9ef9dac58c5083e2d7cf344c0a21be8bc58a7f44c04a  res://assets/models/woman_engineer.glb

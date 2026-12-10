@@ -21,7 +21,7 @@ const BUDGETS := [
 	["military_tent.", 5200], ["turret.", 5200], ["campfire.", 4000], ["sandbag_wall.", 3000],
 	["m14.", 3000], ["m4.", 3000], ["ak47.", 3000], ["shotgun.", 2500], ["pistol.", 2000],
 	["supply_crate.", 2500], ["wooden_barricade.", 2500], ["weapon_table.", 2500], ["power_generator.", 2500],
-	["field_bed.", 2000], ["weapon_rack.", 2000], ["medical_cabinet.", 2000],
+	["field_bed.", 2000], ["weapon_rack.", 3500], ["medical_cabinet.", 3000],
 	["kerosene_lantern.", 1500], ["metal_barrel.", 1500], ["wooden_chair.", 1500], ["field_radio.", 1500],
 	["supply_sack.", 1500], ["lamp_post.", 1500], ["ammo_box.", 1200], ["fuel_canister.", 1200],
 	# the survivors' camp's palisade and gate (2.9.0: the owner's log models, tools/import_prop.py at these budgets,
