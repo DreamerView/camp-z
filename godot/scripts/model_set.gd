@@ -25,6 +25,11 @@ const BUDGETS := [
 	["kerosene_lantern.", 1500], ["metal_barrel.", 1500], ["wooden_chair.", 1500], ["field_radio.", 1500],
 	["supply_sack.", 1500], ["lamp_post.", 1500], ["ammo_box.", 1200], ["fuel_canister.", 1200],
 	["wooden_fence.", 1200],              # 33 panels in one MultiMesh round the survivors' camp
+	# the military outpost (camp level 3, tools/import_prop.py at these budgets, so both sets hold the same file):
+	# the metal fence's 37 panels are one MultiMesh; the wire fence and gate came as thousands of loose shards the
+	# edge collapse cannot reduce: they are baked onto alpha-masked double-sided cards (tools/import_wire_card.py)
+	["metal_fence.", 1700], ["metal_gate.", 3300], ["watchtower.", 4500], ["military_barracks.", 5000],
+	["engineering_workshop.", 5000], ["engineering_workbench.", 2000], ["military_floodlight.", 1500],
 	["electro_station.", 8000], ["police_station.", 8000],   # buildings (town only): interiors keep their atlas
 	# the forest (tools/build_foliage.py): leaf and grass cards cut out by their PNG atlas' alpha. Simplifying
 	# breaks the cards and the re-export writes the atlas as JPEG without alpha (2.4.0: trees became dark

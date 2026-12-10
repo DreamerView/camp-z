@@ -19,6 +19,11 @@ static var PATH: String = ModelSet.camp_config()
 ## A destroyed structure also pays this per level to stand up again.
 @export var ruin_fee := 10
 
+@export_group("Camp levels")
+## A finished camp level waits at most this many seconds for its ground to clear (nobody standing where its
+## buildings appear) before it comes in anyway; whoever is still there is pushed out of the new boxes.
+@export var level_clear_wait := 20.0
+
 @export_group("Tent menu")
 ## The tent menu is at hand within this many metres of the tent.
 @export var menu_reach := 2.6
@@ -37,6 +42,11 @@ static var PATH: String = ModelSet.camp_config()
 @export var guard_leash := 17.0
 ## Seconds between two searches for a target.
 @export var guard_search := 0.3
+## Sentries on the watchtowers (CampLevelSpec.posts): how far they look and shoot from the platform, and the
+## seconds between two sentries reporting when the towers are built (no hitch: one body a moment).
+@export var sentry_sight := 17.0
+@export var sentry_range := 15.0
+@export var sentry_stagger := 0.6
 ## Patrol route in camp space (x, z), walked in order.
 @export var patrol := PackedVector2Array([Vector2(0.0, 3.0), Vector2(-2.2, 2.0), Vector2(-2.4, -0.6), Vector2(2.3, -1.2), Vector2(2.4, 1.9)])
 ## Farther than this from the hero, with no zombie near the camp, guards stand at their patrol point and only their
@@ -76,6 +86,13 @@ func patrol_route(number: int) -> PackedVector2Array:
 		if not camp_levels[n - 1].patrol.is_empty():
 			return camp_levels[n - 1].patrol
 	return patrol
+
+## The sentry posts at camp level `number`: the nearest level at or below it that has some (none before).
+func sentry_posts(number: int) -> PackedVector3Array:
+	for n in range(mini(number, camp_levels.size()), 0, -1):
+		if not camp_levels[n - 1].posts.is_empty():
+			return camp_levels[n - 1].posts
+	return PackedVector3Array()
 
 func ids() -> PackedStringArray:
 	var result := PackedStringArray()

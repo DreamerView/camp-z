@@ -1,6 +1,6 @@
 """Turn a textured scenery GLB (a car, a crate, ...) into light, game-ready props for both model sets.
 
-blender --background --python tools/import_prop.py -- <source.glb> <model_id> [length_m] [triangles] [texture_px] [optimized_triangles] [fit]
+blender --background --python tools/import_prop.py -- <source.glb> <model_id> [length_m] [triangles] [texture_px] [optimized_triangles] [fit] [weld_m]
 
   length_m             the longest horizontal side in metres (default 4.4, a car); with fit "height", the height
   fit                  "length" (default): longest side along Z, centred on the bounding box - a still prop;
@@ -11,6 +11,11 @@ blender --background --python tools/import_prop.py -- <source.glb> <model_id> [l
   triangles            triangle budget of assets/models/<id>.glb (default 16000)
   texture_px           longest side of the base-colour texture (default 1024); normal and metal/roughness get half
   optimized_triangles  budget of assets/models-optimized/<id>.glb (default 5000, the optimized set's limit)
+  weld_m               corners closer than this are merged before decimation (default 0.00001). The generator
+                       sometimes cuts a thin flat model into thousands of loose shards (the metal fence: 10 288,
+                       the gate: 6 167), and the edge collapse cannot take a shard below one triangle; welding
+                       them at a few centimetres (0.05) joins the shards so the budget is reached. UVs are kept
+                       per face corner, so the texture does not smear.
 
 The source stays where it is (tools/props/, not in git). What it does:
   * joins every mesh, applies the transforms, welds glTF's split seam vertices so the decimator collapses a
@@ -32,6 +37,7 @@ TRIS = int(ARGS[3]) if len(ARGS) > 3 else 16000
 TEX = int(ARGS[4]) if len(ARGS) > 4 else 1024
 LIGHT_TRIS = int(ARGS[5]) if len(ARGS) > 5 else 5000
 FIT = ARGS[6] if len(ARGS) > 6 else "length"
+WELD = float(ARGS[7]) if len(ARGS) > 7 else 1e-5
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUTS = [(os.path.join(ROOT, "assets", "models", MODEL + ".glb"), TRIS),
         (os.path.join(ROOT, "assets", "models-optimized", MODEL + ".glb"), LIGHT_TRIS)]
@@ -92,6 +98,14 @@ else:
     scale = LENGTH / float(max(size[0], size[1]))
 obj.data.transform(Matrix.Scale(scale, 4) @ turn @ centre)
 obj.data.update()
+if WELD > 1e-5:
+    # in metres, after scaling: join the loose shards (see weld_m above)
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=WELD)
+    bm.to_mesh(obj.data)
+    bm.free()
+    obj.data.update()
 
 for material in bpy.data.materials:
     material.use_backface_culling = True

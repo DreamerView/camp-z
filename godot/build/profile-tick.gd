@@ -1,8 +1,9 @@
 extends SceneTree
 # Freeze audit, part 3: a night fight with Game.tick replaced by the same steps timed one by one, so a long frame
 # says which step it spent its time in. Night 6, a big wave, the specials, the squad, the camp's guards, auto fire.
-#   godot --path . --rendering-driver opengl3 -s build/profile-tick.gd [-- --camp=2]
-# --camp=2: the survivors' camp (camp level 2) built as well: palisade, staff, a fourth guard, electric lamps.
+#   godot --path . --rendering-driver opengl3 -s build/profile-tick.gd [-- --camp=2|--camp=3]
+# --camp=2: the survivors' camp (camp level 2) built as well: palisade, staff, a fourth guard, electric lamps;
+# --camp=3: the military outpost too: metal fence, four sentries on the towers, two more staff, floodlights.
 const SLOW_MS := 12.0
 var game
 var totals := {}
@@ -61,7 +62,9 @@ func run() -> void:
 		while not game.camp.of(id).maxed():
 			game.camp.start_upgrade(id)
 			game.camp.step(9999.0)
-	if OS.get_cmdline_user_args().has("--camp=2"):
+	var camp_target := 3 if OS.get_cmdline_user_args().has("--camp=3") else (2 if OS.get_cmdline_user_args().has("--camp=2") else 1)
+	while game.camp.camp_level < camp_target:
+		game.gold = 99999
 		game.upgrade_camp()
 		game.camp.step(game.camp.camp_left + 0.01)
 		print("CAMP level %d" % game.camp.camp_level)

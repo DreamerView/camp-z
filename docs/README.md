@@ -44,3 +44,4 @@
 | [0020](adr/0020-background-music.md) | фоновая музыка: autoload `MusicManager`, кроссфейд, шина `Music`, треки по пакам |
 | [0021](adr/0021-web-frame-commit-without-gpu-sync.md) | вывод кадра в вебе без синхронного `getParameter`: причина ночных тормозов в Chrome/D3D11 |
 | [0022](adr/0022-hero-intro-stories.md) | сюжетные вступления героев: motion comic по `story.json`, `StoryPlayer`, пакет `story.pck`, офлайн-озвучка |
+| [0023](adr/0023-military-outpost.md) | уровень лагеря 3 «Военный аванпост»: металлический забор, вышки с часовыми, казарма, мастерская, оптимизация моделей |

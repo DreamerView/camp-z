@@ -824,6 +824,7 @@ func set_up_camp() -> void:
 	camp.changed.connect(func(_id: String): refresh_camp_status())
 	camp.upgraded.connect(structure_upgraded)
 	camp.camp_grown.connect(camp_level_built)
+	camp.site_busy = camp_site_busy
 	camp.destroyed.connect(structure_destroyed)
 	camp.restored.connect(func(id: String):
 		show_camp()
@@ -861,6 +862,7 @@ func show_camp() -> void:
 	if camp_model.show_structures(camp):
 		squad.navigation_dirty = true
 	camp_plate_rect = camp_model.plate()
+	squad.extra_followers = camp_squad_bonus()
 	camp_guards.sync_staff(self, camp_model)
 	update_camp_model()
 	refresh_camp_status()
@@ -881,7 +883,7 @@ func sync_camp_fire() -> void:
 func refresh_camp_status() -> void:
 	if camp_status.visible:
 		var hq := camp.of(CampState.HQ)
-		camp_status.set_values(hq.hp, hq.max_hp, squad.fighters.size())
+		camp_status.set_values(hq.hp, hq.max_hp, squad.fighters.size(), squad.role_limit("follower"))
 
 func structure_ending(id: String) -> String:
 	return "а" if id in ["hq", "fence"] else ""
@@ -894,6 +896,33 @@ func structure_upgraded(id: String, level: int) -> void:
 	ui.notice("%s · уровень %d · %s" % [spec.title, level, spec.level(level).benefit])
 	if active:
 		play_sound("build", -8.0)
+
+## Followers the camp level's barracks add to Rules.SQUAD_MAX: its `squad` effect while the tent (the barracks'
+## structure) stands.
+func camp_squad_bonus() -> int:
+	return int(camp.camp_effect("squad", 0)) if camp_operational() else 0
+
+## Someone stands where camp level `level`'s buildings will appear (the hero, a follower, a guard, the staff or a
+## zombie): the finished level waits (CampState.camp_site_waits) rather than build over them.
+func camp_site_busy(level: int) -> bool:
+	if not is_instance_valid(camp_model):
+		return false
+	var rects := camp_model.level_rects(level)
+	if rects.is_empty():
+		return false
+	var spots: Array[Vector2] = [hero_at]
+	for unit in squad.fighters + squad.guards + camp_guards.alive():
+		spots.append(unit.at)
+	for person in camp_guards.staff.values():
+		spots.append(person.at)
+	for e in enemies:
+		spots.append(e.at)
+	for rect in rects:
+		var near := rect.grow(0.45)
+		for at in spots:
+			if near.has_point(at):
+				return true
+	return false
 
 ## The camp's next level is built: territory, fence line, zones, lamps and people come in at once (the scene only
 ## shows nodes it already has); money, the wave, the hour, the squad and every structure's state stay.
@@ -974,12 +1003,31 @@ func toggle_camp_menu() -> void:
 		return
 	var spot := menu_spot()
 	if spot == "camp":
+		# the barracks' door stands within the tent's reach: it still opens on the camp tab and says what it is for
+		if menu_report() or not near_tent():
+			ui.camp_menu.show_tab(spot)
 		set_camp_menu(true)
 	elif spot != "":
 		ui.camp_menu.show_tab(spot)
 		set_camp_menu(true)
 	else:
-		ui.notice("Меню лагеря — у палатки" if camp.camp_level < 2 else "Меню лагеря — у палатки или оружейного поста")
+		ui.notice("Меню лагеря — у палатки" if camp.camp_level < 2 else ("Меню лагеря — у палатки или оружейного поста"
+				if camp.camp_level < 3 else "Меню лагеря — у палатки, казармы, мастерской или оружейного поста"))
+
+## A menu point with a `report` (the barracks' door: the squad; the workshop's bench: repairs) says what it is for
+## as the same tent menu opens there; true when there is one.
+func menu_report() -> bool:
+	var marker := camp_model.menu_marker_near(hero_at, camp_config.menu_reach) if is_instance_valid(camp_model) else null
+	if marker == null or String(marker.get_meta(&"report", "")) == "":
+		return false
+	match String(marker.get_meta(&"report", "")):
+		"squad":
+			ui.notice("Казарма · отряд %d/%d · охрана лагеря %d · выживших нанимают днём в лесу" % [squad.fighters.size(),
+					squad.role_limit("follower"), camp_guards.watch_count()])
+		"repair":
+			var off := workshop_discount()
+			ui.notice("Мастерская · ремонт построек%s" % ("" if off <= 0.0 else " дешевле на %d%%" % roundi(off * 100.0)))
+	return true
 
 ## The menu opens only by E / B / the touch button (toggle_camp_menu); walking away from the tent (or the point
 ## it was opened at) closes it.
@@ -2969,7 +3017,11 @@ func build_speed() -> float:
 
 func repair_cost(price: float) -> int:
 	var discount: float = ability.stats.discount if engineer_in_run() else 0.0
-	return maxi(1, ceili(price * (1.0 - discount)))
+	return maxi(1, ceili(price * (1.0 - discount) * (1.0 - workshop_discount())))
+
+## The camp level's workshop: its `repair_discount` while the supply point (the workshop's structure) stands.
+func workshop_discount() -> float:
+	return float(camp.camp_effect("repair_discount", 0.0)) if camp.operational("supply") else 0.0
 
 func credit_repair(restored: float, enemy_damage: float) -> float:
 	var eligible := minf(restored, enemy_damage)

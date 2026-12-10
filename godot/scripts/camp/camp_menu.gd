@@ -124,7 +124,7 @@ func refresh_camp_row() -> void:
 	var text := ""
 	if state.camp_building():
 		growth.bar.value = (1.0 - state.camp_left / maxf(state.camp_total, 0.001)) * 100.0
-		text = "Строится ур. %d «%s» · %s%s" % [state.camp_level + 1, next.title, clock(state.camp_left), " · пауза: палатка разрушена" if not state.developing() else ""]
+		text = "Строится ур. %d «%s» · %s%s" % [state.camp_level + 1, next.title, clock(state.camp_left), " · пауза: палатка разрушена" if not state.developing() 				else (" · ждёт, пока площадка освободится" if state.camp_site_waiting() else "")]
 	elif next == null:
 		growth.bar.value = 100.0
 		text = "%s · максимум" % now.benefit

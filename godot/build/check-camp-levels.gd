@@ -7,6 +7,14 @@ extends SceneTree
 ## armory's counter opens the same shop, the guard post adds a guard on the new route, the lamps burn at night;
 ## allies find the way in through the entrance, zombies stop at the palisade and come in through the breach; the
 ## area unloaded and loaded again, a snapshot restored and a new run show exactly their level.
+##
+## The military outpost (camp level 3, verify_outpost) on top of it, in the same run: the tent at level 3 first, paid
+## once, built by night and by day, waiting while someone stands where its buildings appear; the metal fence and
+## gate replace the palisade (one perimeter), four watchtowers with sentries on their platforms who see and shoot
+## over the fence, the barracks (one more follower) and the workshop (cheaper repairs) open the same tent menu, the
+## floodlights take over the camp's three electric lights; the wave, the hour, money, health, weapons, squad and
+## structures stay; allies walk in through the new entrance, zombies stop at the metal fence and come in through
+## the breach; the area unloaded and loaded again and a snapshot restored show level 3.
 
 const Rules = preload("res://scripts/rules.gd")
 
@@ -26,7 +34,7 @@ func verify() -> void:
 	var view: Camp = game.camp_level()
 
 	# ---- the balance: two camp levels in the config, the second bigger, priced, timed and asking for the tent
-	assert(config.max_camp_level() == 2)
+	assert(config.max_camp_level() == 3)
 	var second: CampLevelSpec = config.camp_level(2)
 	assert(second.cost > 0 and second.build_seconds > 0.0 and second.title == "Лагерь выживших")
 	assert(second.territory.encloses(config.territory(1)) and second.territory.size.x > config.territory(1).size.x)
@@ -221,6 +229,9 @@ func verify() -> void:
 	game.show_camp()
 	assert(camp.camp_level == 2 and view.get_node("Defense/Palisade").visible)
 
+	verify_outpost(game)
+	view = game.camp_level()
+
 	# ---- a new run: the first level again, the staff gone
 	game.exit_to_menu()
 	game.start_game()
@@ -228,12 +239,249 @@ func verify() -> void:
 	assert(game.camp.camp_level == 1 and game.camp_guards.staff.is_empty())
 	assert(game.camp_plate() == Rect2(Rules.CAMP_AT - Vector2(5, 5), Vector2(10, 10)))
 	for module in view.modules():
-		if Camp.camp_level_of(module) == 2:
+		if Camp.camp_level_of(module) >= 2:
 			assert(not module.visible)
 	for light in view.electric_lights(true):
 		assert(not light.visible)
-	print("PASS camp levels: first level as before, tent first, price paid once, timer by day and night and paused with the tent in ruins, level 2 in the same scene without duplicates, wave/hour/money/health/weapons kept, no free repair, ward heals, counter opens the shop, +1 guard on the new route, lamps at night, paths in through the entrance, palisade and breach, staff away while in ruins, unload/load and snapshot, new run at level 1")
+	assert(game.camp_guards.sentries.is_empty() and game.squad.role_limit("follower") == Rules.SQUAD_MAX, "a new run has no sentries, no barracks")
+	print("PASS camp levels (outpost: tent 3 first, paid once, timer by night and day, waits for clear ground, metal fence and gate replace the palisade, 4 towers with sentries shooting over the fence, barracks +1 follower, workshop repairs -15%, menu at the barracks and the workshop, floodlights, wave/hour/money/health/weapons/squad kept, paths in, breach, unload/load and snapshot): first level as before, tent first, price paid once, timer by day and night and paused with the tent in ruins, level 2 in the same scene without duplicates, wave/hour/money/health/weapons kept, no free repair, ward heals, counter opens the shop, +1 guard on the new route, lamps at night, paths in through the entrance, palisade and breach, staff away while in ruins, unload/load and snapshot, new run at level 1")
 	quit()
+
+## Camp level 3 on top of level 2 in the same run.
+func verify_outpost(game) -> void:
+	var camp: CampState = game.camp
+	var config: CampConfig = game.camp_config
+	var view: Camp = game.camp_level()
+	var third: CampLevelSpec = config.camp_level(3)
+	assert(camp.camp_level == 2 and third.title == "Военный аванпост" and third.cost > 0 and third.build_seconds > 0.0)
+	assert(third.territory.encloses(config.territory(2)) and third.territory.size.x >= 22.0 and third.territory.size.x <= 26.0)
+	assert(int(third.requires.get("hq", 0)) == 3 and int(third.effects.get("squad", 0)) == 1 and third.posts.size() == 4)
+	assert(float(third.hp_bonus.get("fence", 0)) > float(config.camp_level(2).hp_bonus.get("fence", 0)), "metal holds more than wood")
+	var outpost: Array[Node3D] = view.modules().filter(func(module): return Camp.camp_level_of(module) == 3)
+	assert(outpost.size() >= 30)
+	for module in outpost:
+		assert(not module.visible, "%s waits for the outpost" % module.name)
+	var used := {}
+	for module in outpost:
+		used[preload("res://build/check-camp.gd").type_of(module)] = true
+	for type in preload("res://build/check-camp.gd").LEVEL_3_TYPES:
+		assert(used.has(type), "the outpost uses " + type)
+	var modules_before := view.modules().size()
+	var nodes_before := count_nodes(view)
+	var door: Vector2 = Rules.CAMP_AT + Vector2(2.62, -6.6)
+	var bench: Vector2 = Rules.CAMP_AT + Vector2(-9.6, 1.6)
+	assert(view.menu_marker_near(door, config.menu_reach) == null and game.menu_spot(bench) == "", "no barracks or workshop before the outpost")
+	assert(game.squad.role_limit("follower") == Rules.SQUAD_MAX and game.workshop_discount() == 0.0)
+
+	# ---- the tent at level 3 first; then the price, paid once
+	game.gold = 5000
+	assert(camp.camp_block().begins_with("Нужно") and not game.upgrade_camp() and game.gold == 5000, "the tent must be level 3")
+	camp.of("hq").level = 2
+	assert(game.upgrade_structure("hq"))
+	camp.step(config.spec("hq").level(3).build_seconds + 0.01)
+	assert(camp.of("hq").level == 3 and camp.camp_block() == "")
+	game.gold = 5000
+	assert(game.upgrade_camp() and camp.camp_building() and game.gold == 5000 - third.cost)
+	assert(not game.upgrade_camp() and game.gold == 5000 - third.cost, "a second press pays nothing")
+	assert(not camp.start_camp_level() and camp.camp_left == third.build_seconds, "a second start changes nothing")
+	var paid_gold: int = game.gold
+
+	# ---- by night (a wave on) and then by day; level 2 works meanwhile
+	preload("res://build/check-squad.gd").add_fighters(game, 2)
+	var squad: Array = game.squad.fighters.duplicate()
+	game.start_night()
+	assert(game.phase == "night")
+	for i in 10:
+		game.step_camp(third.build_seconds * 0.05)
+	assert(is_equal_approx(camp.camp_left, third.build_seconds * 0.5) and camp.camp_level == 2)
+	assert(view.get_node("Defense/Palisade").visible and game.camp_guards.staff.size() == 2, "the survivors' camp works while the outpost is built")
+	for e in game.enemies.duplicate():
+		game.kill_enemy(game.enemies.find(e), e)
+	game.start_day()
+	if not game.perk_choices.is_empty():
+		game.pick_perk(game.perk_choices[0])   # dawn offers perks and waits
+	assert(game.phase == "day" and not game.paused)
+	for i in 9:
+		game.step_camp(third.build_seconds * 0.05)
+	assert(is_equal_approx(camp.camp_left, third.build_seconds * 0.05) and camp.camp_level == 2)
+	var phase: String = game.phase
+	var night: int = game.night
+	var remaining: int = game.remaining
+	var phase_time: float = game.phase_time
+	var hero_hp: float = game.hero_hp
+	var gold: int = game.gold
+	var weapons = game.weapons.duplicate()
+	var fence_hp: float = camp.of("fence").hp
+	var fence_max: float = camp.of("fence").max_hp
+
+	# ---- the hero stands where the barracks will be: the level waits for the ground to clear, then comes in
+	game.place_hero(Rules.CAMP_AT + Vector2(5.0, -8.2))
+	assert(game.camp_site_busy(3))
+	game.step_camp(third.build_seconds * 0.06)
+	assert(camp.camp_level == 2 and camp.camp_building() and camp.camp_site_waiting(), "nothing appears over the hero")
+	game.step_camp(1.0)
+	assert(camp.camp_level == 2)
+	game.place_hero(Rules.CAMP_AT + Vector2(0.2, 2.8))
+	assert(not game.camp_site_busy(3))
+	var grown := []
+	camp.camp_grown.connect(func(level: int): grown.append(level))
+	game.step_camp(0.1)
+	assert(camp.camp_level == 3 and not camp.camp_building() and grown == [3])
+	assert(game.phase == phase and game.night == night and game.remaining == remaining and game.phase_time == phase_time, "the wave and the hour stay")
+	assert(game.hero_hp == hero_hp and game.weapons == weapons and game.gold == gold and game.active)
+	assert(game.squad.fighters == squad, "the squad stays")
+	assert(camp.of("fence").max_hp == fence_max + float(third.hp_bonus.fence) and camp.of("fence").hp == fence_hp + float(third.hp_bonus.fence))
+	camp.camp_left = 0.0
+	camp.step(5.0)
+	assert(camp.camp_level == 3 and grown == [3], "built once")
+	# a level that waits too long comes in anyway
+	var held := CampState.new().setup(config)
+	held.of("hq").level = 3
+	held.camp_level = 2
+	held.site_busy = func(_level: int) -> bool: return true
+	assert(held.start_camp_level())
+	held.step(third.build_seconds)
+	assert(held.camp_level == 2 and held.camp_site_waiting())
+	for i in ceili(config.level_clear_wait) + 1:
+		held.step(1.0)
+	assert(held.camp_level == 3, "the wait is bounded")
+
+	# ---- the same scene: no new nodes; one perimeter; the outpost's objects, people and lights
+	assert(game.camp_level() == view and game.camp_holder.get_child_count() == 1)
+	assert(view.modules().size() == modules_before and count_nodes(view) == nodes_before, "nothing created in the scene")
+	for module in outpost:
+		var id := Camp.structure_of(module)
+		assert(module.visible == (id == "" or Camp.level_of(module) <= camp.of(id).level), "%s shows at camp level 3" % module.name)
+	assert(not view.get_node("Defense/Palisade").visible and not view.get_node("Defense/MainGate").visible, "the palisade is gone")
+	assert(view.get_node("Defense/MetalFence").visible and view.get_node("Defense/MetalGate").visible)
+	assert(game.camp_plate() == Rect2(Rules.CAMP_AT + third.territory.position, third.territory.size))
+	assert(game.camp_shelters(Rules.CAMP_AT + Vector2(-11.5, 11.5)) and not game.camp_shelters(Rules.CAMP_AT + Vector2(0.0, 12.9)))
+	game.show_camp()
+	assert(game.camp_guards.staff.size() == 4 and game.camp_guards.staff.has("Commander") and game.camp_guards.staff.has("Engineer"))
+	for person in game.camp_guards.staff.values():
+		assert(person.model.visible and person.role == "camp_staff" and not game.squad.fighters.has(person))
+	var floods := view.electric_lights()
+	assert(floods.size() == 3 and game.world.electric == floods)
+	for lamp in floods:
+		assert(Camp.camp_level_of(lamp) == 3 and lamp.light_cull_mask == Camp.PROP_LAYER and not lamp.shadow_enabled)
+	assert(not view.get_node("Lighting/GateLampLight").visible, "the lamp posts' lights give way to the floodlights")
+
+	# ---- sentries: one a tower, reporting one after another, on the platform; out of the zombies' reach
+	game.hero_at = Rules.CAMP_AT + Vector2(0, 2)
+	for e in game.enemies.duplicate():
+		game.kill_enemy(game.enemies.find(e), e)
+	game.camp_guards.step(game, camp, 0.05)
+	assert(game.camp_guards.sentries_alive().size() <= 1, "the sentries do not all appear in one frame")
+	for i in 40:
+		game.camp_guards.step(game, camp, 0.1)
+	var sentries: Array = game.camp_guards.sentries_alive()
+	assert(sentries.size() == 4)
+	for i in 4:
+		var post: Vector3 = third.posts[i]
+		assert(sentries[i].at.distance_to(Rules.CAMP_AT + Vector2(post.x, post.z)) < 0.01 and is_equal_approx(sentries[i].floor_height, post.y))
+		assert(not game.camp_guards.alive().has(sentries[i]), "zombies do not hunt the sentries")
+	assert(game.camp_guards.watch_count() == game.camp_guards.alive().size() + 4)
+	# a zombie coming at the fence: a sentry sees it over the fence and shoots
+	game.spawn_enemy("zombie")
+	var foe = game.enemies[-1]
+	foe.at = Rules.CAMP_AT + Vector2(17.0, -5.0)
+	var shots: int = game.projectiles.size()
+	for i in 20:
+		game.camp_guards.step(game, camp, 0.1)
+	assert(game.projectiles.size() > shots, "a sentry shoots over the metal fence")
+	game.kill_enemy(game.enemies.find(foe), foe)
+
+	# ---- the barracks: one more follower (a kind may come twice), its door opens the tent menu
+	assert(game.squad.role_limit("follower") == Rules.SQUAD_MAX + 1)
+	game.phase = "day"
+	var third_kind = game.squad.place_outdoors(game, Rules.FIGHTERS[2], game.resolve_ground_actor(Rules.CAMP_AT + Vector2(3.0, 4.0), 0.3, 0.0))
+	assert(game.squad.sign_recruit(game, third_kind) and game.squad.fighters.size() == Rules.SQUAD_MAX)
+	game.phase = "day"
+	for unit in game.squad.waiting:
+		unit.model.queue_free()
+	game.squad.waiting.clear()        # the forest's survivors count against the limit too
+	var before: int = game.squad.waiting.size()
+	game.squad.spawn_recruit(game, "follower", false)
+	assert(game.squad.waiting.size() == before + 1, "a fourth follower can turn up")
+	var fourth = game.squad.waiting[-1]
+	assert(game.squad.recruit_block(game, fourth) == "")
+	game.phase = "night"
+	game.place_hero(door)
+	assert(game.menu_spot() == "camp" and String(view.menu_marker_near(door, config.menu_reach).get_meta(&"report")) == "squad")
+	game.set_camp_menu(false)
+	game.toggle_camp_menu()
+	assert(game.camp_menu_open and game.ui.camp_menu.tab == "camp", "the barracks' door opens the tent menu")
+	game.set_camp_menu(false)
+	game.hurt_structure("hq", 99999.0)
+	assert(game.squad.role_limit("follower") == Rules.SQUAD_MAX and view.menu_marker_near(door, config.menu_reach) == null, "no barracks while the tent lies in ruins")
+	game.gold = 99999
+	assert(game.repair_structure("hq") and game.squad.role_limit("follower") == Rules.SQUAD_MAX + 1)
+
+	# ---- the workshop: its bench opens the tent menu; repairs cost less while the supply point stands
+	game.place_hero(bench)
+	assert(game.menu_spot() == "camp" and not game.near_tent() and String(view.menu_marker_near(bench, config.menu_reach).get_meta(&"report")) == "repair")
+	game.toggle_camp_menu()
+	assert(game.camp_menu_open and game.ui.camp_menu.tab == "camp", "the workshop's bench opens the tent menu")
+	game.set_camp_menu(false)
+	game.hurt_structure("armory", 100.0)
+	var full := camp.repair_price("armory")
+	assert(game.workshop_discount() == float(third.effects.repair_discount))
+	assert(game.structure_repair_price("armory") == maxi(1, ceili(full * (1.0 - float(third.effects.repair_discount)))))
+	game.hurt_structure("supply", 99999.0)
+	assert(game.workshop_discount() == 0.0 and game.structure_repair_price("armory") == maxi(1, ceili(full)), "no discount with the workshop in ruins")
+	assert(not game.camp_guards.staff["Engineer"].model.visible, "the engineer steps away from the ruin")
+	assert(game.repair_structure("supply") and game.repair_structure("armory"))
+	assert(game.camp_guards.staff["Engineer"].model.visible)
+
+	# ---- paths: in through the new foot entrance to the barracks' door and into the workshop; zombies at the fence
+	game.squad.update_navigation(game)
+	var outside := Rules.CAMP_AT + Vector2(-1.2, 15.0)
+	for goal in [door, bench, Rules.CAMP_AT + Vector2(0.2, 2.8), Rules.CAMP_AT + Vector2(7.2, -1.0)]:
+		var path: PackedVector2Array = game.squad.path_between(outside, goal, false)
+		assert(path.size() > 1 and path[-1].distance_to(goal) < 1.0, "a path in to %s" % (goal - Rules.CAMP_AT))
+		for i in range(1, path.size()):
+			for step in 9:
+				var at: Vector2 = path[i - 1].lerp(path[i], step / 8.0)
+				assert(not view.blocked(at, 0.12), "the path keeps off the boxes at %s" % (at - Rules.CAMP_AT))
+		var entered := false
+		for i in range(1, path.size()):
+			var a: Vector2 = path[i - 1] - Rules.CAMP_AT
+			var b: Vector2 = path[i] - Rules.CAMP_AT
+			if (a.y - 12.3) * (b.y - 12.3) <= 0.0 and a.y != b.y:
+				var x := lerpf(a.x, b.x, (12.3 - a.y) / (b.y - a.y))
+				assert(x > -2.6 and x < 0.05, "in through the foot entrance, not through the metal fence (%s)" % x)
+				entered = true
+		assert(entered)
+	game.spawn_enemy("zombie")
+	foe = game.enemies[-1]
+	foe.at = Rules.CAMP_AT + Vector2(5.0, 12.5)
+	foe.attack = 0.0
+	foe.strike_time = -1.0
+	game.camp_closed_now = game.camp_closed()
+	game.resolve_enemy_hits(foe)
+	assert(game.camp_plate_distance(foe.at) >= foe.radius - 0.01 and foe.strike_structure == CampState.FENCE)
+	game.hurt_structure("fence", 99999.0)
+	assert(not view.get_node("Defense/MetalFence").visible and not game.camp_shelters(Rules.CAMP_AT))
+	assert(not view.get_node("Defense/Palisade").visible, "the breach does not bring the palisade back")
+	game.gold = 99999
+	assert(game.repair_structure("fence") and view.get_node("Defense/MetalFence").visible)
+	game.kill_enemy(game.enemies.find(foe), foe)
+
+	# ---- unloaded and loaded again: level 3 once; a snapshot brings it back
+	game.hero_at = Rules.CAMP_AT + Vector2(90, 90)
+	game.unload_camp_view()
+	game.load_camp_view()
+	view = game.camp_level()
+	assert(game.camp_holder.get_child_count() == 1 and view.modules().size() == modules_before)
+	assert(view.get_node("Defense/MetalFence").visible and not view.get_node("Defense/Palisade").visible)
+	assert(game.camp_guards.staff.size() == 4 and view.electric_lights().size() == 3)
+	var saved := camp.snapshot()
+	camp.reset()
+	game.show_camp()
+	assert(not view.get_node("Defense/MetalFence").visible)
+	camp.restore(saved)
+	game.show_camp()
+	assert(camp.camp_level == 3 and view.get_node("Defense/MetalFence").visible)
 
 static func count_nodes(node: Node) -> int:
 	var total := 1

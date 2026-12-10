@@ -134,6 +134,8 @@ e754095a0be1aa61a660d8f8aa3846ea10ef27e81dd1648fb2bcce2cb357ad9e  res://assets/m
 6ea90f7ea1feb7e04403a6aee86fdd523962dba974dc23c5a9abceb83ccf3ae2  res://assets/models-optimized/doctor.glb
 e8147dc4f72d28e187373deaf4e1a93a4fd141455d9df78b477574e4c2926cf2  res://assets/models-optimized/electro_station.glb
 2d459058bbdc4245b82202077dd6aa1322878602e3c6c64dcb446129a93567ba  res://assets/models-optimized/engineer.glb
+058c1a7946e9ce54adcff71917f4c07fb85f3e39b01cbf2c46b091fb07b9d016  res://assets/models-optimized/engineering_workbench.glb
+d910542a2bf7368c826ca7644b05f936de1ed44fa49eb966ebec25b05333645b  res://assets/models-optimized/engineering_workshop.glb
 66b283c6915dc4fb09992dfb32a3c2edc62b2c697a2a1664aebe5b0d73e01c51  res://assets/models-optimized/field_bed.glb
 c2846983a3dc186c8f4f417ae31b41b02d9ced9d92bbbc0584ad495b9450d3a3  res://assets/models-optimized/field_radio.glb
 821a37ebdcda98b86c67d8f8bbade22f2f718b4a1704e364bc63f356cef1a9cf  res://assets/models-optimized/flowers_coral.glb
@@ -166,6 +168,10 @@ d6c6665ac8432573c5de56512d886b6a6e17e0d0e8a0e1f7db5a888e94f960d6  res://assets/m
 c563fdee381b7ef7b47b17b740dd179efee7fcf1ff390b837b326d785e867a5e  res://assets/models-optimized/medic_post.glb
 0266b3a9322d6d8a474a0916bca749593220f5b2e9768dee7b9a1fdd6c8b1d26  res://assets/models-optimized/medical_cabinet.glb
 961c16bfc2f5aa411a01cad7d6e90e793fbdf4d30257e2372905efb3a1f73a3c  res://assets/models-optimized/metal_barrel.glb
+596f6ff7a333c04dc0741b7879f88b2975c54ae7af4cf6069332eda99c0b0e3b  res://assets/models-optimized/metal_fence.glb
+804edbb74e89736ece43f454d438fefb720d840b304cb646208459429ba7e41f  res://assets/models-optimized/metal_gate.glb
+19f178a86b9d4ccd4de423aef835c32032b2a0465058124eb4db3f9763e8b2f5  res://assets/models-optimized/military_barracks.glb
+fbd9f4997c9aff8d9d1c6ed2da6b07d3cf119a8f4b44d53f0e8bd943d22ecd1c  res://assets/models-optimized/military_floodlight.glb
 a175899e48a15e6d200c01936cd8ca04a6a4cbc1956f00f5f48c497c70952923  res://assets/models-optimized/military_tent.glb
 00faf730266d9f298e14c52b5c94fb8fa4756a6933dcfd63bf0d23ecd346e4a4  res://assets/models-optimized/pine.glb
 ade562f8a6c4018e0499653b38da23fad97fe0b304d49535be95f6207090ca5b  res://assets/models-optimized/pistol.glb
@@ -193,6 +199,7 @@ e9efdbb3106dcf0ab949b610814bb528bc7fa0a58596fe91e5d36ec676a704f3  res://assets/m
 47e9f88013bb0d9cc7ae414d982b7e143c3f1e7a23da8ec2633ba0b727bd60ce  res://assets/models-optimized/wall_1.glb
 2853114cf14314ba5152a4f4a5e616b8dc68a988b1d1cb1fb919868fdc71d946  res://assets/models-optimized/wall_2.glb
 66f80d91fcd4e8733d90eda9b83acc59b5f38e6863af76613235d5298261b360  res://assets/models-optimized/wall_3.glb
+1da4dd1905889be6c29211cc0a3cb9f8ed2e6ea1075be245023d31d568935066  res://assets/models-optimized/watchtower.glb
 6b3b4df1e1de333f3c4967be31fdb3b96be5d4ad4abfab92b50062ff70472d53  res://assets/models-optimized/weapon_rack.glb
 84bb045ee2dae12dd8dc2699dc969a768a4c2f458522ecbcd68e4ba33ba58cec  res://assets/models-optimized/weapon_table.glb
 f199f0391fa12d8c7d6a970d5049825ee59cd8a589579c83ccb1439cf294cca7  res://assets/models-optimized/woman_doctor.glb
@@ -237,6 +244,8 @@ b0e39107d7079f911692c990254b4370a130e321da7cbe2217a92c74d1bd8287  res://assets/m
 dcf31898360c20bc87155262fd9a40993c56ada7c6c370d1f900d45c9c1d8407  res://assets/models/doctor.glb
 e8147dc4f72d28e187373deaf4e1a93a4fd141455d9df78b477574e4c2926cf2  res://assets/models/electro_station.glb
 d2c01fbe3e01cf25270b8035314521673b7b47d1547ba5d3b8eaa125fe963157  res://assets/models/engineer.glb
+058c1a7946e9ce54adcff71917f4c07fb85f3e39b01cbf2c46b091fb07b9d016  res://assets/models/engineering_workbench.glb
+d910542a2bf7368c826ca7644b05f936de1ed44fa49eb966ebec25b05333645b  res://assets/models/engineering_workshop.glb
 5b6f4c2911a2a2ac6abe0fb2a9e74c6a2590f5f8421f401e5f153ac90bef24f8  res://assets/models/field_bed.glb
 de659da89e0adc9cbe0427ca86753ac9b3c9531eaa04d71cecf763557c1f76b3  res://assets/models/field_radio.glb
 821a37ebdcda98b86c67d8f8bbade22f2f718b4a1704e364bc63f356cef1a9cf  res://assets/models/flowers_coral.glb
@@ -269,6 +278,10 @@ b3c77cc9694455d97bfc21d384c3b062de1b8c6f86e3a46c0d7be1406b11fe47  res://assets/m
 c563fdee381b7ef7b47b17b740dd179efee7fcf1ff390b837b326d785e867a5e  res://assets/models/medic_post.glb
 9eb8c7530ee587c2202b02a40525d624132c1985ba2c73ab1abd1c788a26acb1  res://assets/models/medical_cabinet.glb
 25ddfc237d16e56c6b9f90b9cd72d893cabe49b2a55ecefa4594574545bf566f  res://assets/models/metal_barrel.glb
+596f6ff7a333c04dc0741b7879f88b2975c54ae7af4cf6069332eda99c0b0e3b  res://assets/models/metal_fence.glb
+804edbb74e89736ece43f454d438fefb720d840b304cb646208459429ba7e41f  res://assets/models/metal_gate.glb
+19f178a86b9d4ccd4de423aef835c32032b2a0465058124eb4db3f9763e8b2f5  res://assets/models/military_barracks.glb
+fbd9f4997c9aff8d9d1c6ed2da6b07d3cf119a8f4b44d53f0e8bd943d22ecd1c  res://assets/models/military_floodlight.glb
 43a0405aedc1e9d9fd2cf1c29ad15e0628c67e70b710a0d0647ff52857d06170  res://assets/models/military_tent.glb
 00faf730266d9f298e14c52b5c94fb8fa4756a6933dcfd63bf0d23ecd346e4a4  res://assets/models/pine.glb
 944bf4b6cc83e67573860922c762898099656ff950ab49d5692204fe061ad3e3  res://assets/models/pistol.glb
@@ -296,6 +309,7 @@ e5a774f67b3029756a9e8916764fdddfb818933e6653aad1c63e744c22e0464c  res://assets/m
 47e9f88013bb0d9cc7ae414d982b7e143c3f1e7a23da8ec2633ba0b727bd60ce  res://assets/models/wall_1.glb
 2853114cf14314ba5152a4f4a5e616b8dc68a988b1d1cb1fb919868fdc71d946  res://assets/models/wall_2.glb
 66f80d91fcd4e8733d90eda9b83acc59b5f38e6863af76613235d5298261b360  res://assets/models/wall_3.glb
+1da4dd1905889be6c29211cc0a3cb9f8ed2e6ea1075be245023d31d568935066  res://assets/models/watchtower.glb
 fb112889a8425948958781970892e930955d86f6652a5e036c02da0c7351bf82  res://assets/models/weapon_rack.glb
 0d0aa97af4e1dfd870c2c1c5eac9d66d0e59c10447b42d101ea4eb69c79c86b7  res://assets/models/weapon_table.glb
 985249d2aaa7886fa1a2ec7564641525ed44632e93405ced4ddddef5766586e2  res://assets/models/woman_doctor.glb

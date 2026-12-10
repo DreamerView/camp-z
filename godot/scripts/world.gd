@@ -832,8 +832,8 @@ func make_forest() -> void:
 	# flowers round the camp's plate, in the forest: their own small batches, culled with the camp's clearing
 	var camp_flowers := {"flowers_cream": [], "flowers_coral": [], "brush": []}
 	# outside the largest camp level's fence (ForestLayout.GROUNDS), clear of the road to the entrance
-	for spot: Vector2 in [Vector2(-10.8, 3.2), Vector2(10.9, 3.6), Vector2(-6.0, -10.6), Vector2(5.2, -10.7),
-			Vector2(-10.6, -4.8), Vector2(7.4, 10.9), Vector2(-7.6, 10.6), Vector2(10.6, -5.4)]:
+	for spot: Vector2 in [Vector2(-13.8, 3.2), Vector2(13.9, 3.6), Vector2(-6.0, -13.6), Vector2(5.2, -13.7),
+			Vector2(-13.6, -4.8), Vector2(7.4, 13.9), Vector2(-7.6, 13.6), Vector2(13.6, -5.4)]:
 		spot = Rules.CAMP_AT + spot
 		add_scenery(camp_flowers, "flowers_cream", spot, rng.randf_range(0, TAU), 1.17, 0.0, 0.0)
 		add_scenery(camp_flowers, "flowers_coral", spot + Vector2(0.61, -0.19), rng.randf_range(0, TAU), 1.24, 0.0, 0.0)

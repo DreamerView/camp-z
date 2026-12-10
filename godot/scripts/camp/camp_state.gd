@@ -37,6 +37,10 @@ var order := PackedStringArray()
 var camp_level := 1
 var camp_left := 0.0
 var camp_total := 0.0
+## The finished level waits for its ground to clear: seconds waited so far. `site_busy(level) -> bool` (the game's
+## Game.camp_site_busy) says whether someone stands where the level's buildings appear; unset: never.
+var camp_waited := 0.0
+var site_busy: Callable
 
 func setup(source: CampConfig) -> CampState:
 	config = source
@@ -54,6 +58,7 @@ func reset() -> void:
 	camp_level = 1
 	camp_left = 0.0
 	camp_total = 0.0
+	camp_waited = 0.0
 	changed.emit(CAMP)
 
 func of(id: String) -> CampStructure:
@@ -80,7 +85,24 @@ func step(delta: float) -> void:
 	if camp_left > 0.0:
 		camp_left = maxf(0.0, camp_left - delta)
 		if camp_left == 0.0:
-			finish_camp_level()
+			if camp_site_waits(delta):
+				camp_left = WAIT_LEFT
+			else:
+				finish_camp_level()
+
+## The timer is out, but someone stands where the level's buildings appear: it waits (up to
+## CampConfig.level_clear_wait seconds) instead of building over them.
+const WAIT_LEFT := 0.0001
+
+func camp_site_waits(delta: float) -> bool:
+	if not site_busy.is_valid() or camp_waited >= config.level_clear_wait or not site_busy.call(camp_level + 1):
+		return false
+	camp_waited += delta
+	return true
+
+## Waiting for the ground to clear (the menu says so).
+func camp_site_waiting() -> bool:
+	return camp_building() and camp_waited > 0.0
 
 ## Why `id` cannot start an upgrade now ("" when it can). Money is the caller's to check.
 func upgrade_block(id: String) -> String:
@@ -164,6 +186,7 @@ func start_camp_level() -> bool:
 		return false
 	camp_total = maxf(0.0, camp_next().build_seconds)
 	camp_left = camp_total
+	camp_waited = 0.0
 	if camp_left <= 0.0:
 		finish_camp_level()
 	else:
@@ -178,6 +201,7 @@ func finish_camp_level() -> void:
 	camp_level += 1
 	camp_left = 0.0
 	camp_total = 0.0
+	camp_waited = 0.0
 	var spec := camp_spec()
 	for id in spec.hp_bonus:
 		var item: CampStructure = structures.get(id)
@@ -273,7 +297,7 @@ func snapshot() -> Dictionary:
 	var data := {}
 	for id in order:
 		data[id] = structures[id].to_dict()
-	data[CAMP] = {"level": camp_level, "left": camp_left, "total": camp_total}
+	data[CAMP] = {"level": camp_level, "left": camp_left, "total": camp_total, "waited": camp_waited}
 	return data
 
 func restore(data: Dictionary) -> void:
@@ -285,6 +309,7 @@ func restore(data: Dictionary) -> void:
 	camp_level = clampi(int(whole.get("level", 1)), 1, config.max_camp_level())
 	camp_left = float(whole.get("left", 0.0))
 	camp_total = float(whole.get("total", 0.0))
+	camp_waited = float(whole.get("waited", 0.0))
 	changed.emit(CAMP)
 
 ## Benchmarks and checks: every structure gets `hp` of health, so a long horde run keeps the camp standing.

@@ -979,7 +979,7 @@ func show_menu(mode: String) -> void:
 		label("Герой погиб", 19, EMBER, content, false, true)
 		var summary := "%d ночей  ·  %d очков  ·  %d убито" % [game.night - 1, game.score, game.kills]
 		label(summary, 17, PAPER, content)
-		label("Бойцов в отряде %d / %d" % [game.squad.fighters.size(), Rules.SQUAD_MAX], 14, KHAKI, content)
+		label("Бойцов в отряде %d / %d" % [game.squad.fighters.size(), game.squad.role_limit("follower")], 14, KHAKI, content)
 		label("Заработано $%d  ·  Улучшено %d  ·  Починено %d" % [earned_total(), game.upgraded, game.repaired], 14, KHAKI, content).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	else:
 		label("Ищи бойцов в лесу у лагеря, собирай отряд и держи оборону до рассвета.", 17, KHAKI, content).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -1046,7 +1046,7 @@ func build_pause(content: VBoxContainer, settings_page: bool) -> void:
 	for fact in [["sun" if day else "moon", "%s %02d" % ["День" if day else "Ночь", game.night]],
 		["coin", "$%d" % game.gold],
 		["camp", "Лагерь разрушен" if game.camp.all_destroyed() else "Лагерь %d / %d HP" % [ceili(game.camp_hp), int(game.camp_max_hp)]],
-		["squad", "Отряд %d/%d" % [game.squad.fighters.size(), Rules.SQUAD_MAX]]]:
+		["squad", "Отряд %d/%d" % [game.squad.fighters.size(), game.squad.role_limit("follower")]]]:
 		if facts.get_child_count() > 0:
 			var divider := VSeparator.new()
 			divider.modulate.a = 0.85

@@ -18,8 +18,10 @@
 ##
 ## A module's `structure` metadata names its structure (hq, medpost, armory, supply, fence; none: always shown),
 ## `level` the structure level it appears at (1 when missing) and `camp_level` the level of the whole camp it
-## belongs to (1 when missing; CampConfig.camp_levels). The node name is the object's stable id, its transform its
-## place; a module shows when both its structure and the camp have reached its levels. Lights, NPC places and
+## belongs to (1 when missing; CampConfig.camp_levels). `camp_level_until` (optional) is the last camp level it shows
+## at: an object a later level replaces (the wooden palisade, its gate and the lamps' lights give way to the metal
+## fence and the floodlights of the military outpost, camp level 3). The node name is the object's stable id, its
+## transform its place; a module shows when both its structure and the camp have reached its levels. Lights, NPC places and
 ## interaction points use `camp_level` the same way. Nothing is created or freed when a level comes in: the
 ## objects of every level are in the scene from the start and only their visibility changes, so loading the scene
 ## at any level shows exactly that level, without duplicates.
@@ -29,7 +31,9 @@
 ## bounds) for the boxes and rectangles, and the module shows, hides and ruins as one. show_structures(state) shows what each structure's
 ## level has, hides the fence while it lies broken (the breach) and darkens a destroyed structure, then rebuilds
 ## the boxes once if anything was shown or hidden. A module with `solid = false` metadata (the radio on its
-## table, a lantern on its crate) adds no box of its own. Nothing here runs per frame: the boxes are plain data
+## table, a lantern on its crate) adds no box of its own; one with `boxes` (Array of AABB in module space) uses those
+## instead of its meshes' bounds (the open workshop: its walls, not one block over its floor), and `box_height`
+## cuts its boxes at that height (a watchtower: its legs block the way, the sentry on its platform sees over them). Nothing here runs per frame: the boxes are plain data
 ## that collision, paths and rays read, and the state lives in CampState whether or not this scene is loaded.
 ##
 ## All positions are in the game's 2-D plane (x, z) unless stated otherwise; the entrance faces +z (south). The scene
@@ -96,6 +100,14 @@ static func level_of(node: Node) -> int:
 static func camp_level_of(node: Node) -> int:
 	return int(node.get_meta(&"camp_level", 1))
 
+## The last camp level a node shows at (a later level replaces it), or a large number.
+static func camp_level_until(node: Node) -> int:
+	return int(node.get_meta(&"camp_level_until", 1 << 20))
+
+## The node belongs to camp level `level`: built by then and not replaced yet.
+static func at_camp_level(node: Node, level: int) -> bool:
+	return camp_level_of(node) <= level and level <= camp_level_until(node)
+
 ## What a module draws: its meshes, or a batch's MultiMeshes.
 static func drawn(module: Node3D) -> Array:
 	return module.find_children("*", "GeometryInstance3D", true, false).filter(
@@ -149,6 +161,11 @@ func batch(module: Node3D) -> void:
 ## A plain module is one part (all its meshes in module space); a batch module one part per piece.
 func solid_parts(module: Node3D) -> Array:
 	var place := relative(module)
+	if module.has_meta(&"boxes"):
+		var given: Array = []
+		for box: AABB in module.get_meta(&"boxes"):
+			given.append([place, cut_height(module, box)])
+		return given
 	if module.has_meta(&"pieces"):
 		var parts: Array = []
 		for piece: Array in module.get_meta(&"pieces"):
@@ -161,7 +178,13 @@ func solid_parts(module: Node3D) -> Array:
 		var part: AABB = (to_module * relative(mesh)) * mesh.get_aabb()
 		local = part if first else local.merge(part)
 		first = false
-	return [] if first else [[place, local]]
+	return [] if first else [[place, cut_height(module, local)]]
+
+## A box no taller than the module's `box_height` (module space), if it has one.
+static func cut_height(module: Node3D, box: AABB) -> AABB:
+	if module.has_meta(&"box_height"):
+		box.size.y = clampf(float(module.get_meta(&"box_height")) - box.position.y, 0.01, box.size.y)
+	return box
 
 ## Every object, in scene order.
 func modules() -> Array[Node3D]:
@@ -198,7 +221,7 @@ func show_levels(levels: Dictionary, camp_level := 1) -> bool:
 	for module in modules():
 		var id := structure_of(module)
 		var entry: Array = levels.get(id, [1, false])
-		var visible_now := camp_level_of(module) <= camp_level and (id == "" or (level_of(module) <= int(entry[0]) \
+		var visible_now := at_camp_level(module, camp_level) and (id == "" or (level_of(module) <= int(entry[0]) \
 				and not (id == CampState.FENCE and bool(entry[1]))))
 		if module.visible != visible_now:
 			module.visible = visible_now
@@ -209,7 +232,7 @@ func show_levels(levels: Dictionary, camp_level := 1) -> bool:
 			if mesh.material_overlay != overlay:
 				mesh.material_overlay = overlay
 	for light in electric_lights(true):
-		if camp_level_of(light) > camp_level:
+		if not at_camp_level(light, camp_level):
 			light.visible = false
 	var rebuilt := moved or boxes.is_empty()
 	if rebuilt:
@@ -236,7 +259,7 @@ func measure_structures() -> void:
 		if id == "" or not bool(module.get_meta(&"solid", true)) or (not module.visible and id == CampState.FENCE):
 			continue
 		var level: int = int(shown.get(id, [1, false])[0])
-		if level_of(module) > level or camp_level_of(module) > shown_camp:
+		if level_of(module) > level or not at_camp_level(module, shown_camp):
 			continue
 		var area := ground_rect(module)
 		structure_rects[id] = area if not structure_rects.has(id) else (structure_rects[id] as Rect2).merge(area)
@@ -389,25 +412,42 @@ func electric_lights(all := false) -> Array[OmniLight3D]:
 	var holder := get_node_or_null("Lighting")
 	if holder != null:
 		for light in holder.get_children():
-			if light is OmniLight3D and light.has_meta(&"electric") and (all or camp_level_of(light) <= shown_camp):
+			if light is OmniLight3D and light.has_meta(&"electric") and (all or at_camp_level(light, shown_camp)):
 				found.append(light)
 	return found
 
 ## A marker belongs to the camp's level and its structure (if any) stands.
 func marker_live(marker: Node) -> bool:
-	if camp_level_of(marker) > shown_camp:
+	if not at_camp_level(marker, shown_camp):
 		return false
 	var id := structure_of(marker)
 	return id == "" or not bool(shown.get(id, [1, false])[1])
 
 ## The tab ("shop") of a menu point within `reach` of `at`, "" when none is.
 func menu_point_near(at: Vector2, reach: float) -> String:
+	var marker := menu_marker_near(at, reach)
+	return "" if marker == null else String(marker.get_meta(&"menu"))
+
+## The live menu point within `reach` of `at` (the armory's counter, the barracks' door, the workshop's bench).
+func menu_marker_near(at: Vector2, reach: float) -> Marker3D:
 	for marker in markers("InteractionPoints"):
 		if marker.has_meta(&"menu") and marker_live(marker):
 			var spot := relative(marker).origin
 			if Vector2(spot.x, spot.z).distance_to(at) <= reach:
-				return String(marker.get_meta(&"menu"))
-	return ""
+				return marker
+	return null
+
+## The ground rectangles (world space) of camp level `level`'s own solid objects, shown or not: where its buildings
+## will stand (the level's completion waits while someone stands there, Game.camp_site_busy).
+func level_rects(level: int) -> Array[Rect2]:
+	var rects: Array[Rect2] = []
+	for module in modules():
+		if camp_level_of(module) != level or not bool(module.get_meta(&"solid", true)):
+			continue
+		for part: Array in solid_parts(module):
+			var box: AABB = (part[0] as Transform3D) * (part[1] as AABB)
+			rects.append(Rect2(box.position.x, box.position.z, box.size.x, box.size.z))
+	return rects
 
 ## The camp people's places (NPCs markers with a `model`), every level.
 func staff_places() -> Array[Marker3D]:

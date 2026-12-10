@@ -56,6 +56,8 @@ var body_groups := [fighters, guards, waiting]
 var encounter_rng := RandomNumberGenerator.new()
 var navigation := AStarGrid2D.new()
 var navigation_dirty := true
+## Followers the camp's barracks add to the role's limit (Game.camp_squad_bonus, set when the camp's view changes).
+var extra_followers := 0
 var occupied_navigation_cells: Dictionary[Vector2i, bool] = {}
 
 func hide_recruits(game, run_seed: int) -> void:
@@ -91,11 +93,15 @@ func roll_role() -> String:
 		for unit in waiting:
 			if unit.role == role:
 				count += 1
-		if count + role_count(role) >= int(Survivors.ROLES[role].limit):
+		if count + role_count(role) >= role_limit(role):
 			continue
 		for ticket in int(Survivors.ROLES[role].weight):
 			candidates.append(role)
 	return candidates[encounter_rng.randi_range(0, candidates.size() - 1)] if not candidates.is_empty() else ""
+
+## How many of a role the hero may have: Survivors.ROLES, and for followers the barracks' extra places.
+func role_limit(role: String) -> int:
+	return int(Survivors.ROLES[role].limit) + (extra_followers if role == "follower" else 0)
 
 func role_count(role: String) -> int:
 	if role == "follower":
@@ -122,6 +128,9 @@ func spawn_recruit(game, role: String, indoors: bool) -> void:
 		for option in Rules.FIGHTERS:
 			if not fighters.any(func(unit): return unit.spec == option) and not waiting.any(func(unit): return unit.spec == option):
 				variants.append(option)
+		if variants.is_empty() and fighters.size() + waiting.size() < role_limit(role):
+			# the barracks' extra place: more followers than kinds, so a kind may come twice (its own copy)
+			variants = Rules.FIGHTERS.map(func(option: Dictionary) -> Dictionary: return option.duplicate())
 		if variants.is_empty():
 			return
 		spec = variants[encounter_rng.randi_range(0, variants.size() - 1)]
@@ -230,7 +239,7 @@ func recruit_block(game, unit: Fighter) -> String:
 		return "Найм доступен днём"
 	if not game.camp_operational():
 		return "Восстанови лагерь, чтобы нанимать выживших"
-	if role_count(unit.role) >= int(Survivors.ROLES[unit.role].limit):
+	if role_count(unit.role) >= role_limit(unit.role):
 		return "Отряд полон" if unit.role == "follower" else "Посты этой охраны заняты"
 	if unit.role != "follower" and not free_post(game, unit.role).is_finite():
 		return "Подход к постам перекрыт"

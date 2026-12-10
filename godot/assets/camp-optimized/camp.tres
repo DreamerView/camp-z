@@ -225,8 +225,21 @@ hp_bonus = {"fence": 240}
 effects = {"guards": 1}
 patrol = PackedVector2Array(-0.4, 7.6, 3.4, 6.9, 5.4, 2.6, 5.4, 0, 5.4, -7.8, -1.8, -7, -5.4, -6.6, -5.4, -1.6, -6.4, 2.4, -4.4, 6.4)
 
+[sub_resource type="Resource" id="camp_level_3"]
+script = ExtResource("4_camp_level")
+title = "Военный аванпост"
+benefit = "Металлический забор 25 × 25 м с воротами, 4 вышки с часовыми, казарма (+1 боец в отряде), мастерская (ремонт −15%), прожекторы; ограждению +360 HP"
+cost = 900
+build_seconds = 180.0
+territory = Rect2(-12.4, -12.4, 24.8, 24.8)
+requires = {"hq": 3}
+hp_bonus = {"fence": 360}
+effects = {"guards": 1, "squad": 1, "repair_discount": 0.15}
+patrol = PackedVector2Array(-0.4, 7.6, 3.4, 6.9, 5.4, 2.6, 5.4, 0, 4.3, -6.3, -1.8, -7, -5.4, -6.6, -5.4, -1.6, -6.4, 2.4, -4.4, 6.4)
+posts = PackedVector3Array(10.48, 2.92, -10.81, -10.68, 2.92, -10.81, 10.68, 2.92, 10.81, -10.48, 2.92, 10.81)
+
 [resource]
 script = ExtResource("1_config")
 scene = "res://assets/camp-optimized/Camp.tscn"
 structures = Array[ExtResource("3_spec")]([SubResource("spec_hq"), SubResource("spec_medpost"), SubResource("spec_armory"), SubResource("spec_supply"), SubResource("spec_fence")])
-camp_levels = Array[ExtResource("4_camp_level")]([SubResource("camp_level_1"), SubResource("camp_level_2")])
+camp_levels = Array[ExtResource("4_camp_level")]([SubResource("camp_level_1"), SubResource("camp_level_2"), SubResource("camp_level_3")])

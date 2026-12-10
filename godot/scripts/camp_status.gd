@@ -53,7 +53,8 @@ func _ready() -> void:
 	health_bar.position = Vector2(72, 42)
 	health_bar.size = Vector2(279, 9)
 	panel(card, Rect2(266, 76, 86, 31), Style.panel(Color("#111110a0"), Color("#282625"), 0, 14))
-	for index in Rules.SQUAD_MAX:
+	# one dot per follower place: Rules.SQUAD_MAX, one more with the military outpost's barracks (shown as needed)
+	for index in Rules.SQUAD_MAX + 1:
 		dots.append(panel(card, Rect2(276 + index * 26, 83, 15, 15), vacant))
 	set_values(380.0, 380.0, 1)
 
@@ -64,9 +65,9 @@ func warm_up_sprite() -> Sprite3D:
 	sprite.billboard = billboard
 	return sprite
 
-func set_values(hp: float, max_hp: float, squad_count: int) -> void:
+func set_values(hp: float, max_hp: float, squad_count: int, squad_limit := Rules.SQUAD_MAX) -> void:
 	var hp_text := "Разрушен" if hp <= 0 else "%d / %d" % [ceili(hp), int(max_hp)]
-	var count_text := "%d / %d" % [squad_count, Rules.SQUAD_MAX]
+	var count_text := "%d / %d" % [squad_count, squad_limit]
 	var fill := clampf(hp / maxf(max_hp, 1.0), 0.0, 1.0) * 100.0
 	if health_label.text == hp_text and squad_label.text == count_text and is_equal_approx(health_bar.value, fill):
 		return
@@ -74,7 +75,11 @@ func set_values(hp: float, max_hp: float, squad_count: int) -> void:
 	health_bar.value = fill
 	if squad_label.text != count_text:
 		squad_label.text = count_text
+		var shown := mini(squad_limit, dots.size())
+		var gap := 26.0 if shown <= 3 else 19.0          # four places still fit the 86 px panel
 		for index in dots.size():
+			dots[index].visible = index < shown
+			dots[index].position.x = 276.0 + index * gap - (4.0 if shown > 3 else 0.0)
 			dots[index].add_theme_stylebox_override("panel", occupied if index < squad_count else vacant)
 	view.render_target_update_mode = SubViewport.UPDATE_ONCE
 

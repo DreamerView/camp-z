@@ -3,9 +3,10 @@ extends SceneTree
 # turns a full circle. Per scene: average FPS, 1% low, P95 / P99 / worst frame, draw calls, rendered
 # primitives, objects, nodes, static memory, video memory. Same seed, same spots, same camera path every run, so
 # runs before and after a change compare (docs/PERFORMANCE_BENCHMARK.md).
-#   godot --path . --rendering-driver opengl3 -s build/profile-stats.gd [-- --quality=<name>] [--camp=2] [--lod=full]
+#   godot --path . --rendering-driver opengl3 -s build/profile-stats.gd [-- --quality=<name>] [--camp=2|--camp=3] [--lod=full]
 # --lod=full: night lights, fire cards and grass at full whatever the level (the A/B of Quality night_lamps etc.).
-# --camp=2: the scenes after "menu" with the survivors' camp (camp level 2) built.
+# --camp=2 / --camp=3: the scenes after "menu" with the survivors' camp (camp level 2) or the military outpost
+# (camp level 3) built.
 const HOLD := 6.0
 var game
 var frames: PackedFloat32Array = []
@@ -98,20 +99,28 @@ func run() -> void:
 	for i in 60:
 		await process_frame
 	game.invincible = 999999.0
-	if OS.get_cmdline_user_args().has("--camp=2"):
-		# the survivors' camp (camp level 2) built the real way; the frame it comes in is timed
+	var camp_target := 3 if OS.get_cmdline_user_args().has("--camp=3") else (2 if OS.get_cmdline_user_args().has("--camp=2") else 1)
+	while game.camp.camp_level < camp_target:
+		# the next camp level built the real way (the tent first); the frame it comes in is timed
 		game.gold = 99999
-		game.upgrade_structure("hq")
-		game.camp.step(999.0)
+		while game.camp.of("hq").level < game.camp.camp_level + 1:
+			game.upgrade_structure("hq")
+			game.camp.step(999.0)
 		await process_frame
 		game.upgrade_camp()
-		game.camp.step(game.camp.camp_left - 0.001)
 		await process_frame
+		game.camp.step(game.camp.camp_left - 0.001)   # no frame between: the game's own step would finish it
 		var started := Time.get_ticks_usec()
 		game.camp.step(0.01)
-		print("CAMP level %d built in %.2f ms" % [game.camp.camp_level, (Time.get_ticks_usec() - started) / 1000.0])
+		var build_ms := (Time.get_ticks_usec() - started) / 1000.0
+		var worst := 0.0
+		var last := Time.get_ticks_usec()
 		for i in 60:
 			await process_frame
+			worst = maxf(worst, (Time.get_ticks_usec() - last) / 1000.0)
+			last = Time.get_ticks_usec()
+		print("CAMP level %d built in %.2f ms, worst of the next 60 frames %.1f ms" % [game.camp.camp_level,
+				build_ms, worst])
 	game.camp.fortify(99999.0)
 	await scene("day")
 	var baseline_nodes := int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT))
