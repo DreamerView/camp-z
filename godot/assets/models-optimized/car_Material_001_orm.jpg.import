@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://cluqe3r3ohhyv"
-path="res://.godot/imported/car_Material_001_orm.jpg-99eda5417a617fb92c1a658850b56a27.ctex"
+path.s3tc="res://.godot/imported/car_Material_001_orm.jpg-99eda5417a617fb92c1a658850b56a27.s3tc.ctex"
+path.etc2="res://.godot/imported/car_Material_001_orm.jpg-99eda5417a617fb92c1a658850b56a27.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "c24b1bd6cb6e5f7df183d670c9780554"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models-optimized/car_Material_001_orm.jpg"
-dest_files=["res://.godot/imported/car_Material_001_orm.jpg-99eda5417a617fb92c1a658850b56a27.ctex"]
+dest_files=["res://.godot/imported/car_Material_001_orm.jpg-99eda5417a617fb92c1a658850b56a27.s3tc.ctex", "res://.godot/imported/car_Material_001_orm.jpg-99eda5417a617fb92c1a658850b56a27.etc2.ctex"]
 
 [params]
 
-compress/mode=1
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.82
 compress/uastc_level=0

@@ -3,22 +3,24 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://wsx4hv56rlqg"
-path="res://.godot/imported/lamp_post_texture_pbr_20250901_normal.jpg-23f6e4e2feaaea2b756a888a680c583d.ctex"
+path.s3tc="res://.godot/imported/lamp_post_texture_pbr_20250901_normal.jpg-23f6e4e2feaaea2b756a888a680c583d.s3tc.ctex"
+path.etc2="res://.godot/imported/lamp_post_texture_pbr_20250901_normal.jpg-23f6e4e2feaaea2b756a888a680c583d.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
-"md5": "fc8cbfecf15bc200e2c3164ccb534991"
+"md5": "c06f636ac3e7d44aeb5ea6cd09ee9f27"
 }
 
 [deps]
 
 source_file="res://assets/models/lamp_post_texture_pbr_20250901_normal.jpg"
-dest_files=["res://.godot/imported/lamp_post_texture_pbr_20250901_normal.jpg-23f6e4e2feaaea2b756a888a680c583d.ctex"]
+dest_files=["res://.godot/imported/lamp_post_texture_pbr_20250901_normal.jpg-23f6e4e2feaaea2b756a888a680c583d.s3tc.ctex", "res://.godot/imported/lamp_post_texture_pbr_20250901_normal.jpg-23f6e4e2feaaea2b756a888a680c583d.etc2.ctex"]
 
 [params]
 
-compress/mode=1
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.82
 compress/uastc_level=0

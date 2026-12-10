@@ -3,22 +3,24 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://dq4aohg6py0yo"
-path="res://.godot/imported/shotgun_texture_pbr_20250901.jpg-d95fe48ca691ab22cfd090f1df0c60dc.ctex"
+path.s3tc="res://.godot/imported/shotgun_texture_pbr_20250901.jpg-d95fe48ca691ab22cfd090f1df0c60dc.s3tc.ctex"
+path.etc2="res://.godot/imported/shotgun_texture_pbr_20250901.jpg-d95fe48ca691ab22cfd090f1df0c60dc.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
-"md5": "80c538069ff287ddead91778b0b0a69b"
+"md5": "d02082b409c9407fbad9c79bc99f7d7b"
 }
 
 [deps]
 
 source_file="res://assets/models-optimized/shotgun_texture_pbr_20250901.jpg"
-dest_files=["res://.godot/imported/shotgun_texture_pbr_20250901.jpg-d95fe48ca691ab22cfd090f1df0c60dc.ctex"]
+dest_files=["res://.godot/imported/shotgun_texture_pbr_20250901.jpg-d95fe48ca691ab22cfd090f1df0c60dc.s3tc.ctex", "res://.godot/imported/shotgun_texture_pbr_20250901.jpg-d95fe48ca691ab22cfd090f1df0c60dc.etc2.ctex"]
 
 [params]
 
-compress/mode=1
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.82
 compress/uastc_level=0
@@ -39,5 +41,5 @@ process/premult_alpha=false
 process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
-process/size_limit=512
+process/size_limit=1024
 detect_3d/compress_to=1

@@ -3,22 +3,24 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://cve75d2rmdsyb"
-path="res://.godot/imported/medical_cabinet_texture_pbr_20250901_metallic-texture_pbr_20250901_roughness.jpg-ee1a35ff9da03cd25b287754631e9855.ctex"
+path.s3tc="res://.godot/imported/medical_cabinet_texture_pbr_20250901_metallic-texture_pbr_20250901_roughness.jpg-ee1a35ff9da03cd25b287754631e9855.s3tc.ctex"
+path.etc2="res://.godot/imported/medical_cabinet_texture_pbr_20250901_metallic-texture_pbr_20250901_roughness.jpg-ee1a35ff9da03cd25b287754631e9855.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
-"md5": "f0c1398865e17eaed799ed4aa24df65b"
+"md5": "2acf847f554dfb1316b8ff197ccf6e87"
 }
 
 [deps]
 
 source_file="res://assets/models-optimized/medical_cabinet_texture_pbr_20250901_metallic-texture_pbr_20250901_roughness.jpg"
-dest_files=["res://.godot/imported/medical_cabinet_texture_pbr_20250901_metallic-texture_pbr_20250901_roughness.jpg-ee1a35ff9da03cd25b287754631e9855.ctex"]
+dest_files=["res://.godot/imported/medical_cabinet_texture_pbr_20250901_metallic-texture_pbr_20250901_roughness.jpg-ee1a35ff9da03cd25b287754631e9855.s3tc.ctex", "res://.godot/imported/medical_cabinet_texture_pbr_20250901_metallic-texture_pbr_20250901_roughness.jpg-ee1a35ff9da03cd25b287754631e9855.etc2.ctex"]
 
 [params]
 
-compress/mode=1
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.82
 compress/uastc_level=0

@@ -3,22 +3,24 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://c1hor888jqtks"
-path="res://.godot/imported/campfire_texture_pbr_20250901.jpg-85d19ca234e97b7f3eac45655e9f33c1.ctex"
+path.s3tc="res://.godot/imported/campfire_texture_pbr_20250901.jpg-85d19ca234e97b7f3eac45655e9f33c1.s3tc.ctex"
+path.etc2="res://.godot/imported/campfire_texture_pbr_20250901.jpg-85d19ca234e97b7f3eac45655e9f33c1.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
-"md5": "eaa6d1b24cb96851121dff288747962f"
+"md5": "582144ad4304f62fc89efff2b8479fe9"
 }
 
 [deps]
 
 source_file="res://assets/models/campfire_texture_pbr_20250901.jpg"
-dest_files=["res://.godot/imported/campfire_texture_pbr_20250901.jpg-85d19ca234e97b7f3eac45655e9f33c1.ctex"]
+dest_files=["res://.godot/imported/campfire_texture_pbr_20250901.jpg-85d19ca234e97b7f3eac45655e9f33c1.s3tc.ctex", "res://.godot/imported/campfire_texture_pbr_20250901.jpg-85d19ca234e97b7f3eac45655e9f33c1.etc2.ctex"]
 
 [params]
 
-compress/mode=1
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.82
 compress/uastc_level=0
@@ -39,5 +41,5 @@ process/premult_alpha=false
 process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
-process/size_limit=512
+process/size_limit=1024
 detect_3d/compress_to=1

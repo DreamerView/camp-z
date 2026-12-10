@@ -3,22 +3,24 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://d1sc2y61dmxlu"
-path="res://.godot/imported/fuel_canister_texture_pbr_20250901_normal.jpg-f082d632b42d22bcf3f4d79b0d37f2ca.ctex"
+path.s3tc="res://.godot/imported/fuel_canister_texture_pbr_20250901_normal.jpg-f082d632b42d22bcf3f4d79b0d37f2ca.s3tc.ctex"
+path.etc2="res://.godot/imported/fuel_canister_texture_pbr_20250901_normal.jpg-f082d632b42d22bcf3f4d79b0d37f2ca.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
-"md5": "f8ab645a48a6d7342ac3b4ac3322c2fa"
+"md5": "a9ea2a3e9a6f433e82172590a04d14aa"
 }
 
 [deps]
 
 source_file="res://assets/models/fuel_canister_texture_pbr_20250901_normal.jpg"
-dest_files=["res://.godot/imported/fuel_canister_texture_pbr_20250901_normal.jpg-f082d632b42d22bcf3f4d79b0d37f2ca.ctex"]
+dest_files=["res://.godot/imported/fuel_canister_texture_pbr_20250901_normal.jpg-f082d632b42d22bcf3f4d79b0d37f2ca.s3tc.ctex", "res://.godot/imported/fuel_canister_texture_pbr_20250901_normal.jpg-f082d632b42d22bcf3f4d79b0d37f2ca.etc2.ctex"]
 
 [params]
 
-compress/mode=1
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.82
 compress/uastc_level=0

@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://4ki0i36efh3x"
-path="res://.godot/imported/car_texture_pbr_20250901.jpg-83c8e26a9fb9e4e6e89df31c409e52fb.ctex"
+path.s3tc="res://.godot/imported/car_texture_pbr_20250901.jpg-83c8e26a9fb9e4e6e89df31c409e52fb.s3tc.ctex"
+path.etc2="res://.godot/imported/car_texture_pbr_20250901.jpg-83c8e26a9fb9e4e6e89df31c409e52fb.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "00ab1d3193e01f9eac257828c8950076"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models-optimized/car_texture_pbr_20250901.jpg"
-dest_files=["res://.godot/imported/car_texture_pbr_20250901.jpg-83c8e26a9fb9e4e6e89df31c409e52fb.ctex"]
+dest_files=["res://.godot/imported/car_texture_pbr_20250901.jpg-83c8e26a9fb9e4e6e89df31c409e52fb.s3tc.ctex", "res://.godot/imported/car_texture_pbr_20250901.jpg-83c8e26a9fb9e4e6e89df31c409e52fb.etc2.ctex"]
 
 [params]
 
-compress/mode=1
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.82
 compress/uastc_level=0
@@ -39,5 +41,5 @@ process/premult_alpha=false
 process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
-process/size_limit=512
+process/size_limit=1024
 detect_3d/compress_to=1

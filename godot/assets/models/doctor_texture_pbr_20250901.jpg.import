@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://bee2mdxi2uftt"
-path="res://.godot/imported/doctor_texture_pbr_20250901.jpg-fe0670c637588dafebd2904f4918becc.ctex"
+path.s3tc="res://.godot/imported/doctor_texture_pbr_20250901.jpg-fe0670c637588dafebd2904f4918becc.s3tc.ctex"
+path.etc2="res://.godot/imported/doctor_texture_pbr_20250901.jpg-fe0670c637588dafebd2904f4918becc.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "d34ea1e44b245d13029eb323bba0146f"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/doctor_texture_pbr_20250901.jpg"
-dest_files=["res://.godot/imported/doctor_texture_pbr_20250901.jpg-fe0670c637588dafebd2904f4918becc.ctex"]
+dest_files=["res://.godot/imported/doctor_texture_pbr_20250901.jpg-fe0670c637588dafebd2904f4918becc.s3tc.ctex", "res://.godot/imported/doctor_texture_pbr_20250901.jpg-fe0670c637588dafebd2904f4918becc.etc2.ctex"]
 
 [params]
 
-compress/mode=1
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.82
 compress/uastc_level=0

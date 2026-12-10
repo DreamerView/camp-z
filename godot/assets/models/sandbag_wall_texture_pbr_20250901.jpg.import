@@ -3,22 +3,24 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://0y8ne7smxlin"
-path="res://.godot/imported/sandbag_wall_texture_pbr_20250901.jpg-f5018235612656a526160958a7627b3e.ctex"
+path.s3tc="res://.godot/imported/sandbag_wall_texture_pbr_20250901.jpg-f5018235612656a526160958a7627b3e.s3tc.ctex"
+path.etc2="res://.godot/imported/sandbag_wall_texture_pbr_20250901.jpg-f5018235612656a526160958a7627b3e.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
-"md5": "cf271220536b538d94ccee0979e314a5"
+"md5": "3d0f74f9d4e1a9b789fe240f1c95601d"
 }
 
 [deps]
 
 source_file="res://assets/models/sandbag_wall_texture_pbr_20250901.jpg"
-dest_files=["res://.godot/imported/sandbag_wall_texture_pbr_20250901.jpg-f5018235612656a526160958a7627b3e.ctex"]
+dest_files=["res://.godot/imported/sandbag_wall_texture_pbr_20250901.jpg-f5018235612656a526160958a7627b3e.s3tc.ctex", "res://.godot/imported/sandbag_wall_texture_pbr_20250901.jpg-f5018235612656a526160958a7627b3e.etc2.ctex"]
 
 [params]
 
-compress/mode=1
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.82
 compress/uastc_level=0
@@ -39,5 +41,5 @@ process/premult_alpha=false
 process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
-process/size_limit=512
+process/size_limit=1024
 detect_3d/compress_to=1

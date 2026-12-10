@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://dx88i4m7i7ulu"
-path="res://.godot/imported/car_texture_pbr_20250901_metallic-texture_pbr_20250901_roughness.jpg-af6cf222486c192be555cc8d2975bb9e.ctex"
+path.s3tc="res://.godot/imported/car_texture_pbr_20250901_metallic-texture_pbr_20250901_roughness.jpg-af6cf222486c192be555cc8d2975bb9e.s3tc.ctex"
+path.etc2="res://.godot/imported/car_texture_pbr_20250901_metallic-texture_pbr_20250901_roughness.jpg-af6cf222486c192be555cc8d2975bb9e.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "de8a0a97836fe35dd53f5e0bbac5dc7f"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models-optimized/car_texture_pbr_20250901_metallic-texture_pbr_20250901_roughness.jpg"
-dest_files=["res://.godot/imported/car_texture_pbr_20250901_metallic-texture_pbr_20250901_roughness.jpg-af6cf222486c192be555cc8d2975bb9e.ctex"]
+dest_files=["res://.godot/imported/car_texture_pbr_20250901_metallic-texture_pbr_20250901_roughness.jpg-af6cf222486c192be555cc8d2975bb9e.s3tc.ctex", "res://.godot/imported/car_texture_pbr_20250901_metallic-texture_pbr_20250901_roughness.jpg-af6cf222486c192be555cc8d2975bb9e.etc2.ctex"]
 
 [params]
 
-compress/mode=1
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.82
 compress/uastc_level=0

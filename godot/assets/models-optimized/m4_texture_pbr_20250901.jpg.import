@@ -3,22 +3,24 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://cj8wy2hkrmx1p"
-path="res://.godot/imported/m4_texture_pbr_20250901.jpg-629c6ea67655a07491598f8d0779e7b5.ctex"
+path.s3tc="res://.godot/imported/m4_texture_pbr_20250901.jpg-629c6ea67655a07491598f8d0779e7b5.s3tc.ctex"
+path.etc2="res://.godot/imported/m4_texture_pbr_20250901.jpg-629c6ea67655a07491598f8d0779e7b5.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
-"md5": "c0e114e48ed1e5b756be595cd60d426e"
+"md5": "71345f2056c12bfb71036995938ffa21"
 }
 
 [deps]
 
 source_file="res://assets/models-optimized/m4_texture_pbr_20250901.jpg"
-dest_files=["res://.godot/imported/m4_texture_pbr_20250901.jpg-629c6ea67655a07491598f8d0779e7b5.ctex"]
+dest_files=["res://.godot/imported/m4_texture_pbr_20250901.jpg-629c6ea67655a07491598f8d0779e7b5.s3tc.ctex", "res://.godot/imported/m4_texture_pbr_20250901.jpg-629c6ea67655a07491598f8d0779e7b5.etc2.ctex"]
 
 [params]
 
-compress/mode=1
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.82
 compress/uastc_level=0
@@ -39,5 +41,5 @@ process/premult_alpha=false
 process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
-process/size_limit=512
+process/size_limit=1024
 detect_3d/compress_to=1

@@ -3,22 +3,24 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://b6rsuajl8wmxt"
-path="res://.godot/imported/field_radio_texture_pbr_20250901_metallic-texture_pbr_20250901_roughness.jpg-6c0e439c7e82c3f0a905741945711cf0.ctex"
+path.s3tc="res://.godot/imported/field_radio_texture_pbr_20250901_metallic-texture_pbr_20250901_roughness.jpg-6c0e439c7e82c3f0a905741945711cf0.s3tc.ctex"
+path.etc2="res://.godot/imported/field_radio_texture_pbr_20250901_metallic-texture_pbr_20250901_roughness.jpg-6c0e439c7e82c3f0a905741945711cf0.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
-"md5": "5de8c10016fb8a9f58dc16e251d66fc4"
+"md5": "2ee22894e4b23eede6ea6741a4952aa2"
 }
 
 [deps]
 
 source_file="res://assets/models-optimized/field_radio_texture_pbr_20250901_metallic-texture_pbr_20250901_roughness.jpg"
-dest_files=["res://.godot/imported/field_radio_texture_pbr_20250901_metallic-texture_pbr_20250901_roughness.jpg-6c0e439c7e82c3f0a905741945711cf0.ctex"]
+dest_files=["res://.godot/imported/field_radio_texture_pbr_20250901_metallic-texture_pbr_20250901_roughness.jpg-6c0e439c7e82c3f0a905741945711cf0.s3tc.ctex", "res://.godot/imported/field_radio_texture_pbr_20250901_metallic-texture_pbr_20250901_roughness.jpg-6c0e439c7e82c3f0a905741945711cf0.etc2.ctex"]
 
 [params]
 
-compress/mode=1
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.82
 compress/uastc_level=0

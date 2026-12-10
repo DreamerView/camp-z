@@ -3,22 +3,24 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://o5rdjaunyds8"
-path="res://.godot/imported/military_tent_texture_pbr_20250901_normal.jpg-af619cdd6ad44783618d8c5834755815.ctex"
+path.s3tc="res://.godot/imported/military_tent_texture_pbr_20250901_normal.jpg-af619cdd6ad44783618d8c5834755815.s3tc.ctex"
+path.etc2="res://.godot/imported/military_tent_texture_pbr_20250901_normal.jpg-af619cdd6ad44783618d8c5834755815.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
-"md5": "f9b1900bc14336b8392447cb027166ad"
+"md5": "cf6488bec9380e0e68dacdc54f9d85ca"
 }
 
 [deps]
 
 source_file="res://assets/models-optimized/military_tent_texture_pbr_20250901_normal.jpg"
-dest_files=["res://.godot/imported/military_tent_texture_pbr_20250901_normal.jpg-af619cdd6ad44783618d8c5834755815.ctex"]
+dest_files=["res://.godot/imported/military_tent_texture_pbr_20250901_normal.jpg-af619cdd6ad44783618d8c5834755815.s3tc.ctex", "res://.godot/imported/military_tent_texture_pbr_20250901_normal.jpg-af619cdd6ad44783618d8c5834755815.etc2.ctex"]
 
 [params]
 
-compress/mode=1
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.82
 compress/uastc_level=0
@@ -39,5 +41,5 @@ process/premult_alpha=false
 process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
-process/size_limit=256
+process/size_limit=1024
 detect_3d/compress_to=1

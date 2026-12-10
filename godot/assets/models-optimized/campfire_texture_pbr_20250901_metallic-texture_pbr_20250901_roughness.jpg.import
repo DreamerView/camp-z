@@ -3,22 +3,24 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://xfmqs24xqfs1"
-path="res://.godot/imported/campfire_texture_pbr_20250901_metallic-texture_pbr_20250901_roughness.jpg-e52effacd32b7aaa533048b4fa85d508.ctex"
+path.s3tc="res://.godot/imported/campfire_texture_pbr_20250901_metallic-texture_pbr_20250901_roughness.jpg-e52effacd32b7aaa533048b4fa85d508.s3tc.ctex"
+path.etc2="res://.godot/imported/campfire_texture_pbr_20250901_metallic-texture_pbr_20250901_roughness.jpg-e52effacd32b7aaa533048b4fa85d508.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
-"md5": "4f3dd85f07ba44204c4043612bdd086d"
+"md5": "ccaedce5dd8d58efda16950ac7970b5a"
 }
 
 [deps]
 
 source_file="res://assets/models-optimized/campfire_texture_pbr_20250901_metallic-texture_pbr_20250901_roughness.jpg"
-dest_files=["res://.godot/imported/campfire_texture_pbr_20250901_metallic-texture_pbr_20250901_roughness.jpg-e52effacd32b7aaa533048b4fa85d508.ctex"]
+dest_files=["res://.godot/imported/campfire_texture_pbr_20250901_metallic-texture_pbr_20250901_roughness.jpg-e52effacd32b7aaa533048b4fa85d508.s3tc.ctex", "res://.godot/imported/campfire_texture_pbr_20250901_metallic-texture_pbr_20250901_roughness.jpg-e52effacd32b7aaa533048b4fa85d508.etc2.ctex"]
 
 [params]
 
-compress/mode=1
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.82
 compress/uastc_level=0

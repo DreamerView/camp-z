@@ -3,22 +3,24 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://wv62mys8w0y3"
-path="res://.godot/imported/field_radio_texture_pbr_20250901.jpg-533c7507833ff62ed80ac8e9515ccdb8.ctex"
+path.s3tc="res://.godot/imported/field_radio_texture_pbr_20250901.jpg-533c7507833ff62ed80ac8e9515ccdb8.s3tc.ctex"
+path.etc2="res://.godot/imported/field_radio_texture_pbr_20250901.jpg-533c7507833ff62ed80ac8e9515ccdb8.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
-"md5": "427266b304e852d969e4dd3fe8f1b269"
+"md5": "3bd7e3e4a1b33a580e554ed83774dc6d"
 }
 
 [deps]
 
 source_file="res://assets/models-optimized/field_radio_texture_pbr_20250901.jpg"
-dest_files=["res://.godot/imported/field_radio_texture_pbr_20250901.jpg-533c7507833ff62ed80ac8e9515ccdb8.ctex"]
+dest_files=["res://.godot/imported/field_radio_texture_pbr_20250901.jpg-533c7507833ff62ed80ac8e9515ccdb8.s3tc.ctex", "res://.godot/imported/field_radio_texture_pbr_20250901.jpg-533c7507833ff62ed80ac8e9515ccdb8.etc2.ctex"]
 
 [params]
 
-compress/mode=1
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.82
 compress/uastc_level=0

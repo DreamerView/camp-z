@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://ba7n8cyx25kcd"
-path="res://.godot/imported/woman_heavy_texture_pbr_20250901.jpg-efddee2b2acf890230498e471babb6f0.ctex"
+path.s3tc="res://.godot/imported/woman_heavy_texture_pbr_20250901.jpg-efddee2b2acf890230498e471babb6f0.s3tc.ctex"
+path.etc2="res://.godot/imported/woman_heavy_texture_pbr_20250901.jpg-efddee2b2acf890230498e471babb6f0.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "9f6ec29ac99abccb67b0e8475f24a5a3"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/woman_heavy_texture_pbr_20250901.jpg"
-dest_files=["res://.godot/imported/woman_heavy_texture_pbr_20250901.jpg-efddee2b2acf890230498e471babb6f0.ctex"]
+dest_files=["res://.godot/imported/woman_heavy_texture_pbr_20250901.jpg-efddee2b2acf890230498e471babb6f0.s3tc.ctex", "res://.godot/imported/woman_heavy_texture_pbr_20250901.jpg-efddee2b2acf890230498e471babb6f0.etc2.ctex"]
 
 [params]
 
-compress/mode=1
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.82
 compress/uastc_level=0

@@ -3,22 +3,24 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://bde173scyyd3u"
-path="res://.godot/imported/wooden_chair_texture_pbr_20250901_normal.jpg-08c2de25f90113de983184962a4f991a.ctex"
+path.s3tc="res://.godot/imported/wooden_chair_texture_pbr_20250901_normal.jpg-08c2de25f90113de983184962a4f991a.s3tc.ctex"
+path.etc2="res://.godot/imported/wooden_chair_texture_pbr_20250901_normal.jpg-08c2de25f90113de983184962a4f991a.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
-"md5": "91065db3633fdad89ff1a1aa5ff294f4"
+"md5": "3e3dc39a2c3afdb8adccae28456ff4b8"
 }
 
 [deps]
 
 source_file="res://assets/models-optimized/wooden_chair_texture_pbr_20250901_normal.jpg"
-dest_files=["res://.godot/imported/wooden_chair_texture_pbr_20250901_normal.jpg-08c2de25f90113de983184962a4f991a.ctex"]
+dest_files=["res://.godot/imported/wooden_chair_texture_pbr_20250901_normal.jpg-08c2de25f90113de983184962a4f991a.s3tc.ctex", "res://.godot/imported/wooden_chair_texture_pbr_20250901_normal.jpg-08c2de25f90113de983184962a4f991a.etc2.ctex"]
 
 [params]
 
-compress/mode=1
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.82
 compress/uastc_level=0

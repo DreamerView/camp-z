@@ -3,22 +3,24 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://b346lycqbfvco"
-path="res://.godot/imported/military_floodlight_texture_pbr_20250901_metallic-texture_pbr_20250901_roughness.jpg-cac428ac68881423e24dc87484674275.ctex"
+path.s3tc="res://.godot/imported/military_floodlight_texture_pbr_20250901_metallic-texture_pbr_20250901_roughness.jpg-cac428ac68881423e24dc87484674275.s3tc.ctex"
+path.etc2="res://.godot/imported/military_floodlight_texture_pbr_20250901_metallic-texture_pbr_20250901_roughness.jpg-cac428ac68881423e24dc87484674275.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
-"md5": "23d5e6cd687bbea5a57e049a00446cde"
+"md5": "a3fe2a0d41dcc9c4bab9a4e7c7210fed"
 }
 
 [deps]
 
 source_file="res://assets/models-optimized/military_floodlight_texture_pbr_20250901_metallic-texture_pbr_20250901_roughness.jpg"
-dest_files=["res://.godot/imported/military_floodlight_texture_pbr_20250901_metallic-texture_pbr_20250901_roughness.jpg-cac428ac68881423e24dc87484674275.ctex"]
+dest_files=["res://.godot/imported/military_floodlight_texture_pbr_20250901_metallic-texture_pbr_20250901_roughness.jpg-cac428ac68881423e24dc87484674275.s3tc.ctex", "res://.godot/imported/military_floodlight_texture_pbr_20250901_metallic-texture_pbr_20250901_roughness.jpg-cac428ac68881423e24dc87484674275.etc2.ctex"]
 
 [params]
 
-compress/mode=1
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.82
 compress/uastc_level=0

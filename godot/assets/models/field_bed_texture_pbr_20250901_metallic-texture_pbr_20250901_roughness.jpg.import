@@ -3,22 +3,24 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://clmufw7r8ep"
-path="res://.godot/imported/field_bed_texture_pbr_20250901_metallic-texture_pbr_20250901_roughness.jpg-24f17ba29e9ae9cc48a844797a258699.ctex"
+path.s3tc="res://.godot/imported/field_bed_texture_pbr_20250901_metallic-texture_pbr_20250901_roughness.jpg-24f17ba29e9ae9cc48a844797a258699.s3tc.ctex"
+path.etc2="res://.godot/imported/field_bed_texture_pbr_20250901_metallic-texture_pbr_20250901_roughness.jpg-24f17ba29e9ae9cc48a844797a258699.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
-"md5": "591e4b86a84a19711d7db7f0116b46dd"
+"md5": "c6f8387cf24cb2e563c1cbd6a6d698c5"
 }
 
 [deps]
 
 source_file="res://assets/models/field_bed_texture_pbr_20250901_metallic-texture_pbr_20250901_roughness.jpg"
-dest_files=["res://.godot/imported/field_bed_texture_pbr_20250901_metallic-texture_pbr_20250901_roughness.jpg-24f17ba29e9ae9cc48a844797a258699.ctex"]
+dest_files=["res://.godot/imported/field_bed_texture_pbr_20250901_metallic-texture_pbr_20250901_roughness.jpg-24f17ba29e9ae9cc48a844797a258699.s3tc.ctex", "res://.godot/imported/field_bed_texture_pbr_20250901_metallic-texture_pbr_20250901_roughness.jpg-24f17ba29e9ae9cc48a844797a258699.etc2.ctex"]
 
 [params]
 
-compress/mode=1
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.82
 compress/uastc_level=0

@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://21kvde3b328m"
-path="res://.godot/imported/turret_texture_pbr_20250901_metallic-texture_pbr_20250901_roughness.jpg-5399ebc67428d1e547b61582680e892f.ctex"
+path.s3tc="res://.godot/imported/turret_texture_pbr_20250901_metallic-texture_pbr_20250901_roughness.jpg-5399ebc67428d1e547b61582680e892f.s3tc.ctex"
+path.etc2="res://.godot/imported/turret_texture_pbr_20250901_metallic-texture_pbr_20250901_roughness.jpg-5399ebc67428d1e547b61582680e892f.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "76f429a48ffb24ba139d424e691c55e7"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models-optimized/turret_texture_pbr_20250901_metallic-texture_pbr_20250901_roughness.jpg"
-dest_files=["res://.godot/imported/turret_texture_pbr_20250901_metallic-texture_pbr_20250901_roughness.jpg-5399ebc67428d1e547b61582680e892f.ctex"]
+dest_files=["res://.godot/imported/turret_texture_pbr_20250901_metallic-texture_pbr_20250901_roughness.jpg-5399ebc67428d1e547b61582680e892f.s3tc.ctex", "res://.godot/imported/turret_texture_pbr_20250901_metallic-texture_pbr_20250901_roughness.jpg-5399ebc67428d1e547b61582680e892f.etc2.ctex"]
 
 [params]
 
-compress/mode=1
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.82
 compress/uastc_level=0

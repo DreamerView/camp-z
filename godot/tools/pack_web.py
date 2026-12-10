@@ -41,7 +41,7 @@ PACKED_LOADER = """
 		if (typeof caches === 'undefined' || campZKeep.size === 0) {
 			return;
 		}
-		for (const pack of window.campZPacks || []) campZKeep.add(pack.url);   // fetched by the page (web_shell.html)
+		for (const pack of window.campZPacks || []) { campZKeep.add(pack.url); if (pack.gz) campZKeep.add(pack.gz); }   // fetched by the page (web_shell.html)
 		const store = await caches.open(CAMP_Z_CACHE);
 		for (const request of await store.keys()) {
 			if (!campZKeep.has(request.url)) {
@@ -101,8 +101,22 @@ def pack(html, archive, open_server):
     # The packs after index.pck (tools/build_web.py, scripts/content_pack.gd), fetched in this order behind the menu.
     later = [html.with_name(name) for name in ("menu.pck", "content.pck", "story.pck") if html.with_name(name).exists()]
     later_data = [pack.read_bytes() for pack in later]
+    # menu.pck / content.pck carry S3TC model textures; their ETC2 twins (menu.etc2.pck ..., tools/build_web.py) are
+    # fetched instead by a browser whose GPU does not read S3TC (phones), ADR-0027
+    phone = {pack.name: pack.with_name(pack.stem + ".etc2.pck") for pack in later if pack.with_name(pack.stem + ".etc2.pck").exists()}
+    phone_data = {name: twin.read_bytes() for name, twin in phone.items()}
+    # Each later pack also as <name>.pck.gz (ADR-0027): compressed textures and meshes still shrink by a quarter or
+    # more, and a static host serves the .gz as it is; the page inflates it with DecompressionStream
+    def gzipped(pack, data):
+        target = pack.with_name(pack.name + ".gz")
+        with target.open("wb") as destination:
+            with gzip.GzipFile(fileobj=destination, filename="", mtime=0, mode="wb", compresslevel=6) as packed:
+                packed.write(data)
+        return target
+    gz = {pack.name: gzipped(pack, data) for pack, data in zip(later, later_data)}
+    gz.update({phone[name].name: gzipped(phone[name], data) for name, data in phone_data.items()})
     # One revision for the whole build: the patched loader already carries the wasm and pck hashes.
-    pack_rev = hashlib.sha256(js.read_bytes() + game_data + b"".join(later_data)).hexdigest()[:12]
+    pack_rev = hashlib.sha256(js.read_bytes() + game_data + b"".join(later_data) + b"".join(phone_data.values())).hexdigest()[:12]
     # Fetched with no-store by the page to notice a newer deployment (stale tab or stale cached HTML).
     # The game version (project.godot, tools/bump_version.py) goes along for the loader and the update banner.
     found = re.search(r'^config/version="([^"]*)"$', (Path(__file__).resolve().parent.parent / "project.godot").read_text(encoding="utf-8"), re.M)
@@ -113,9 +127,21 @@ def pack(html, archive, open_server):
         packs = []
         for pack, data in zip(later, later_data):
             rev_of = hashlib.sha256(data).hexdigest()[:12]
+            twin = ""
+            if pack.name in phone:
+                twin_data = phone_data[pack.name]
+                twin_rev = hashlib.sha256(twin_data).hexdigest()[:12]
+                twin = (f', etc2: {{ url: new URL("{phone[pack.name].name}?v={twin_rev}", location.href).href,'
+                        f' gz: new URL("{gz[phone[pack.name].name].name}?v={twin_rev}", location.href).href,'
+                        f' rev: "{twin_rev}", size: {len(twin_data)} }}')
             packs.append(f'{{ name: "{pack.stem}", url: new URL("{pack.name}?v={rev_of}", location.href).href,'
-                         f' rev: "{rev_of}", size: {len(data)} }}')
-        marker += " window.campZPacks = [" + ", ".join(packs) + "];"
+                         f' gz: new URL("{gz[pack.name].name}?v={rev_of}", location.href).href,'
+                         f' rev: "{rev_of}", size: {len(data)}{twin} }}')
+        # a GPU without S3TC (phones) takes the ETC2 twins
+        marker += (" window.campZPacks = (() => { let s3tc = true; try { const gl = document.createElement('canvas')"
+                   ".getContext('webgl2'); s3tc = !gl || !!gl.getExtension('WEBGL_compressed_texture_s3tc'); } catch (e) {}"
+                   " window.campZTextureFormat = s3tc ? 's3tc' : 'etc2';"
+                   " return [" + ", ".join(packs) + "].map((p) => (!s3tc && p.etc2) ? Object.assign(p, p.etc2) : p); })();")
         shell = shell.replace(SHELL_MARKER, marker, 1)
         html.write_text(shell, encoding="utf-8", newline="\n")
     if open_server:
@@ -124,13 +150,15 @@ def pack(html, archive, open_server):
     if archive:
         with ZipFile(archive, "w", ZIP_DEFLATED, compresslevel=9) as bundle:
             bundle.write(html.parent / "version.json", "version.json")
-            for asset in sorted([*html.parent.glob(f"{html.stem}.*"), *later]):
+            for asset in sorted([*html.parent.glob(f"{html.stem}.*"), *later, *phone.values(), *gz.values()]):
                 if asset.is_file():
                     mode = ZIP_STORED if asset == compressed else ZIP_DEFLATED
                     bundle.write(asset, asset.name, compress_type=mode)
     percentage = compressed.stat().st_size / wasm.stat().st_size * 100
     print(f"Build revision: {pack_rev}")
     sizes = [(f"{html.stem}.pck", len(game_data))] + [(pack.name, len(data)) for pack, data in zip(later, later_data)]
+    sizes += [(phone[name].name, len(data)) for name, data in phone_data.items()]
+    sizes += [(target.name, target.stat().st_size) for target in gz.values()]
     print("Packs: " + ", ".join(f"{name} {size:,} bytes" for name, size in sizes))
     print(f"WASM: {wasm.stat().st_size:,} bytes -> {compressed.stat().st_size:,} bytes ({percentage:.1f}%)")
 

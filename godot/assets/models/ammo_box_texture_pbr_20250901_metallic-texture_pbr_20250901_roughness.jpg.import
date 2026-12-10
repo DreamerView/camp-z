@@ -3,22 +3,24 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://088bxvw3jidl"
-path="res://.godot/imported/ammo_box_texture_pbr_20250901_metallic-texture_pbr_20250901_roughness.jpg-10a503a7994995a3e60abd966335a8c2.ctex"
+path.s3tc="res://.godot/imported/ammo_box_texture_pbr_20250901_metallic-texture_pbr_20250901_roughness.jpg-10a503a7994995a3e60abd966335a8c2.s3tc.ctex"
+path.etc2="res://.godot/imported/ammo_box_texture_pbr_20250901_metallic-texture_pbr_20250901_roughness.jpg-10a503a7994995a3e60abd966335a8c2.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
-"md5": "1e5d42aec2282a6bee274f14c6f0db9f"
+"md5": "c9e68a80373ce2d185588bb2da682e97"
 }
 
 [deps]
 
 source_file="res://assets/models/ammo_box_texture_pbr_20250901_metallic-texture_pbr_20250901_roughness.jpg"
-dest_files=["res://.godot/imported/ammo_box_texture_pbr_20250901_metallic-texture_pbr_20250901_roughness.jpg-10a503a7994995a3e60abd966335a8c2.ctex"]
+dest_files=["res://.godot/imported/ammo_box_texture_pbr_20250901_metallic-texture_pbr_20250901_roughness.jpg-10a503a7994995a3e60abd966335a8c2.s3tc.ctex", "res://.godot/imported/ammo_box_texture_pbr_20250901_metallic-texture_pbr_20250901_roughness.jpg-10a503a7994995a3e60abd966335a8c2.etc2.ctex"]
 
 [params]
 
-compress/mode=1
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.82
 compress/uastc_level=0

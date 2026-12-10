@@ -3,22 +3,24 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://h0cxkbecwtgn"
-path="res://.godot/imported/metal_fence_texture_pbr_20250901.jpg-a76e4a28464ae76fcab05193bcefc994.ctex"
+path.s3tc="res://.godot/imported/metal_fence_texture_pbr_20250901.jpg-a76e4a28464ae76fcab05193bcefc994.s3tc.ctex"
+path.etc2="res://.godot/imported/metal_fence_texture_pbr_20250901.jpg-a76e4a28464ae76fcab05193bcefc994.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
-"md5": "dc50958b581450dbc5640e5cf1e0d3dd"
+"md5": "8b42b0ed82436fd0a5334c2276a38e78"
 }
 
 [deps]
 
 source_file="res://assets/models/metal_fence_texture_pbr_20250901.jpg"
-dest_files=["res://.godot/imported/metal_fence_texture_pbr_20250901.jpg-a76e4a28464ae76fcab05193bcefc994.ctex"]
+dest_files=["res://.godot/imported/metal_fence_texture_pbr_20250901.jpg-a76e4a28464ae76fcab05193bcefc994.s3tc.ctex", "res://.godot/imported/metal_fence_texture_pbr_20250901.jpg-a76e4a28464ae76fcab05193bcefc994.etc2.ctex"]
 
 [params]
 
-compress/mode=1
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.82
 compress/uastc_level=0
@@ -39,5 +41,5 @@ process/premult_alpha=false
 process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
-process/size_limit=512
+process/size_limit=1024
 detect_3d/compress_to=1

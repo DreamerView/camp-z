@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://iafkyby1lwgb"
-path="res://.godot/imported/zombie_dog_texture_pbr_20250901_metallic-texture_pbr_20250901_roughness.jpg-08c969e0f942d8103a0b64a391f38120.ctex"
+path.s3tc="res://.godot/imported/zombie_dog_texture_pbr_20250901_metallic-texture_pbr_20250901_roughness.jpg-08c969e0f942d8103a0b64a391f38120.s3tc.ctex"
+path.etc2="res://.godot/imported/zombie_dog_texture_pbr_20250901_metallic-texture_pbr_20250901_roughness.jpg-08c969e0f942d8103a0b64a391f38120.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "af94df3ab32512d47263eeee3b1d4748"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/zombie_dog_texture_pbr_20250901_metallic-texture_pbr_20250901_roughness.jpg"
-dest_files=["res://.godot/imported/zombie_dog_texture_pbr_20250901_metallic-texture_pbr_20250901_roughness.jpg-08c969e0f942d8103a0b64a391f38120.ctex"]
+dest_files=["res://.godot/imported/zombie_dog_texture_pbr_20250901_metallic-texture_pbr_20250901_roughness.jpg-08c969e0f942d8103a0b64a391f38120.s3tc.ctex", "res://.godot/imported/zombie_dog_texture_pbr_20250901_metallic-texture_pbr_20250901_roughness.jpg-08c969e0f942d8103a0b64a391f38120.etc2.ctex"]
 
 [params]
 
-compress/mode=1
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.82
 compress/uastc_level=0

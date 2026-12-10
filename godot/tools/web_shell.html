@@ -175,13 +175,19 @@
 				let started = false;
 				async function fetchPack(pack, into) {
 					const store = typeof caches !== 'undefined' ? await caches.open('camp-z-files').catch(() => null) : null;
-					let reply = store ? await store.match(pack.url).catch(() => null) : null;
+					// <name>.pck.gz where the browser can inflate it (tools/pack_web.py), the plain pack otherwise
+					const packed = !!pack.gz && typeof DecompressionStream === 'function';
+					const url = packed ? pack.gz : pack.url;
+					let reply = store ? await store.match(url).catch(() => null) : null;
 					if (!reply) {
-						reply = await fetch(pack.url);
-						if (!reply.ok) throw new Error('HTTP ' + reply.status);
-						if (store) store.put(pack.url, reply.clone()).catch(() => {});
+						reply = await fetch(url);
+						if (!reply.ok || (reply.headers.get('content-type') || '').includes('text/html')) throw new Error('HTTP ' + reply.status);
+						if (store) store.put(url, reply.clone()).catch(() => {});
 					}
-					const reader = reply.body.getReader();
+					// a host that already sent it with Content-Encoding: gzip has the browser inflate it
+					const body = packed && reply.headers.get('content-encoding') !== 'gzip'
+						? reply.body.pipeThrough(new DecompressionStream('gzip')) : reply.body;
+					const reader = body.getReader();
 					let bytes = new Uint8Array(pack.size);
 					let at = 0;
 					for (;;) {
@@ -197,7 +203,7 @@
 						into.loaded = at;
 					}
 					if (at !== pack.size) {
-						if (store) await store.delete(pack.url).catch(() => {});
+						if (store) await store.delete(url).catch(() => {});
 						throw new Error(pack.name + '.pck: ' + at + ' of ' + pack.size + ' bytes');
 					}
 					const path = '/tmp/camp-z-' + pack.name + '-' + pack.rev + '.pck';

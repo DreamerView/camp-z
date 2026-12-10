@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://cki3ue6y35rqf"
-path="res://.godot/imported/vehicle_ambulance_2_Material_001_orm.jpg-b681eff2db3c6179e36392a55a11fb3e.ctex"
+path.s3tc="res://.godot/imported/vehicle_ambulance_2_Material_001_orm.jpg-b681eff2db3c6179e36392a55a11fb3e.s3tc.ctex"
+path.etc2="res://.godot/imported/vehicle_ambulance_2_Material_001_orm.jpg-b681eff2db3c6179e36392a55a11fb3e.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "41bbcb1702f86937df98cc21a10dc31d"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models-optimized/vehicle_ambulance_2_Material_001_orm.jpg"
-dest_files=["res://.godot/imported/vehicle_ambulance_2_Material_001_orm.jpg-b681eff2db3c6179e36392a55a11fb3e.ctex"]
+dest_files=["res://.godot/imported/vehicle_ambulance_2_Material_001_orm.jpg-b681eff2db3c6179e36392a55a11fb3e.s3tc.ctex", "res://.godot/imported/vehicle_ambulance_2_Material_001_orm.jpg-b681eff2db3c6179e36392a55a11fb3e.etc2.ctex"]
 
 [params]
 
-compress/mode=1
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.82
 compress/uastc_level=0

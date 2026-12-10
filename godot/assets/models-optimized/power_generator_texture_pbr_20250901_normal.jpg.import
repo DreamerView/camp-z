@@ -3,22 +3,24 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://b5x51nhoj8l1q"
-path="res://.godot/imported/power_generator_texture_pbr_20250901_normal.jpg-fa05cc18949e863851b15566598e39d6.ctex"
+path.s3tc="res://.godot/imported/power_generator_texture_pbr_20250901_normal.jpg-fa05cc18949e863851b15566598e39d6.s3tc.ctex"
+path.etc2="res://.godot/imported/power_generator_texture_pbr_20250901_normal.jpg-fa05cc18949e863851b15566598e39d6.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
-"md5": "e12c79d9a0876010854d07ddd3f5ef6d"
+"md5": "772815606c30c4e4a37b3642ff260d26"
 }
 
 [deps]
 
 source_file="res://assets/models-optimized/power_generator_texture_pbr_20250901_normal.jpg"
-dest_files=["res://.godot/imported/power_generator_texture_pbr_20250901_normal.jpg-fa05cc18949e863851b15566598e39d6.ctex"]
+dest_files=["res://.godot/imported/power_generator_texture_pbr_20250901_normal.jpg-fa05cc18949e863851b15566598e39d6.s3tc.ctex", "res://.godot/imported/power_generator_texture_pbr_20250901_normal.jpg-fa05cc18949e863851b15566598e39d6.etc2.ctex"]
 
 [params]
 
-compress/mode=1
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.82
 compress/uastc_level=0
@@ -39,5 +41,5 @@ process/premult_alpha=false
 process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
-process/size_limit=256
+process/size_limit=1024
 detect_3d/compress_to=1

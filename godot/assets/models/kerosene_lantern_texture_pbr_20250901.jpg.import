@@ -3,22 +3,24 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://4ecr8auw82tr"
-path="res://.godot/imported/kerosene_lantern_texture_pbr_20250901.jpg-4cc45ab80c49823e22b4aded6c03ea51.ctex"
+path.s3tc="res://.godot/imported/kerosene_lantern_texture_pbr_20250901.jpg-4cc45ab80c49823e22b4aded6c03ea51.s3tc.ctex"
+path.etc2="res://.godot/imported/kerosene_lantern_texture_pbr_20250901.jpg-4cc45ab80c49823e22b4aded6c03ea51.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
-"md5": "ff67624237c0b37b9f556ce00be68689"
+"md5": "a87813781231d510ef85ea48b50c6625"
 }
 
 [deps]
 
 source_file="res://assets/models/kerosene_lantern_texture_pbr_20250901.jpg"
-dest_files=["res://.godot/imported/kerosene_lantern_texture_pbr_20250901.jpg-4cc45ab80c49823e22b4aded6c03ea51.ctex"]
+dest_files=["res://.godot/imported/kerosene_lantern_texture_pbr_20250901.jpg-4cc45ab80c49823e22b4aded6c03ea51.s3tc.ctex", "res://.godot/imported/kerosene_lantern_texture_pbr_20250901.jpg-4cc45ab80c49823e22b4aded6c03ea51.etc2.ctex"]
 
 [params]
 
-compress/mode=1
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.82
 compress/uastc_level=0

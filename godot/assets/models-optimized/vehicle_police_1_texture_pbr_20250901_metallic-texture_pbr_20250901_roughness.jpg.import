@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://b0b2myq4cyso2"
-path="res://.godot/imported/vehicle_police_1_texture_pbr_20250901_metallic-texture_pbr_20250901_roughness.jpg-934517fca4fa747d928b9480d859bbf3.ctex"
+path.s3tc="res://.godot/imported/vehicle_police_1_texture_pbr_20250901_metallic-texture_pbr_20250901_roughness.jpg-934517fca4fa747d928b9480d859bbf3.s3tc.ctex"
+path.etc2="res://.godot/imported/vehicle_police_1_texture_pbr_20250901_metallic-texture_pbr_20250901_roughness.jpg-934517fca4fa747d928b9480d859bbf3.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "715a32ed3ecac4c646a92743dc2eb7de"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models-optimized/vehicle_police_1_texture_pbr_20250901_metallic-texture_pbr_20250901_roughness.jpg"
-dest_files=["res://.godot/imported/vehicle_police_1_texture_pbr_20250901_metallic-texture_pbr_20250901_roughness.jpg-934517fca4fa747d928b9480d859bbf3.ctex"]
+dest_files=["res://.godot/imported/vehicle_police_1_texture_pbr_20250901_metallic-texture_pbr_20250901_roughness.jpg-934517fca4fa747d928b9480d859bbf3.s3tc.ctex", "res://.godot/imported/vehicle_police_1_texture_pbr_20250901_metallic-texture_pbr_20250901_roughness.jpg-934517fca4fa747d928b9480d859bbf3.etc2.ctex"]
 
 [params]
 
-compress/mode=1
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.82
 compress/uastc_level=0

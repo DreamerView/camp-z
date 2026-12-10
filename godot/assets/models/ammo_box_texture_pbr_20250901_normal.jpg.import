@@ -3,22 +3,24 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://wiqxjx685ifa"
-path="res://.godot/imported/ammo_box_texture_pbr_20250901_normal.jpg-4fb5b17bb460133bddfdb32afd797e0e.ctex"
+path.s3tc="res://.godot/imported/ammo_box_texture_pbr_20250901_normal.jpg-4fb5b17bb460133bddfdb32afd797e0e.s3tc.ctex"
+path.etc2="res://.godot/imported/ammo_box_texture_pbr_20250901_normal.jpg-4fb5b17bb460133bddfdb32afd797e0e.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
-"md5": "28ebf8762f610b6c8ab884f44d2027d2"
+"md5": "e93bf2257b5d1ced7e7332a7f9c0b990"
 }
 
 [deps]
 
 source_file="res://assets/models/ammo_box_texture_pbr_20250901_normal.jpg"
-dest_files=["res://.godot/imported/ammo_box_texture_pbr_20250901_normal.jpg-4fb5b17bb460133bddfdb32afd797e0e.ctex"]
+dest_files=["res://.godot/imported/ammo_box_texture_pbr_20250901_normal.jpg-4fb5b17bb460133bddfdb32afd797e0e.s3tc.ctex", "res://.godot/imported/ammo_box_texture_pbr_20250901_normal.jpg-4fb5b17bb460133bddfdb32afd797e0e.etc2.ctex"]
 
 [params]
 
-compress/mode=1
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.82
 compress/uastc_level=0

@@ -3,22 +3,24 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://qx27h7qwyecy"
-path="res://.godot/imported/sandbag_wall_texture_pbr_20250901_metallic-texture_pbr_20250901_roughness.jpg-b54dc05d2671599a844485964f0f238d.ctex"
+path.s3tc="res://.godot/imported/sandbag_wall_texture_pbr_20250901_metallic-texture_pbr_20250901_roughness.jpg-b54dc05d2671599a844485964f0f238d.s3tc.ctex"
+path.etc2="res://.godot/imported/sandbag_wall_texture_pbr_20250901_metallic-texture_pbr_20250901_roughness.jpg-b54dc05d2671599a844485964f0f238d.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
-"md5": "0e6454fc326b97d1fce35a9776b29257"
+"md5": "1415dd6d932f7100db539a338ce7b2bc"
 }
 
 [deps]
 
 source_file="res://assets/models-optimized/sandbag_wall_texture_pbr_20250901_metallic-texture_pbr_20250901_roughness.jpg"
-dest_files=["res://.godot/imported/sandbag_wall_texture_pbr_20250901_metallic-texture_pbr_20250901_roughness.jpg-b54dc05d2671599a844485964f0f238d.ctex"]
+dest_files=["res://.godot/imported/sandbag_wall_texture_pbr_20250901_metallic-texture_pbr_20250901_roughness.jpg-b54dc05d2671599a844485964f0f238d.s3tc.ctex", "res://.godot/imported/sandbag_wall_texture_pbr_20250901_metallic-texture_pbr_20250901_roughness.jpg-b54dc05d2671599a844485964f0f238d.etc2.ctex"]
 
 [params]
 
-compress/mode=1
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.82
 compress/uastc_level=0

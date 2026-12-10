@@ -3,22 +3,24 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://bs0d2250k6r36"
-path="res://.godot/imported/zombie_kas_texture_pbr_20250901.jpg-8185a01c075e91c9c64ccbc160f5396e.ctex"
+path.s3tc="res://.godot/imported/zombie_kas_texture_pbr_20250901.jpg-8185a01c075e91c9c64ccbc160f5396e.s3tc.ctex"
+path.etc2="res://.godot/imported/zombie_kas_texture_pbr_20250901.jpg-8185a01c075e91c9c64ccbc160f5396e.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
-"md5": "d35c8d280d94317e51b09a029cce3dcf"
+"md5": "9b9824b2f37804beeeb9f4f144eba045"
 }
 
 [deps]
 
 source_file="res://assets/models-optimized/zombie_kas_texture_pbr_20250901.jpg"
-dest_files=["res://.godot/imported/zombie_kas_texture_pbr_20250901.jpg-8185a01c075e91c9c64ccbc160f5396e.ctex"]
+dest_files=["res://.godot/imported/zombie_kas_texture_pbr_20250901.jpg-8185a01c075e91c9c64ccbc160f5396e.s3tc.ctex", "res://.godot/imported/zombie_kas_texture_pbr_20250901.jpg-8185a01c075e91c9c64ccbc160f5396e.etc2.ctex"]
 
 [params]
 
-compress/mode=1
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.82
 compress/uastc_level=0
@@ -39,5 +41,5 @@ process/premult_alpha=false
 process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
-process/size_limit=512
+process/size_limit=1024
 detect_3d/compress_to=1

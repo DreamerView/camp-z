@@ -3,22 +3,24 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://dykmvfog1tbs6"
-path="res://.godot/imported/watchtower_texture_pbr_20250901_metallic-texture_pbr_20250901_roughness.jpg-a216d87f68933efeee58640190a9a570.ctex"
+path.s3tc="res://.godot/imported/watchtower_texture_pbr_20250901_metallic-texture_pbr_20250901_roughness.jpg-a216d87f68933efeee58640190a9a570.s3tc.ctex"
+path.etc2="res://.godot/imported/watchtower_texture_pbr_20250901_metallic-texture_pbr_20250901_roughness.jpg-a216d87f68933efeee58640190a9a570.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
-"md5": "79d03fd9386b5fd8b49b7dbb57e7cc09"
+"md5": "66c369f3695a5cbcc9899357bd669100"
 }
 
 [deps]
 
 source_file="res://assets/models-optimized/watchtower_texture_pbr_20250901_metallic-texture_pbr_20250901_roughness.jpg"
-dest_files=["res://.godot/imported/watchtower_texture_pbr_20250901_metallic-texture_pbr_20250901_roughness.jpg-a216d87f68933efeee58640190a9a570.ctex"]
+dest_files=["res://.godot/imported/watchtower_texture_pbr_20250901_metallic-texture_pbr_20250901_roughness.jpg-a216d87f68933efeee58640190a9a570.s3tc.ctex", "res://.godot/imported/watchtower_texture_pbr_20250901_metallic-texture_pbr_20250901_roughness.jpg-a216d87f68933efeee58640190a9a570.etc2.ctex"]
 
 [params]
 
-compress/mode=1
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.82
 compress/uastc_level=0
@@ -39,5 +41,5 @@ process/premult_alpha=false
 process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
-process/size_limit=256
+process/size_limit=512
 detect_3d/compress_to=1

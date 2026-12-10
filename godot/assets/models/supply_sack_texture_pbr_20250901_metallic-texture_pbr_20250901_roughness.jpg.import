@@ -3,22 +3,24 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://cugyyclfoq2h0"
-path="res://.godot/imported/supply_sack_texture_pbr_20250901_metallic-texture_pbr_20250901_roughness.jpg-aa4241815cca817c86ca198839834d18.ctex"
+path.s3tc="res://.godot/imported/supply_sack_texture_pbr_20250901_metallic-texture_pbr_20250901_roughness.jpg-aa4241815cca817c86ca198839834d18.s3tc.ctex"
+path.etc2="res://.godot/imported/supply_sack_texture_pbr_20250901_metallic-texture_pbr_20250901_roughness.jpg-aa4241815cca817c86ca198839834d18.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
-"md5": "ff086f2331cd61a8faee316911f87a0f"
+"md5": "30d9211dd2cb26bc83523f5e5e5121da"
 }
 
 [deps]
 
 source_file="res://assets/models/supply_sack_texture_pbr_20250901_metallic-texture_pbr_20250901_roughness.jpg"
-dest_files=["res://.godot/imported/supply_sack_texture_pbr_20250901_metallic-texture_pbr_20250901_roughness.jpg-aa4241815cca817c86ca198839834d18.ctex"]
+dest_files=["res://.godot/imported/supply_sack_texture_pbr_20250901_metallic-texture_pbr_20250901_roughness.jpg-aa4241815cca817c86ca198839834d18.s3tc.ctex", "res://.godot/imported/supply_sack_texture_pbr_20250901_metallic-texture_pbr_20250901_roughness.jpg-aa4241815cca817c86ca198839834d18.etc2.ctex"]
 
 [params]
 
-compress/mode=1
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.82
 compress/uastc_level=0

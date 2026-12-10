@@ -3,22 +3,24 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://dvxwdc5p8vve6"
-path="res://.godot/imported/metal_gate_texture_pbr_20250901_normal.jpg-8a065085aa3ad62206fd4ae3853ee09e.ctex"
+path.s3tc="res://.godot/imported/metal_gate_texture_pbr_20250901_normal.jpg-8a065085aa3ad62206fd4ae3853ee09e.s3tc.ctex"
+path.etc2="res://.godot/imported/metal_gate_texture_pbr_20250901_normal.jpg-8a065085aa3ad62206fd4ae3853ee09e.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
-"md5": "8498dda91a186d71c62284dce52ba87d"
+"md5": "2bf9f5e53b540acd0d445b7aeb957804"
 }
 
 [deps]
 
 source_file="res://assets/models-optimized/metal_gate_texture_pbr_20250901_normal.jpg"
-dest_files=["res://.godot/imported/metal_gate_texture_pbr_20250901_normal.jpg-8a065085aa3ad62206fd4ae3853ee09e.ctex"]
+dest_files=["res://.godot/imported/metal_gate_texture_pbr_20250901_normal.jpg-8a065085aa3ad62206fd4ae3853ee09e.s3tc.ctex", "res://.godot/imported/metal_gate_texture_pbr_20250901_normal.jpg-8a065085aa3ad62206fd4ae3853ee09e.etc2.ctex"]
 
 [params]
 
-compress/mode=1
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.82
 compress/uastc_level=0
@@ -39,5 +41,5 @@ process/premult_alpha=false
 process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
-process/size_limit=256
+process/size_limit=1024
 detect_3d/compress_to=1

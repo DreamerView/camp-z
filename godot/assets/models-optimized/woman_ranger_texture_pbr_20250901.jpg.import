@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://crq2q681yvdqw"
-path="res://.godot/imported/woman_ranger_texture_pbr_20250901.jpg-76fd66fbd86cda188155ef6e07acf3ef.ctex"
+path.s3tc="res://.godot/imported/woman_ranger_texture_pbr_20250901.jpg-76fd66fbd86cda188155ef6e07acf3ef.s3tc.ctex"
+path.etc2="res://.godot/imported/woman_ranger_texture_pbr_20250901.jpg-76fd66fbd86cda188155ef6e07acf3ef.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "e3b6879a50e2421ad49f7b6a9de1b0ce"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models-optimized/woman_ranger_texture_pbr_20250901.jpg"
-dest_files=["res://.godot/imported/woman_ranger_texture_pbr_20250901.jpg-76fd66fbd86cda188155ef6e07acf3ef.ctex"]
+dest_files=["res://.godot/imported/woman_ranger_texture_pbr_20250901.jpg-76fd66fbd86cda188155ef6e07acf3ef.s3tc.ctex", "res://.godot/imported/woman_ranger_texture_pbr_20250901.jpg-76fd66fbd86cda188155ef6e07acf3ef.etc2.ctex"]
 
 [params]
 
-compress/mode=1
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.82
 compress/uastc_level=0

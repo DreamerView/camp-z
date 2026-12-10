@@ -3,22 +3,24 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://berix6dp3in57"
-path="res://.godot/imported/kerosene_lantern_texture_pbr_20250901_metallic-texture_pbr_20250901_roughness.jpg-8e1cdd80715327740de11dcb9a067ffe.ctex"
+path.s3tc="res://.godot/imported/kerosene_lantern_texture_pbr_20250901_metallic-texture_pbr_20250901_roughness.jpg-8e1cdd80715327740de11dcb9a067ffe.s3tc.ctex"
+path.etc2="res://.godot/imported/kerosene_lantern_texture_pbr_20250901_metallic-texture_pbr_20250901_roughness.jpg-8e1cdd80715327740de11dcb9a067ffe.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
-"md5": "e3576afc555ba318ba2f090e0d134b28"
+"md5": "7da09f92e8bff7c1d93b6875598a9987"
 }
 
 [deps]
 
 source_file="res://assets/models/kerosene_lantern_texture_pbr_20250901_metallic-texture_pbr_20250901_roughness.jpg"
-dest_files=["res://.godot/imported/kerosene_lantern_texture_pbr_20250901_metallic-texture_pbr_20250901_roughness.jpg-8e1cdd80715327740de11dcb9a067ffe.ctex"]
+dest_files=["res://.godot/imported/kerosene_lantern_texture_pbr_20250901_metallic-texture_pbr_20250901_roughness.jpg-8e1cdd80715327740de11dcb9a067ffe.s3tc.ctex", "res://.godot/imported/kerosene_lantern_texture_pbr_20250901_metallic-texture_pbr_20250901_roughness.jpg-8e1cdd80715327740de11dcb9a067ffe.etc2.ctex"]
 
 [params]
 
-compress/mode=1
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.82
 compress/uastc_level=0

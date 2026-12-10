@@ -3,22 +3,24 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://bemfmkfti4dsw"
-path="res://.godot/imported/weapon_rack_texture_pbr_20250901_metallic-texture_pbr_20250901_roughness.jpg-0c9ac4ca26c1c8521eb98390f26b49c9.ctex"
+path.s3tc="res://.godot/imported/weapon_rack_texture_pbr_20250901_metallic-texture_pbr_20250901_roughness.jpg-0c9ac4ca26c1c8521eb98390f26b49c9.s3tc.ctex"
+path.etc2="res://.godot/imported/weapon_rack_texture_pbr_20250901_metallic-texture_pbr_20250901_roughness.jpg-0c9ac4ca26c1c8521eb98390f26b49c9.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
-"md5": "05a4278b557da844d661b85551be9cdf"
+"md5": "3348d32dd71fecf5f58ac29661a04eec"
 }
 
 [deps]
 
 source_file="res://assets/models/weapon_rack_texture_pbr_20250901_metallic-texture_pbr_20250901_roughness.jpg"
-dest_files=["res://.godot/imported/weapon_rack_texture_pbr_20250901_metallic-texture_pbr_20250901_roughness.jpg-0c9ac4ca26c1c8521eb98390f26b49c9.ctex"]
+dest_files=["res://.godot/imported/weapon_rack_texture_pbr_20250901_metallic-texture_pbr_20250901_roughness.jpg-0c9ac4ca26c1c8521eb98390f26b49c9.s3tc.ctex", "res://.godot/imported/weapon_rack_texture_pbr_20250901_metallic-texture_pbr_20250901_roughness.jpg-0c9ac4ca26c1c8521eb98390f26b49c9.etc2.ctex"]
 
 [params]
 
-compress/mode=1
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.82
 compress/uastc_level=0

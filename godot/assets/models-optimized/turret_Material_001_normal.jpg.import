@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://c0a8hpulje2i8"
-path="res://.godot/imported/turret_Material_001_normal.jpg-fc8bb174d58039c98d218183c17bd789.ctex"
+path.s3tc="res://.godot/imported/turret_Material_001_normal.jpg-fc8bb174d58039c98d218183c17bd789.s3tc.ctex"
+path.etc2="res://.godot/imported/turret_Material_001_normal.jpg-fc8bb174d58039c98d218183c17bd789.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "989f2908446ae7cb002d1938635df6d4"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models-optimized/turret_Material_001_normal.jpg"
-dest_files=["res://.godot/imported/turret_Material_001_normal.jpg-fc8bb174d58039c98d218183c17bd789.ctex"]
+dest_files=["res://.godot/imported/turret_Material_001_normal.jpg-fc8bb174d58039c98d218183c17bd789.s3tc.ctex", "res://.godot/imported/turret_Material_001_normal.jpg-fc8bb174d58039c98d218183c17bd789.etc2.ctex"]
 
 [params]
 
-compress/mode=1
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.82
 compress/uastc_level=0
@@ -39,5 +41,5 @@ process/premult_alpha=false
 process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
-process/size_limit=256
+process/size_limit=1024
 detect_3d/compress_to=1

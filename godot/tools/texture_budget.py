@@ -1,4 +1,5 @@
-"""Import settings for the textures the game ships: lossy WebP and a size limit per kind of texture.
+"""Import settings for the textures the game ships: a size limit and a compression per kind of texture.
+Model textures are compressed for video memory ("vram": S3TC/BPTC + ETC2/ASTC, ADR-0027); the rest is lossy WebP.
 
 Godot imported every texture "Lossless" (PNG inside the pack): 1-4 MB each, ~80 MB in all, and the browser
 decodes all of it at start. Lossy WebP is 5-10 times smaller and looks the same at game distances. On the
@@ -21,17 +22,25 @@ RULES = [
     # HUD icons drawn at 13-15 px (scripts/hud.gd): 64 px leaves room for 3 device pixels per CSS pixel. The sources
     # are 1254 px (6 MB of video memory each); owner approved the limit (docs/WEB_FIRST_AUDIT.md, #6).
     (r"^assets/ui/(hud_health_icon|hud_armor_icon|stamina_lightning)\.png$", 64, "lossless"),
-    (r"^assets/camp(-optimized)?/level_\d+_texture_pbr_[^/]*\.jpg$", 2048),          # camp colour: big and close
-    (r"^assets/camp(-optimized)?/", 1024),                                           # camp normal / ORM
-    # 2.4.0 (ADR-0019, approved by the owner): smaller limits, video memory is the web build's main risk.
+    (r"^assets/camp(-optimized)?/level_\d+_texture_pbr_[^/]*\.jpg$", 2048, "vram"),  # camp colour: big and close
+    (r"^assets/camp(-optimized)?/", 1024, "vram"),                                   # camp normal / ORM
     (r"^assets/models(-optimized)?/[^/]*_atlas\.png$", None),                         # foliage cards: as imported
     # wire cards (tools/import_wire_card.py): chain link 1.5 px wide at 1024 px, gone at 512
     (r"^assets/models(-optimized)?/[^/]*_card\.png$", 1024),
-    (r"^assets/models(-optimized)?/(pistol|shotgun|m4|m14|ak47|rifle)_[^/]*_(normal|metallic)[^/]*$", 256),
-    (r"^assets/models(-optimized)?/(pistol|shotgun|m4|m14|ak47|rifle)_", 512),        # weapon colour
-    (r"^assets/(models|staff)(-optimized)?/[^/]*_(normal|orm|metallic)[^/]*$", 256),  # normal / ORM / metallic
-    (r"^assets/models(-optimized)?/(woman_)?(engineer|ranger|doctor|heavy)_", 1024),  # the hero: seen close
-    (r"^assets/(models|staff)(-optimized)?/", 512),                                  # other colour maps
+    # 2.10.0 (ADR-0027, approved by the owner): video-memory compression (S3TC on desktops, ETC2 on phones, each
+    # browser fetches only its own packs, tools/build_web.py) takes 4-8 times less video memory than the
+    # uncompressed RGBA of lossy WebP, so the models' textures come back up. Sizes are set by what the download
+    # can carry: a compressed 2048 map is 2.7 MB in the pack (a normal map twice that), a 1024 one 0.7 MB.
+    # big camp buildings, seen close and large on screen: colour 2048, normal 1024, metal/roughness 512
+    (r"^assets/models(-optimized)?/(military_tent|military_barracks|engineering_workshop|watchtower|metal_gate|wooden_gate)_[^/]*_normal[^/]*$", 1024, "vram"),
+    (r"^assets/models(-optimized)?/(military_tent|military_barracks|engineering_workshop|watchtower|metal_gate|wooden_gate)_[^/]*(metallic|roughness|orm)[^/]*$", 512, "vram"),
+    (r"^assets/models(-optimized)?/(military_tent|military_barracks|engineering_workshop|watchtower|metal_gate|wooden_gate)_", 2048, "vram"),
+    # small props (a lantern, a canister, a radio...): a few dozen pixels on screen
+    (r"^assets/models(-optimized)?/(kerosene_lantern|metal_barrel|wooden_chair|field_radio|supply_sack|lamp_post|ammo_box|fuel_canister)_[^/]*(metallic|roughness|orm)[^/]*$", 256, "vram"),
+    (r"^assets/models(-optimized)?/(kerosene_lantern|metal_barrel|wooden_chair|field_radio|supply_sack|lamp_post|ammo_box|fuel_canister)_", 512, "vram"),
+    (r"^assets/models(-optimized)?/[^/]*_(metallic|roughness|orm)[^/]*$", 256, "vram"),   # metal / roughness
+    (r"^assets/models(-optimized)?/(pistol|shotgun|m4|m14|ak47|zombie_dog)[^/]*_normal[^/]*$", 512, "vram"),
+    (r"^assets/(models|staff)(-optimized)?/", 1024, "vram"),                         # colour and normal maps
     (r"^assets/textures/", None),                                                    # ground and road masks: as imported
     (r"^assets/ui/", None),                                                          # interface art: as imported
 ]
@@ -50,8 +59,12 @@ def limit_for(path: str):
     return rule[1] if rule else None
 
 
-def updated(text: str, size: int, lossless: bool = False) -> str:
-    if not lossless:
+def updated(text: str, size: int, kind: str = "") -> str:
+    if kind == "vram":
+        text = re.sub(r"^compress/mode=\d+$", "compress/mode=2", text, flags=re.M)
+        text = re.sub(r"^compress/high_quality=\w+$", "compress/high_quality=false", text, flags=re.M)
+        text = re.sub(r"^mipmaps/generate=\w+$", "mipmaps/generate=true", text, flags=re.M)
+    elif kind != "lossless":
         text = re.sub(r"^compress/mode=\d+$", "compress/mode=1", text, flags=re.M)
         text = re.sub(r"^compress/lossy_quality=[0-9.]+$", f"compress/lossy_quality={QUALITY}", text, flags=re.M)
     return re.sub(r"^process/size_limit=\d+$", f"process/size_limit={size}", text, flags=re.M)
@@ -72,11 +85,12 @@ def main() -> None:
         if rule is None or rule[1] is None:
             continue
         size = rule[1]
-        new = updated(text, size, len(rule) > 2 and rule[2] == "lossless")
+        kind = rule[2] if len(rule) > 2 else ""
+        new = updated(text, size, kind)
         if new == text:
             continue
         changed += 1
-        print(f"{path}: {'lossless' if len(rule) > 2 else f'lossy {QUALITY}'}, limit {size or 'none'}")
+        print(f"{path}: {kind or f'lossy {QUALITY}'}, limit {size or 'none'}")
         if check:
             continue
         imp.write_text(new, encoding="utf-8", newline="\n")

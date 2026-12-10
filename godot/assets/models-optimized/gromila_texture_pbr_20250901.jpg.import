@@ -3,22 +3,24 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://cgw5kcj4nrdh4"
-path="res://.godot/imported/gromila_texture_pbr_20250901.jpg-a78c6fcee0a03dee67c0af214f7f6859.ctex"
+path.s3tc="res://.godot/imported/gromila_texture_pbr_20250901.jpg-a78c6fcee0a03dee67c0af214f7f6859.s3tc.ctex"
+path.etc2="res://.godot/imported/gromila_texture_pbr_20250901.jpg-a78c6fcee0a03dee67c0af214f7f6859.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
-"md5": "b415799cfa791706fb79962534531859"
+"md5": "c996f33e6df86c13e01a0fa5b318d886"
 }
 
 [deps]
 
 source_file="res://assets/models-optimized/gromila_texture_pbr_20250901.jpg"
-dest_files=["res://.godot/imported/gromila_texture_pbr_20250901.jpg-a78c6fcee0a03dee67c0af214f7f6859.ctex"]
+dest_files=["res://.godot/imported/gromila_texture_pbr_20250901.jpg-a78c6fcee0a03dee67c0af214f7f6859.s3tc.ctex", "res://.godot/imported/gromila_texture_pbr_20250901.jpg-a78c6fcee0a03dee67c0af214f7f6859.etc2.ctex"]
 
 [params]
 
-compress/mode=1
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.82
 compress/uastc_level=0
@@ -39,5 +41,5 @@ process/premult_alpha=false
 process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
-process/size_limit=512
+process/size_limit=1024
 detect_3d/compress_to=1

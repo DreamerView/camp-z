@@ -3,22 +3,24 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://j5cdo3v3i560"
-path="res://.godot/imported/metal_barrel_texture_pbr_20250901.jpg-7b87b984c9691b81ce2339c2c9bc86d7.ctex"
+path.s3tc="res://.godot/imported/metal_barrel_texture_pbr_20250901.jpg-7b87b984c9691b81ce2339c2c9bc86d7.s3tc.ctex"
+path.etc2="res://.godot/imported/metal_barrel_texture_pbr_20250901.jpg-7b87b984c9691b81ce2339c2c9bc86d7.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
-"md5": "45d124bb583ca6cb09ec250a29dfb2b5"
+"md5": "7ff356727c9187a8f4668f4d7eae3ea2"
 }
 
 [deps]
 
 source_file="res://assets/models/metal_barrel_texture_pbr_20250901.jpg"
-dest_files=["res://.godot/imported/metal_barrel_texture_pbr_20250901.jpg-7b87b984c9691b81ce2339c2c9bc86d7.ctex"]
+dest_files=["res://.godot/imported/metal_barrel_texture_pbr_20250901.jpg-7b87b984c9691b81ce2339c2c9bc86d7.s3tc.ctex", "res://.godot/imported/metal_barrel_texture_pbr_20250901.jpg-7b87b984c9691b81ce2339c2c9bc86d7.etc2.ctex"]
 
 [params]
 
-compress/mode=1
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.82
 compress/uastc_level=0

@@ -3,22 +3,24 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://dkksbvd6c76eh"
-path="res://.godot/imported/zombie_afr_woman_texture_pbr_20250901.jpg-f4284a00d3db24341e837f595f2ff559.ctex"
+path.s3tc="res://.godot/imported/zombie_afr_woman_texture_pbr_20250901.jpg-f4284a00d3db24341e837f595f2ff559.s3tc.ctex"
+path.etc2="res://.godot/imported/zombie_afr_woman_texture_pbr_20250901.jpg-f4284a00d3db24341e837f595f2ff559.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
-"md5": "74a939ec716d770f768af28e700a6cf3"
+"md5": "54806c9d908ae577a2770838cfad8b25"
 }
 
 [deps]
 
 source_file="res://assets/models-optimized/zombie_afr_woman_texture_pbr_20250901.jpg"
-dest_files=["res://.godot/imported/zombie_afr_woman_texture_pbr_20250901.jpg-f4284a00d3db24341e837f595f2ff559.ctex"]
+dest_files=["res://.godot/imported/zombie_afr_woman_texture_pbr_20250901.jpg-f4284a00d3db24341e837f595f2ff559.s3tc.ctex", "res://.godot/imported/zombie_afr_woman_texture_pbr_20250901.jpg-f4284a00d3db24341e837f595f2ff559.etc2.ctex"]
 
 [params]
 
-compress/mode=1
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.82
 compress/uastc_level=0
@@ -39,5 +41,5 @@ process/premult_alpha=false
 process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
-process/size_limit=512
+process/size_limit=1024
 detect_3d/compress_to=1

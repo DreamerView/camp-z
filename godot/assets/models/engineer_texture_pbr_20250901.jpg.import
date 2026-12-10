@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://br6jwe0qcbu14"
-path="res://.godot/imported/engineer_texture_pbr_20250901.jpg-058e69793d7d1743aed4fb7209c865e8.ctex"
+path.s3tc="res://.godot/imported/engineer_texture_pbr_20250901.jpg-058e69793d7d1743aed4fb7209c865e8.s3tc.ctex"
+path.etc2="res://.godot/imported/engineer_texture_pbr_20250901.jpg-058e69793d7d1743aed4fb7209c865e8.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "85151a6a400dea4aceaf226f5a73dcc8"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/engineer_texture_pbr_20250901.jpg"
-dest_files=["res://.godot/imported/engineer_texture_pbr_20250901.jpg-058e69793d7d1743aed4fb7209c865e8.ctex"]
+dest_files=["res://.godot/imported/engineer_texture_pbr_20250901.jpg-058e69793d7d1743aed4fb7209c865e8.s3tc.ctex", "res://.godot/imported/engineer_texture_pbr_20250901.jpg-058e69793d7d1743aed4fb7209c865e8.etc2.ctex"]
 
 [params]
 
-compress/mode=1
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.82
 compress/uastc_level=0

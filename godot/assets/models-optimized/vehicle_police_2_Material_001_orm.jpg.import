@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://n2r85vtdmm26"
-path="res://.godot/imported/vehicle_police_2_Material_001_orm.jpg-1dfd11248f9d6b4bbe5f898b29df8eaf.ctex"
+path.s3tc="res://.godot/imported/vehicle_police_2_Material_001_orm.jpg-1dfd11248f9d6b4bbe5f898b29df8eaf.s3tc.ctex"
+path.etc2="res://.godot/imported/vehicle_police_2_Material_001_orm.jpg-1dfd11248f9d6b4bbe5f898b29df8eaf.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "1e08ee892c3c85e73955a1803f24002f"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models-optimized/vehicle_police_2_Material_001_orm.jpg"
-dest_files=["res://.godot/imported/vehicle_police_2_Material_001_orm.jpg-1dfd11248f9d6b4bbe5f898b29df8eaf.ctex"]
+dest_files=["res://.godot/imported/vehicle_police_2_Material_001_orm.jpg-1dfd11248f9d6b4bbe5f898b29df8eaf.s3tc.ctex", "res://.godot/imported/vehicle_police_2_Material_001_orm.jpg-1dfd11248f9d6b4bbe5f898b29df8eaf.etc2.ctex"]
 
 [params]
 
-compress/mode=1
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.82
 compress/uastc_level=0

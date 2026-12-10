@@ -3,22 +3,24 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://bfy1b2xb0raky"
-path="res://.godot/imported/military_barracks_texture_pbr_20250901_normal.jpg-e53432e317ad1f0cf1cfea8d65751a87.ctex"
+path.s3tc="res://.godot/imported/military_barracks_texture_pbr_20250901_normal.jpg-e53432e317ad1f0cf1cfea8d65751a87.s3tc.ctex"
+path.etc2="res://.godot/imported/military_barracks_texture_pbr_20250901_normal.jpg-e53432e317ad1f0cf1cfea8d65751a87.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
-"md5": "1255f153709f598a8a6fcca3cd7786ea"
+"md5": "a2aa3fb472eb47074d50b4c325780b0b"
 }
 
 [deps]
 
 source_file="res://assets/models-optimized/military_barracks_texture_pbr_20250901_normal.jpg"
-dest_files=["res://.godot/imported/military_barracks_texture_pbr_20250901_normal.jpg-e53432e317ad1f0cf1cfea8d65751a87.ctex"]
+dest_files=["res://.godot/imported/military_barracks_texture_pbr_20250901_normal.jpg-e53432e317ad1f0cf1cfea8d65751a87.s3tc.ctex", "res://.godot/imported/military_barracks_texture_pbr_20250901_normal.jpg-e53432e317ad1f0cf1cfea8d65751a87.etc2.ctex"]
 
 [params]
 
-compress/mode=1
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.82
 compress/uastc_level=0
@@ -39,5 +41,5 @@ process/premult_alpha=false
 process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
-process/size_limit=256
+process/size_limit=1024
 detect_3d/compress_to=1

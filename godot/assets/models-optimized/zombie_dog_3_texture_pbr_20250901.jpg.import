@@ -3,22 +3,24 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://c3nmfku8na20p"
-path="res://.godot/imported/zombie_dog_3_texture_pbr_20250901.jpg-27b071a0edd3090c661e8712a86739b3.ctex"
+path.s3tc="res://.godot/imported/zombie_dog_3_texture_pbr_20250901.jpg-27b071a0edd3090c661e8712a86739b3.s3tc.ctex"
+path.etc2="res://.godot/imported/zombie_dog_3_texture_pbr_20250901.jpg-27b071a0edd3090c661e8712a86739b3.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
-"md5": "a182dca3d4fee629a95c40919672a8a4"
+"md5": "2a71d2fb0b946fdea97c00093490cb8b"
 }
 
 [deps]
 
 source_file="res://assets/models-optimized/zombie_dog_3_texture_pbr_20250901.jpg"
-dest_files=["res://.godot/imported/zombie_dog_3_texture_pbr_20250901.jpg-27b071a0edd3090c661e8712a86739b3.ctex"]
+dest_files=["res://.godot/imported/zombie_dog_3_texture_pbr_20250901.jpg-27b071a0edd3090c661e8712a86739b3.s3tc.ctex", "res://.godot/imported/zombie_dog_3_texture_pbr_20250901.jpg-27b071a0edd3090c661e8712a86739b3.etc2.ctex"]
 
 [params]
 
-compress/mode=1
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.82
 compress/uastc_level=0
@@ -39,5 +41,5 @@ process/premult_alpha=false
 process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
-process/size_limit=512
+process/size_limit=1024
 detect_3d/compress_to=1

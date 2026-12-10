@@ -9,7 +9,7 @@ blender --background --python tools/import_prop.py -- <source.glb> <model_id> [l
                        "keep": orientation kept as with "height", longest horizontal side scaled to length_m,
                        centred on the bounding box - camp props whose front matters (tent entrance, radio)
   triangles            triangle budget of assets/models/<id>.glb (default 16000)
-  texture_px           longest side of the base-colour texture (default 1024); normal and metal/roughness get half
+  texture_px           longest side of the base-colour and normal textures (default 1024); metal/roughness get half
   optimized_triangles  budget of assets/models-optimized/<id>.glb (default 5000, the optimized set's limit)
   weld_m               corners closer than this are merged before decimation (default 0.00001). The generator
                        sometimes cuts a thin flat model into thousands of loose shards (the metal fence: 10 288,
@@ -115,13 +115,15 @@ scene = bpy.context.scene
 for img in list(bpy.data.images):
     if img.size[0] == 0:
         continue
-    limit = TEX if "normal" not in img.name and "metal" not in img.name and "rough" not in img.name else TEX // 2
+    # colour and normal at texture_px (2.10.0, ADR-0027: the normal map carries the fine detail), metal/roughness half;
+    # the game's own limits per kind of texture are applied on import (tools/texture_budget.py)
+    limit = TEX // 2 if ("metal" in img.name or "rough" in img.name) and "normal" not in img.name else TEX
     longest = max(img.size)
     if longest > limit:
         img.scale(max(1, img.size[0] * limit // longest), max(1, img.size[1] * limit // longest))
     scene.render.image_settings.file_format = "JPEG"
     scene.render.image_settings.color_mode = "RGB"
-    scene.render.image_settings.quality = 88
+    scene.render.image_settings.quality = 92
     path = os.path.join(work, bpy.path.clean_name(img.name) + ".jpg")
     img.save_render(path, scene=scene)
     strip_jpeg_metadata(path)

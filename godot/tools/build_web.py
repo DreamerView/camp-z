@@ -6,6 +6,7 @@ python tools/build_web.py --output DIR/index.html --ci   # GitHub Pages: same pa
 The Godot binary is taken from the GODOT environment variable, then build/toolchain, then PATH.
 """
 import argparse
+import re
 import os
 from pathlib import Path
 import shutil
@@ -82,7 +83,7 @@ html = Path(options.output).resolve()
 
 godot = godot_binary()
 html.parent.mkdir(parents=True, exist_ok=True)
-for old in [*html.parent.glob("index.*"), html.with_name("menu.pck"), html.with_name("content.pck"), html.with_name("story.pck")]:
+for old in [*html.parent.glob("index.*"), *html.parent.glob("menu*.pck"), *html.parent.glob("content*.pck"), html.with_name("story.pck")]:
     if old.exists():
         old.unlink()
 run(godot, "--headless", "--path", ".", "--editor", "--import")
@@ -106,21 +107,30 @@ web_start = original_presets.index('name="Web"')
 web_filter = original_presets.index('exclude_filter="', web_start) + len('exclude_filter="')
 
 
-def exclude(extra):
-    presets.write_bytes((original_presets[:web_filter] + extra + ", " + original_presets[web_filter:]).encode("utf-8"))
+def exclude(extra, formats=(True, True)):
+    # formats: (S3TC/BPTC for desktops, ETC2/ASTC for phones) of the models' video-memory textures (ADR-0027)
+    text = original_presets[:web_filter] + extra + ", " + original_presets[web_filter:]
+    text = re.sub(r"^vram_texture_compression/for_desktop=\w+$", f"vram_texture_compression/for_desktop={str(formats[0]).lower()}", text, flags=re.M)
+    text = re.sub(r"^vram_texture_compression/for_mobile=\w+$", f"vram_texture_compression/for_mobile={str(formats[1]).lower()}", text, flags=re.M)
+    presets.write_bytes(text.encode("utf-8"))
 
 
+DESKTOP, PHONE = (True, False), (False, True)
 try:
-    # each next pack holds only what the packs before it do not (--export-patch)
+    # each next pack holds only what the packs before it do not (--export-patch). menu.pck and content.pck hold
+    # the models' textures compressed for video memory: menu.pck / content.pck with S3TC for desktops,
+    # menu.etc2.pck / content.etc2.pck with ETC2 for phones; the page fetches only the pair its GPU reads
+    # (tools/pack_web.py). index.pck and story.pck have no model textures.
     exclude(unused + ", " + patterns(NOT_IN_START))
     run(godot, "--headless", "--path", ".", "--export-release", "Web", html)
-    exclude(unused + ", " + patterns(NOT_IN_MENU))
-    run(godot, "--headless", "--path", ".", "--export-patch", "Web", html.with_name("menu.pck"),
-        "--patches", html.with_suffix(".pck"))
-    exclude(unused + ", " + patterns(STORY))
-    run(godot, "--headless", "--path", ".", "--export-patch", "Web", html.with_name("content.pck"),
-        "--patches", f"{html.with_suffix('.pck')},{html.with_name('menu.pck')}")
-    exclude(unused)
+    for suffix, formats in (("", DESKTOP), (".etc2", PHONE)):
+        menu, content = html.with_name(f"menu{suffix}.pck"), html.with_name(f"content{suffix}.pck")
+        exclude(unused + ", " + patterns(NOT_IN_MENU), formats)
+        run(godot, "--headless", "--path", ".", "--export-patch", "Web", menu, "--patches", html.with_suffix(".pck"))
+        exclude(unused + ", " + patterns(STORY), formats)
+        run(godot, "--headless", "--path", ".", "--export-patch", "Web", content,
+            "--patches", f"{html.with_suffix('.pck')},{menu}")
+    exclude(unused, DESKTOP)
     run(godot, "--headless", "--path", ".", "--export-patch", "Web", html.with_name("story.pck"),
         "--patches", f"{html.with_suffix('.pck')},{html.with_name('menu.pck')},{html.with_name('content.pck')}")
 finally:

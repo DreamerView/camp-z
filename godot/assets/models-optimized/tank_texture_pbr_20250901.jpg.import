@@ -3,22 +3,24 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://b773yj205ge1x"
-path="res://.godot/imported/tank_texture_pbr_20250901.jpg-5251c43f1c7057c857a197081baa8182.ctex"
+path.s3tc="res://.godot/imported/tank_texture_pbr_20250901.jpg-5251c43f1c7057c857a197081baa8182.s3tc.ctex"
+path.etc2="res://.godot/imported/tank_texture_pbr_20250901.jpg-5251c43f1c7057c857a197081baa8182.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
-"md5": "7e94cc272d23ff31a1c87e14957c654b"
+"md5": "9dff5cafb5b0e81297d16e497fa51ccb"
 }
 
 [deps]
 
 source_file="res://assets/models-optimized/tank_texture_pbr_20250901.jpg"
-dest_files=["res://.godot/imported/tank_texture_pbr_20250901.jpg-5251c43f1c7057c857a197081baa8182.ctex"]
+dest_files=["res://.godot/imported/tank_texture_pbr_20250901.jpg-5251c43f1c7057c857a197081baa8182.s3tc.ctex", "res://.godot/imported/tank_texture_pbr_20250901.jpg-5251c43f1c7057c857a197081baa8182.etc2.ctex"]
 
 [params]
 
-compress/mode=1
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.82
 compress/uastc_level=0
@@ -39,5 +41,5 @@ process/premult_alpha=false
 process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
-process/size_limit=512
+process/size_limit=1024
 detect_3d/compress_to=1

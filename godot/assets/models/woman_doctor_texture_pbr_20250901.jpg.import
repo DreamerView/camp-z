@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://dep1x3ceb6hu5"
-path="res://.godot/imported/woman_doctor_texture_pbr_20250901.jpg-7b89623d8e719b80398b56c39d0d7a91.ctex"
+path.s3tc="res://.godot/imported/woman_doctor_texture_pbr_20250901.jpg-7b89623d8e719b80398b56c39d0d7a91.s3tc.ctex"
+path.etc2="res://.godot/imported/woman_doctor_texture_pbr_20250901.jpg-7b89623d8e719b80398b56c39d0d7a91.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "513021b93454dc1def3515f9427e6d10"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/woman_doctor_texture_pbr_20250901.jpg"
-dest_files=["res://.godot/imported/woman_doctor_texture_pbr_20250901.jpg-7b89623d8e719b80398b56c39d0d7a91.ctex"]
+dest_files=["res://.godot/imported/woman_doctor_texture_pbr_20250901.jpg-7b89623d8e719b80398b56c39d0d7a91.s3tc.ctex", "res://.godot/imported/woman_doctor_texture_pbr_20250901.jpg-7b89623d8e719b80398b56c39d0d7a91.etc2.ctex"]
 
 [params]
 
-compress/mode=1
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.82
 compress/uastc_level=0

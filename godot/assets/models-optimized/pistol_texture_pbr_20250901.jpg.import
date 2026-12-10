@@ -3,22 +3,24 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://mag28ntv5y58"
-path="res://.godot/imported/pistol_texture_pbr_20250901.jpg-79ce1350196d9ee651c37edc0e9c018f.ctex"
+path.s3tc="res://.godot/imported/pistol_texture_pbr_20250901.jpg-79ce1350196d9ee651c37edc0e9c018f.s3tc.ctex"
+path.etc2="res://.godot/imported/pistol_texture_pbr_20250901.jpg-79ce1350196d9ee651c37edc0e9c018f.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
-"md5": "1a2eedeac604f1eac9c3dea03c380704"
+"md5": "1c9fd46ffcd1ecfdcaef4ed8dd8a503a"
 }
 
 [deps]
 
 source_file="res://assets/models-optimized/pistol_texture_pbr_20250901.jpg"
-dest_files=["res://.godot/imported/pistol_texture_pbr_20250901.jpg-79ce1350196d9ee651c37edc0e9c018f.ctex"]
+dest_files=["res://.godot/imported/pistol_texture_pbr_20250901.jpg-79ce1350196d9ee651c37edc0e9c018f.s3tc.ctex", "res://.godot/imported/pistol_texture_pbr_20250901.jpg-79ce1350196d9ee651c37edc0e9c018f.etc2.ctex"]
 
 [params]
 
-compress/mode=1
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.82
 compress/uastc_level=0
@@ -39,5 +41,5 @@ process/premult_alpha=false
 process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
-process/size_limit=512
+process/size_limit=1024
 detect_3d/compress_to=1

@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://wa15osg3e5rj"
-path="res://.godot/imported/vehicle_electro_1_Material_001_orm.jpg-3a9617f938840343322387dfbce4efbe.ctex"
+path.s3tc="res://.godot/imported/vehicle_electro_1_Material_001_orm.jpg-3a9617f938840343322387dfbce4efbe.s3tc.ctex"
+path.etc2="res://.godot/imported/vehicle_electro_1_Material_001_orm.jpg-3a9617f938840343322387dfbce4efbe.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "2fb292ed9d5ce0f24f4275d5bb621d6c"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models-optimized/vehicle_electro_1_Material_001_orm.jpg"
-dest_files=["res://.godot/imported/vehicle_electro_1_Material_001_orm.jpg-3a9617f938840343322387dfbce4efbe.ctex"]
+dest_files=["res://.godot/imported/vehicle_electro_1_Material_001_orm.jpg-3a9617f938840343322387dfbce4efbe.s3tc.ctex", "res://.godot/imported/vehicle_electro_1_Material_001_orm.jpg-3a9617f938840343322387dfbce4efbe.etc2.ctex"]
 
 [params]
 
-compress/mode=1
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.82
 compress/uastc_level=0
