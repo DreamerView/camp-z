@@ -116,9 +116,13 @@ var preview_title: Label
 var preview_caption: Label
 var story_player: StoryPlayer   # the intro on screen, null otherwise
 var story_button: Button        # "История" on the hero page
+var dev_mark: CanvasLayer       # "DEV" while the dev mode is on (scripts/dev_mode.gd)
 
 func _ready() -> void:
+	DevMode.from_launch()
 	settings.load(SAVE_PATH)
+	dev_mark = DevMode.make_mark()
+	add_child(dev_mark)
 	touch = DisplayServer.is_touchscreen_available()
 	Style.apply_bold(bold)
 	content.name = "ContentPack"
@@ -170,8 +174,13 @@ func build_game() -> void:
 	game.behind_menu = true
 	game.content_ready = content.has("content")
 	game.returned_to_menu.connect(restore_menu)
+	var chosen := hero_id()
 	add_child(game)
 	move_child(game, 0)
+	if DevMode.enabled:             # the hero picked in the dev mode before the game was up lives only here
+		if game.hero_id != chosen:
+			game.choose_hero(chosen, false)
+		settings = game.settings
 	building = false
 	reveal_in = REVEAL_FRAMES
 	if hero_page.visible and not waiting:
@@ -295,7 +304,7 @@ func enter_run() -> void:
 	set_process(false)
 
 func restore_menu() -> void:
-	settings.load(SAVE_PATH)
+	sync_dev_settings()
 	mount_menu(false)
 	MusicManager.play_menu()
 	show_progress()
@@ -323,6 +332,38 @@ func story_finished(_skipped: bool, story_id: String, for_run: bool) -> void:
 	else:
 		MusicManager.play_menu()
 
+# ---------------------------------------------------------------- dev mode (scripts/dev_mode.gd)
+
+## Options and the story marks go to the save file, never in the dev mode.
+func save_settings() -> void:
+	if not DevMode.enabled:
+		settings.save(SAVE_PATH)
+
+## The menu reads what the game reads: in the dev mode the game's in-memory settings, otherwise the file.
+func sync_dev_settings() -> void:
+	if DevMode.enabled and game != null:
+		settings = game.settings
+	else:
+		settings = ConfigFile.new()
+		settings.load(SAVE_PATH)
+
+## Ctrl+Shift+D on the start menu: the dev mode on or off. Off brings back the saved options and progress.
+func toggle_dev() -> void:
+	var on := not DevMode.enabled
+	if game != null:
+		if game.active:
+			return
+		game.set_dev_mode(on)
+	DevMode.enabled = on
+	sync_dev_settings()
+	dev_mark.visible = on
+	print("Camp Z: dev mode %s" % ("on" if on else "off"))
+	if is_instance_valid(layer):
+		if home.visible:
+			show_home()
+		elif hero_page.visible:
+			update_hero_page()
+
 ## Seen (or skipped) once: not shown before the next run. The game's own copy of the save file is written too,
 ## or its next save_options would drop the mark.
 func remember_story(story_id: String) -> void:
@@ -331,7 +372,7 @@ func remember_story(story_id: String) -> void:
 		Story.mark_watched(game.settings, story_id)
 		game.save_profile()
 	else:
-		settings.save(SAVE_PATH)
+		save_settings()
 
 func replay_story() -> void:
 	if story_player == null and not waiting:
@@ -372,7 +413,7 @@ func choose_hero(id: String) -> void:
 	if game != null:
 		game.choose_hero(id)          # also saves
 	else:
-		settings.save(SAVE_PATH)
+		save_settings()
 	update_hero_page()
 
 func toggle_aim() -> bool:
@@ -380,7 +421,7 @@ func toggle_aim() -> bool:
 		game.toggle_aim()
 	else:
 		settings.set_value("options", "auto_aim", not auto_aim())
-		settings.save(SAVE_PATH)
+		save_settings()
 	return auto_aim()
 
 ## Graphics level in the menu: the game's Quality once it is up, the saved choice before that.
@@ -395,7 +436,7 @@ func cycle_quality() -> String:
 		return game.cycle_quality()
 	var choice := str(settings.get_value("options", "quality", "auto"))
 	settings.set_value("options", "quality", Quality.CHOICES[(maxi(0, Quality.CHOICES.find(choice)) + 1) % Quality.CHOICES.size()])
-	settings.save(SAVE_PATH)
+	save_settings()
 	return quality_title()
 
 func toggle_sound() -> bool:
@@ -403,7 +444,7 @@ func toggle_sound() -> bool:
 		game.toggle_sound()
 	else:
 		settings.set_value("options", "sound", not sound_on())
-		settings.save(SAVE_PATH)
+		save_settings()
 		MusicManager.set_muted(not sound_on())
 	return sound_on()
 
@@ -1156,6 +1197,10 @@ func place_card() -> void:
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	if not is_instance_valid(layer) or not event.pressed or event.echo or waiting:
+		return
+	if DevMode.is_toggle(event) and story_player == null:
+		toggle_dev()
+		get_viewport().set_input_as_handled()
 		return
 	if event.keycode == KEY_ESCAPE and not home.visible:
 		if coop_box.visible:

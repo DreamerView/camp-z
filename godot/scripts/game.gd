@@ -294,7 +294,10 @@ const GROUP_SPREAD := 11.0              # metres along the edge a group comes ou
 static var glow_materials := {}
 
 func _ready() -> void:
+	DevMode.from_launch()
 	settings.load(profile_path)
+	if DevMode.enabled:
+		open_dev_abilities()
 	hero_id = settings.get_value("options", "hero", "engineer")
 	if not Rules.heroes().has(hero_id):
 		hero_id = Rules.heroes().keys()[0]
@@ -314,6 +317,9 @@ func _ready() -> void:
 		save_profile())
 	perf_overlay = PerfOverlay.new(self)
 	add_child(perf_overlay)
+	economy.changed.connect(top_up_dev_money)
+	if DevMode.enabled and not behind_menu:      # main.tscn on its own: the start menu's mark is not there
+		add_child(DevMode.make_mark())
 	if PerfOverlay.wanted_by_page():
 		perf_overlay.toggle()
 	add_child(field)
@@ -553,6 +559,9 @@ func save_options() -> void:
 	save_profile()
 
 func save_profile() -> void:
+	if DevMode.enabled:             # the dev mode's state lives in memory only (scripts/dev_mode.gd)
+		ability.save_due = 0
+		return
 	var error := settings.save(profile_path)
 	if error == OK:
 		if OS.has_feature("web") and ability.save_due != 0:
@@ -611,7 +620,7 @@ func award_construction() -> void:
 	if engineer_in_run():
 		ability.award(50.0)
 
-func choose_hero(id: String) -> void:
+func choose_hero(id: String, save := true) -> void:
 	var previous := hero_id
 	hero_id = id
 	if previous != id:
@@ -624,7 +633,8 @@ func choose_hero(id: String) -> void:
 			menu_hero.hide()
 			menu_hero.queue_free()
 		show_menu_hero()
-	save_options()
+	if save:
+		save_options()
 
 ## The menu's "Графика" button: auto, high, medium, low, minimal, auto ...
 func cycle_quality() -> String:
@@ -726,6 +736,8 @@ func start_game() -> void:
 	hero_model = null
 	set_weapon("pistol")
 	make_starting_camp()
+	if dev_run():
+		apply_dev_mode()
 	var spots := camp_level().spawn_points()
 	hero_at = spots[0] if not spots.is_empty() else Rules.CAMP_AT + Vector2(0, 2.85)
 	if coop_players != null and not spots.is_empty():
@@ -752,6 +764,7 @@ func start_game() -> void:
 ## Everything a run left on the field: models, bullets, effects and their pools.
 func clear_run() -> void:
 	stop_ability()
+	dev_run_on = false
 	squad.reset()
 	camp_guards.reset()
 	hunt_fighters.clear()
@@ -813,6 +826,69 @@ func make_starting_camp() -> void:
 	camp.reset()
 	camp_guards.reset()
 	show_camp()
+
+# --- dev mode (scripts/dev_mode.gd) -------------------------------------------------------------------------
+
+## This run is a dev run: everything open, money topped up. Never saved, never in a co-op room.
+var dev_run_on := false
+
+func dev_run() -> bool:
+	return DevMode.enabled and (coop_players == null or not coop_players.client.in_room())
+
+## Every class's ability at its top level and ready, in the in-memory settings of the dev mode.
+func open_dev_abilities() -> void:
+	for id in HeroAbility.Data.LEVELS:
+		var section := "ability." + str(id)
+		settings.set_value(section, "xp", float(HeroAbility.Data.XP[-1]))
+		settings.set_value(section, "level", HeroAbility.Data.XP.size())
+		settings.set_value(section, "ready_at", 0.0)
+
+## The start of a dev run: the money, every weapon with full spare rounds and magazines, a full vest and medkits,
+## every camp level and structure level built and whole, the ability at level 5. Prices and rules stay as they are.
+func apply_dev_mode() -> void:
+	dev_run_on = true
+	open_dev_abilities()
+	ability.select(Rules.hero_class(hero_id), settings)
+	economy.money = DevMode.MONEY
+	camp.complete_all()
+	show_camp()
+	for id in Rules.WEAPONS:
+		weapons[id] = true
+		magazines[id] = magazine(id)
+		if id != "pistol":
+			reserves[id] = reserve_cap(id)
+	ammo = magazine(weapon)
+	armor = economy.config.armor_cap
+	medkits = economy.config.medkit_max
+
+func top_up_dev_money(money: int) -> void:
+	if dev_run_on and money < DevMode.MONEY_FLOOR:
+		economy.money = DevMode.MONEY
+
+## The start menu turns the dev mode on or off (only between runs). The settings are read again from the file:
+## on, the dev mode's changes stay in memory; off, the game is back to the saved options and progress.
+func set_dev_mode(on: bool) -> void:
+	if active or DevMode.enabled == on:
+		return
+	if ability.save_due != 0:
+		save_profile()              # a real pending save goes out before the mode takes over
+	DevMode.enabled = on
+	settings = ConfigFile.new()
+	settings.load(profile_path)
+	if on:
+		open_dev_abilities()
+	var saved_hero := str(settings.get_value("options", "hero", hero_id))
+	if Rules.heroes().has(saved_hero) and saved_hero != hero_id:
+		choose_hero(saved_hero, false)
+	auto_aim = bool(settings.get_value("options", "auto_aim", DisplayServer.is_touchscreen_available()))
+	sound_on = bool(settings.get_value("options", "sound", true))
+	MusicManager.load_settings(profile_path)
+	world.camera.set_view(int(settings.get_value("options", "view", 1)))
+	var choice := str(settings.get_value("options", "quality", "auto"))
+	if choice != quality.choice:
+		quality.choose(choice)
+	ability.select(Rules.hero_class(hero_id), settings)
+	ui.refresh()
 
 # --- camp ----------------------------------------------------------------------------------------------
 
