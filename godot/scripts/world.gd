@@ -164,12 +164,22 @@ var board_paint := ShaderMaterial.new()
 var shadow_plane := PlaneMesh.new()
 var horizon := ShaderMaterial.new()
 var night_light := 0.0
+## The quality level's sun shadow reach (Quality.PRESETS shadow_distance), set by Quality.apply_shadows.
+## At night light_for_night scales it down (NIGHT_SHADOW_SCALE): moon shadows past ~15 m are invisible in the
+## dark and fog, but their casters still cost the shadow pass.
+var shadow_distance_base := 24.0
 ## Tonight's atmosphere (NightContext values: tint, ambient, sun, fog_end, fire, headlamp): `mood` eases toward
 ## `mood_target` over a few seconds and only shows as far as night has fallen, so dawn takes it away smoothly.
 var mood := mood_of({})
 var mood_target := mood_of({})
 const MOOD_RATE := 0.45
 const FAR := 85.0
+## Beyond fog_depth_end the depth fog is saturated, so at night the sun's shadow reach and the camera's far
+## plane both stop a little past it (ADR-0029): what is culled there was already pure fog colour. The forest's
+## drawn range ends just past the fog wall too (apply_forest_range), under the quality level's own range.
+const NIGHT_SHADOW_SCALE := 0.55
+const FOG_FAR_MARGIN := 18.0
+const FOG_RANGE_MARGIN := 10.0
 
 func _ready() -> void:
 	paint.shader = SCENERY
@@ -290,7 +300,11 @@ func light_for_night(is_night: bool, delta: float) -> void:
 	environment.fog_depth_begin = lerpf(9.0, 2.5, fogged)
 	environment.fog_depth_end = lerpf(lerpf(58.0, 46.0, night_light), mood.fog_end, fogged)
 	environment.fog_density = lerpf(lerpf(DAY_FOG_DENSITY, 0.94, night_light), 1.0, fogged)
-	camera.far = lerpf(FAR, maxf(30.0, mood.fog_end + 14.0), fogged)
+	# the far plane stops just past the fog wall instead of always at FAR (ADR-0029): geometry beyond the
+	# saturated fog was drawn but invisible; on foggy nights this is the same cut as before, a little deeper
+	camera.far = minf(FAR, environment.fog_depth_end + FOG_FAR_MARGIN)
+	apply_forest_range()
+	sun.directional_shadow_max_distance = shadow_distance_base * lerpf(1.0, NIGHT_SHADOW_SCALE, night_light)
 	if is_instance_valid(fire):
 		fire.light_energy = (lerpf(0.69, 2.5, night_light) + glow) * lerpf(1.0, mood.fire, night_light)
 	if embers != null:
@@ -960,18 +974,31 @@ func make_wild_forest(rng: RandomNumberGenerator, town_paths: Array) -> void:
 					binned[key] = []
 				binned[key].append(transform)
 			for key: Vector2i in binned:
-				batch_props(id, binned[key], "forest_%d_%d_%s" % [key.x, key.y, id])
+				var label := "forest_%d_%d_%s" % [key.x, key.y, id]
+				batch_props(id, binned[key], label)
+				var batch := get_node_or_null(label) as MultiMeshInstance3D
+				if batch != null:
+					forest_chunks.append(batch)
 	set_forest_range(forest_range)
 
-## The forest's chunk batches, and how far from the camera they are drawn (Quality "forest_range"; 0: no limit
-## besides the camera's far plane).
+## The forest's chunk batches (both scatter paths register them), drawn out to the quality level's range and
+## never past the fog wall + FOG_RANGE_MARGIN (apply_forest_range, ADR-0029; probe-visrange.gd).
 var forest_chunks: Array[MultiMeshInstance3D] = []
 var forest_range := 0.0
+var forest_range_applied := -1.0
 
 func set_forest_range(metres: float) -> void:
 	forest_range = metres
+	apply_forest_range()
+
+func apply_forest_range() -> void:
+	var limit := forest_range if forest_range > 0.0 else FAR
+	var effective := minf(limit, environment.fog_depth_end + FOG_RANGE_MARGIN)
+	if is_equal_approx(effective, forest_range_applied):
+		return
+	forest_range_applied = effective
 	for batch in forest_chunks:
-		batch.visibility_range_end = metres
+		batch.visibility_range_end = effective
 
 ## The small backdrop groves can be culled by the camera without redrawing the central forest per grove.
 func add_outer_groves(rng: RandomNumberGenerator, paths: Array) -> void:
@@ -1238,15 +1265,20 @@ func cell(at: Vector2) -> Vector2i:
 	return Vector2i(floori(at.x / CELL_SIZE), floori(at.y / CELL_SIZE))
 
 func terrain_near(a: Vector2, b: Vector2, pad: float) -> Array:
+	return terrain_near_into([], a, b, pad)
+
+## terrain_near into a caller-owned buffer (cleared first): the enemy step queries this for every enemy every
+## tick, so reusing Enemy.nearby_terrain avoids an allocation per enemy per tick. Same contents, same order.
+func terrain_near_into(out: Array, a: Vector2, b: Vector2, pad: float) -> Array:
+	out.clear()
 	var lower := cell(a.min(b) - Vector2.ONE * pad)
 	var upper := cell(a.max(b) + Vector2.ONE * pad)
-	var nearby: Array = []
 	for x in range(lower.x, upper.x + 1):
 		for z in range(lower.y, upper.y + 1):
 			var key := Vector2i(x, z)
 			if terrain_cells.has(key):
-				nearby.append_array(terrain_cells[key])
-	return nearby
+				out.append_array(terrain_cells[key])
+	return out
 
 static func to_3d(at: Vector2, height := 0.0) -> Vector3:
 	return Vector3(at.x, height, at.y)

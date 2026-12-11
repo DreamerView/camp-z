@@ -113,6 +113,13 @@ func run() -> void:
 	for lamp in lamps:
 		lamp.free()
 	w.light_for_night(false, 10.0)
+	# night shortens the sun's shadow reach (ADR-0029): invisible in fog and dark, but casters still cost a pass
+	q.choose("medium")
+	var base_shadow: float = w.sun.directional_shadow_max_distance
+	w.light_for_night(true, 10.0)
+	assert(is_equal_approx(w.sun.directional_shadow_max_distance, base_shadow * 0.55), "night shadow reach")
+	w.light_for_night(false, 10.0)
+	assert(is_equal_approx(w.sun.directional_shadow_max_distance, base_shadow), "dawn shadow reach restored")
 	# simulation steps: one a frame from 20 FPS up, equal steps below, never more than MAX_STEP long
 	assert(game.sim_steps(1.0 / 60.0) == 1 and game.sim_steps(1.0 / 30.0) == 1 and game.sim_steps(0.034) == 1 and game.sim_steps(0.05) == 1, "one step a frame from 20 FPS up")
 	assert(game.sim_steps(0.051) == 2 and game.sim_steps(0.1) == 2 and game.sim_steps(0.5) == 2, "a long frame: two equal steps, the rest is slowed down")

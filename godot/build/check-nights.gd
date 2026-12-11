@@ -251,7 +251,7 @@ func check_game(catalog: NightCatalog) -> void:
 	assert(game.ui.night_view.chips.get_child_count() == 0)
 	for i in 80:
 		game.world.light_for_night(false, 0.2)
-	assert(is_equal_approx(game.world.camera.far, 85.0) and game.world.mood.fire == 1.0)
+	assert(is_equal_approx(game.world.camera.far, 76.0) and game.world.mood.fire == 1.0, "dawn: far stops past the fog wall, not at FAR (ADR-0029)")
 
 	# a combo: everything at once within the limits, paid more
 	c = night_of(game, 25, ["blood", "fog", "golden"])

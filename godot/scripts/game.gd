@@ -102,6 +102,10 @@ class Enemy:
 	var detour_index := 0
 	var detour_distance := INF
 	var detour_retry := 0.0
+	var ai_target := Vector2.ZERO          # hunt choice from the last AI decision (refresh_enemy_ai)
+	var ai_timer := 0.0                    # seconds until the next hunt decision; 0 = decide this tick
+	var ai_stalk := 1.0                    # stalk speed factor taken at the last decision
+	var ai_decisions := 0                  # hunt decisions taken (checks and profiling count these)
 	var separation_origin: Vector2
 	var terrain_sample := Vector2.INF
 	var nearby_terrain: Array = []
@@ -2574,6 +2578,43 @@ func show_enemy_bar(e: Enemy) -> void:
 		e.bar.set_displayed(e.hp < e.max_hp)
 		e.bar.show_values(e.hp / maxf(e.max_hp, 1.0), e.armor / e.max_armor if e.max_armor > 0 else 0.0)
 
+## Enemy AI decisions (ADR-0028): choosing who to hunt (hunt_target: fighters, camp points) is the expensive
+## part of an enemy tick, and most of a wave is still walking in from the edge. The choice is re-decided at a
+## rate that falls with distance — every tick in combat reach, then 10 and 4 times a second — while moving,
+## terrain, separation, strikes, pins and damage advance every tick, so smoothness, collision sweeping,
+## strike timing and balance are unchanged. In combat reach of the hero or of the current target, after a
+## fresh hit, and while a pounce is pending (windup) an enemy decides every tick; hunters with living prey
+## inside jump reach do too. The rates are logic, not graphics: they never depend on the quality level.
+const AI_NEAR_DIST := 20.0
+const AI_MID_DIST := 45.0
+const AI_MID_REFRESH := 0.10             # the SEARCH_AGAIN precedent: a target noticed 0.1 s late
+const AI_FAR_REFRESH := 0.25
+
+## Seconds until this enemy decides again: 0 in combat reach (of the hero or of its current target), the mid
+## rate within AI_MID_DIST, the far rate beyond it.
+func ai_interval(e: Enemy) -> float:
+	var reach := e.at.distance_squared_to(hero_at)
+	if e.ai_decisions > 0:
+		reach = minf(reach, e.at.distance_squared_to(e.ai_target))
+	if reach <= AI_NEAR_DIST * AI_NEAR_DIST:
+		return 0.0
+	if reach <= AI_MID_DIST * AI_MID_DIST:
+		return AI_MID_REFRESH
+	return AI_FAR_REFRESH
+
+## One hunt decision: pick the target and the stalk speed, then sleep until the next one is due. A jump-capable
+## enemy with prey inside jump reach stays on the every-tick rate, so its scream and pounce keep their timing
+## (the jump check itself runs on decision ticks only, from step_enemies).
+func refresh_enemy_ai(e: Enemy) -> void:
+	e.ai_target = hunt_target(e)
+	e.ai_stalk = stalk(e, e.ai_target)
+	e.ai_decisions += 1
+	e.ai_timer = ai_interval(e)
+	if e.ai_timer > 0.0 and e.moves.has("jump_attack"):
+		var jump: Dictionary = e.moves.jump_attack
+		if e.at.distance_squared_to(e.ai_target) <= pow(float(jump.max) + 2.0, 2.0):
+			e.ai_timer = 0.0
+
 func step_enemies(delta: float) -> void:
 	camp_warning = maxf(0, camp_warning - delta)
 	detour_query_delay = maxf(0.0, detour_query_delay - delta)
@@ -2593,11 +2634,18 @@ func step_enemies(delta: float) -> void:
 			if e.anim != null:
 				e.anim.move(0.0, delta)
 				if e.windup:
-					e.node.rotation.y = lerp_angle(e.node.rotation.y, facing(e.at.direction_to(hunt_target(e))), minf(1.0, delta * 8.0))
+					var face := e.ai_target if e.ai_decisions > 0 else hunt_target(e)
+					e.node.rotation.y = lerp_angle(e.node.rotation.y, facing(e.at.direction_to(face)), minf(1.0, delta * 8.0))
 			continue
-		var target := hunt_target(e)
-		if try_enemy_jump(e, target):
-			continue
+		e.ai_timer -= delta
+		var due := e.ai_timer <= 0.0 or e.windup \
+			or e.at.distance_squared_to(hero_at) <= AI_NEAR_DIST * AI_NEAR_DIST \
+			or (e.ai_decisions > 0 and e.at.distance_squared_to(e.ai_target) <= AI_NEAR_DIST * AI_NEAR_DIST)
+		if due:
+			refresh_enemy_ai(e)
+			if try_enemy_jump(e, e.ai_target):
+				continue
+		var target := e.ai_target
 		var goal := approach(e, target)
 		if not e.detour_path.is_empty():
 			if e.detour_goal.distance_squared_to(target) > 36.0:
@@ -2615,11 +2663,11 @@ func step_enemies(delta: float) -> void:
 		e.detour_retry = maxf(0.0, e.detour_retry - delta)
 		if e.detour_time > 0.0 and not following_path:
 			heading = (heading + e.detour).normalized()
-		var speed := e.speed * ENEMY_MOVE_SCALE * stalk(e, target)
+		var speed := e.speed * ENEMY_MOVE_SCALE * e.ai_stalk
 		var previous := e.at
 		var step := minf(speed * delta, previous.distance_to(waypoint))
 		e.terrain_sample = e.at + heading * step
-		e.nearby_terrain = world.terrain_near(e.terrain_sample, e.terrain_sample, TERRAIN_PROBE_RADIUS + SEPARATION_MAX_SHIFT)
+		world.terrain_near_into(e.nearby_terrain, e.terrain_sample, e.terrain_sample, TERRAIN_PROBE_RADIUS + SEPARATION_MAX_SHIFT)
 		var reachable := e.floor_height + STEP_HEIGHT
 		e.at = clip_ground_actor(e.terrain_sample, e.radius, e.floor_height, reachable, e.nearby_terrain, true)
 		e.floor_height = World.walk_height(e.at, reachable, e.nearby_terrain)
@@ -3215,6 +3263,7 @@ func damage_enemy(e: Enemy, amount: float, by_player := false) -> void:
 	e.hp = maxf(0, e.hp - (amount - absorbed))
 	if amount > 0:
 		detection.damaged(e.detection_id, by_player)
+		e.ai_timer = 0.0      # a fresh hit makes it re-decide at once, far or near (ADR-0028)
 	var bullet_time_hit := by_player and amount > 0.0 and ability.id == "ranger" and ability.is_running()
 	show_enemy_bar(e)
 	if e.hp == 0:

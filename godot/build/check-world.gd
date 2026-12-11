@@ -146,7 +146,7 @@ func verify_arena(game) -> void:
 	# the forest: scattered as one, binned into a few large culling cells (at most one batch per kind and cell, each
 	# cell's trees inside it), no loading chunks or forest_range; trees off the road and the clearing, thinner in
 	# the siege border
-	assert(not Forest.CHUNKED and game.world.forest_chunks.is_empty(), "no loading chunks round the arena")
+	assert(not Forest.CHUNKED and not game.world.forest_chunks.is_empty(), "the binned forest cells are registered for the drawn range (ADR-0029)")
 	var cell_size: Vector2 = Forest.AREA.size / Vector2(Forest.CULL_CELLS)
 	var forest_batches := 0
 	var batched_trees := 0

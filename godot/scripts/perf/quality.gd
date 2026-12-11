@@ -244,6 +244,7 @@ func apply_shadows() -> void:
 	world.sun.directional_shadow_mode = shadow_mode(shadows)
 	if shadows > 0:
 		world.sun.directional_shadow_max_distance = float(setting("shadow_distance"))
+		world.shadow_distance_base = float(setting("shadow_distance"))
 
 ## Game: a night fight began or ended. At its end a shadow change held back during it is made.
 func set_fight(value: bool) -> void:

@@ -9,7 +9,7 @@ Game._process(delta)
  ├─ Quality.observe(delta, играем?)     окно 2 с, решения об уровне графики
  ├─ шаги игры (≤ 1/30 с, кадр ≤ 0,1 с)
  │   ├─ step_hero / автоприцел         nearest_target: лучи от ближнего, повтор через 0,1 с
- │   ├─ step_enemies                    cache_targets раз в тик, Enemy.moves/hunts
+  │   ├─ step_enemies                    cache_targets раз в тик, Enemy.moves/hunts; hunt-решения по расстоянию ≤20 м — каждый тик, ≤45 м — 10/с, дальше — 4/с (ADR-0028)
  │   ├─ squad (поиск 4,5 Гц, маршрут 0,37 с), охрана лагеря (CampGuards, тела и пути отряда), CampState.step (5 таймеров)
  │   ├─ снаряды (луч по отрезку), эффекты (пул)
  │   └─ HUD раз в 0,1 с

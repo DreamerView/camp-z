@@ -23,7 +23,7 @@
 | Ожидающие бойцы | поиск и найм выживших в домах | VERIFIED | да | P1 | `squad.gd`, `residence_layout.gd` | дневная сцена 354 → 310 узлов в 1.41.0 | трое выживших в разных домах, модели скрыты до входа в комнату или обнаружения |
 | Дневные встречи и охрана | ограниченная очередь найма и восемь неподвижных постов | VERIFIED | да | P1 | `survivor_config.gd`, `squad.gd`, `game.gd`, `tools/build_web.py` | P99 первой волны 4,1 → 4,2 мс, `check-survivors.gd` проходит восемь маршрутов | до шести ожидающих, поиск на событии рассвета, повторные маршруты и боевые запросы ограничены таймерами |
 | Только лагерь (ADR-0019) | компактная арена вокруг лагеря, город не ставится, не грузится и не попадает в веб-пакеты | IMPLEMENTED | да | P0 | `rules.gd` `TOWN_ENABLED`/`ARENA`, `world.gd` `make_town`, `tools/build_web.py` `TOWN_ONLY`/`NOT_SHIPPED` | см. PERFORMANCE_BENCHMARK, «2.4.0» | городские механики (найм в домах, охрана поселения) ждут возвращения города |
-| Лес клетками отсечения (ADR-0019, 2.4.1) | лес вокруг арены строится целиком, но раскладывается на 3 × 3 клетки по ~68 × 59 м, у каждой свой MultiMesh на вид | VERIFIED | да | P0 | `forest_layout.gd` `CULL_CELLS`, `world.gd` `make_wild_forest` | A/B одним пакетом против клеток: GPU 2,73 → 1,72 мс, CPU рендера 1,26 → 1,03 мс, P95 3,6 → 2,6 мс, +24 вызова отрисовки | 4 × 4 даёт ещё −7% GPU за +17 вызовов, в вебе вызовы дороже; `forest_range` к клеткам не применяется |
+| Лес клетками отсечения (ADR-0019, 2.4.1) | лес вокруг арены строится целиком, но раскладывается на 3 × 3 клетки по ~68 × 59 м, у каждой свой MultiMesh на вид | VERIFIED | да | P0 | `forest_layout.gd` `CULL_CELLS`, `world.gd` `make_wild_forest` | A/B одним пакетом против клеток: GPU 2,73 → 1,72 мс, CPU рендера 1,26 → 1,03 мс, P95 3,6 → 2,6 мс, +24 вызова отрисовки | 4 × 4 даёт ещё −7% GPU за +17 вызовов, в вебе вызовы дороже; с ADR-0029 пакеты обеих веток зарегистрированы в `forest_chunks`, эффективная дальность — у стены тумана |
 | Облегчённые модели (ADR-0019) | упрощение сеток по бюджетам `ModelSet.BUDGETS`, тот же скелет, клипы и материалы | IMPLEMENTED | да | P0 | `model_set.gd`, `tools/optimize_models.gd`, `assets/*-optimized` | см. «2.4.0» | герои и персонал вблизи проще; бюджеты поднимаются в одном месте; растительность (сосна, клён, камни, кусты, трава, цветы) копируется без изменений — 2.4.0 упрощал деревья и терял альфу атласа листвы (PNG → JPG) |
 | Ограничение размеров текстур моделей | 2.10.0 (ADR-0027): крупные постройки цвет 2048 / normal 1024, остальные модели 1024, metal/roughness 256–512, мелкие предметы 512; иконки HUD `hud_health_icon`, `hud_armor_icon`, `stamina_lightning` — 64 px без потерь (2.4.2, **с согласия владельца**); ресурсы города не попадают в пакеты при выключенном городе | VERIFIED | да | P0 | `tools/texture_budget.py` | 2.10.0: VRAM ночной волны 184 → 179 МБ при текстурах в 2–4 раза крупнее (за счёт сжатия) | лимиты считаются от веса загрузки |
 | Сжатие текстур в видеопамяти (ADR-0003 → ADR-0027) | текстуры моделей `compress/mode=2`: S3TC на ПК, ETC2 на телефонах (**с разрешения владельца**, 2026-12-11) | VERIFIED | да | P0 | `tools/texture_budget.py`, `export_presets.cfg` | `profile-stats --camp=3`: VRAM 183,8 → 179,1 МБ; веб (Chrome): день 199 → 193 МБ | блочные артефакты на градиентах |
@@ -48,8 +48,8 @@
 |---|---|---|---|---|---|---|---|
 | Frustum Culling | вне камеры не рисовать | IMPLEMENTED | да | P0 | движок | встроено | мультимеш отсекается целиком |
 | Occlusion Culling | скрытое препятствиями | UNSUPPORTED | нет | — | — | в Compatibility нет | — |
-| Distance Culling | далёкое не рисовать | IMPLEMENTED | да | P1 | world.gd `FAR` 85 м, туман | — | — |
-| Visibility Range Management | дальности видимости | REGRESSION | да | P2 | — | трава ~0,1 тыс. примитивов: выигрыша нет | — |
+| Distance Culling | далёкое не рисовать | VERIFIED | да | P1 | world.gd `camera.far`, `apply_forest_range` (ADR-0029) | `profile-stats.gd` (2.10.2, авто «средняя»): день примитивы 254 136 → 240 593, вызовы 161 → 145; ночь 278 223 → 256 990, вызовы 170 → 144 | far и дальность леса останавливаются у стены тумана + запас; отсекаемое уже чистый цвет тумана |
+| Visibility Range Management | дальности видимости | REGRESSION | да | P2 | — | трава ~0,1 тыс. примитивов: выигрыша нет (для леса дальность работает — см. «Лес клетками отсечения» и ADR-0029) | — |
 | Screen-Space Culling | мелкое на экране | NOT_APPLICABLE | — | P3 | — | мелкий декор почти бесплатен | — |
 | MultiMesh Instancing | одинаковые модели одним вызовом | VERIFIED | да | P0 | world.gd `batch_mesh` | ~1150 объектов окружения в ~20 вызовах | — |
 | GPU Instancing | повторное использование геометрии | IMPLEMENTED | да | P0 | через MultiMesh | — | — |
@@ -63,7 +63,7 @@
 | Render State Optimization | меньше переключений | PARTIAL | да | P2 | общие материалы | — | — |
 | Overdraw Reduction | меньше перерисовки | PARTIAL | да | P1 | world.gd `cut_out` (альфа-отсечение вместо смешивания) | деревья ~40% кадра | — |
 | Transparency Optimization | дешёвая прозрачность | IMPLEMENTED | да | P1 | world.gd `cut_out` | без сортировки листвы | края листьев жёстче |
-| Camera Far Plane Management | дальность камеры | IMPLEMENTED | да | P1 | world.gd `FAR`, туманная ночь сокращает far | — | — |
+| Camera Far Plane Management | дальность камеры | VERIFIED | да | P1 | world.gd `FAR`, `fog_depth_end + FOG_FAR_MARGIN` (ADR-0029) | см. Distance Culling; на рассвете far = 76 м (проверка `check-nights.gd`) | раньше far сокращала только туманная ночь; теперь всегда у стены тумана |
 | Render Layer Management | слои рендера | IMPLEMENTED | да | P2 | world.gd `WARM_LAYER` (прогрев) | — | — |
 | Кадр без ожидания GPU-процесса (ADR-0021) | шаблон страницы отвечает на `getParameter(SCISSOR_TEST)` из учёта `enable`/`disable`; Emscripten больше не ждёт GPU-процесс при выводе каждого кадра (2.4.4) | VERIFIED | да | P0 | `tools/web_shell.html` | A/B на живой странице: основной поток 14,1 → 4,7 мс; веб 2.4.3 → 2.4.4 («низкая»): ночь 46,6 → 67,6 FPS, P95 31,8 → 25,2 мс, P99 34,8 → 29,7 мс, день P95 30,9 → 15,8 мс | при обновлении Godot повторить профиль `getParameter` |
 | Dynamic Resolution Scaling | адаптивное 3D-разрешение | VERIFIED | да | P1 | perf/quality.gd (`scale`, `density_cap`) | 3D-масштаб 1,0/0,9/0,8/0,62 × ограничение DPR | мягче картинка на низких уровнях, HUD чёткий; в Chrome на ANGLE Direct3D 11 отключено (`Quality.scaling_allowed`): там уменьшенный масштаб медленнее полного (Iris Xe: 100% — 20,8 мс, 80% — 48,6 мс), 2.4.1. Уменьшение DPR холста как замена (2.4.2) тоже не помогает: P95 21 → 27,7 (0,8) → 27,4 мс (0,6), не внедрено |
@@ -92,8 +92,8 @@
 | Baked Lighting | запечённый свет | NOT_APPLICABLE | да | — | — | цикл дня и ночи с динамическим светом | — |
 | Lightmap Optimization | лайтмапы | NOT_APPLICABLE | да | — | — | — | — |
 | Blob Shadows | простые тени под персонажами | VERIFIED | да | P1 | world.gd `add_shadow`, `shadow_plane` | остаются при выключенных тенях солнца | — |
-| Shadow Distance Culling | тени только вблизи | VERIFIED | да | P1 | perf/quality.gd `shadow_distance` | high 34 м, medium 24 м | дальние тени исчезают раньше |
-| Shadow Resolution Scaling | разрешение карт теней | PARTIAL | да | P1 | perf/quality.gd (каскады 2 → 1 → выкл.) | тени = 55% примитивов | — |
+| Shadow Distance Culling | тени только вблизи | VERIFIED | да | P1 | perf/quality.gd `shadow_distance`; ночью ×0,55 (`World.shadow_distance_base`, ADR-0029) | high 34 м, medium 24 м днём; ночью 18,7 / 13,2 м; `check-perf.gd` | дальние тени исчезают раньше; ночью — за стеной тумана их не видно |
+| Shadow Resolution Scaling | разрешение карт теней | PARTIAL | да | P1 | perf/quality.gd (каскады 2 → 1 → выкл.) | тени = 45% примитивов днём на среднем (probe-prims, 2.10.2) | размер атласа по уровню не задаётся |
 | Dynamic Light Budget | лимит источников | IMPLEMENTED | да | P2 | world.gd (солнце, костёр, налобный фонарь), `Camp.tscn` (керосиновый фонарь только ночью; на уровнях лагеря 2 и 3 — ещё три электрических, только ночью, `World.set_electric`; на уровне 3 прожекторы заменяют фонари) — до 7 | шаг света 0,04 мс/кадр с уровнем 2 и без (PERFORMANCE_BENCHMARK, 2.3.0) | фонарь лагеря освещает только слой `Camp.PROP_LAYER`, без теней |
 | Light Distance Culling | далёкий свет выкл. | IMPLEMENTED | да | P2 | `omni_range`/`spot_range` | — | — |
 | Light Influence Optimization | малый радиус света | IMPLEMENTED | да | P2 | world.gd костёр 11,5 м, налобный фонарь 17 м, фонарь лагеря 3,4 м, электрические фонари уровня 2 — 6 м, без теней, только `Camp.PROP_LAYER` | — | — |
@@ -127,8 +127,8 @@ Godot-физика не используется: столкновения и л
 | Технология | Назначение | Статус | WASM | P | Файлы | Замеры | Побочные эффекты |
 |---|---|---|---|---|---|---|---|
 | AI Sleeping | сон неактивных | NOT_APPLICABLE | — | — | — | все зомби активны и идут к цели | — |
-| AI Simulation LOD | сложность по дистанции | PLANNED | да | P2 | game.gd `step_enemies` | — | риск изменить поведение: только с проверками механик |
-| AI Tick Rate Scaling | реже решения дальних | PLANNED | да | P2 | — | — | — |
+| AI Simulation LOD | решения по дистанции и участию в бою | IMPLEMENTED | да | P2 | game.gd `refresh_enemy_ai`, `ai_interval` (ADR-0028) | `check-ai-lod.gd`; `profile-tick.gd`: enemies 1,89 → 1,74–1,81 мс/кадр, худший 6,1 → 5,2–6,0 мс, медленных тиков 1 → 0; `profile-ai-lod.gd` (90 врагов на подходе): 6,30 → 6,18 мс/шаг | движение, террейн, разделение, удары, пины и урон идут каждый тик как раньше; выбор цели у дальних отстаёт не более чем на 0,25 с и обновляется сразу в радиусе боя, после попадания и при ожидающем прыжке; баланс и числа не меняются, от качества графики не зависит |
+| AI Tick Rate Scaling | частота hunt-решений по расстоянию | IMPLEMENTED | да | P2 | game.gd `AI_NEAR_DIST`/`AI_MID_DIST`/`AI_MID_REFRESH`/`AI_FAR_REFRESH`, `damage_enemy` | `check-ai-lod.gd` (счётчик `ai_decisions`): до 20 м — каждый тик, 20–45 м — ~10/с, дальше — ~4/с; `profile-ai-lod.gd`: ~4000 решений за прогон вместо 27000 при решении каждый тик | ставки — константы логики, а не `Quality.PRESETS` (проверено в `check-ai-lod.gd`); выигрыш шага мал, потому что основную стоимость теперь дают движение и террейн, которые идут каждый тик по дизайну |
 | AI Time Slicing | ИИ по кадрам | PLANNED | да | P2 | — | — | — |
 | Staggered AI Updates | без одновременных обновлений | PARTIAL | да | P2 | squad.gd `search_delay`, `path_delay` | — | — |
 | AI Activation Radius | зона полного поведения | NOT_APPLICABLE | — | — | — | арена мала | — |
@@ -181,7 +181,7 @@ Godot-физика не используется: столкновения и л
 | Lazy Instantiation | создание при необходимости | IMPLEMENTED | да | P1 | панель F3 строится при первом показе | — | — |
 | Memory Budget Management | бюджет памяти | PARTIAL | да | P1 | tools/texture_budget.py (VRAM-сжатие, ADR-0027) и одна сцена лагеря | видеопамять ~180–200 МБ (2.10.0) | — |
 | LRU Cache | вытеснение | NOT_APPLICABLE | — | — | — | набор ресурсов ограничен | — |
-| Allocation Reduction | меньше выделений | VERIFIED | да | P1 | game.gd `obstacle_hit` без массива `terrain_near` | — | — |
+| Allocation Reduction | меньше выделений | VERIFIED | да | P1 | game.gd `obstacle_hit` без массива `terrain_near`; `World.terrain_near_into` в буфер врага (ADR-0029) | эффект буфера в пределах шума замеров; прежние замеры — `PERFORMANCE_BENCHMARK.md` | содержимое запросов не меняется |
 | Node Count Optimization | меньше узлов | IMPLEMENTED | да | P1 | MultiMesh вместо узлов окружения | день: 202 узла | — |
 | Scene Lifecycle Management | жизненный цикл сцен | IMPLEMENTED | да | P1 | camp/camp_site.gd | — | — |
 | Memory Leak Detection | поиск утечек | VERIFIED | да | P1 | build/check-perf.gd | узлы колеблются, не растут | — |

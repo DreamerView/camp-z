@@ -24,7 +24,7 @@ const GROUNDS := 13.6
 ## The wild wood: where it grows (past the world's edge too, so the edge is never bare) and the cells it is
 ## scattered over. With the town (ADR-0017) each cell is its own MultiMesh per kind, culled by the camera and by
 ## Quality "forest_range"; without it (ADR-0019) the forest round the compact arena is scattered as one and binned
-## into CULL_CELLS large cells (no forest_range there: fog and the cells' size would make far cells pop).
+## into CULL_CELLS large cells (the drawn range still applies there, capped at the fog wall — ADR-0029).
 const EDGE := 36.0
 const AREA := Rect2(-150.0, 80.0, 300.0, 350.0) if Rules.TOWN_ENABLED \
 		else Rect2(Rules.ARENA.position - Vector2(EDGE, EDGE), Rules.ARENA.size + Vector2(EDGE, EDGE) * 2.0)
