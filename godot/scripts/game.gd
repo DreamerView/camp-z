@@ -388,7 +388,7 @@ func warm_up() -> void:
 		var item: String = "lib:" + pack[0]
 		if not stream_queue.has(item):
 			stream_queue.append(item)
-	var ids := ["gold"]
+	var ids := []
 	# Only the chosen hero is loaded (begin_warm_up below): every hero shares one textured skinned material, so
 	# its warm-up compiles the others' shaders too, and eight 2048 px heroes kept in memory would cost ~100 MB of
 	# video memory. Another hero loads when picked in the menu (or when a co-op friend plays it).

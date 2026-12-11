@@ -888,7 +888,7 @@ metadata/level = 1
 metadata/camp_level = 3
 
 [node name="Workbench" parent="Furniture" instance=ExtResource("m_engineering_workbench")]
-transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, -11.45, 0, 1.8)
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, -11, 0, 1.8)
 metadata/structure = "supply"
 metadata/level = 1
 metadata/camp_level = 3

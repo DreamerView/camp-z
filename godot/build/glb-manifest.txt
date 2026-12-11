@@ -134,7 +134,7 @@ b3238658e60b2f671aa3c852e407d371003911b62d5a733b7e960ec0db2a29b1  res://assets/m
 7f20d2ff4f436531faa88a572f8dc08862183e27ef6e9bb83d8feda861806ba6  res://assets/models-optimized/doctor.glb
 e8147dc4f72d28e187373deaf4e1a93a4fd141455d9df78b477574e4c2926cf2  res://assets/models-optimized/electro_station.glb
 67caff9e056a7e6a6c4499b22df0aaa3932c06cbfb93eb271cca6b91a5fcd7db  res://assets/models-optimized/engineer.glb
-d060b7b9077ff613006778413d127fe4db00f5c3241b5067d64e8c7beacd37a9  res://assets/models-optimized/engineering_workbench.glb
+905e084ebfef3e639f4c5b1e4b35eecda8cec50e67c26260bf5941e7690f58f0  res://assets/models-optimized/engineering_workbench.glb
 0ae19877c212a1cd4b11ffed32dcd3241dcc95bfb7f805159049eb9f5a617336  res://assets/models-optimized/engineering_workshop.glb
 0e5d6b26109df12f391f4c91b727a20041bce8b7d5bf9b2e1df7aba712a7cf4d  res://assets/models-optimized/field_bed.glb
 f9fb07b3f04052ea270eb45cacb48e74e7da1435d440e250f20bda52ad3cdf54  res://assets/models-optimized/field_radio.glb
@@ -244,7 +244,7 @@ b0e39107d7079f911692c990254b4370a130e321da7cbe2217a92c74d1bd8287  res://assets/m
 dcf31898360c20bc87155262fd9a40993c56ada7c6c370d1f900d45c9c1d8407  res://assets/models/doctor.glb
 e8147dc4f72d28e187373deaf4e1a93a4fd141455d9df78b477574e4c2926cf2  res://assets/models/electro_station.glb
 d2c01fbe3e01cf25270b8035314521673b7b47d1547ba5d3b8eaa125fe963157  res://assets/models/engineer.glb
-d060b7b9077ff613006778413d127fe4db00f5c3241b5067d64e8c7beacd37a9  res://assets/models/engineering_workbench.glb
+905e084ebfef3e639f4c5b1e4b35eecda8cec50e67c26260bf5941e7690f58f0  res://assets/models/engineering_workbench.glb
 0ae19877c212a1cd4b11ffed32dcd3241dcc95bfb7f805159049eb9f5a617336  res://assets/models/engineering_workshop.glb
 0e5d6b26109df12f391f4c91b727a20041bce8b7d5bf9b2e1df7aba712a7cf4d  res://assets/models/field_bed.glb
 f9fb07b3f04052ea270eb45cacb48e74e7da1435d440e250f20bda52ad3cdf54  res://assets/models/field_radio.glb
