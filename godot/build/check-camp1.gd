@@ -128,5 +128,54 @@ func verify() -> void:
 	game.step_projectiles(0.5)
 	assert(foe.hp < foe_hp, "the hero's shot crosses the fence")
 	game.kill_enemy(game.enemies.find(foe), foe)
-	print("PASS camp1: 34/34 GLB в активной сцене уровня 1, зоны и центр проверены")
+	# a living camp (ADR-0032): five residents (the cook and the radio operator standing, three walking
+	# their errands), the tent's first guard on the level's own patrol route, shooting over the fence
+	game.place_hero(Rules.CAMP_AT + Vector2(0, 2))
+	if game.squad.navigation_dirty:
+		game.squad.update_navigation(game)
+	assert(game.camp_guards.wanted(game.camp) == 1, "the first tent level fields its guard")
+	assert(game.camp_guards.residents.size() == 5, "five residents at level 1: cook, radio op, three walkers")
+	for point in CampConfig.get_shared().patrol_route(1):
+		assert(not camp.blocked(Rules.CAMP_AT + point, 0.4), "level 1 patrol point %s is free" % point)
+	var travelled := {}
+	var last_at := {}
+	for person in game.camp_guards.residents:
+		assert(person.model.visible and person.anim != null, "%s is placed and animated" % person.spec.name)
+		assert(not game.squad.fighters.has(person) and not game.squad.guards.has(person) and not game.camp_guards.alive().has(person), "residents are nobody's fighters or targets")
+		for point in person.route:
+			assert(not camp.blocked(point, 0.32), "resident route point %s is free" % point)
+		travelled[person] = 0.0
+		last_at[person] = person.at
+	game.camp_guards.step(game, game.camp, 0.1)
+	var sim_guard = game.camp_guards.alive()[0]
+	assert(sim_guard != null and sim_guard.role == CampGuards.ROLE, "the level 1 guard reports")
+	var guard_moved := 0.0
+	for i in 300:
+		var before_guard: Vector2 = sim_guard.at
+		game.camp_guards.step(game, game.camp, 0.1)
+		guard_moved += sim_guard.at.distance_to(before_guard)
+		for person in game.camp_guards.residents:
+			var lp: Vector2 = last_at[person]
+			travelled[person] = float(travelled[person]) + person.at.distance_to(lp)
+			last_at[person] = person.at
+	assert(guard_moved > 3.0, "the guard patrols (moved %.1f m in 30 s)" % guard_moved)
+	for person in game.camp_guards.residents:
+		if person.stationed:
+			assert(person.at.distance_squared_to(person.post) < 0.04, "%s stays at its place" % person.spec.name)
+		else:
+			assert(float(travelled[person]) > 4.0, "%s walks its route (%.1f m)" % [person.spec.name, float(travelled[person])])
+	# the guard spots a zombie outside the east fence, closes in and shoots over the low fence
+	game.spawn_enemy("zombie")
+	var fence_foe = game.enemies[-1]
+	fence_foe.at = Rules.CAMP_AT + Vector2(9.5, 2)
+	fence_foe.hp = 9999.0
+	var fence_hp: float = fence_foe.hp
+	for i in 600:
+		game.camp_guards.step(game, game.camp, 0.1)
+		game.step_projectiles(0.1)
+		if fence_foe.hp < fence_hp:
+			break
+	assert(fence_foe.hp < fence_hp, "the camp guard shoots the zombie at the fence")
+	game.kill_enemy(game.enemies.find(fence_foe), fence_foe)
+	print("PASS camp1: 34/34 GLB в активной сцене уровня 1, зоны и центр проверены, жители ходят, охрана патрулирует и стреляет через забор")
 	quit()

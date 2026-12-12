@@ -45,6 +45,19 @@ static var PATH: String = ModelSet.camp_config()
 @export var guard_leash := 17.0
 ## Seconds between two searches for a target.
 @export var guard_search := 0.3
+## Seconds a target may stay out of sight before a guard gives it up (then it walks back to the route).
+@export var guard_lose_sight := 2.2
+## Patrol pace as a share of the guard's speed, and how long it stands at a route point watching outwards.
+@export var guard_patrol_mult := 0.6
+@export var guard_pause_min := 0.8
+@export var guard_pause_max := 2.4
+## Ambient residents (CampGuards): unarmed-looking neighbours walking the scene's Residents routes between
+## the camp's places. Visual only: zombies never hunt them, they never shoot, and while a zombie is near
+## the camp they stop and watch instead of walking through the fight.
+@export_group("Camp residents")
+@export var resident_speed := 2.0
+@export var resident_pause_min := 2.0
+@export var resident_pause_max := 5.0
 ## Sentries on the watchtowers (CampLevelSpec.posts): how far they look and shoot from the platform, and the
 ## seconds between two sentries reporting when the towers are built (no hitch: one body a moment).
 @export var sentry_sight := 17.0

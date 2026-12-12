@@ -23,7 +23,8 @@ func verify() -> void:
 	var camp: CampState = game.camp
 	var config: CampConfig = game.camp_config
 
-	# ---- the balance lives in Resources: five structures, four levels each, the tent's guards 0..3
+	# ---- the balance lives in Resources: five structures, four levels each, the tent's guards 1..4 (the first
+	# level already fields its watch: a living camp from the first minute, ADR-0032)
 	assert(config.ids() == PackedStringArray(["hq", "medpost", "armory", "supply", "fence"]))
 	for id in config.ids():
 		var spec: StructureSpec = config.spec(id)
@@ -31,7 +32,7 @@ func verify() -> void:
 		for n in range(2, 5):
 			assert(spec.level(n).cost > 0 and spec.level(n).build_seconds > 0 and spec.level(n).benefit != "", "%s %d" % [id, n])
 	for n in 4:
-		assert(int(config.spec("hq").level(n + 1).effects.get("guards", -1)) == n)
+		assert(int(config.spec("hq").level(n + 1).effects.get("guards", -1)) == n + 1)
 	assert(game.economy.config.resource_path == EconomyConfig.PATH)
 
 	# ---- independent upgrades: two at once, each its own price and timer; the others stay as they are
@@ -83,14 +84,14 @@ func verify() -> void:
 	assert(game.camp_shelters(Rules.CAMP_AT))
 
 	# ---- guards: the tent's level calls them, they fall, they come back on the timer
-	assert(game.camp_guards.wanted(camp) == 0)
+	assert(game.camp_guards.wanted(camp) == 1)
 	game.hero_at = Rules.CAMP_AT + Vector2(1, 6)
 	assert(game.upgrade_structure("hq"))
 	camp.step(config.spec("hq").level(2).build_seconds + 0.01)
-	assert(camp.of("hq").level == 2 and game.camp_guards.wanted(camp) == 1)
+	assert(camp.of("hq").level == 2 and game.camp_guards.wanted(camp) == 2)
 	game.camp_guards.step(game, camp, 0.1)
 	var guards: Array = game.camp_guards.alive()
-	assert(guards.size() == 1 and guards[0].role == CampGuards.ROLE and not game.squad.fighters.has(guards[0]), "guards are not followers")
+	assert(guards.size() == 2 and guards[0].role == CampGuards.ROLE and not game.squad.fighters.has(guards[0]), "guards are not followers")
 	assert(guards[0].model.is_inside_tree())
 	# a guard goes for a zombie in sight and comes back to the route
 	var foe_spot := Vector2(guards[0].at.x + 6.0, guards[0].at.y)
@@ -106,21 +107,21 @@ func verify() -> void:
 	for i in 4:
 		game.camp_guards.step(game, camp, 0.1)
 	assert(guards[0].enemy == null)
-	# death and the respawn timer
+	# death and the respawn timer (the second guard keeps his post meanwhile)
 	game.squad.hurt(game, guards[0], 9999.0)
-	assert(game.camp_guards.alive().is_empty() and game.camp_guards.next_return() == config.guard_respawn)
+	assert(game.camp_guards.alive().size() == 1 and game.camp_guards.next_return() == config.guard_respawn)
 	game.camp_guards.step(game, camp, config.guard_respawn * 0.5)
-	assert(game.camp_guards.alive().is_empty())
+	assert(game.camp_guards.units[0] == null)
 	# the tent below the threshold pauses the count
 	camp.damage("hq", camp.of("hq").max_hp * (1.0 - config.guard_pause_below) + 5.0)
 	assert(not game.camp_guards.respawn_open(camp))
 	game.camp_guards.step(game, camp, config.guard_respawn)
-	assert(game.camp_guards.alive().is_empty(), "no replacement while the tent is low")
+	assert(game.camp_guards.units[0] == null, "no replacement while the tent is low")
 	assert(game.camp_status.health_label.text == "%d / %d" % [ceili(camp.of("hq").hp), int(camp.of("hq").max_hp)])
 	game.repair_structure("hq")
 	assert(camp.of("hq").hp == camp.of("hq").max_hp and game.camp_guards.respawn_open(camp))
 	game.camp_guards.step(game, camp, config.guard_respawn * 0.5 + 0.1)
-	assert(game.camp_guards.alive().size() == 1, "the replacement comes once the tent stands")
+	assert(game.camp_guards.alive().size() == 2, "the replacement comes once the tent stands")
 
 	# ---- the tent destroyed: upgrades pause, the others cannot be repaired, guards stay down; it is restorable
 	assert(game.upgrade_structure("medpost"))
@@ -271,6 +272,6 @@ func verify() -> void:
 	game.start_game()
 	for id in camp.order:
 		assert(camp.of(id).level == 1 and camp.of(id).hp == camp.of(id).max_hp and not camp.of(id).upgrading())
-	assert(game.camp_guards.alive().is_empty() and game.medkits == 0)
+	assert(game.camp_guards.units.is_empty() and game.medkits == 0)
 	print("PASS check-structures: independent upgrades, far upgrade with the area unloaded, guards fight/die/respawn/pause, tent damage and restore, benefits lost and kept levels, breach, whole camp destroyed with waves, money, rounds, medkits, day wanderers, new run")
 	quit()

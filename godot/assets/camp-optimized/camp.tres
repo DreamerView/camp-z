@@ -10,32 +10,32 @@ script = ExtResource("2_level")
 cost = 0
 build_seconds = 0.0
 max_hp = 300.0
-benefit = "Штаб лагеря, охраны нет"
-effects = {"guards": 0}
+benefit = "1 охранник лагеря"
+effects = {"guards": 1}
 
 [sub_resource type="Resource" id="hq_2"]
 script = ExtResource("2_level")
 cost = 180
 build_seconds = 40.0
 max_hp = 380.0
-benefit = "1 охранник, ящик снаряжения"
-effects = {"guards": 1}
+benefit = "2 охранника, ящик снаряжения"
+effects = {"guards": 2}
 
 [sub_resource type="Resource" id="hq_3"]
 script = ExtResource("2_level")
 cost = 320
 build_seconds = 70.0
 max_hp = 470.0
-benefit = "2 охранника, мешок со снаряжением"
-effects = {"guards": 2}
+benefit = "3 охранника, мешок со снаряжением"
+effects = {"guards": 3}
 
 [sub_resource type="Resource" id="hq_4"]
 script = ExtResource("2_level")
 cost = 520
 build_seconds = 100.0
 max_hp = 580.0
-benefit = "3 охранника, полный склад"
-effects = {"guards": 3}
+benefit = "4 охранника, полный склад"
+effects = {"guards": 4}
 
 [sub_resource type="Resource" id="spec_hq"]
 script = ExtResource("3_spec")
@@ -212,6 +212,7 @@ benefit = "Главный навес, пять построек и шесть з
 cost = 0
 build_seconds = 0.0
 territory = Rect2(-8, -8, 16, 16)
+patrol = PackedVector2Array(0, 6.8, 3.95, 4.4, 2.6, -0.5, 2.8, -4.6, 0, -3.3, -2.6, -4.6, -3.3, 0.5, -4.05, 3.35)
 
 [sub_resource type="Resource" id="camp_level_2"]
 script = ExtResource("4_camp_level")

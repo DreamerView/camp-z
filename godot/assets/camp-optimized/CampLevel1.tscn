@@ -463,6 +463,91 @@ light_energy = 0.0
 omni_range = 3.4
 omni_attenuation = 1.4
 
+[node name="Residents" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0)
+
+[node name="Cook" type="Marker3D" parent="Residents"]
+transform = Transform3D(0.263, 0, 0.965, 0, 1, 0, -0.965, 0, 0.263, -3.9, 0, 4.2)
+metadata/model = "staff_cop_1"
+metadata/title = "Повар"
+metadata/weapon = "pistol"
+
+[node name="RadioOp" type="Marker3D" parent="Residents"]
+transform = Transform3D(-0.904, 0, -0.428, 0, 1, 0, 0.428, 0, -0.904, 0, 0, -4.85)
+metadata/model = "staff_electric_2"
+metadata/title = "Радист"
+metadata/weapon = "pistol"
+
+[node name="WalkerA" type="Node3D" parent="Residents"]
+metadata/model = "staff_guard_2"
+metadata/title = "Житель лагеря"
+metadata/weapon = "pistol"
+
+[node name="P1" type="Marker3D" parent="Residents/WalkerA"]
+transform = Transform3D(0.771, 0, 0.637, 0, 1, 0, -0.637, 0, 0.771, -4.05, 0, 3.35)
+
+[node name="P2" type="Marker3D" parent="Residents/WalkerA"]
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 0.3, 0, 1.8)
+metadata/pause = 0.0
+
+[node name="P3" type="Marker3D" parent="Residents/WalkerA"]
+transform = Transform3D(-0.945, 0, -0.328, 0, 1, 0, 0.328, 0, -0.945, 0, 0, -3.3)
+
+[node name="P4" type="Marker3D" parent="Residents/WalkerA"]
+transform = Transform3D(-0.786, 0, 0.617, 0, 1, 0, -0.617, 0, -0.786, -3.35, 0, -5.25)
+
+[node name="P5" type="Marker3D" parent="Residents/WalkerA"]
+transform = Transform3D(-0.414, 0, 0.91, 0, 1, 0, -0.91, 0, -0.414, -3.3, 0, 0.5)
+
+[node name="WalkerB" type="Node3D" parent="Residents"]
+metadata/model = "staff_cop_2"
+metadata/title = "Житель лагеря"
+metadata/weapon = "pistol"
+
+[node name="P1" type="Marker3D" parent="Residents/WalkerB"]
+transform = Transform3D(0.479, 0, -0.878, 0, 1, 0, 0.878, 0, 0.479, 3.95, 0, 4.4)
+
+[node name="P2" type="Marker3D" parent="Residents/WalkerB"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 6.8)
+metadata/pause = 0.0
+
+[node name="P3" type="Marker3D" parent="Residents/WalkerB"]
+transform = Transform3D(0, 0, -1, 0, 1, 0, 1, 0, 0, 2.6, 0, -0.5)
+
+[node name="P4" type="Marker3D" parent="Residents/WalkerB"]
+transform = Transform3D(-0.296, 0, -0.955, 0, 1, 0, 0.955, 0, -0.296, 2.8, 0, -4.6)
+
+[node name="P5" type="Marker3D" parent="Residents/WalkerB"]
+transform = Transform3D(-0.945, 0, -0.328, 0, 1, 0, 0.328, 0, -0.945, 0, 0, -3.3)
+
+[node name="WalkerC" type="Node3D" parent="Residents"]
+metadata/model = "staff_doctor_2"
+metadata/title = "Житель лагеря"
+metadata/weapon = "pistol"
+
+[node name="P1" type="Marker3D" parent="Residents/WalkerC"]
+transform = Transform3D(-0.492, 0, -0.87, 0, 1, 0, 0.87, 0, -0.492, 4.45, 0, -0.5)
+
+[node name="P2" type="Marker3D" parent="Residents/WalkerC"]
+transform = Transform3D(0, 0, -1, 0, 1, 0, 1, 0, 0, 4.15, 0, -5.5)
+
+[node name="P3" type="Marker3D" parent="Residents/WalkerC"]
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 2.8, 0, -4.6)
+metadata/pause = 0.0
+
+[node name="P4" type="Marker3D" parent="Residents/WalkerC"]
+transform = Transform3D(-0.945, 0, -0.328, 0, 1, 0, 0.328, 0, -0.945, 0, 0, -3.3)
+
+[node name="P5" type="Marker3D" parent="Residents/WalkerC"]
+transform = Transform3D(-0.655, 0, 0.755, 0, 1, 0, -0.755, 0, -0.655, -2.6, 0, -4.6)
+
+[node name="P6" type="Marker3D" parent="Residents/WalkerC"]
+transform = Transform3D(-0.414, 0, 0.91, 0, 1, 0, -0.91, 0, -0.414, -3.3, 0, 0.5)
+
+[node name="P7" type="Marker3D" parent="Residents/WalkerC"]
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 0, 0, 2.0)
+metadata/pause = 0.0
+
 [node name="NPCs" type="Node3D" parent="."]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0)
 

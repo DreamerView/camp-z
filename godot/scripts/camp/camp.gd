@@ -561,6 +561,42 @@ func level_rects(level: int) -> Array[Rect2]:
 func staff_places() -> Array[Marker3D]:
 	return markers("NPCs").filter(func(marker: Marker3D): return marker.has_meta(&"model"))
 
+## Ambient residents' walks, in world space: one entry per child of the scene's `Residents` node — a plain
+## Marker3D is a person standing at that place, a marked group holds the ordered points of a walk (each
+## point's `pause` meta, in seconds, overrides the configured pauses; 0 walks through). A place faces its
+## +Z, like the staff places; CampGuards turns these into people (visual only, no combat).
+func ambient_routes() -> Array:
+	var found: Array = []
+	var holder := get_node_or_null("Residents")
+	if holder == null:
+		return found
+	for child in holder.get_children():
+		if child is Marker3D and child.has_meta(&"model"):
+			found.append(resident_route(child, [child as Marker3D]))
+		elif child is Node3D and child.has_meta(&"model"):
+			var points: Array[Marker3D] = []
+			for point in child.get_children():
+				if point is Marker3D:
+					points.append(point)
+			if not points.is_empty():
+				found.append(resident_route(child, points))
+	return found
+
+func resident_route(owner: Node3D, points: Array) -> Dictionary:
+	var at: Array[Vector2] = []
+	var face: Array[Vector2] = []
+	var pause: Array[float] = []
+	for point in points:
+		var place := relative(point)
+		at.append(Vector2(place.origin.x, place.origin.z))
+		var ahead := place.basis.z
+		face.append(Vector2(ahead.x, ahead.z).normalized())
+		pause.append(float(point.get_meta(&"pause", -1.0)))
+	return {"name": owner.name, "model": String(owner.get_meta(&"model", "")),
+			"title": String(owner.get_meta(&"title", "Житель лагеря")),
+			"weapon": String(owner.get_meta(&"weapon", "pistol")),
+			"at": at, "face": face, "pause": pause}
+
 ## Things to draw once behind the loading screen so a camp level coming in mid-run compiles no shader: one
 ## instance of each batch (an instanced mesh is its own shader variant) and a copy of each model not shown yet.
 func warm_items() -> Array[Node3D]:

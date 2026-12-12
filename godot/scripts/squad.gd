@@ -50,6 +50,16 @@ class Fighter:
 	var post := Vector2.INF
 	var stationed := false
 	var route_sample := Vector2.INF
+	## Camp patrol / ambient walking (CampGuards): index of the route point being walked to, a pause at a
+	## point, and stuck detection (no progress toward the point for a few seconds: skip to the next one).
+	var route_index := 0
+	var wait_left := 0.0
+	var stuck_time := 0.0
+	var stuck_at := Vector2.INF
+	## An ambient resident's own walk (world points with the facing to take while pausing at each).
+	var route := PackedVector2Array()
+	var route_face := PackedVector2Array()
+	var pause_at := PackedFloat32Array()
 
 var fighters: Array[Fighter] = []
 var guards: Array[Fighter] = []

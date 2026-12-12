@@ -168,8 +168,10 @@ func candidate(game, role: String, index: int) -> Squad.Fighter:
 	close_to(game, unit)
 	return unit
 
-## Without the town (ADR-0019) the settlement's guards have no posts: they are never offered nor loaded; followers
-## keep the camp gate, the price, the squad cap and the reset of a new run.
+## Without the town (ADR-0019) the settlement's guards have no posts: they are never offered. Their bodies
+## are the camp people's bodies now (guards, staff and the level-1 residents share the staff set, ADR-0032),
+## so loading is checked against the camp's own people below; followers keep the camp gate, the price, the
+## squad cap and the reset of a new run.
 func verify_without_guards(game) -> void:
 	for seed_value in range(1, 40):
 		game.run_seed = seed_value
@@ -186,9 +188,11 @@ func verify_without_guards(game) -> void:
 	for place in full.staff_places():
 		camp_people.append(String(place.get_meta(&"model")))
 	full.free()
+	for person in game.camp_guards.residents:   # the camp's residents are camp people too (ADR-0032)
+		camp_people.append(String(person.spec.get("model", "")))
 	for models: Array in Survivors.GUARD_MODELS.values():
 		for id: String in models:
-			if not camp_people.has(id):         # the camp's medic and gunsmith share two of these bodies
+			if not camp_people.has(id):         # the camp's own people (guards, staff, residents) share these bodies
 				assert(not game.world.model_cache.has(id), id + " is not loaded")
 	game.start_game()
 	var person: Squad.Fighter = game.squad.waiting[0]
