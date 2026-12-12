@@ -181,6 +181,11 @@ func verify_without_guards(game) -> void:
 	var camp_people: Array = Array(game.camp_config.guard_models)
 	for place in game.camp_model.staff_places():
 		camp_people.append(String(place.get_meta(&"model")))
+	# level 1 runs its own scene (ADR-0030): the fuller scene's medic/gunsmith bodies warm up behind the menu too
+	var full := (load(game.camp_config.scene) as PackedScene).instantiate() as Camp
+	for place in full.staff_places():
+		camp_people.append(String(place.get_meta(&"model")))
+	full.free()
 	for models: Array in Survivors.GUARD_MODELS.values():
 		for id: String in models:
 			if not camp_people.has(id):         # the camp's medic and gunsmith share two of these bodies

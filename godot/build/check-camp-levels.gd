@@ -43,13 +43,16 @@ func verify() -> void:
 	assert(second.territory.encloses(config.territory(1)) and second.territory.size.x > config.territory(1).size.x)
 	assert(int(second.requires.get("hq", 0)) == 2 and int(second.effects.get("guards", 0)) == 1)
 
-	# ---- the first level as before: 10 x 10 plate, nothing of level 2 shown, no staff, no lamps
+	# ---- the first level as before: 16 x 16 plate, nothing of level 2 shown, no staff, no lamps
 	assert(camp.camp_level == 1 and not camp.camp_building())
-	assert(game.camp_plate() == Rect2(Rules.CAMP_AT - Vector2(5, 5), Vector2(10, 10)))
+	assert(game.camp_plate() == Rect2(Rules.CAMP_AT - Vector2(8, 8), Vector2(16, 16)))
 	var level_two: Array[Node3D] = view.modules().filter(func(module): return Camp.camp_level_of(module) == 2)
-	assert(level_two.size() >= 30)
-	for module in level_two:
-		assert(not module.visible, "%s waits for the second level" % module.name)
+	if view.scene_file_path == config.scene_level1:
+		assert(level_two.is_empty(), "level 1's own scene has none of level 2's objects (ADR-0030)")
+	else:
+		assert(level_two.size() >= 30)
+		for module in level_two:
+			assert(not module.visible, "%s waits for the second level" % module.name)
 	assert(game.camp_guards.staff.is_empty() and view.electric_lights().is_empty() and game.world.electric.is_empty())
 	# by the medical ward's cabinet: out of the first medical post's reach
 	var ward: Vector2 = Rules.CAMP_AT + Vector2(-7.6, -8.0)
@@ -118,9 +121,13 @@ func verify() -> void:
 	camp.step(5.0)
 	assert(camp.camp_level == 2 and grown == [2], "built once")
 
-	# ---- the same scene shows the level: no new camp, no duplicates; territory, staff, lamps
-	assert(game.camp_level() == view and game.camp_holder.get_child_count() == 1)
-	assert(view.modules().size() == modules_before and count_nodes(view) == nodes_before, "nothing created in the scene")
+	# ---- level 2 takes over its scene: the fuller modular scene replaces level 1's own (ADR-0030)
+	view = game.camp_level()
+	assert(view.scene_file_path == config.scene and game.camp_holder.get_child_count() == 1, "level 2's scene takes over, once")
+	assert(view.modules().size() > modules_before, "the fuller scene comes in")
+	var modules_full := view.modules().size()
+	level_two.clear()
+	level_two.append_array(view.modules().filter(func(module): return Camp.camp_level_of(module) == 2))
 	for module in level_two:
 		var id := Camp.structure_of(module)
 		assert(module.visible == (id == "" or Camp.level_of(module) <= camp.of(id).level), "%s shows at camp level 2" % module.name)
@@ -208,7 +215,7 @@ func verify() -> void:
 	assert(game.camp_plate().size == second.territory.size, "the plate keeps its level with the area unloaded")
 	game.load_camp_view()
 	view = game.camp_level()
-	assert(game.camp_holder.get_child_count() == 1 and view.modules().size() == modules_before)
+	assert(game.camp_holder.get_child_count() == 1 and view.modules().size() == modules_full)
 	assert(view.get_node("Defense/Palisade").visible and view.plate().size == second.territory.size)
 	assert(game.camp_guards.staff.size() == 2)
 	var saved := camp.snapshot()
@@ -227,7 +234,7 @@ func verify() -> void:
 	game.start_game()
 	view = game.camp_level()
 	assert(game.camp.camp_level == 1 and game.camp_guards.staff.is_empty())
-	assert(game.camp_plate() == Rect2(Rules.CAMP_AT - Vector2(5, 5), Vector2(10, 10)))
+	assert(game.camp_plate() == Rect2(Rules.CAMP_AT - Vector2(8, 8), Vector2(16, 16)))
 	for module in view.modules():
 		if Camp.camp_level_of(module) >= 2:
 			assert(not module.visible)

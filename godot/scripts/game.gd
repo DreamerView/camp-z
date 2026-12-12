@@ -137,6 +137,7 @@ var profile_path := SAVE_PATH
 var ability := HeroAbility.new()
 var frame_time_scale := 1.0
 var camp_model: Camp
+var camp_view_level := 1                    # camp level the loaded camp scene was built for (ADR-0030 scenes)
 var camp_status := preload("res://scripts/camp_status.gd").new()
 var camp_config: CampConfig
 ## The run's camp: structures, upgrades, damage and repairs (plain data, kept whether its scene is loaded or not).
@@ -406,6 +407,14 @@ func warm_up() -> void:
 	if Survivors.GUARD_ROLES:                    # the settlement's guards: only with the town (ADR-0019)
 		for models: Array in Survivors.GUARD_MODELS.values():
 			ids.append_array(models)
+	var full_camp: Camp = null
+	if is_instance_valid(camp_model) and camp.camp_level < 2 and camp_config.scene_level1 != "" \
+			and camp_model.scene_file_path == camp_config.scene_level1:
+		# level 1 runs its own scene (ADR-0030): the later levels' people and batches still warm up now, off-tree
+		full_camp = (load(camp_config.scene) as PackedScene).instantiate() as Camp
+		for place in full_camp.staff_places():
+			if not ids.has(String(place.get_meta(&"model"))):
+				ids.append(String(place.get_meta(&"model")))
 	stream_queue.append_array(ids)
 	stream_queue.append("menus")             # the tent menu's widgets, built now instead of on its first opening
 	stream_queue.append("music")             # the day and night tracks: loaded here, not when the day or night begins
@@ -420,6 +429,11 @@ func warm_up() -> void:
 	var warm: Array = [tracer, guard_tracer, impact_mesh, blood_mesh, muzzle_flash.mesh, Camp.ruins(), StatusBar.quad(), tag, camp_tag]
 	if is_instance_valid(camp_model):
 		warm.append_array(camp_model.warm_items())       # the next camp levels' batches and models, drawn once now
+		if full_camp != null:
+			camp_holder.add_child(full_camp)
+			warm.append_array(full_camp.warm_items())
+			camp_holder.remove_child(full_camp)
+			full_camp.free()
 	world.begin_warm_up([hero_id, "pistol"], warm)
 
 ## Loads from the queue for up to `budget_ms`; when it runs dry the warm-up stage is drawn and cleared.
@@ -914,7 +928,8 @@ func camp_level() -> Camp:
 func load_camp_view() -> void:
 	if is_instance_valid(camp_model):
 		return
-	camp_model = CampSite.new().setup(camp_config, camp_holder)
+	camp_model = CampSite.new().setup(camp_config, camp_holder, camp.camp_level)
+	camp_view_level = camp.camp_level
 	camp_plate_rect = camp_model.plate()
 	show_camp()
 
@@ -1000,10 +1015,16 @@ func camp_site_busy(level: int) -> bool:
 				return true
 	return false
 
-## The camp's next level is built: territory, fence line, zones, lamps and people come in at once (the scene only
-## shows nodes it already has); money, the wave, the hour, the squad and every structure's state stay.
+## The camp's next level is built: territory, fence line, zones, lamps and people come in at once; level 1's own
+## scene (ADR-0030) is replaced by the fuller scene when the level outgrows it, and stays otherwise. Money, the
+## wave, the hour, the squad and every structure's state stay.
 func camp_level_built(level: int) -> void:
-	show_camp()
+	var wanted: String = camp_config.scene_level1 if level <= 1 and camp_config.scene_level1 != "" else camp_config.scene
+	if is_instance_valid(camp_model) and camp_model.scene_file_path != wanted:
+		unload_camp_view()      # the level's own scene takes over (ADR-0030); state, money and wave stay put
+		load_camp_view()
+	else:
+		show_camp()
 	upgraded += 1
 	award_construction()
 	var spec := camp_config.camp_level(level)
@@ -1290,7 +1311,7 @@ func toggle_camp_menu() -> void:
 		ui.camp_menu.show_tab(spot)
 		set_camp_menu(true)
 	else:
-		ui.notice("Меню лагеря — у палатки" if camp.camp_level < 2 else ("Меню лагеря — у палатки или оружейного поста"
+		ui.notice("Меню лагеря — у главного навеса" if camp.camp_level < 2 else ("Меню лагеря — у палатки или оружейного поста"
 				if camp.camp_level < 3 else "Меню лагеря — у палатки, казармы, мастерской или оружейного поста"))
 
 ## A menu point with a `report` (the barracks' door: the squad; the workshop's bench: repairs) says what it is for

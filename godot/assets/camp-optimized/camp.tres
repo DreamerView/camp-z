@@ -208,10 +208,10 @@ levels = Array[ExtResource("2_level")]([SubResource("fence_1"), SubResource("fen
 [sub_resource type="Resource" id="camp_level_1"]
 script = ExtResource("4_camp_level")
 title = "Убежище"
-benefit = "Палатка, костёр и пять построек на площадке 10 × 10 м"
+benefit = "Главный навес, пять построек и шесть зон на площадке 16 × 16 м"
 cost = 0
 build_seconds = 0.0
-territory = Rect2(-5, -5, 10, 10)
+territory = Rect2(-8, -8, 16, 16)
 
 [sub_resource type="Resource" id="camp_level_2"]
 script = ExtResource("4_camp_level")
@@ -241,5 +241,6 @@ posts = PackedVector3Array(11.43, 2.92, -11.58, -11.43, 2.92, -11.58, 11.43, 2.9
 [resource]
 script = ExtResource("1_config")
 scene = "res://assets/camp-optimized/Camp.tscn"
+scene_level1 = "res://assets/camp-optimized/CampLevel1.tscn"
 structures = Array[ExtResource("3_spec")]([SubResource("spec_hq"), SubResource("spec_medpost"), SubResource("spec_armory"), SubResource("spec_supply"), SubResource("spec_fence")])
 camp_levels = Array[ExtResource("4_camp_level")]([SubResource("camp_level_1"), SubResource("camp_level_2"), SubResource("camp_level_3")])

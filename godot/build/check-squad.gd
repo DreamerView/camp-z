@@ -138,7 +138,7 @@ func verify() -> void:
 	var starting_at: Vector2 = scout.at
 	game.spawn_enemy("zombie")
 	var enemy = game.enemies[0]
-	enemy.at = Rules.CAMP_AT + Vector2(9.4, 5.85)
+	enemy.at = Rules.CAMP_AT + Vector2(0.5, -2.5)
 	enemy.hp = 40
 	var gave_chase := false
 	var returned := false
@@ -159,12 +159,13 @@ func verify() -> void:
 	var inner: Rect2 = game.camp_level().plate().grow(-0.6)
 	for id in ["armory", "supply", "medpost", "hq"]:
 		var rect: Rect2 = game.camp_level().structure_rect(id)
-		for pair in [[Vector2(rect.position.x - 1.0, rect.get_center().y), Vector2(rect.end.x + 1.0, rect.get_center().y)],
-				[Vector2(rect.get_center().x, rect.position.y - 1.0), Vector2(rect.get_center().x, rect.end.y + 1.0)]]:
-			if tent.size == Vector2.ZERO and inner.has_point(pair[0]) and inner.has_point(pair[1]) 					and not game.camp_level().blocked(pair[0], 0.4) and not game.camp_level().blocked(pair[1], 0.4):
-				tent = rect
-				nav_start = pair[0]
-				nav_goal = pair[1]
+		for margin in [0.6, 1.0, 1.6, 2.2]:
+			for pair in [[Vector2(rect.position.x - margin, rect.get_center().y), Vector2(rect.end.x + margin, rect.get_center().y)],
+					[Vector2(rect.get_center().x, rect.position.y - margin), Vector2(rect.get_center().x, rect.end.y + margin)]]:
+				if tent.size == Vector2.ZERO and inner.has_point(pair[0]) and inner.has_point(pair[1]) and not game.camp_level().blocked(pair[0], 0.4) and not game.camp_level().blocked(pair[1], 0.4):
+					tent = rect
+					nav_start = pair[0]
+					nav_goal = pair[1]
 	assert(tent.size != Vector2.ZERO, "a structure with open ground on both sides")
 	scout.at = nav_start
 	game.squad.update_navigation(game)

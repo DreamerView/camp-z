@@ -32,9 +32,9 @@ RULES = [
     # uncompressed RGBA of lossy WebP, so the models' textures come back up. Sizes are set by what the download
     # can carry: a compressed 2048 map is 2.7 MB in the pack (a normal map twice that), a 1024 one 0.7 MB.
     # big camp buildings, seen close and large on screen: colour 2048, normal 1024, metal/roughness 512
-    (r"^assets/models(-optimized)?/(military_tent|military_barracks|engineering_workshop|watchtower|metal_gate|wooden_gate)_[^/]*_normal[^/]*$", 1024, "vram"),
-    (r"^assets/models(-optimized)?/(military_tent|military_barracks|engineering_workshop|watchtower|metal_gate|wooden_gate)_[^/]*(metallic|roughness|orm)[^/]*$", 512, "vram"),
-    (r"^assets/models(-optimized)?/(military_tent|military_barracks|engineering_workshop|watchtower|metal_gate|wooden_gate)_", 2048, "vram"),
+    (r"^assets/models(-optimized)?/(military_tent|military_barracks|engineering_workshop|watchtower|metal_gate|wooden_gate|survival_shelter|medical_tent_open|weapon_stall|primitive_gate|primitive_guard_post)_[^/]*_normal[^/]*$", 1024, "vram"),
+    (r"^assets/models(-optimized)?/(military_tent|military_barracks|engineering_workshop|watchtower|metal_gate|wooden_gate|survival_shelter|medical_tent_open|weapon_stall|primitive_gate|primitive_guard_post)_[^/]*(metallic|roughness|orm)[^/]*$", 512, "vram"),
+    (r"^assets/models(-optimized)?/(military_tent|military_barracks|engineering_workshop|watchtower|metal_gate|wooden_gate|survival_shelter|medical_tent_open|weapon_stall|primitive_gate|primitive_guard_post)_", 2048, "vram"),
     # small props (a lantern, a canister, a radio...): a few dozen pixels on screen
     (r"^assets/models(-optimized)?/(kerosene_lantern|metal_barrel|wooden_chair|field_radio|supply_sack|lamp_post|ammo_box|fuel_canister)_[^/]*(metallic|roughness|orm)[^/]*$", 256, "vram"),
     (r"^assets/models(-optimized)?/(kerosene_lantern|metal_barrel|wooden_chair|field_radio|supply_sack|lamp_post|ammo_box|fuel_canister)_", 512, "vram"),

@@ -7,6 +7,9 @@ extends Resource
 static var PATH: String = ModelSet.camp_config()
 
 @export_file("*.tscn") var scene := ""
+## Level 1's own scene (ADR-0030): the first camp level is a standalone composition; levels 2+ still load
+## `scene` (their standalone scenes come later, one per level).
+@export_file("*.tscn") var scene_level1 := ""
 @export var structures: Array[StructureSpec] = []
 ## The whole camp's levels, first one first (CampLevelSpec): territory, price, building time, guards.
 @export var camp_levels: Array[CampLevelSpec] = []

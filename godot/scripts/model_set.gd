@@ -26,6 +26,11 @@ const BUDGETS := [
 	["campfire.", 10000], ["wooden_gate.", 10000], ["metal_gate.", 10000],
 	["sandbag_wall.", 8000], ["supply_crate.", 8000], ["wooden_barricade.", 8000], ["weapon_table.", 8000],
 	["power_generator.", 8000], ["weapon_rack.", 8000], ["medical_cabinet.", 8000], ["engineering_workbench.", 8000],
+	["survival_shelter.", 16000], ["weapon_stall.", 12000], ["primitive_gate.", 8000], ["primitive_fence.", 5000],
+	["weapon_display.", 6000], ["tree_stump.", 3000], ["wooden_pallet.", 3000],
+	["cooking_tripod.", 4000], ["firewood_stack.", 4000], ["food_supply_rack.", 6000], ["lantern_post.", 3000],
+	["medical_bed.", 6000], ["medical_supply_crate.", 4000], ["medical_table.", 6000], ["medical_tent_open.", 16000],
+	["notice_board.", 4000], ["primitive_guard_post.", 8000], ["survival_backpack.", 4000], ["water_barrel.", 4000],
 	["field_bed.", 6000], ["military_floodlight.", 5000],
 	# palisade (16 panels) and steel fence (27 panels) are one MultiMesh each: per panel less
 	["wooden_fence.", 5000], ["metal_fence.", 4000],
