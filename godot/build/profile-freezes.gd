@@ -115,6 +115,7 @@ func run() -> void:
 		game.shoulder_aim = false)
 	await scenario("reload", func(): game.ammo = 1; game.start_reload(), 2.0)
 	game.gold = 99999
+	game.place_hero(Rules.CAMP_AT + Vector2(4.15, -5.5))   # buys happen at the armory counter (ADR-0031)
 	await scenario("buy shotgun", func(): game.equip("shotgun"), 1.5)
 	await scenario("buy m4", func(): game.equip("m4"), 1.5)
 	await scenario("fire m4", func(): game.firing = true; await hold(2.0); game.firing = false)

@@ -21,7 +21,9 @@
 ## They have no combat AI: no targets, no paths, no shots; zombies do not hunt them. A place's person appears
 ## once its camp level is built, steps away (hidden) while the structure lies in ruins and comes back when it is
 ## restored (sync_staff, called when the camp's view changes, never per frame). Near the hero they play the
-## idle clip of their pack.
+## idle clip of their pack. A `patient` place (a wounded man on the ward bed, ADR-0031) lies instead: the pack's
+## death clip played to its end and held, the marker's height is the bed's top. Another level's scene has its own
+## places: a person of the same name moves to the new place, one without a place here steps away (hidden).
 class_name CampGuards
 extends RefCounted
 
@@ -101,6 +103,8 @@ func step(game, state: CampState, delta: float) -> void:
 	step_sentries(game, state, delta, open, near)
 	if near:
 		for person in staff.values():
+			if bool(person.spec.get("patient", false)):
+				continue          # the patient lies held at the clip's end (lay_patient), no idle to play
 			if person.model.visible and person.anim != null and person.at.distance_squared_to(game.hero_at) < 900.0:
 				person.anim.move(0.0, delta)
 
@@ -136,28 +140,76 @@ func patrol_point(index: int) -> Vector2:
 func sync_staff(game, camp: Camp) -> void:
 	if camp == null:
 		return
+	var seen := {}
 	for marker in camp.staff_places():
+		seen[marker.name] = true
 		var live := camp.marker_live(marker)
 		var person = staff.get(marker.name)
 		if person == null:
 			if not live:
 				continue
 			person = spawn_staff(game, camp, marker)
+			if person == null:
+				continue          # the person's model is not in the loaded packs yet (the menu build, see spawn_staff)
 			staff[marker.name] = person
+		else:
+			move_staff(game, camp, marker, person)   # the same name at another level's own place (ADR-0030)
 		if person.model.visible != live:
 			person.model.visible = live
+	for name in staff.keys():
+		if not seen.has(name) and is_instance_valid(staff[name].model) and staff[name].model.visible:
+			staff[name].model.visible = false   # a person of another level's scene steps away
 
 func spawn_staff(game, camp: Camp, marker: Marker3D) -> Squad.Fighter:
+	# On the web the game is built behind the start menu on menu.pck alone, while the staff models (and their
+	# shotgun) ride only in content.pck (tools/build_web.py NOT_IN_MENU): the person is skipped here and the
+	# next sync spawns them (Game.content_arrived). Loading the missing GLB instead aborts the whole build
+	# on the web (a null PackedScene in World.instance_model) and the loading bar freezes where it stands.
+	if not ResourceLoader.exists(game.world.model_path(String(marker.get_meta(&"model")))):
+		return null
 	var place := camp.relative(marker)
 	var at := Vector2(place.origin.x, place.origin.z)
 	var ahead := place.basis.z                 # a place faces its +Z, as the camp's props do
+	var patient := bool(marker.get_meta(&"patient", false))
+	var height := place.origin.y if patient else 0.0   # the patient's marker stands at the bed's top
 	var stats := {"model": String(marker.get_meta(&"model")), "name": String(marker.get_meta(&"title", "")),
-		"weapon": String(marker.get_meta(&"weapon", "shotgun")), "hp": 100, "armor": 0, "speed": 0.0, "range": 0.0}
-	var person: Squad.Fighter = game.squad.make_fighter(game, stats, at, 0.0, Vector2(ahead.x, ahead.z).normalized())
+			"weapon": String(marker.get_meta(&"weapon", "shotgun")), "hp": 100, "armor": 0, "speed": 0.0, "range": 0.0,
+			"patient": patient}
+	var person: Squad.Fighter = game.squad.make_fighter(game, stats, at, height, Vector2(ahead.x, ahead.z).normalized())
 	person.role = "camp_staff"
 	person.post = at
 	person.stationed = true
+	if patient:
+		lay_patient(person)
 	return person
+
+## The same person at this scene's place for their name (another camp level, ADR-0030): take the new spot.
+func move_staff(game, camp: Camp, marker: Marker3D, person: Squad.Fighter) -> void:
+	var place := camp.relative(marker)
+	var at := Vector2(place.origin.x, place.origin.z)
+	var height := place.origin.y if bool(marker.get_meta(&"patient", false)) else 0.0
+	if person.at.distance_squared_to(at) < 0.0001 and absf(person.floor_height - height) < 0.001:
+		return
+	person.at = at
+	person.floor_height = height
+	person.post = at
+	var ahead := place.basis.z
+	person.heading = Vector2(ahead.x, ahead.z).normalized()
+	if is_instance_valid(person.model):
+		person.model.position = Vector3(at.x, height, at.y)
+		person.model.rotation.y = game.facing(person.heading)
+
+## A wounded man on the ward bed: no weapon in hand, the pack's death clip to its end and held still there.
+static func lay_patient(person: Squad.Fighter) -> void:
+	for socket in person.model.find_children("*", "BoneAttachment3D", true, false):
+		for child in socket.get_children():
+			child.free()
+	if person.anim != null:
+		person.anim.die()
+		var player: AnimationPlayer = person.anim.player
+		if player != null and player.current_animation != &"":
+			player.seek(player.current_animation_length, true)
+			player.speed_scale = 0.0
 
 func step_guard(game, unit: Squad.Fighter, delta: float) -> void:
 	unit.cooldown = maxf(0.0, unit.cooldown - delta)

@@ -699,7 +699,7 @@ func make_touch() -> void:
 		game.shoulder_aim = not game.shoulder_aim
 		refresh())
 	shop_toggle = round_button("camp", "", false, 27)
-	shop_toggle.tooltip_text = "Меню лагеря (у палатки)"
+	shop_toggle.tooltip_text = "Меню лагеря и снаряжения"
 	shop_toggle.pressed.connect(game.toggle_camp_menu)
 	view_toggle = round_button("eye", "", false, 23)
 	view_toggle.pressed.connect(game.cycle_view)
@@ -839,11 +839,11 @@ static func weapon_hint(id: String) -> String:
 	return line
 
 func open_shop() -> void:
-	if game.near_tent():
+	if game.at_shop_counter():
 		game.set_camp_menu(true)
 		camp_menu.show_tab("shop")
 	else:
-		game.ui.notice("Оружие и патроны — в меню палатки")
+		game.ui.notice("Оружие и патроны — у оружейника в оружейном павильоне")
 
 func close_shop() -> void:
 	if game.camp_menu_open:
@@ -873,6 +873,8 @@ func context_action() -> Dictionary:
 		var role: Dictionary = game.Survivors.ROLES[person.role]
 		var disabled: bool = not game.squad.recruit_block(game, person).is_empty() or game.gold < int(role.cost)
 		return {"text": recruit_prompt(role, false), "do": "recruit", "disabled": disabled}
+	if game.at_shop_counter():
+		return {"text": shop_prompt(false), "do": "shop"}
 	if game.near_tent():
 		return {"text": tent_prompt(false), "do": "tent"}
 	if not game.tower_at_hero().is_empty():
@@ -889,6 +891,10 @@ func tower_prompt(key_hint: bool) -> String:
 func gate_prompt(key_hint: bool) -> String:
 	return "%s%s" % ["E  " if key_hint else "", "Выйти из лагеря" if game.inside_gates(game.hero_at) else "Войти в лагерь"]
 
+## The armory's counter (ADR-0031): weapons and rounds are bought from its seller, not at the tent.
+func shop_prompt(key_hint: bool) -> String:
+	return "%sСнаряжение у оружейника" % ("E  " if key_hint else "")
+
 ## What the tent offers: its restoration when in ruins, its menu otherwise.
 func tent_prompt(key_hint: bool) -> String:
 	var hq = game.camp.of("hq")
@@ -901,7 +907,9 @@ func recruit_prompt(role: Dictionary, key_hint: bool) -> String:
 
 func use_context() -> void:
 	var action := context_action()
-	if action.get("do", "") == "tent":
+	if action.get("do", "") == "shop":
+		game.toggle_camp_menu()
+	elif action.get("do", "") == "tent":
 		game.interact_nearby()
 	elif action.get("do", "") == "recruit":
 		game.recruit_nearby()
@@ -1195,12 +1203,15 @@ func refresh() -> void:
 		refresh_touch(is_day, spec)
 	else:
 		var recruit = game.squad.nearby_recruit(game) if not game.camp_menu_open else null
-		var tent: bool = not game.camp_menu_open and game.active and game.near_tent()
+		var shop: bool = recruit == null and not game.camp_menu_open and game.active and game.at_shop_counter()
+		var tent: bool = recruit == null and not shop and not game.camp_menu_open and game.active and game.near_tent()
 		var tower: bool = recruit == null and not tent and not game.tower_at_hero().is_empty()
 		var gate: bool = recruit == null and not tent and not tower and not game.gate_at_hero().is_empty()
-		building_info.visible = recruit != null or tent or tower or gate
+		building_info.visible = recruit != null or shop or tent or tower or gate
 		if recruit != null:
 			building_label.text = recruit_prompt(game.Survivors.ROLES[recruit.role], true)
+		elif shop:
+			building_label.text = shop_prompt(true)
 		elif tent:
 			building_label.text = tent_prompt(true)
 		elif tower:

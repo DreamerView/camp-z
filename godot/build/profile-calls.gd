@@ -38,6 +38,7 @@ func run() -> void:
 	await timed("jump", func(): game.jump())
 	await timed("shoot (first)", func(): game.fire_delay = 0; game.shoot())
 	await timed("shoot (again)", func(): game.fire_delay = 0; game.shoot())
+	game.place_hero(Rules.CAMP_AT + Vector2(4.15, -5.5))
 	await timed("equip shotgun", func(): game.equip("shotgun"))
 	await timed("equip m4", func(): game.equip("m4"))
 	await timed("equip ak47", func(): game.equip("ak47"))

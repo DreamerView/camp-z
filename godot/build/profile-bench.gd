@@ -27,6 +27,7 @@ func run() -> void:
 	game.invincible = 99999.0
 	game.camp.fortify(99999.0)
 	game.gold = 99999
+	game.place_hero(game.Rules.CAMP_AT + Vector2(4.15, -5.5))
 	game.equip("m4")
 	preload("res://build/check-squad.gd").add_fighters(game, game.Rules.SQUAD_MAX)
 	for id in game.camp.order:

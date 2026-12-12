@@ -246,6 +246,7 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0)
 [node name="Fence" type="Node3D" parent="Defense"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0)
 metadata/batch = true
+metadata/shot_height = 1.0
 metadata/structure = "fence"
 metadata/level = 1
 
@@ -350,6 +351,7 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 7.89)
 metadata/structure = "fence"
 metadata/level = 1
 metadata/gate = true
+metadata/shot_height = 1.0
 
 [node name="SandbagsWest" parent="Defense" instance=ExtResource("m_sandbag_wall")]
 transform = Transform3D(0.9976, 0, -0.0698, 0, 1, 0, 0.0698, 0, 0.9976, -2.6, 0, 7)
@@ -463,6 +465,28 @@ omni_attenuation = 1.4
 
 [node name="NPCs" type="Node3D" parent="."]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0)
+
+[node name="Gunsmith" type="Marker3D" parent="NPCs"]
+transform = Transform3D(0, 0, -1, 0, 1, 0, 1, 0, 0, 6.15, 0, -5.5)
+metadata/model = "staff_electric_1"
+metadata/title = "Оружейник"
+metadata/weapon = "shotgun"
+metadata/structure = "armory"
+
+[node name="Medic" type="Marker3D" parent="NPCs"]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, 4.7, 0, -1.15)
+metadata/model = "staff_doctor_1"
+metadata/title = "Медик"
+metadata/weapon = "shotgun"
+metadata/structure = "medpost"
+
+[node name="Patient" type="Marker3D" parent="NPCs"]
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 5.6, 0.68, -1.15)
+metadata/model = "staff_guard_1"
+metadata/title = "Раненый"
+metadata/weapon = "shotgun"
+metadata/structure = "medpost"
+metadata/patient = true
 
 [node name="InteractionPoints" type="Node3D" parent="."]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0)

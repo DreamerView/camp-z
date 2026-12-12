@@ -484,6 +484,8 @@ func content_arrived() -> void:
 		return
 	content_ready = true
 	warm_up()
+	if is_instance_valid(camp_model):
+		camp_guards.sync_staff(self, camp_model)   # staff the menu build skipped: their models ride in this pack
 
 ## Everything a run shows is there, loaded and drawn once.
 ## Everything a run needs is loaded and its shaders compiled: the warm-up stage is drawn under every light setup
@@ -1273,11 +1275,15 @@ func near_tent(at := Vector2.INF) -> bool:
 ## Where the tent menu opens: "camp" at the tent, the tab of a menu point (the armory's counter: "shop") at one of
 ## the camp level's points, "" elsewhere. One menu, one shop: a point only opens it on another tab.
 func menu_spot(at := Vector2.INF) -> String:
-	if near_tent(at):
-		return "camp"
 	if not is_instance_valid(camp_model):
 		return ""
-	return camp_model.menu_point_near(hero_at if not at.is_finite() else at, camp_config.menu_reach)
+	var point := hero_at if not at.is_finite() else at
+	var marker := camp_model.menu_marker_near(point, camp_config.menu_reach)
+	if marker != null and String(marker.get_meta(&"menu")) == "shop":
+		return "shop"   # the armory's counter (its seller, ADR-0031): gear sold there, even within the tent's reach
+	if near_tent(at):
+		return "camp"
+	return camp_model.menu_point_near(point, camp_config.menu_reach)
 
 func set_camp_menu(open: bool) -> void:
 	if camp_menu_open == open:
@@ -1311,7 +1317,7 @@ func toggle_camp_menu() -> void:
 		ui.camp_menu.show_tab(spot)
 		set_camp_menu(true)
 	else:
-		ui.notice("Меню лагеря — у главного навеса" if camp.camp_level < 2 else ("Меню лагеря — у палатки или оружейного поста"
+		ui.notice("Меню лагеря — у главного навеса, оружие и патроны — у оружейного павильона" if camp.camp_level < 2 else ("Меню лагеря — у палатки или оружейного поста"
 				if camp.camp_level < 3 else "Меню лагеря — у палатки, казармы, мастерской или оружейного поста"))
 
 ## A menu point with a `report` (the barracks' door: the squad; the workshop's bench: repairs) says what it is for
@@ -2196,6 +2202,10 @@ func equip(id: String) -> void:
 		set_weapon(id)
 	ui.notice("Выбрано оружие · %s" % spec.title)
 
+## Weapons and rounds are bought at the armory's counter, where its seller stands — not at the tent (ADR-0031).
+func at_shop_counter() -> bool:
+	return is_instance_valid(camp_model) and camp_model.menu_point_near(hero_at, camp_config.menu_reach) == "shop"
+
 ## Why a weapon cannot be bought now ("" when it can): the armory must stand and its level have it on sale.
 func weapon_block(id: String) -> String:
 	if weapons.has(id):
@@ -2205,6 +2215,8 @@ func weapon_block(id: String) -> String:
 		return "Оружейный пост разрушен"
 	if not (camp_effect("armory", "weapons", []) as Array).has(id):
 		return "%s: нужен оружейный пост выше" % spec.title
+	if not at_shop_counter():
+		return "Оружие продаётся у оружейного павильона"
 	if not economy.can_afford(int(spec.cost)):
 		return "Для покупки нужно $%d" % spec.cost
 	return ""
@@ -2217,7 +2229,7 @@ func switch_weapon(index: int) -> void:
 	if weapons.has(id):
 		equip(id)
 	else:
-		ui.notice("%s продаётся в лагере (оружейный пост) · $%d" % [Rules.WEAPONS[id].title, Rules.WEAPONS[id].cost])
+		ui.notice("%s продаётся у оружейного павильона · $%d" % [Rules.WEAPONS[id].title, Rules.WEAPONS[id].cost])
 
 ## Spare rounds of a weapon (-1: endless, the pistol).
 func reserve(id: String) -> int:
@@ -2246,7 +2258,7 @@ func start_reload() -> void:
 	if reload_time <= 0 and ammo < magazine(weapon):
 		if reserve(weapon) == 0:
 			if ammo == 0:
-				ui.notice("Нет патронов к %s — пункт снабжения в лагере" % spec.title)
+				ui.notice("Нет патронов к %s — патроны продаёт оружейник" % spec.title)
 				equip("pistol")
 			return
 		reload_time = float(spec.reload) * (1.0 - perk_value("hands"))
@@ -2382,6 +2394,8 @@ func ammo_block(id: String) -> String:
 		return "Патроны к оружию не в руках — пункт снабжения ур. 2"
 	if reserve(id) >= reserve_cap(id):
 		return "Запас полный"
+	if not at_shop_counter():
+		return "Патроны продаются у оружейного павильона"
 	if not economy.can_afford(ammo_price(id)):
 		return "Нужно $%d" % ammo_price(id)
 	return ""
@@ -3373,6 +3387,9 @@ func interact_nearby() -> void:
 	if struggle():
 		return
 	if not active or paused:
+		return
+	if not camp_menu_open and at_shop_counter():
+		toggle_camp_menu()   # the armory's counter (ADR-0031): gear from its seller, not the tent's repair
 		return
 	if near_tent() and camp.of(CampState.HQ).destroyed() and not camp_menu_open:
 		repair_structure(CampState.HQ)

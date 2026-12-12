@@ -700,8 +700,14 @@ func instance_model(id: String) -> Node3D:
 	var pack := model_cache.get(id) as PackedScene
 	if pack == null:
 		pack = load(model_path(id)) as PackedScene
+		if pack == null:            # not in the packs loaded so far: an empty node, never a null-pack crash
+			push_warning("model %s is not in the loaded packs" % id)
+			return Node3D.new()
 		model_cache[id] = pack
 	var node := pack.instantiate() as Node3D
+	if node == null:
+		push_warning("model %s did not instantiate" % id)
+		return Node3D.new()
 	if TEXTURED_MODELS.has(id) or id.begins_with("staff_") or ResidenceLayout.PARKED_VEHICLES.has(id) or (REAL_FOLIAGE.has(id) and is_real(node)):
 		return node
 	var finish := model_material(id)

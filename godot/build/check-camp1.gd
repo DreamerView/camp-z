@@ -1,4 +1,6 @@
 extends SceneTree
+const Rules = preload("res://scripts/rules.gd")
+const World = preload("res://scripts/world.gd")
 ## Camp level 1 «Убежище» (ADR-0030): every one of the 34 level-1 GLB models is really instanced in the active
 ## scene, in its zone, on the plate, with the centre free. Prints the §19 table, then asserts.
 
@@ -88,5 +90,43 @@ func verify() -> void:
 			assert(not camp.blocked(at, 0.3), "centre free at %s" % (at - camp.origin()))
 	assert(camp.electric_lights(true).is_empty(), "no electric light at level 1")
 	assert(camp.gates.size() == 1 and camp.blocked(camp.gates[0].centre, 0.3), "the primitive gate is shut")
+	# the armory's seller, the medic and the wounded man on the ward bed (ADR-0031, the existing staff system)
+	assert(game.camp_guards.staff.has("Gunsmith") and game.camp_guards.staff.has("Medic") and game.camp_guards.staff.has("Patient"), "level 1 staff placed")
+	for who in ["Gunsmith", "Medic", "Patient"]:
+		assert(game.camp_guards.staff[who].model.visible, who + " stands at camp level 1")
+	var patient = game.camp_guards.staff["Patient"]
+	assert(bool(patient.spec.get("patient", false)) and patient.floor_height > 0.5, "the patient lies on the bed")
+	assert(patient.anim != null and patient.anim.player != null and absf(float(patient.anim.player.speed_scale)) < 0.001, "the patient's pose is held")
+	# weapons and rounds are bought at the armory counter, not at the tent (ADR-0031)
+	game.gold = 5000
+	game.place_hero(Rules.CAMP_AT + Vector2(0, 2))
+	assert(game.weapon_block("shotgun") != "", "no weapon buying at the tent")
+	game.ui.open_shop()
+	assert(not game.camp_menu_open, "the shop does not open at the tent")
+	game.place_hero(Rules.CAMP_AT + Vector2(4.15, -5.5))
+	assert(game.weapon_block("shotgun") == "", "the counter sells")
+	assert(game.menu_spot() == "shop", "the counter opens the gear tab, not the tent's")
+	assert(String(game.ui.context_action().get("do", "")) == "shop", "the counter prompt offers the gear")
+	game.ui.open_shop()
+	assert(game.camp_menu_open and game.ui.camp_menu.tab == "shop", "the shop opens at the counter")
+	game.set_camp_menu(false)
+	# shooting over the primitive fence (ADR-0031): the shot reaches a zombie at the fence, walking still stops
+	# (the z=2 lane: due east from the hero the medical pavilion's back wall stands (x 7.1), not the fence)
+	game.place_hero(Rules.CAMP_AT + Vector2(6.6, 2))
+	game.spawn_enemy("zombie")
+	var foe = game.enemies[-1]
+	foe.at = Rules.CAMP_AT + Vector2(8.6, 2)
+	assert(camp.blocked(Rules.CAMP_AT + Vector2(7.89, 2), 0.3), "the fence still stops walking")
+	assert(game.obstacle_hit(World.to_3d(game.hero_at, game.muzzle_height()), World.to_3d(foe.at, game.aim_height(foe)), null, 0.045) > 1.0, "the hero sees over the fence")
+	assert(game.obstacle_hit(World.to_3d(game.hero_at, 1.18), World.to_3d(foe.at, 1.05), null, 0.065) > 1.0, "a fighter's eyes clear the fence")
+	game.direction = Vector2.RIGHT
+	game.fire_delay = 0.0
+	game.reload_time = 0.0
+	game.ammo = maxi(game.ammo, 6)
+	var foe_hp: float = foe.hp
+	game.shoot(0.0, Vector3(foe.at.x, game.aim_height(foe), foe.at.y))
+	game.step_projectiles(0.5)
+	assert(foe.hp < foe_hp, "the hero's shot crosses the fence")
+	game.kill_enemy(game.enemies.find(foe), foe)
 	print("PASS camp1: 34/34 GLB в активной сцене уровня 1, зоны и центр проверены")
 	quit()

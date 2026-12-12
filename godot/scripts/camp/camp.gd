@@ -33,7 +33,9 @@
 ## the boxes once if anything was shown or hidden. A module with `solid = false` metadata (the radio on its
 ## table, a lantern on its crate) adds no box of its own; one with `boxes` (Array of AABB in module space) uses those
 ## instead of its meshes' bounds (the open workshop: its walls, not one block over its floor), and `box_height`
-## cuts its boxes at that height (a watchtower: its legs block the way, the sentry on its platform sees over them). Nothing here runs per frame: the boxes are plain data
+## cuts its boxes at that height (a watchtower: its legs block the way, the sentry on its platform sees over them).
+## `shot_height` (a module like the primitive fence, ADR-0031) cuts only the stored top shots are tested against:
+## defenders inside shoot over it, walking still stops at it. Nothing here runs per frame: the boxes are plain data
 ## that collision, paths and rays read, and the state lives in CampState whether or not this scene is loaded.
 ##
 ## A fence module with `gate` metadata (the palisade's gate, the outpost's metal gate) is a closed gate (ADR-0025):
@@ -352,8 +354,9 @@ func rebuild_boxes() -> void:
 	for module in modules():
 		if not module.visible or not bool(module.get_meta(&"solid", true)):
 			continue
+		var shot_cap := float(module.get_meta(&"shot_height", 0.0))
 		for part: Array in solid_parts(module):
-			add_boxes(result, part[0], part[1])
+			add_boxes(result, part[0], part[1], shot_cap)
 	boxes = result
 
 ## The visible gates (`gate` metadata) from their bounds: the opening they close and the camp's side of it.
@@ -438,7 +441,10 @@ static func gate_spot(gate: Dictionary, at: Vector2, clearance: float, other := 
 	return gate.centre + gate.inward * side * (float(gate.depth) + clearance)
 
 ## The boxes of one solid part (a module, or a batch's piece): one, or a few along it when it is turned off the grid.
-static func add_boxes(result: PackedFloat32Array, place: Transform3D, local: AABB) -> void:
+## `shot_cap` > 0 cuts the stored box top at that height: shots pass over, walking (feet near the ground) still
+## stops at the module — the low primitive fence of camp level 1 (ADR-0031), whose rails stand above a standing
+## shooter's muzzle line to a besieging enemy's chest.
+static func add_boxes(result: PackedFloat32Array, place: Transform3D, local: AABB, shot_cap := 0.0) -> void:
 	# a scaled piece (a fence panel stretched to its run) still turns by its rotation alone
 	var turn := fposmod(place.basis.orthonormalized().get_euler().y, PI * 0.5)
 	var off_grid := minf(turn, PI * 0.5 - turn) > deg_to_rad(4.0)
@@ -455,6 +461,8 @@ static func add_boxes(result: PackedFloat32Array, place: Transform3D, local: AAB
 			slab.size.z = local.size.z / pieces
 			slab.position.z = local.position.z + slab.size.z * piece
 		var box: AABB = place * slab
+		if shot_cap > 0.0:
+			box.size.y = clampf(shot_cap - box.position.y, 0.01, box.size.y)
 		result.append_array([box.get_center().x, box.get_center().z, box.size.x * 0.5, box.size.z * 0.5, box.end.y])
 
 ## A node's transform in world space (the camp's own placement included; works before the camp is in the tree).

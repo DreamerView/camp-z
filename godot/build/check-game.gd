@@ -33,11 +33,14 @@ func verify() -> void:
 	assert(Rules.WEAPONS.keys() == ["pistol", "shotgun", "m4", "ak47", "m14"] and Rules.HEROES.keys() == ["engineer", "ranger", "doctor", "heavy"] and Rules.heroes().size() == 8)
 	assert(game.hero_animator.profile == AnimationProfile.named("shooter"))
 	game.ammo = 3
+	game.place_hero(Rules.CAMP_AT + Vector2(4.15, -5.5))   # weapons are bought at the armory counter (ADR-0031)
 	game.equip("shotgun")
 	assert(game.weapon == "shotgun" and game.ammo == 6 and game.gold == 70 and game.reserve("shotgun") == 18)
 	assert(game.hero_animator.profile == AnimationProfile.named("rifle") and game.hero_animator.has_role("run_fl"))
 	assert(game.hero_model.find_children("*", "AnimationTree", true, false).size() == 1, "old pistol tree removed")
 	assert(game.hero_model.find_children("*", "BoneAttachment3D", true, false).size() == 1)
+	game.place_hero(Rules.CAMP_AT + Vector2(0, 2))   # open ground for the shot test: at the counter the stall blocks the muzzle line
+	game.direction = Vector2.DOWN
 	game.fire_delay = 0
 	game.reload_time = 0
 	var shots_before: int = game.projectiles.size()

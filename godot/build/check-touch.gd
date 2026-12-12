@@ -136,6 +136,7 @@ func verify() -> void:
 	assert(ui.camp_menu.rows.supply.upgrade.disabled and ui.camp_menu.rows.supply.line.text.begins_with("Улучшение до ур. 2"))
 	ui.camp_menu.tabs.shop.pressed.emit()
 	assert(ui.camp_menu.tab == "shop" and ui.camp_menu.pages.shop.visible and not ui.camp_menu.pages.camp.visible)
+	game.place_hero(game.Rules.CAMP_AT + Vector2(4.15, -5.5))   # weapons are bought at the armory counter (ADR-0031)
 	ui.camp_menu.gear["weapon:shotgun"].act.pressed.emit()
 	assert(game.weapon == "shotgun" and game.weapons.has("shotgun"))
 	assert(ui.camp_menu.gear["ammo:shotgun"].card.visible and not ui.camp_menu.gear["ammo:m4"].card.visible)

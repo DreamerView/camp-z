@@ -43,7 +43,7 @@ func verify() -> void:
 	assert(second.territory.encloses(config.territory(1)) and second.territory.size.x > config.territory(1).size.x)
 	assert(int(second.requires.get("hq", 0)) == 2 and int(second.effects.get("guards", 0)) == 1)
 
-	# ---- the first level as before: 16 x 16 plate, nothing of level 2 shown, no staff, no lamps
+	# ---- the first level as before: 16 x 16 plate, nothing of level 2 shown, its own staff (ADR-0031), no lamps
 	assert(camp.camp_level == 1 and not camp.camp_building())
 	assert(game.camp_plate() == Rect2(Rules.CAMP_AT - Vector2(8, 8), Vector2(16, 16)))
 	var level_two: Array[Node3D] = view.modules().filter(func(module): return Camp.camp_level_of(module) == 2)
@@ -53,7 +53,7 @@ func verify() -> void:
 		assert(level_two.size() >= 30)
 		for module in level_two:
 			assert(not module.visible, "%s waits for the second level" % module.name)
-	assert(game.camp_guards.staff.is_empty() and view.electric_lights().is_empty() and game.world.electric.is_empty())
+	assert(game.camp_guards.staff.size() == 3 and game.camp_guards.staff.has("Gunsmith") and game.camp_guards.staff.has("Medic") and game.camp_guards.staff.has("Patient") and view.electric_lights().is_empty() and game.world.electric.is_empty(), "the seller, the medic and the patient stand at level 1 (ADR-0031), no lamps")
 	# by the medical ward's cabinet: out of the first medical post's reach
 	var ward: Vector2 = Rules.CAMP_AT + Vector2(-7.6, -8.0)
 	var counter: Vector2 = Rules.CAMP_AT + Vector2(7.2, -1.0)
@@ -133,14 +133,17 @@ func verify() -> void:
 		assert(module.visible == (id == "" or Camp.level_of(module) <= camp.of(id).level), "%s shows at camp level 2" % module.name)
 	assert(game.camp_plate() == Rect2(Rules.CAMP_AT + second.territory.position, second.territory.size))
 	assert(game.camp_shelters(Rules.CAMP_AT + Vector2(-8.5, 8.5)) and not game.camp_shelters(Rules.CAMP_AT + Vector2(0, 9.9)))
-	assert(game.camp_guards.staff.size() == 2)
+	assert(game.camp_guards.staff.size() == 3, "the medic and the gunsmith moved scenes, the level-1 patient waits hidden (ADR-0031)")
 	var staff: Array = game.camp_guards.staff.values()
 	for person in staff:
+		if bool(person.spec.get("patient", false)):
+			assert(not person.model.visible, "the patient has no place at level 2")
+			continue
 		assert(person.model.visible and person.model.is_inside_tree() and person.role == "camp_staff")
 		assert(not game.squad.fighters.has(person) and not game.camp_guards.alive().has(person), "staff are nobody's target")
 	game.show_camp()
 	game.show_camp()
-	assert(game.camp_guards.staff.size() == 2 and game.camp_guards.staff.values() == staff, "no second medic")
+	assert(game.camp_guards.staff.size() == 3 and game.camp_guards.staff.values() == staff, "no second medic")
 	assert(view.electric_lights().size() == 3 and game.world.electric.size() == 3)
 
 	# ---- lamps: on at night, off by day, no shadows (all three at high; low lights one, Quality.PRESETS night_lamps)
@@ -206,7 +209,7 @@ func verify() -> void:
 
 	# ---- a ruined structure's person steps away, back once it is restored
 	game.hurt_structure("medpost", 99999.0)
-	assert(not game.camp_guards.staff["Medic"].model.visible and game.camp_guards.staff.size() == 2)
+	assert(not game.camp_guards.staff["Medic"].model.visible and game.camp_guards.staff.size() == 3)
 	assert(game.repair_structure("medpost") and game.camp_guards.staff["Medic"].model.visible)
 
 	# ---- the area unloaded and loaded again shows level 2, once; a snapshot brings the level back
@@ -217,7 +220,7 @@ func verify() -> void:
 	view = game.camp_level()
 	assert(game.camp_holder.get_child_count() == 1 and view.modules().size() == modules_full)
 	assert(view.get_node("Defense/Palisade").visible and view.plate().size == second.territory.size)
-	assert(game.camp_guards.staff.size() == 2)
+	assert(game.camp_guards.staff.size() == 3)
 	var saved := camp.snapshot()
 	camp.reset()
 	game.show_camp()
@@ -229,11 +232,11 @@ func verify() -> void:
 	verify_outpost(game)
 	view = game.camp_level()
 
-	# ---- a new run: the first level again, the staff gone
+	# ---- a new run: the first level again, its own staff back (ADR-0031)
 	game.exit_to_menu()
 	game.start_game()
 	view = game.camp_level()
-	assert(game.camp.camp_level == 1 and game.camp_guards.staff.is_empty())
+	assert(game.camp.camp_level == 1 and not game.camp_guards.staff.has("Commander") and not game.camp_guards.staff.has("Engineer"), "a new run: level 1 again, the outpost's people gone (level 1's own staff syncs with its view, check-camp1)")
 	assert(game.camp_plate() == Rect2(Rules.CAMP_AT - Vector2(8, 8), Vector2(16, 16)))
 	for module in view.modules():
 		if Camp.camp_level_of(module) >= 2:
@@ -291,7 +294,7 @@ func verify_outpost(game) -> void:
 	for i in 10:
 		game.step_camp(third.build_seconds * 0.05)
 	assert(is_equal_approx(camp.camp_left, third.build_seconds * 0.5) and camp.camp_level == 2)
-	assert(view.get_node("Defense/Palisade").visible and game.camp_guards.staff.size() == 2, "the survivors' camp works while the outpost is built")
+	assert(view.get_node("Defense/Palisade").visible and game.camp_guards.staff.size() == 3, "the survivors' camp works while the outpost is built")
 	for e in game.enemies.duplicate():
 		game.kill_enemy(game.enemies.find(e), e)
 	game.start_day()
@@ -354,8 +357,10 @@ func verify_outpost(game) -> void:
 	assert(game.camp_plate() == Rect2(Rules.CAMP_AT + third.territory.position, third.territory.size))
 	assert(game.camp_shelters(Rules.CAMP_AT + Vector2(-11.5, 11.5)) and not game.camp_shelters(Rules.CAMP_AT + Vector2(0.0, 12.9)))
 	game.show_camp()
-	assert(game.camp_guards.staff.size() == 4 and game.camp_guards.staff.has("Commander") and game.camp_guards.staff.has("Engineer"))
+	assert(game.camp_guards.staff.size() == 5 and game.camp_guards.staff.has("Commander") and game.camp_guards.staff.has("Engineer"), "the outpost's four stand, the level-1 patient hidden (ADR-0031)")
 	for person in game.camp_guards.staff.values():
+		if bool(person.spec.get("patient", false)):
+			continue
 		assert(person.model.visible and person.role == "camp_staff" and not game.squad.fighters.has(person))
 	var floods := view.electric_lights()
 	assert(floods.size() == 3 and game.world.electric == floods)
@@ -465,7 +470,7 @@ func verify_outpost(game) -> void:
 	view = game.camp_level()
 	assert(game.camp_holder.get_child_count() == 1 and view.modules().size() == modules_before)
 	assert(view.get_node("Defense/MetalFence").visible and not view.get_node("Defense/Palisade").visible)
-	assert(game.camp_guards.staff.size() == 4 and view.electric_lights().size() == 3)
+	assert(game.camp_guards.staff.size() == 5 and view.electric_lights().size() == 3)
 	var saved := camp.snapshot()
 	camp.reset()
 	game.show_camp()

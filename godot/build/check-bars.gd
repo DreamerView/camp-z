@@ -18,8 +18,9 @@ func verify() -> void:
 	assert(unit.anim.has_role("fire") and unit.anim.has_role("walk_left") and unit.anim.has_role("dead"))
 	assert(unit.model.find_children("*", "BoneAttachment3D", true, false).size() == 1, "rifle in the recruit's hand")
 	assert(unit.spec.weapon == "m4" and unit.anim.play("fire") and unit.anim.is_playing("fire"))
-	# the hero buys each rifle (the armory at its top level sells them all): Shooter Pack on the hero, the rifle in the hand
+	# the hero buys each rifle (the armory at its top level sells them all, at its counter: ADR-0031): Shooter Pack on the hero, the rifle in the hand
 	game.camp.of("armory").level = 4
+	game.place_hero(Rules.CAMP_AT + Vector2(4.15, -5.5))
 	for id in ["m4", "ak47", "m14"]:
 		game.gold = 1000
 		game.equip(id)
