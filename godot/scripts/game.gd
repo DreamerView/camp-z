@@ -937,6 +937,7 @@ func show_camp() -> void:
 	if camp_model.show_structures(camp):
 		squad.navigation_dirty = true
 	camp_plate_rect = camp_model.plate()
+	keep_on_tower()
 	squad.extra_followers = camp_squad_bonus()
 	camp_guards.sync_staff(self, camp_model)
 	update_camp_model()
@@ -1083,7 +1084,10 @@ func tower_at_hero() -> Dictionary:
 		return hero_tower
 	if hero_altitude() > 0.4:
 		return {}
-	return camp_model.tower_near(hero_at, TOWER_REACH)
+	var tower := camp_model.tower_near(hero_at, TOWER_REACH)
+	if tower.has("watch_slot") and not inside_gates(hero_at):
+		return {}
+	return tower
 
 ## E (or the touch button) at a watchtower: up its stairs onto the deck beside the sentry, or back down to their
 ## foot. There are no climbing clips, so the way up is a step, as through a gate. True when a tower was used.
@@ -1095,8 +1099,15 @@ func use_tower() -> bool:
 		place_hero(tower.arrive)
 		hero_tower = tower
 		hero_floor = float(tower.floor)
-		hero_at = deck_position(hero_at)
+		hero_at = deck_position(hero_at, hero_at)
 		hero_model.position = World.to_3d(hero_at, hero_floor)
+		if tower.has("watch_slot"):
+			direction = -(tower.out as Vector2)
+			if not is_zero_approx(direction.y):
+				direction = Vector2(0.0, signf(direction.y))
+			hero_model.rotation.y = facing(direction)
+			world.camera.yaw = atan2(direction.x, -direction.y)
+			world.camera.pitch = clampf(world.camera.pitch, 0.0, deg_to_rad(12))
 		update_camera(0.0, true)
 	else:
 		leave_tower()
@@ -1109,15 +1120,18 @@ func leave_tower() -> void:
 	var tower := hero_tower
 	if tower.is_empty():
 		return
-	place_hero(resolve_hero(tower.foot))
+	place_hero(resolve_ground_actor(tower.foot, PLAYER_RADIUS, 0.0))
 
 ## A place on the hero's deck for `at`: inside its railing and clear of the sentry standing there.
-func deck_position(at: Vector2) -> Vector2:
+func deck_position(at: Vector2, previous: Vector2) -> Vector2:
 	var deck: Rect2 = (hero_tower.deck as Rect2).grow(-PLAYER_RADIUS)
 	at = at.clamp(deck.position, deck.end)
 	for sentry in camp_guards.sentries:
 		if sentry != null and deck.grow(1.0).has_point(sentry.at):
-			at = push_circle(at, sentry.at, PLAYER_RADIUS + Squad.RADIUS)
+			var clearance := PLAYER_RADIUS + Squad.RADIUS
+			at = push_circle(at, sentry.at, clearance).clamp(deck.position, deck.end)
+			if hero_tower.has("watch_slot") and at.distance_squared_to(sentry.at) < clearance * clearance:
+				return previous.clamp(deck.position, deck.end)
 	return at.clamp(deck.position, deck.end)
 
 ## True while the hero's watchtower still stands; a tower that went away (a new run, the camp level gone) drops him
@@ -1820,7 +1834,7 @@ func step_player(delta: float) -> void:
 		hero_at = planar(movement)
 	if not hero_tower.is_empty():
 		# on a watchtower's deck: its floor holds him, its railing keeps him on it (ADR-0025)
-		hero_at = deck_position(previous + move_velocity * delta)
+		hero_at = deck_position(previous + move_velocity * delta, previous)
 		movement = Vector3(hero_at.x, float(hero_tower.floor), hero_at.y)
 	hero_floor = movement.y
 	hero_height = maxf(0.0, feet - hero_floor)
@@ -1898,6 +1912,8 @@ func step_stamina(delta: float, sprinting: bool, moving: bool) -> void:
 func jump() -> void:
 	if struggle():
 		return
+	if hero_tower.has("watch_slot"):
+		return
 	if active and not paused and hero_height == 0 and jump_speed <= 0 			and not winded and stamina >= STAMINA_JUMP:
 		jump_speed = 4.7
 		stamina -= STAMINA_JUMP
@@ -1905,7 +1921,8 @@ func jump() -> void:
 
 func update_camera(delta: float, immediate := false) -> void:
 	var at := World.to_3d(hero_at, hero_altitude())
-	world.camera.track(at, shoulder_aim, delta, clip_camera, immediate)
+	var shoulder_limit := 0.20 if hero_tower.has("watch_slot") else 0.65
+	world.camera.track(at, shoulder_aim, delta, clip_camera, immediate, shoulder_limit)
 	world.aim_headlamp(at)
 	aiming_point = world.camera.reticle_ground(hero_at, AIM_REACH)
 
@@ -3203,6 +3220,8 @@ func interact_nearby() -> void:
 	if struggle():
 		return
 	if not active or paused:
+		return
+	if tower_at_hero().has("watch_slot") and use_tower():
 		return
 	if near_tent() and camp.of(CampState.HQ).destroyed() and not camp_menu_open:
 		repair_structure(CampState.HQ)

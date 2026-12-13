@@ -137,19 +137,19 @@ func right_on_ground() -> Vector2:
 	var forward := forward_on_ground()
 	return Vector2(-forward.y, forward.x)
 
-func track(at: Vector3, aiming: bool, delta: float, clip: Callable, immediate := false) -> void:
+func track(at: Vector3, aiming: bool, delta: float, clip: Callable, immediate := false, shoulder_limit := 0.65) -> void:
 	apply_swipe()
-	track_behind(at, aiming, delta, clip, immediate)
+	track_behind(at, aiming, delta, clip, immediate, shoulder_limit)
 	# recoil: the view jumps up with a shot and settles in a fraction of a second; the aim follows the view
 	recoil *= exp(-11.0 * delta) if not immediate else 0.0
 	if recoil > 0.0001:
 		rotate_object_local(Vector3.RIGHT, recoil)
 
-func track_behind(at: Vector3, aiming: bool, delta: float, clip: Callable, immediate: bool) -> void:
+func track_behind(at: Vector3, aiming: bool, delta: float, clip: Callable, immediate: bool, shoulder_limit := 0.65) -> void:
 	var blend := 1.0 if immediate else 1.0 - exp(-13.0 * delta)
 	var aspect := get_viewport().get_visible_rect().size.aspect()
 	var right := right_on_ground()
-	var shoulder := minf(0.65, aspect * 0.48)
+	var shoulder := minf(shoulder_limit, aspect * 0.48)
 	var target := at + Vector3(right.x * shoulder, 1.34, right.y * shoulder)
 	focus = focus.lerp(target, blend)
 	var forward := forward_on_ground()

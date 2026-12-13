@@ -58,6 +58,7 @@ var residents_linked := false
 var residents_key := ""
 ## Sentries: one entry per tower post (the sentry, or null while it waits to come back) and their timers.
 var sentries: Array = []
+var sentry_markers: Array[Marker3D] = []
 var sentry_respawn: Array[float] = []
 
 func setup(source: CampConfig) -> CampGuards:
@@ -82,6 +83,7 @@ func reset() -> void:
 		if unit != null and is_instance_valid(unit.model):
 			unit.model.queue_free()
 	sentries.clear()
+	sentry_markers.clear()
 	sentry_respawn.clear()
 	route = config.patrol_route(1) if config != null else PackedVector2Array()
 
@@ -116,7 +118,7 @@ func step(game, state: CampState, delta: float) -> void:
 			continue
 		if near:
 			step_guard(game, unit, delta)
-	step_sentries(game, state, delta, open, near)
+	step_sentries(game, delta, open, near)
 	if near:
 		step_residents(game, delta, threat)
 	if near:
@@ -181,6 +183,7 @@ func sync_staff(game, camp: Camp) -> void:
 		if not seen.has(name) and is_instance_valid(staff[name].model) and staff[name].model.visible:
 			staff[name].model.visible = false   # a person of another level's scene steps away
 	sync_residents(game, camp)   # the scene's ambient people (Residents), rebuilt with the view
+	sync_sentries(game, camp)
 
 func spawn_staff(game, camp: Camp, marker: Marker3D) -> Squad.Fighter:
 	# On the web the game is built behind the start menu on menu.pck alone, while the staff models (and their
@@ -467,27 +470,44 @@ func find_target(game, unit: Squad.Fighter):
 
 ## Living sentries.
 func sentries_alive() -> Array:
-	return sentries.filter(func(unit): return unit != null and unit.down <= 0.0)
+	return sentries.filter(func(unit): return unit != null and unit.down <= 0.0 and unit.model.visible)
 
-## One sentry per post of the camp's level: new posts are filled one after another, posts a lower level (a new
-## run, a restored snapshot) does not have send their sentry away.
-func step_sentries(game, state: CampState, delta: float, open: bool, near: bool) -> void:
-	var posts := config.sentry_posts(state.camp_level)
-	while sentries.size() > posts.size():
+## One stable slot per perimeter anchor. An upgrade moves the living unit to the new floor.
+func sync_sentries(game, camp: Camp) -> void:
+	sentry_markers = camp.watch_markers.duplicate()
+	while sentries.size() > sentry_markers.size():
 		var gone = sentries.pop_back()
 		sentry_respawn.pop_back()
 		if gone != null and is_instance_valid(gone.model):
 			gone.model.queue_free()
-	while sentries.size() < posts.size():
+	while sentries.size() < sentry_markers.size():
 		sentries.append(null)
 		sentry_respawn.append(config.sentry_stagger * sentries.size())
+	var standing := is_instance_valid(camp.watch_batch) and camp.watch_batch.visible
+	for slot in sentries.size():
+		var unit: Squad.Fighter = sentries[slot]
+		if unit == null:
+			continue
+		var place := camp.relative(sentry_markers[slot])
+		var at := Vector2(place.origin.x, place.origin.z)
+		if unit.at != at or not is_equal_approx(unit.floor_height, place.origin.y):
+			unit.at = at
+			unit.post = at
+			unit.floor_height = place.origin.y
+			unit.model.position = place.origin
+		unit.model.visible = standing
+
+func step_sentries(game, delta: float, open: bool, near: bool) -> void:
+	var camp: Camp = game.camp_model
+	if not is_instance_valid(camp) or not is_instance_valid(camp.watch_batch) or not camp.watch_batch.visible:
+		return
 	for slot in sentries.size():
 		var unit = sentries[slot]
 		if unit == null:
 			if open:
 				sentry_respawn[slot] = maxf(0.0, sentry_respawn[slot] - delta)
 				if sentry_respawn[slot] == 0.0:
-					sentries[slot] = spawn_sentry(game, slot, posts[slot])
+					sentries[slot] = spawn_sentry(game, slot, camp.relative(sentry_markers[slot]).origin)
 		elif near:
 			step_sentry(game, unit, delta)
 
@@ -496,13 +516,16 @@ func spawn_sentry(game, slot: int, post: Vector3) -> Squad.Fighter:
 	stats["model"] = config.guard_models[(slot + 1) % config.guard_models.size()]
 	stats["name"] = "Часовой на вышке"
 	stats["range"] = config.sentry_range
-	var at := Rules.CAMP_AT + Vector2(post.x, post.z)
-	var outward := Vector2(post.x, post.z).normalized() if Vector2(post.x, post.z) != Vector2.ZERO else Vector2.DOWN
+	var at := Vector2(post.x, post.z)
+	var outward := (at - Rules.CAMP_AT).normalized()
 	var unit: Squad.Fighter = game.squad.make_fighter(game, stats, at, post.y, outward)
 	unit.role = ROLE
 	unit.post = at
 	unit.stationed = true
 	unit.phase = float(slot)
+	if unit.anim != null and unit.anim.player.current_animation != &"":
+		var player: AnimationPlayer = unit.anim.player
+		player.seek(player.current_animation_length * float(slot) / sentries.size(), true)
 	unit.bar = StatusBar.attach(unit.model, 2.08)
 	game.squad.show_bar(unit)
 	spawned += 1
@@ -537,6 +560,8 @@ func step_sentry(game, unit: Squad.Fighter, delta: float) -> void:
 			var reach := float(unit.spec.range) + float(enemy.radius)
 			if unit.at.distance_squared_to(enemy.at) <= reach * reach:
 				game.squad.fire_at(game, unit, enemy)
+	else:
+		unit.heading = (unit.at - Rules.CAMP_AT).normalized()
 	game.squad.update_model(game, unit, unit.at, delta)
 
 ## Squad.hurt: a guard down. Its slot waits CampConfig.guard_respawn seconds (paused while the tent is low).

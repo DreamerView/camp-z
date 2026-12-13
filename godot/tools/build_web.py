@@ -26,6 +26,7 @@ WEB = PROJECT / "build" / "web"
 #                 waited for (story.json stays in index.pck so the menu knows which heroes have a story).
 # NOT_IN_START: what index.pck leaves out (menu.pck and content.pck); NOT_IN_MENU: what menu.pck leaves out.
 STORY = ["assets/story/*.webp", "assets/story/*.ogg", "assets/music/story*"]
+LEGACY_CAMPS = ["assets/models/camp.glb*", *(f"assets/models/camp_{level}.glb*" for level in range(2, 9))]
 NOT_IN_START = STORY + ["assets/models/*", "assets/camp/*", "assets/animations/*", "assets/audio/*", "assets/music/*", "assets/staff/*", "assets/buildings/*"]
 NOT_IN_MENU = STORY + [
     "assets/animations/zombie_library.res", "assets/animations/tank_library.res", "assets/animations/dog_library.res",
@@ -37,7 +38,7 @@ NOT_IN_MENU = STORY + [
     "assets/models/shotgun*", "assets/models/m4*", "assets/models/ak47*", "assets/models/m14*",
     "assets/models/wall_2*", "assets/models/wall_3*", "assets/models/gate_*", "assets/models/gold*",
     # older models no script loads (also never shipped, see NOT_SHIPPED)
-    "assets/models/ally_*", "assets/models/scout*", "assets/models/medic.glb*", "assets/models/rifle*", "assets/models/camp.glb*", "assets/models/camp_*",
+    "assets/models/ally_*", "assets/models/scout*", "assets/models/medic.glb*", "assets/models/rifle*", *LEGACY_CAMPS,
 ]
 # In no pack at all: models no script loads since 2.0.0 (walls, gates, turret, the old cars and camps, the old
 # allies) and, while the town is off (scripts/rules.gd TOWN_ENABLED, ADR-0019), everything of the town: houses,
@@ -45,7 +46,7 @@ NOT_IN_MENU = STORY + [
 NOT_SHIPPED = [
     # The HTML loader needs these before index.pck can be mounted. pack_web.py copies them beside the page.
     "assets/loading/*",
-    "assets/models/ally_*", "assets/models/scout*", "assets/models/medic.glb*", "assets/models/rifle*", "assets/models/camp.glb*", "assets/models/camp_*",
+    "assets/models/ally_*", "assets/models/scout*", "assets/models/medic.glb*", "assets/models/rifle*", *LEGACY_CAMPS,
     "assets/models/wall_*", "assets/models/gate_*", "assets/models/turret*", "assets/models/car.*", "assets/models/car_*",
     # gold: ground coins left the field in 1.18; only the warm-up queue still staged the model (entry removed)
     "assets/models/gold*",

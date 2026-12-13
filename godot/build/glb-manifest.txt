@@ -128,6 +128,10 @@ a595a9c6f197e155d5f4ec349f13e5a99640e3bd98470cd967be201690f5d9c5  res://assets/m
 a6141b8531a4031078ccd5a1da50aac7c6fac29fb10e0184059df292860bef94  res://assets/models-optimized/camp_6.glb
 e754095a0be1aa61a660d8f8aa3846ea10ef27e81dd1648fb2bcce2cb357ad9e  res://assets/models-optimized/camp_7.glb
 62d09de84612e83440723df6e8e26d36d41615b6010dbc33415423ee8879df7b  res://assets/models-optimized/camp_8.glb
+f0787e12e552c25ff77999ee1640fdfdc2834281cc0b117b0906d6af90b9f746  res://assets/models-optimized/camp_watch_1.glb
+db478c47d251afe6c698481042cc2f97c1883a56f3b9087ebb8e65c4b2e7a72a  res://assets/models-optimized/camp_watch_2.glb
+cad56bfef5d6f411eeb58504698c2f900c19bd6362216808ea2fd4810b8941bc  res://assets/models-optimized/camp_watch_3.glb
+d8356ca5a318cade6d4dfbb06658de12d496aef4bfda156d9ed2f4b3579d0283  res://assets/models-optimized/camp_watch_4.glb
 b3238658e60b2f671aa3c852e407d371003911b62d5a733b7e960ec0db2a29b1  res://assets/models-optimized/campfire.glb
 6fd29469832ac85e93e70dcd04da16a404508412a12c08a540d8e7bf73716359  res://assets/models-optimized/car.glb
 674bdc0e304a74e78db7c2ca75c2ecd70b290350bd8e2b9ccccd48ac90926a4a  res://assets/models-optimized/car_1.glb
@@ -268,6 +272,10 @@ a595a9c6f197e155d5f4ec349f13e5a99640e3bd98470cd967be201690f5d9c5  res://assets/m
 a6141b8531a4031078ccd5a1da50aac7c6fac29fb10e0184059df292860bef94  res://assets/models/camp_6.glb
 e754095a0be1aa61a660d8f8aa3846ea10ef27e81dd1648fb2bcce2cb357ad9e  res://assets/models/camp_7.glb
 62d09de84612e83440723df6e8e26d36d41615b6010dbc33415423ee8879df7b  res://assets/models/camp_8.glb
+71a6034abc9da213b985811c884c5907922e2c1e8e52752cb05c5c9edb9d6704  res://assets/models/camp_watch_1.glb
+0052d7c700d54310f944b8a142309df3fa2703a70e0dce081f2747a011a8ed9a  res://assets/models/camp_watch_2.glb
+4aca328db096e40f24291eb5f696d3373109853e098c690639c1e3efebfadbc7  res://assets/models/camp_watch_3.glb
+43e829f25917a524b90eb91f1b91b386c4188f96704e718e60a82568d3893c70  res://assets/models/camp_watch_4.glb
 b3238658e60b2f671aa3c852e407d371003911b62d5a733b7e960ec0db2a29b1  res://assets/models/campfire.glb
 b0e39107d7079f911692c990254b4370a130e321da7cbe2217a92c74d1bd8287  res://assets/models/car.glb
 600b7b53c9cc1bd67fd24812e2e0eff785edd32666339f537d6faf72686f1702  res://assets/models/car_1.glb

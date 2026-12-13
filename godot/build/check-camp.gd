@@ -5,7 +5,7 @@ const L1_TYPES := ["survival_shelter", "military_tent", "weapon_stall", "weapon_
 	"sandbag_wall", "wooden_barricade", "campfire", "tree_stump", "field_bed", "field_radio", "weapon_table", "wooden_chair",
 	"wooden_pallet", "supply_crate", "ammo_box", "supply_sack", "metal_barrel", "fuel_canister", "kerosene_lantern",
 	"cooking_tripod", "firewood_stack", "food_supply_rack", "lantern_post", "medical_bed", "medical_supply_crate",
-	"medical_table", "medical_tent_open", "notice_board", "primitive_guard_post", "survival_backpack", "water_barrel", "medical_cabinet"]
+	"medical_table", "medical_tent_open", "notice_board", "camp_watch_1", "survival_backpack", "water_barrel", "medical_cabinet"]
 const REMOVED_TYPES := ["wooden_fence", "wooden_gate", "lamp_post", "power_generator", "weapon_rack", "metal_fence", "metal_gate",
 	"watchtower", "military_barracks", "engineering_workshop", "engineering_workbench", "military_floodlight"]
 const GROUPS := ["Core", "Structures", "Furniture", "Supplies", "Defense", "Equipment", "Lighting", "NPCs", "InteractionPoints", "SpawnPoints"]
@@ -44,7 +44,7 @@ func verify() -> void:
 	assert(camp.plate().size == Vector2(16, 16))
 	var fence: Node3D = camp.get_node("Defense/Fence")
 	var batches := fence.find_children("*", "MultiMeshInstance3D", true, false)
-	assert(batches.size() == 1 and batches[0].multimesh.instance_count >= 26)
+	assert(batches.size() == 1 and batches[0].multimesh.instance_count == 24)
 	for part: Array in camp.solid_parts(fence):
 		var box: AABB = (part[0] as Transform3D) * (part[1] as AABB)
 		assert(box.end.y >= 1.2 and box.end.y <= 1.5)
@@ -52,21 +52,31 @@ func verify() -> void:
 	for spot in camp.spawn_points():
 		assert(not camp.blocked(spot, 0.45), "open spawn point")
 	game.gold = 9999
+	game.camp_guards.step_sentries(game, 10.0, true, false)
+	var original_sentries: Array = game.camp_guards.sentries.duplicate()
+	check_posts(game, camp, 1, original_sentries)
 	for level in range(2, 5):
+		game.place_hero(camp.towers[0].foot)
+		game.interact_nearby()
+		assert(not game.hero_tower.is_empty())
 		assert(game.upgrade_structure("fence"))
 		game.camp.step(100.0)
+		assert(game.hero_tower.is_empty() and is_zero_approx(game.hero_altitude()))
+		assert(not camp.blocked(game.hero_at, game.PLAYER_RADIUS))
 		var expected: Array[String] = ["level_4_wall", "level_4_gate"]
 		if level == 2:
 			expected = ["wooden_fence", "wooden_gate"]
 		elif level == 3:
 			expected = ["metal_fence", "metal_gate"]
 		assert(game.camp.of("fence").level == level)
-		assert(game.camp.camp_level == 1 and camp.plate().size == Vector2(16, 16))
+		assert(game.camp.camp_level == 1 and camp.plate().size == Vector2.ONE * (15.0 + level))
 		var visible_barriers: Array[String] = []
 		for module in camp.modules_of("fence"):
 			if module.visible and (module.has_meta(&"gate") or module.has_meta(&"batch")):
 				visible_barriers.append(type_of(module))
+		expected.append("camp_watch_%d" % level)
 		assert(visible_barriers == expected)
+		check_posts(game, camp, level, original_sentries)
 		assert(camp.gates.size() == 1)
 		var gate: Dictionary = camp.gates[0]
 		assert(camp.blocked(gate.centre, 0.3))
@@ -79,11 +89,14 @@ func verify() -> void:
 			var wall_box: AABB = (wall_part[0] as Transform3D) * (wall_part[1] as AABB)
 			var gate_box: AABB = (gate_part[0] as Transform3D) * (gate_part[1] as AABB)
 			assert(absf(wall_box.end.y - gate_box.end.y) < 0.05, "gate and wall tops align")
-			for index in range(77):
-				var offset := -7.6 + 0.2 * index
-				for edge in [-7.65, 7.65]:
-					assert(camp.blocked(camp.origin() + Vector2(offset, edge), 0.1), "north/south perimeter")
-					assert(camp.blocked(camp.origin() + Vector2(edge, offset), 0.1), "west/east perimeter")
+	game.place_hero(camp.towers[0].foot)
+	game.interact_nearby()
+	assert(not game.hero_tower.is_empty())
+	game.hurt_structure("fence", 99999.0)
+	assert(camp.towers.is_empty() and game.hero_tower.is_empty())
+	assert(not camp.blocked(game.hero_at, game.PLAYER_RADIUS) and is_zero_approx(game.hero_altitude()))
+	game.repair_structure("fence")
+	assert(camp.towers.size() == 7 and camp.plate().size == Vector2(19, 19))
 	var rest_tent := camp.relative(camp.get_node("Structures/RestTent")).origin
 	assert(rest_tent.x > camp.origin().x and rest_tent.z < camp.origin().y - 4.0)
 	assert(camp.get_node("Structures/WeaponStall").position.x < 0.0)
@@ -134,8 +147,7 @@ func verify() -> void:
 	for level in range(2, 5):
 		assert(game.upgrade_structure("hq"))
 		game.camp.step(150.0)
-		var side := 15.0 + level
-		assert(game.camp.camp_level == 1 and camp.plate().size == Vector2(side, side))
+		assert(game.camp.camp_level == 1 and camp.plate().size == Vector2(19, 19))
 		var buildings := camp.modules_of("hq").filter(func(module: Node3D):
 			return module.visible and module.get_parent().name == &"Structures")
 		assert(buildings.size() == 1 and type_of(buildings[0]) == "command_%d" % level)
@@ -155,7 +167,7 @@ func verify() -> void:
 		game.set_camp_menu(false)
 		assert(camp.gates.size() == 1)
 		var gate: Dictionary = camp.gates[0]
-		assert((gate.centre - camp.origin()).is_equal_approx(start_gate * side / 16.0))
+		assert((gate.centre - camp.origin()).is_equal_approx(start_gate))
 		game.place_hero(Camp.gate_spot(gate, gate.centre + Vector2(0, 2), 1.0))
 		assert(game.use_gate() and game.inside_gates(game.hero_at))
 		assert(game.use_gate() and not game.inside_gates(game.hero_at))
@@ -168,5 +180,47 @@ func verify() -> void:
 	legacy.restore({CampState.CAMP: {"level": 3, "left": 12.0, "total": 40.0, "waited": 5.0}})
 	assert(legacy.camp_level == 1 and not legacy.camp_building())
 	assert(not ResourceLoader.exists("res://assets/camp/Camp.tscn"))
-	print("PASS check-camp: HQ, armory and medical upgrades, fixtures and free approaches, gates, patrol and legacy saves")
+	print("PASS check-camp: fence expansion, 28 watch-post entries and exits, upgrades, breach and repair, gates, approaches and legacy saves")
 	quit()
+
+
+func check_posts(game, camp: Camp, level: int, sentries: Array) -> void:
+	var batch := camp.watch_batch
+	assert(Camp.level_of(batch) == level and type_of(batch) == "camp_watch_%d" % level)
+	assert(batch.get_meta(&"pieces").size() == 7 and camp.watch_markers.size() == 7)
+	assert(camp.towers.size() == 7, "accessible posts at level %d: %s" % [level, camp.towers.map(func(t): return t.watch_slot)])
+	assert(game.camp_guards.sentries_alive() == sentries and sentries.size() == 7)
+	var gate: Dictionary = camp.gates[0]
+	var line: float = gate.centre.distance_to(camp.origin())
+	for i in range(-76, 77):
+		var offset := i * line / 77.0
+		for side in [-1, 1]:
+			assert(camp.blocked(camp.origin() + Vector2(offset, side * line), 0.1))
+			assert(camp.blocked(camp.origin() + Vector2(side * line, offset), 0.1))
+	for i in 7:
+		var marker := camp.watch_markers[i]
+		var place := camp.relative(marker).origin
+		var sentry = sentries[i]
+		assert(marker.name == "GuardSpawnPoint" and sentry.model.position.is_equal_approx(place))
+		assert(is_zero_approx(place.y) if level == 1 else place.y > 2.5 and place.y < 3.2)
+		assert(Vector2(place.x, place.z).distance_to(gate.centre) > 7.0)
+		var tower: Dictionary = camp.towers[i]
+		assert(tower.watch_slot == i and camp.plate().has_point(tower.foot))
+		assert(not camp.blocked(tower.foot, game.PLAYER_RADIUS))
+		game.place_hero(tower.foot)
+		game.interact_nearby()
+		assert(game.hero_tower.get("watch_slot", -1) == i, "E enters watch post %d at level %d" % [i, level])
+		assert(is_equal_approx(game.hero_altitude(), place.y))
+		assert(tower.deck.has_point(game.hero_at))
+		assert(game.hero_at.distance_to(sentry.at) >= game.PLAYER_RADIUS + game.squad.RADIUS - 0.001)
+		game.interact_nearby()
+		assert(game.hero_tower.is_empty() and game.hero_at.is_equal_approx(tower.foot))
+	assert(not camp.show_structures(game.camp) and camp.watch_batch == batch)
+	var restored := CampState.new().setup(CampConfig.get_shared())
+	restored.restore(game.camp.snapshot())
+	assert(restored.of(CampState.FENCE).level == level)
+	var reloaded := load(CampConfig.get_shared().scene).instantiate() as Camp
+	root.add_child(reloaded)
+	reloaded.show_structures(restored)
+	assert(Camp.level_of(reloaded.watch_batch) == level and reloaded.watch_markers.size() == 7)
+	reloaded.free()

@@ -66,8 +66,21 @@ static var ruin_material: StandardMaterial3D
 ## Ground plate: x, z of the min corner and its size. While the fence stands enemies cannot step on it; touching it
 ## is hitting the fence.
 @export var footprint := Rect2(-5.0, -5.0, 10.0, 10.0)
+@export var watch_models: Array[PackedScene] = []
 @onready var base_footprint_size := footprint.size
 @onready var defense := get_node_or_null("Defense") as Node3D
+const WATCH_SLOTS := [
+	Vector2(-1, 1), Vector2(-1, 0), Vector2(-1, -1), Vector2(0, -1),
+	Vector2(1, -1), Vector2(1, 0), Vector2(1, 1),
+]
+# Uniform model scale and the measured surface under the guard, in import coordinates.
+const WATCH_SCALE := [3.35, 4.95, 5.20, 5.20]
+const WATCH_DECK := [0.0, 0.5356, 0.578, 0.5737]
+const WATCH_ROOF := [0.5727, 0.9689, 0.9306, 0.9053]
+# Half extents of the walls under the deck, inside the roof and deck overhang.
+const WATCH_BASE := [Vector2(0.30, 0.275), Vector2(0.22, 0.22), Vector2(0.195, 0.195), Vector2(0.185, 0.19)]
+var watch_batch: Node3D
+var watch_markers: Array[Marker3D] = []
 ## Obstacles players and fighters walk around: [centre x, centre z, half x, half z, height] per box (rebuild_boxes).
 var boxes := PackedFloat32Array()
 ## Structure id -> the rectangle its visible modules cover (enemies strike it once the fence is down).
@@ -90,6 +103,8 @@ var gates: Array[Dictionary] = []
 var towers: Array[Dictionary] = []
 
 func _ready() -> void:
+	if not watch_models.is_empty():
+		fit_watch_fences()
 	for module in modules():
 		if module.has_meta(&"batch") and not module.has_meta(&"pieces"):
 			batch(module)
@@ -247,6 +262,13 @@ func show_levels(levels: Dictionary, camp_level := 1) -> bool:
 		if defense.scale != perimeter_scale:
 			defense.scale = perimeter_scale
 			moved = true
+	if not watch_models.is_empty():
+		var fence: Array = levels.get(CampState.FENCE, [1, false])
+		moved = sync_watch_posts(int(fence[0])) or moved
+		for i in WATCH_SLOTS.size():
+			var center := watch_center(WATCH_SLOTS[i])
+			watch_markers[i].position.x = center.x * defense.scale.x
+			watch_markers[i].position.z = center.y * defense.scale.z
 	for module in modules():
 		var id := structure_of(module)
 		var entry: Array = levels.get(id, [1, false])
@@ -270,6 +292,120 @@ func show_levels(levels: Dictionary, camp_level := 1) -> bool:
 		rebuild_towers()
 	measure_structures()
 	return rebuilt
+
+func watch_center(slot: Vector2) -> Vector2:
+	return slot * (base_footprint_size * 0.5 + Vector2(0.34, 0.34))
+
+func watch_bounds(index: int, piece: Node3D) -> AABB:
+	var part: Array = solid_parts(piece)[0]
+	var bounds: AABB = part[1]
+	return AABB(bounds.position * WATCH_SCALE[index], bounds.size * WATCH_SCALE[index])
+
+func sync_watch_posts(level: int) -> bool:
+	if is_instance_valid(watch_batch) and level_of(watch_batch) == level:
+		return false
+	if is_instance_valid(watch_batch):
+		watch_batch.free()
+	watch_batch = Node3D.new()
+	watch_batch.name = "WatchPosts"
+	watch_batch.set_meta(&"batch", true)
+	watch_batch.set_meta(&"structure", CampState.FENCE)
+	watch_batch.set_meta(&"level", level)
+	defense.add_child(watch_batch)
+	var index := level - 1
+	var template := watch_models[index].instantiate() as Node3D
+	watch_batch.add_child(template)
+	var bounds := watch_bounds(index, template)
+	var deck: float = 0.0 if index == 0 else WATCH_DECK[index] * WATCH_SCALE[index] - bounds.position.y
+	watch_batch.set_meta(&"shot_height", deck + 0.95)
+	watch_batch.set_meta(&"ceiling", WATCH_ROOF[index] * WATCH_SCALE[index] - bounds.position.y)
+	for i in WATCH_SLOTS.size():
+		var slot: Vector2 = WATCH_SLOTS[i]
+		var center := watch_center(slot)
+		var piece := template if i == 0 else watch_models[index].instantiate() as Node3D
+		if i != 0:
+			watch_batch.add_child(piece)
+		piece.scale = Vector3.ONE * WATCH_SCALE[index]
+		piece.position = Vector3(center.x - bounds.get_center().x, -bounds.position.y, center.y - bounds.get_center().z)
+	batch(watch_batch)
+	for part: Array in watch_batch.get_meta(&"pieces"):
+		var box: AABB = part[1]
+		var center := box.get_center()
+		var half: Vector2 = WATCH_BASE[index]
+		box.position.x = center.x - half.x
+		box.position.z = center.z - half.y
+		box.size.x = half.x * 2.0
+		box.size.z = half.y * 2.0
+		box.size.y = (deck + 0.95) / WATCH_SCALE[index]
+		part[1] = box
+	# Keep the anchors in stable slots across rebuilds, apart from the batched geometry.
+	if watch_markers.is_empty():
+		var holder := Node3D.new()
+		holder.name = "GuardAnchors"
+		add_child(holder)
+		for i in WATCH_SLOTS.size():
+			var anchor := Node3D.new()
+			anchor.name = "Post%d" % (i + 1)
+			holder.add_child(anchor)
+			var marker := Marker3D.new()
+			marker.name = "GuardSpawnPoint"
+			anchor.add_child(marker)
+			watch_markers.append(marker)
+	for i in WATCH_SLOTS.size():
+		var slot: Vector2 = WATCH_SLOTS[i]
+		var center := watch_center(slot)
+		var marker := watch_markers[i]
+		marker.position = Vector3(center.x * defense.scale.x,
+			deck,
+			center.y * defense.scale.z)
+		marker.rotation.y = atan2(slot.x, slot.y)
+	return true
+
+## Recuts each batched run once, using the bounds of its existing panel, gate and measured posts.
+func fit_watch_fences() -> void:
+	var fences := [&"Fence", &"WoodenFence", &"MetalFence", &"Level4Wall"]
+	var doors := [&"MainGate", &"WoodenGate", &"MetalGate", &"Level4Gate"]
+	# Metal feet and concrete plinths project beyond the faces that must meet at a seam.
+	var face_widths := [0.0, 0.0, 3.04, 2.95]
+	for index in fences.size():
+		var fence := defense.get_node(NodePath(fences[index])) as Node3D
+		var gate := defense.get_node(NodePath(doors[index])) as Node3D
+		var template := fence.get_child(0) as Node3D
+		var part: Array = solid_parts(template)[0]
+		var panel: AABB = part[1]
+		if face_widths[index] > 0.0:
+			panel.position.x += (panel.size.x - face_widths[index]) * 0.5
+			panel.size.x = face_widths[index]
+		var gate_part: Array = solid_parts(gate)[0]
+		var gate_box: AABB = transform.affine_inverse() * (gate_part[0] as Transform3D) * (gate_part[1] as AABB)
+		var corner := watch_center(Vector2.ONE)
+		var half: Vector2 = WATCH_BASE[index] * WATCH_SCALE[index]
+		var line := gate.position.z
+		var end := corner - half
+		for child in fence.get_children():
+			fence.remove_child(child)
+			if child != template:
+				child.free()
+		for side in [-1.0, 1.0]:
+			fit_watch_run(fence, template, panel, Vector2(side * half.x, -line), Vector2(side * end.x, -line))
+			fit_watch_run(fence, template, panel, Vector2(side * line, -end.y), Vector2(side * line, -half.y))
+			fit_watch_run(fence, template, panel, Vector2(side * line, half.y), Vector2(side * line, end.y))
+			var edge := gate_box.position.x if side < 0.0 else gate_box.end.x
+			fit_watch_run(fence, template, panel, Vector2(edge, line), Vector2(side * end.x, line))
+		template.free()
+
+func fit_watch_run(fence: Node3D, template: Node3D, panel: AABB, start: Vector2, end: Vector2) -> void:
+	var direction := start.direction_to(end)
+	var length := start.distance_to(end)
+	var count := maxi(1, roundi(length / panel.size.x))
+	var width := length / count
+	for i in count:
+		var piece := template.duplicate() as Node3D
+		var basis := Basis(Vector3.UP, -atan2(direction.y, direction.x)).scaled_local(Vector3(width / panel.size.x, template.scale.y, 1))
+		var center := start + direction * (width * (i + 0.5))
+		piece.transform = Transform3D(basis, Vector3(center.x, -panel.position.y, center.y) -
+			basis * Vector3(panel.get_center().x, 0, panel.get_center().z))
+		fence.add_child(piece)
 
 static func ruins() -> StandardMaterial3D:
 	if ruin_material == null:
@@ -412,16 +548,55 @@ func rebuild_towers() -> void:
 		towers.append({"module": module, "deck": rect, "floor": place.origin.y + deck.position.y,
 				"ceiling": place.origin.y + deck.end.y, "roof": rect.grow(0.2), "arrive": arrive_2d, "foot": foot_2d,
 				"out": arrive_2d.direction_to(foot_2d)})
+	if is_instance_valid(watch_batch) and watch_batch.visible:
+		rebuild_watch_access()
+
+func rebuild_watch_access() -> void:
+	var parts := solid_parts(watch_batch)
+	for i in watch_markers.size():
+		var part: Array = parts[i]
+		var bounds: AABB = (part[0] as Transform3D) * (part[1] as AABB)
+		var rect := Rect2(Vector2(bounds.position.x, bounds.position.z), Vector2(bounds.size.x, bounds.size.z))
+		var center := rect.get_center()
+		var inward := center.direction_to(origin())
+		var foot := watch_access_point(center, inward, rect.size.length() * 0.5 + 0.65)
+		if not foot.is_finite():
+			continue
+		var arrive := Vector2(rect.end.x if inward.x >= 0.0 else rect.position.x,
+			rect.end.y if inward.y >= 0.0 else rect.position.y)
+		towers.append({"module": watch_batch, "watch_slot": i, "deck": rect, "arrive": arrive,
+			"floor": relative(watch_markers[i]).origin.y, "ceiling": watch_batch.get_meta(&"ceiling"),
+			"roof": rect.grow(0.2), "foot": foot, "out": inward, "reach": 0.85})
+
+## Resolve the inside approach while rebuilding the perimeter, including when a pavilion is upgraded.
+func watch_access_point(center: Vector2, inward: Vector2, start: float) -> Vector2:
+	var inside := plate().grow(-0.5)
+	var sideways := inward.orthogonal()
+	for step in 12:
+		for offset in [0.0, -0.95, 0.95, -1.9, 1.9, -2.85, 2.85]:
+			var at := center + inward * (start + step * 0.5) + sideways * float(offset)
+			if inside.has_point(at) and not blocked(at, 0.5):
+				return at
+	return Vector2.INF
 
 ## The watchtower whose stairs' foot `at` stands by (within `reach`), {} when none.
 func tower_near(at: Vector2, reach: float) -> Dictionary:
+	var closest := {}
+	var best := INF
 	for tower in towers:
-		if at.distance_squared_to(tower.foot) <= reach * reach:
-			return tower
-	return {}
+		var limit := float(tower.get("reach", reach))
+		var distance := at.distance_squared_to(tower.foot)
+		if distance < best and distance <= limit * limit:
+			best = distance
+			closest = tower
+	return closest
 
 ## True while `tower` (an entry of `towers`) still stands visible in the scene.
 func tower_stands(tower: Dictionary) -> bool:
+	if not is_instance_valid(tower.get("module")):
+		return false
+	if tower.has("watch_slot"):
+		return towers.has(tower)
 	return towers.any(func(entry: Dictionary): return entry.module == tower.get("module"))
 
 ## The gate `at` stands at: in front of its opening (or a little to the side of it) within `reach` of its face on
@@ -620,6 +795,11 @@ func resident_route(owner: Node3D, points: Array) -> Dictionary:
 func warm_items() -> Array[Node3D]:
 	var items: Array[Node3D] = []
 	var seen := {}
+	for index in range(1, watch_models.size()):
+		var sample := Node3D.new()
+		sample.add_child(watch_models[index].instantiate())
+		batch(sample)
+		items.append(sample)
 	for module in modules():
 		for mesh: GeometryInstance3D in drawn(module):
 			if mesh is MultiMeshInstance3D:

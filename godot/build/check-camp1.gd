@@ -7,12 +7,12 @@ const World = preload("res://scripts/world.gd")
 const EXPECTED := {
  "ammo_box": ["WeaponZone", 3], "campfire": ["CookingZone", 1], "cooking_tripod": ["CookingZone", 1],
  "field_bed": ["CommandZone", 1], "field_radio": ["CommandZone", 1], "firewood_stack": ["CookingZone", 1],
- "food_supply_rack": ["SupplyZone", 1], "fuel_canister": ["SupplyZone", 1], "kerosene_lantern": ["Lighting", 8],
+ "food_supply_rack": ["SupplyZone", 1], "fuel_canister": ["SupplyZone", 1], "kerosene_lantern": ["Lighting", 7],
  "lantern_post": ["Lighting", 4], "medical_bed": ["MedicalZone", 2], "medical_cabinet": ["MedicalZone", 1],
  "medical_supply_crate": ["MedicalZone", 2], "medical_table": ["MedicalZone", 1],
  "medical_tent_open": ["MedicalZone", 1], "metal_barrel": ["SupplyZone", 2], "military_tent": ["RestZone", 1],
- "notice_board": ["CommandZone", 1], "primitive_fence": ["Perimeter", 32], "primitive_gate": ["Perimeter", 1],
- "primitive_guard_post": ["GuardZone", 1], "sandbag_wall": ["Perimeter", 2], "supply_crate": ["SupplyZone", 4],
+ "notice_board": ["CommandZone", 1], "primitive_fence": ["Perimeter", 24], "primitive_gate": ["Perimeter", 1],
+ "camp_watch_1": ["Perimeter", 7], "sandbag_wall": ["Perimeter", 2], "supply_crate": ["SupplyZone", 4],
  "supply_sack": ["SupplyZone", 2], "survival_backpack": ["CommandZone", 1], "survival_shelter": ["CommandZone", 1],
  "tree_stump": ["CookingZone", 1], "water_barrel": ["SupplyZone", 1], "weapon_display": ["WeaponZone", 1],
  "weapon_stall": ["WeaponZone", 1], "weapon_table": ["CommandZone", 1], "wooden_barricade": ["Perimeter", 2],
@@ -32,7 +32,7 @@ const ZONES := {
  "MedicalTable": "MedicalZone", "MedicalCrate1": "MedicalZone", "MedicalCrate2": "MedicalZone",
  "MedicalLantern": "MedicalZone", "RestTent": "RestZone", "Campfire": "CookingZone",
  "CookingTripod": "CookingZone", "FirewoodStack": "CookingZone", "TreeStump": "CookingZone",
- "FireChair": "CookingZone", "GuardPost": "GuardZone", "GuardLantern": "GuardZone", "Fence": "Perimeter",
+ "FireChair": "CookingZone", "WatchPosts": "Perimeter", "Fence": "Perimeter",
  "MainGate": "Perimeter", "SandbagsWest": "Perimeter", "SandbagsEast": "Perimeter",
  "BarricadeWest": "Perimeter", "BarricadeEast": "Perimeter"}
 
@@ -84,7 +84,7 @@ func verify() -> void:
 		for part: Array in camp.solid_parts(module):
 			var box: AABB = (part[0] as Transform3D) * (part[1] as AABB)
 			var rect := Rect2(box.position.x, box.position.z, box.size.x, box.size.z)
-			assert(plate.grow(0.02).encloses(rect), "%s on the plate" % module.name)
+			assert(plate.grow(1.6 if module == camp.watch_batch else 0.02).encloses(rect), "%s on the plate" % module.name)
 	var centre := Rect2(Vector2(-2.5, -3.4) + camp.origin(), Vector2(5.0, 9.4))
 	for ix in 20:
 		for iz in 38:

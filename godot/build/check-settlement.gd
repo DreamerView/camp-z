@@ -58,8 +58,11 @@ func verify() -> void:
 	game.ui.refresh()
 	assert(game.ui.map_position_label.text == "X 58   Y 316", "HUD reports metres east and north of the camp: %s" % game.ui.map_position_label.text)
 	# the camp's fence is in the routing while it stands; its breach opens the cells
-	var fence: Rect2 = game.camp_level().ground_rect(game.camp_level().modules_of("fence", 1)[0])
-	var fence_cell := Vector2i((fence.get_center() / Squad.CELL).floor())
+	var camp: Camp = game.camp_level()
+	var part: Array = camp.solid_parts(camp.get_node("Defense/Fence"))[0]
+	var bounds: AABB = (part[0] as Transform3D) * (part[1] as AABB)
+	var center := bounds.get_center()
+	var fence_cell := Vector2i((Vector2(center.x, center.z) / Squad.CELL).round())
 	game.squad.update_navigation(game)
 	assert(grid.is_point_solid(fence_cell), "the standing fence affects routing")
 	game.hurt_structure("fence", 99999.0)
@@ -104,8 +107,11 @@ func verify_without_town(game) -> void:
 	game.ui.refresh()
 	assert(game.ui.map_position_label.text == "X 28   Y 4", "HUD reports metres east and north of the camp: %s" % game.ui.map_position_label.text)
 	# the camp's fence is in the routing while it stands; its breach opens the cells
-	var fence: Rect2 = game.camp_level().ground_rect(game.camp_level().modules_of("fence", 1)[0])
-	var fence_cell := Vector2i((fence.get_center() / Squad.CELL).floor())
+	var camp: Camp = game.camp_level()
+	var part: Array = camp.solid_parts(camp.get_node("Defense/Fence"))[0]
+	var bounds: AABB = (part[0] as Transform3D) * (part[1] as AABB)
+	var center := bounds.get_center()
+	var fence_cell := Vector2i((Vector2(center.x, center.z) / Squad.CELL).round())
 	game.squad.update_navigation(game)
 	assert(grid.is_point_solid(fence_cell), "the standing fence affects routing")
 	game.hurt_structure("fence", 99999.0)

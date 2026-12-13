@@ -863,6 +863,9 @@ func cycle_weapon() -> void:
 func context_action() -> Dictionary:
 	if not game.active or game.paused or game.hero_hp <= 0 or game.camp_menu_open:
 		return {}
+	var tower: Dictionary = game.tower_at_hero()
+	if tower.has("watch_slot"):
+		return {"text": tower_prompt(false), "do": "tower"}
 	var spot: String = game.menu_spot()
 	if spot != "":
 		return {"text": building_prompt(spot, false), "do": "tent" if spot == "camp" else "building"}
@@ -871,7 +874,7 @@ func context_action() -> Dictionary:
 		var role: Dictionary = game.Survivors.ROLES[person.role]
 		var disabled: bool = not game.squad.recruit_block(game, person).is_empty() or game.gold < int(role.cost)
 		return {"text": recruit_prompt(role, false), "do": "recruit", "disabled": disabled}
-	if not game.tower_at_hero().is_empty():
+	if not tower.is_empty():
 		return {"text": tower_prompt(false), "do": "tower"}
 	if not game.gate_at_hero().is_empty():
 		return {"text": gate_prompt(false), "do": "gate"}

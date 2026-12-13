@@ -24,9 +24,9 @@ signal restored(id: String)
 
 const HQ := "hq"
 const FENCE := "fence"
-## Metres gained along each edge for each HQ upgrade (three upgrades).
-const HQ_TERRITORY_STEP := 0.5
-const HQ_TERRITORY_MAX := 3 * HQ_TERRITORY_STEP
+## Metres gained along each edge for each completed fence upgrade.
+const FENCE_TERRITORY_STEP := 0.5
+const FENCE_TERRITORY_MAX := 3 * FENCE_TERRITORY_STEP
 ## changed(CAMP): the camp level or its building changed.
 const CAMP := "camp"
 
@@ -221,7 +221,7 @@ func camp_effect(key: String, fallback: Variant = null) -> Variant:
 
 ## The camp's ground plate in camp space at its level.
 func territory() -> Rect2:
-	return config.territory(camp_level).grow((of(HQ).level - 1) * HQ_TERRITORY_STEP)
+	return config.territory(camp_level).grow((of(FENCE).level - 1) * FENCE_TERRITORY_STEP)
 
 ## Enemy damage; returns the health lost.
 func damage(id: String, amount: float) -> float:

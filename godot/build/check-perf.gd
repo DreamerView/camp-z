@@ -169,6 +169,7 @@ func run() -> void:
 		q.observe(0.05, true)
 	assert(q.level == "medium", "a chosen level is never changed by auto")
 	# graphics never touch the game's numbers
+	menu.settings.set_value("story", menu.hero_id() + "_intro", true)
 	menu.start()
 	for i in 30:
 		await process_frame

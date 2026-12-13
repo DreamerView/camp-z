@@ -93,11 +93,12 @@ func run() -> void:
 	for i in 60:
 		await process_frame
 	await scene("menu", false)
+	menu.settings.set_value("story", menu.hero_id() + "_intro", true)
 	menu.start()
 	for i in 60:
 		await process_frame
 	game.invincible = 999999.0
-\tgame.camp.fortify(99999.0)
+	game.camp.fortify(99999.0)
 	await scene("day")
 	var baseline_nodes := int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT))
 	var baseline_objects := int(Performance.get_monitor(Performance.OBJECT_COUNT))
