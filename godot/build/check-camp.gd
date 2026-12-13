@@ -84,6 +84,28 @@ func verify() -> void:
 				for edge in [-7.65, 7.65]:
 					assert(camp.blocked(camp.origin() + Vector2(offset, edge), 0.1), "north/south perimeter")
 					assert(camp.blocked(camp.origin() + Vector2(edge, offset), 0.1), "west/east perimeter")
+	var rest_tent := camp.relative(camp.get_node("Structures/RestTent")).origin
+	assert(rest_tent.x > camp.origin().x and rest_tent.z < camp.origin().y - 4.0)
+	assert(camp.get_node("Structures/WeaponStall").position.x < 0.0)
+	for level in range(2, 5):
+		assert(game.upgrade_structure("armory"))
+		game.camp.step(150.0)
+		var buildings := camp.modules_of("armory").filter(func(module: Node3D):
+			return module.visible and module.get_parent().name == &"Structures" and bool(module.get_meta(&"solid", true)))
+		assert(buildings.size() == 1 and type_of(buildings[0]) == "gun_station_%d" % level)
+		assert(buildings[0].position.x < 0.0 and is_equal_approx(buildings[0].position.z, -0.5))
+		assert(camp.plate().encloses(camp.ground_rect(buildings[0])), "armory fits before HQ expansion")
+		for path in ["Furniture/ArmoryCounter", "Structures/WeaponDisplay", "Supplies/AmmoBox1", "Supplies/AmmoBox2",
+				"Supplies/AmmoBox3", "Lighting/StallLantern"]:
+			assert(camp.get_node(path).visible, "armory %d keeps %s" % [level, path])
+		for step in range(9):
+			var spot := camp.origin() + Vector2(-3.55 - 0.2 * step, -0.5)
+			assert(not camp.blocked(spot, 0.35), "armory %d entrance at step %d" % [level, step])
+		game.place_hero(camp.origin() + Vector2(-4.05, -0.5))
+		game.interact_nearby()
+		assert(game.camp_menu_open and game.ui.camp_menu.tab == "shop")
+		game.set_camp_menu(false)
+		assert(game.camp_guards.staff["Gunsmith"].model.visible)
 	for level in range(2, 5):
 		assert(game.upgrade_structure("medpost"))
 		game.camp.step(150.0)
@@ -146,5 +168,5 @@ func verify() -> void:
 	legacy.restore({CampState.CAMP: {"level": 3, "left": 12.0, "total": 40.0, "waited": 5.0}})
 	assert(legacy.camp_level == 1 and not legacy.camp_building())
 	assert(not ResourceLoader.exists("res://assets/camp/Camp.tscn"))
-	print("PASS check-camp: shelter, four HQ models with 16–19 m territory, free approaches, gates, patrol and legacy saves")
+	print("PASS check-camp: HQ, armory and medical upgrades, fixtures and free approaches, gates, patrol and legacy saves")
 	quit()

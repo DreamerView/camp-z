@@ -156,6 +156,9 @@ d8470c31a44c08db655806f38b8d6d299a3fa793d891e060a9a5b7060f00a737  res://assets/m
 d44937d88052a1a44d8da09387b53db246b938acf830b9f40e8f4d5e18ff6586  res://assets/models-optimized/gold.glb
 4f0e18c243959c7343332d71e8a528fed727bc7564de102544da70758121a049  res://assets/models-optimized/grass.glb
 dcee5bc6c30a1c750854fdd5754521eec8485c20197cd2b62b0c0010a6430064  res://assets/models-optimized/gromila.glb
+3cd897cc6cc11fb78936e84b3f797ba4e7dc9aa17a627b1ebc228fc5e3c3ac5c  res://assets/models-optimized/gun_station_2.glb
+56c692aef7acf24f30b2579ccf916b855651960762619dcfda5796e68c9589b6  res://assets/models-optimized/gun_station_3.glb
+fc2838c416bbccc94afc3aa99be68613625d193c61635ca57dd2108f171c01bf  res://assets/models-optimized/gun_station_4.glb
 2e588643650207db1cde5b2066b93436dd023183dae1c00e09d4265b4d73fad8  res://assets/models-optimized/heavy.glb
 53633b444c58f888ee660b301284e65acc36ce8429cd7d80f5b398693c699194  res://assets/models-optimized/house.glb
 238ec06e56251b2314c15ff62df27e16d8b7c95fb0ddb976d70700b9c7ad89d5  res://assets/models-optimized/house_1.glb
@@ -293,6 +296,9 @@ d8470c31a44c08db655806f38b8d6d299a3fa793d891e060a9a5b7060f00a737  res://assets/m
 d44937d88052a1a44d8da09387b53db246b938acf830b9f40e8f4d5e18ff6586  res://assets/models/gold.glb
 4f0e18c243959c7343332d71e8a528fed727bc7564de102544da70758121a049  res://assets/models/grass.glb
 dcee5bc6c30a1c750854fdd5754521eec8485c20197cd2b62b0c0010a6430064  res://assets/models/gromila.glb
+9cfbb23444a65254f555773f7c4b215962445fb0ecd54fc6af0b02c7e634071f  res://assets/models/gun_station_2.glb
+a08bd8958fe5e94ce23fe7a3c754fea94dd44990ca091f9bc4e90f19ef578a17  res://assets/models/gun_station_3.glb
+b326c3ab904200e86e276ab182e849147fb3285566c1a70004e6cab73df47754  res://assets/models/gun_station_4.glb
 cd886aa841730ce7e905feb586f609232ebd915834387fce68a760c2040a302f  res://assets/models/heavy.glb
 53633b444c58f888ee660b301284e65acc36ce8429cd7d80f5b398693c699194  res://assets/models/house.glb
 238ec06e56251b2314c15ff62df27e16d8b7c95fb0ddb976d70700b9c7ad89d5  res://assets/models/house_1.glb

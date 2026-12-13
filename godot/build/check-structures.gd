@@ -55,14 +55,15 @@ func verify() -> void:
 	assert(camp.of("medpost").max_hp == config.spec("medpost").level(2).max_hp and camp.of("medpost").hp == camp.of("medpost").max_hp)
 	assert(camp.of("hq").level == 1 and camp.of("fence").level == 1 and camp.of("supply").level == 1)
 	# the armory's level puts weapons on sale — at its counter, where the seller stands (ADR-0031)
-	game.place_hero(Rules.CAMP_AT + Vector2(4.15, -5.5))
+	game.place_hero(Rules.CAMP_AT + Vector2(-4.05, -0.5))
 	assert(game.weapon_block("m4") == "" and game.weapon_block("ak47") != "")
 	# the scene shows each structure's own level (the fence still at its first level)
 	var view: Camp = game.camp_level()
 	assert(view.scene_file_path == game.camp_config.scene)
-	assert(view.modules_of("armory", 2).size() == view.modules_of("armory", 1).size(), "structure levels stay represented by CampState")
-	for module in view.modules_of("armory", 2):
-		assert(module.visible or Camp.camp_level_of(module) > 1)
+	for module in view.modules_of("armory"):
+		assert(module.visible == Camp.at_structure_level(module, camp.of("armory").level),
+				"the armory reflects the completed CampState upgrade")
+	assert(view.get_node("Structures/GunStation2").visible and not view.get_node("Structures/WeaponStall").visible)
 	for module in view.modules_of("fence"):
 		assert(module.visible == (view.level_of(module) <= 1 and Camp.camp_level_of(module) <= 1))
 
@@ -143,7 +144,7 @@ func verify() -> void:
 	game.hurt_structure("armory", 99999.0)
 	assert(game.weapon_block("m4") != "" and camp.of("armory").level == 2)
 	game.repair_structure("armory")
-	game.place_hero(Rules.CAMP_AT + Vector2(4.15, -5.5))
+	game.place_hero(Rules.CAMP_AT + Vector2(-4.05, -0.5))
 	assert(game.weapon_block("m4") == "")
 	# the fence down: the plate opens, zombies go for the nearest structure
 	game.hurt_structure("fence", 99999.0)
@@ -232,7 +233,7 @@ func verify() -> void:
 
 	# ---- the tent menu opens only by the button, never by walking up; walking away closes it
 	game.set_camp_menu(false)
-	for entry in [["camp", Vector2(0, -3.35)], ["shop", Vector2(4.15, -5.5)],
+	for entry in [["camp", Vector2(0, -3.35)], ["shop", Vector2(-4.05, -0.5)],
 			["medpost", Vector2(4.45, 0.5)], ["supply", Vector2(-3.35, -5.25)]]:
 		var point: Vector2 = Rules.CAMP_AT + entry[1]
 		assert(not game.camp_level().blocked(point, 0.35), "clear approach to " + entry[0])

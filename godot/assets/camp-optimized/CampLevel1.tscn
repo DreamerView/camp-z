@@ -52,6 +52,10 @@
 [ext_resource type="PackedScene" path="res://assets/models-optimized/command_3.glb" id="command_3"]
 [ext_resource type="PackedScene" path="res://assets/models-optimized/command_4.glb" id="command_4"]
 
+[ext_resource type="PackedScene" path="res://assets/models-optimized/gun_station_2.glb" id="gun_station_2"]
+[ext_resource type="PackedScene" path="res://assets/models-optimized/gun_station_3.glb" id="gun_station_3"]
+[ext_resource type="PackedScene" path="res://assets/models-optimized/gun_station_4.glb" id="gun_station_4"]
+
 [node name="Camp" type="Node3D"]
 script = ExtResource("1_camp")
 footprint = Rect2(-8, -8, 16, 16)
@@ -97,15 +101,40 @@ metadata/level = 4
 metadata/level_until = 4
 
 [node name="RestTent" parent="Structures" instance=ExtResource("m_military_tent")]
-transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, -5.5, 0, -0.5)
+transform = Transform3D(0, 0, -1, 0, 1, 0, 1, 0, 0, 5.7, 0, -5.5)
 
 [node name="WeaponStall" parent="Structures" instance=ExtResource("m_weapon_stall")]
-transform = Transform3D(0, 0, -1, 0, 1, 0, 1, 0, 0, 5.7, 0, -5.5)
+transform = Transform3D(0, 0, 1.25, 0, 1.25, 0, -1.25, 0, 0, -5.84, 0, -0.5)
 metadata/structure = "armory"
 metadata/level = 1
+metadata/level_until = 1
+
+[node name="GunStation2" parent="Structures" instance=ExtResource("gun_station_2")]
+transform = Transform3D(0, 0, 1.18, 0, 1.18, 0, -1.18, 0, 0, -5.53, 0, -0.5)
+visible = false
+metadata/boxes = Array[AABB]([AABB(-1.83, 0, -1.24, 3.66, 1.78, 0.23), AABB(-1.83, 0, -1.01, 0.27, 1.78, 2.33), AABB(1.56, 0, -1.01, 0.27, 1.78, 2.33)])
+metadata/structure = "armory"
+metadata/level = 2
+metadata/level_until = 2
+
+[node name="GunStation3" parent="Structures" instance=ExtResource("gun_station_3")]
+transform = Transform3D(0, 0, 1.14, 0, 1.14, 0, -1.14, 0, 0, -5.53, 0, -0.5)
+visible = false
+metadata/boxes = Array[AABB]([AABB(-1.93, 0, -1.25, 3.86, 1.88, 0.14), AABB(-1.93, 0, -1.11, 0.27, 1.88, 2.54), AABB(1.66, 0, -1.11, 0.27, 1.88, 2.54)])
+metadata/structure = "armory"
+metadata/level = 3
+metadata/level_until = 3
+
+[node name="GunStation4" parent="Structures" instance=ExtResource("gun_station_4")]
+transform = Transform3D(0, 0, 0.99, 0, 0.99, 0, -0.99, 0, 0, -5.45, 0, -0.5)
+visible = false
+metadata/boxes = Array[AABB]([AABB(-1.99, 0, -1.94, 3.98, 2.12, 0.44), AABB(-1.99, 0, -1.50, 0.58, 2.12, 3.27), AABB(1.41, 0, -1.50, 0.58, 2.12, 3.27)])
+metadata/structure = "armory"
+metadata/level = 4
+metadata/level_until = 4
 
 [node name="WeaponDisplay" parent="Structures" instance=ExtResource("m_weapon_display")]
-transform = Transform3D(0, 0, -1, 0, 1, 0, 1, 0, 0, 7.35, 0, -5.5)
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, -6.32, 0, -0.5)
 metadata/structure = "armory"
 metadata/level = 1
 metadata/solid = false
@@ -169,6 +198,12 @@ metadata/level = 1
 transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 1.08, 0, -4.65)
 metadata/structure = "hq"
 metadata/level = 1
+
+[node name="ArmoryCounter" parent="Furniture" instance=ExtResource("m_weapon_table")]
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, -5.12, 0, -1.42)
+visible = false
+metadata/structure = "armory"
+metadata/level = 2
 
 [node name="MedicalBed1" parent="Furniture" instance=ExtResource("m_medical_bed")]
 transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, 5.6, 0, -1.15)
@@ -275,19 +310,19 @@ metadata/structure = "supply"
 metadata/level = 1
 
 [node name="AmmoBox1" parent="Supplies" instance=ExtResource("m_ammo_box")]
-transform = Transform3D(0.9848, 0, 0.1736, 0, 1, 0, -0.1736, 0, 0.9848, 4.35, 0, -6.3)
+transform = Transform3D(-0.9848, 0, -0.1736, 0, 1, 0, 0.1736, 0, -0.9848, -4.92, 0, 0.3)
 metadata/structure = "armory"
 metadata/level = 1
 metadata/solid = false
 
 [node name="AmmoBox2" parent="Supplies" instance=ExtResource("m_ammo_box")]
-transform = Transform3D(0.866, 0, -0.5, 0, 1, 0, 0.5, 0, 0.866, 4.3, 0, -5.45)
+transform = Transform3D(-0.866, 0, 0.5, 0, 1, 0, -0.5, 0, -0.866, -4.93, 0, 0.62)
 metadata/structure = "armory"
 metadata/level = 1
 metadata/solid = false
 
 [node name="AmmoBox3" parent="Supplies" instance=ExtResource("m_ammo_box")]
-transform = Transform3D(0.5736, 0, 0.8192, 0, 1, 0, -0.8192, 0, 0.5736, 4.45, 0, -4.55)
+transform = Transform3D(-0.5736, 0, -0.8192, 0, 1, 0, 0.8192, 0, -0.5736, -4.14, 0, -1.41)
 metadata/structure = "armory"
 metadata/level = 1
 metadata/solid = false
@@ -674,7 +709,7 @@ metadata/solid = false
 metadata/rests_on = NodePath("../../Furniture/WeaponTable")
 
 [node name="StallLantern" parent="Lighting" instance=ExtResource("m_kerosene_lantern")]
-transform = Transform3D(0.9397, 0, 0.342, 0, 1, 0, -0.342, 0, 0.9397, 4.5, 0, -3.9)
+transform = Transform3D(-0.9397, 0, -0.342, 0, 1, 0, 0.342, 0, -0.9397, -4.65, 0, -1.84)
 metadata/structure = "armory"
 metadata/level = 1
 metadata/solid = false
@@ -804,7 +839,7 @@ metadata/weapon = "pistol"
 transform = Transform3D(-0.492, 0, -0.87, 0, 1, 0, 0.87, 0, -0.492, 4.45, 0, -0.5)
 
 [node name="P2" type="Marker3D" parent="Residents/WalkerC"]
-transform = Transform3D(0, 0, -1, 0, 1, 0, 1, 0, 0, 4.15, 0, -5.5)
+transform = Transform3D(0, 0, -1, 0, 1, 0, 1, 0, 0, -4.05, 0, -0.5)
 
 [node name="P3" type="Marker3D" parent="Residents/WalkerC"]
 transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 2.8, 0, -3.65)
@@ -827,7 +862,7 @@ metadata/pause = 0.0
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0)
 
 [node name="Gunsmith" type="Marker3D" parent="NPCs"]
-transform = Transform3D(0, 0, -1, 0, 1, 0, 1, 0, 0, 6.15, 0, -5.5)
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, -5.66, 0, -0.5)
 metadata/model = "staff_electric_1"
 metadata/title = "РћСЂСѓР¶РµР№РЅРёРє"
 metadata/weapon = "shotgun"
@@ -869,7 +904,7 @@ metadata/structure = "hq"
 metadata/level = 2
 
 [node name="StallCounter" type="Marker3D" parent="InteractionPoints"]
-position = Vector3(4.15, 0, -5.5)
+position = Vector3(-4.05, 0, -0.5)
 metadata/menu = "shop"
 metadata/menu_radius = 0.78
 

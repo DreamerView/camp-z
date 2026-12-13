@@ -152,30 +152,35 @@ func verify() -> void:
 			break
 	assert(gave_chase and game.enemies.is_empty() and returned)
 
-	# paths go round the camp's solid modules: the first structure with open ground on both of its sides
-	var tent := Rect2()
+	# Paths go round a solid camp module between two connected points inside the fence.
+	var obstacle := Rect2()
 	var nav_start := Vector2.ZERO
 	var nav_goal := Vector2.ZERO
-	var inner: Rect2 = game.camp_level().plate().grow(-0.6)
-	for id in ["armory", "supply", "medpost", "hq"]:
-		var rect: Rect2 = game.camp_level().structure_rect(id)
+	var view: Camp = game.camp_level()
+	var inner := view.plate().grow(-0.6)
+	game.squad.update_navigation(game)
+	for index in view.box_count():
+		var rect := view.box_rect(index)
 		for margin in [0.6, 1.0, 1.6, 2.2]:
 			for pair in [[Vector2(rect.position.x - margin, rect.get_center().y), Vector2(rect.end.x + margin, rect.get_center().y)],
 					[Vector2(rect.get_center().x, rect.position.y - margin), Vector2(rect.get_center().x, rect.end.y + margin)]]:
-				if tent.size == Vector2.ZERO and inner.has_point(pair[0]) and inner.has_point(pair[1]) and not game.camp_level().blocked(pair[0], 0.4) and not game.camp_level().blocked(pair[1], 0.4):
-					tent = rect
+				if obstacle.size != Vector2.ZERO or not inner.has_point(pair[0]) or not inner.has_point(pair[1]):
+					continue
+				if view.blocked(pair[0], 0.4) or view.blocked(pair[1], 0.4):
+					continue
+				if not game.squad.path_between(pair[0], pair[1], false).is_empty():
+					obstacle = rect
 					nav_start = pair[0]
 					nav_goal = pair[1]
-	assert(tent.size != Vector2.ZERO, "a structure with open ground on both sides")
+	assert(obstacle.size != Vector2.ZERO, "a solid module with a connected route around it")
 	scout.at = nav_start
-	game.squad.update_navigation(game)
 	var went_around := false
 	for tick in 400:
 		scout.path_delay -= 1.0 / 60.0
 		game.squad.move_toward_goal(game, scout, nav_goal, 1.0 / 60.0)
 		assert(not game.camp_level().blocked(scout.at, 0.05), "never through a solid module")
-		var off: Vector2 = (scout.at - tent.get_center()).abs()
-		if (nav_start.y == nav_goal.y and off.y > tent.size.y * 0.5) or (nav_start.x == nav_goal.x and off.x > tent.size.x * 0.5):
+		var off: Vector2 = (scout.at - obstacle.get_center()).abs()
+		if (nav_start.y == nav_goal.y and off.y > obstacle.size.y * 0.5) or (nav_start.x == nav_goal.x and off.x > obstacle.size.x * 0.5):
 			went_around = true
 		if scout.at.distance_to(nav_goal) < 0.40:
 			break

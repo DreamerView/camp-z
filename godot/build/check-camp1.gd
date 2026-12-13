@@ -105,7 +105,7 @@ func verify() -> void:
 	assert(game.weapon_block("shotgun") != "", "no weapon buying at the tent")
 	game.ui.open_shop()
 	assert(not game.camp_menu_open, "the shop does not open at the tent")
-	game.place_hero(Rules.CAMP_AT + Vector2(4.15, -5.5))
+	game.place_hero(Rules.CAMP_AT + Vector2(-4.05, -0.5))
 	assert(game.weapon_block("shotgun") == "", "the counter sells")
 	assert(game.menu_spot() == "shop", "the counter opens the gear tab, not the tent's")
 	assert(String(game.ui.context_action().get("text", "")) == "Оружейная", "the counter prompt opens the armory")

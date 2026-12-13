@@ -27,7 +27,7 @@ func capture() -> void:
 		quit()
 		return
 	if "--building-menus" in OS.get_cmdline_user_args():
-		for view in [["command", Vector2(0, -4.92)], ["armory", Vector2(4.15, -5.5)],
+		for view in [["command", Vector2(0, -4.92)], ["armory", Vector2(-4.05, -0.5)],
 				["medical", Vector2(4.45, 0.5)], ["supply", Vector2(-3.35, -5.25)]]:
 			game.place_hero(Rules.CAMP_AT + view[1])
 			game.interact_nearby()
@@ -51,7 +51,7 @@ func capture() -> void:
 		"top": [Vector3(0.0, 19.0, 4.0), Vector3(0, 0, 0.5)],
 		"gate": [Vector3(0.0, 1.9, 13.0), Vector3(0, 1.1, 5.0)],
 		"command": [Vector3(0.3, 1.7, -1.2), Vector3(0, 1.0, -5.3)],
-		"weapon": [Vector3(2.2, 1.7, -5.5), Vector3(5.7, 1.0, -5.5)],
+		"weapon": [Vector3(-2.2, 1.7, -0.5), Vector3(-5.7, 1.0, -0.5)],
 		"medical": [Vector3(2.4, 1.7, -0.5), Vector3(5.8, 1.0, -0.5)],
 		"cooking": [Vector3(-2.4, 1.7, 3.2), Vector3(-5.2, 0.7, 4.4)],
 		"guard": [Vector3(2.6, 1.8, 4.2), Vector3(5.6, 1.0, 5.6)],

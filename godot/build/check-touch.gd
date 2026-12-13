@@ -142,7 +142,7 @@ func verify() -> void:
 	ui.camp_menu.rows.supply.upgrade.pressed.emit()
 	assert(game.camp.of("supply").upgrading() and game.gold < 500)
 	assert(ui.camp_menu.rows.supply.upgrade.disabled and ui.camp_menu.rows.supply.line.text.begins_with("Улучшение до ур. 2"))
-	game.place_hero(game.Rules.CAMP_AT + Vector2(4.15, -5.5))
+	game.place_hero(game.Rules.CAMP_AT + Vector2(-4.05, -0.5))
 	game.watch_tent()
 	ui.use_context()
 	assert(ui.camp_menu.tab == "shop" and ui.camp_menu.pages.shop.visible and not ui.camp_menu.pages.camp.visible)
