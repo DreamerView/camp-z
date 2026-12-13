@@ -54,6 +54,12 @@ func streak_bonus(streak: int) -> int:
 func bounty(kind: String) -> int:
 	return int(config.bounties.get(kind, 0))
 
+## Coins one loot roll of this kind pays on `night`: the kind's base value growing with the wave number.
+func loot_value(kind: String, night: int) -> float:
+	var base := float(config.loot_values.get(kind, config.loot_values.get("default", 1)))
+	var grown := 1.0 + config.loot_night_step * float(maxi(0, night - 1))
+	return base * minf(grown, config.loot_night_cap)
+
 ## A pack of rounds for a weapon of this price, after the supply point's discount.
 func pack_price(weapon_cost: int, discount: float) -> int:
 	return maxi(1, ceili(weapon_cost * config.pack_price_share * (1.0 - discount)))

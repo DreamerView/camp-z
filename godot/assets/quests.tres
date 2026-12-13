@@ -1,0 +1,255 @@
+[gd_resource type="Resource" script_class="QuestConfig" format=3]
+
+[ext_resource type="Script" path="res://scripts/quest_config.gd" id="1_config"]
+[ext_resource type="Script" path="res://scripts/quest_def.gd" id="2_def"]
+
+[sub_resource type="Resource" id="first_night"]
+script = ExtResource("2_def")
+id = "first_night"
+title = "Пережить первую ночь"
+kind = "nights"
+level = 1
+reward = 50
+
+[sub_resource type="Resource" id="medpost2"]
+script = ExtResource("2_def")
+id = "medpost2"
+title = "Улучшить медицинский пункт до ур. 2"
+kind = "level"
+structure = "medpost"
+level = 2
+reward = 70
+
+[sub_resource type="Resource" id="kills30"]
+script = ExtResource("2_def")
+id = "kills30"
+title = "Уничтожить 30 зомби"
+kind = "kills"
+level = 30
+reward = 60
+
+[sub_resource type="Resource" id="armory2"]
+script = ExtResource("2_def")
+id = "armory2"
+title = "Улучшить оружейную до ур. 2"
+kind = "level"
+structure = "armory"
+level = 2
+reward = 80
+
+[sub_resource type="Resource" id="hire_medic"]
+script = ExtResource("2_def")
+id = "hire_medic"
+title = "Нанять медика"
+kind = "hire"
+role = "medic"
+reward = 70
+
+[sub_resource type="Resource" id="supply2"]
+script = ExtResource("2_def")
+id = "supply2"
+title = "Улучшить мастерскую до ур. 2"
+kind = "level"
+structure = "supply"
+level = 2
+reward = 90
+
+[sub_resource type="Resource" id="hire_engineer"]
+script = ExtResource("2_def")
+id = "hire_engineer"
+title = "Нанять инженера"
+kind = "hire"
+role = "engineer"
+reward = 80
+
+[sub_resource type="Resource" id="fence2"]
+script = ExtResource("2_def")
+id = "fence2"
+title = "Улучшить ограждения до ур. 2"
+kind = "level"
+structure = "fence"
+level = 2
+reward = 90
+
+[sub_resource type="Resource" id="hire_guard"]
+script = ExtResource("2_def")
+id = "hire_guard"
+title = "Нанять часового в патруль"
+kind = "hire"
+role = "guard"
+reward = 70
+
+[sub_resource type="Resource" id="repair1"]
+script = ExtResource("2_def")
+id = "repair1"
+title = "Отремонтировать сооружение"
+kind = "repairs"
+level = 1
+reward = 50
+
+[sub_resource type="Resource" id="hero1"]
+script = ExtResource("2_def")
+id = "hero1"
+title = "Улучшить героя на рассвете"
+kind = "hero"
+level = 1
+reward = 70
+
+[sub_resource type="Resource" id="hq2"]
+script = ExtResource("2_def")
+id = "hq2"
+title = "Улучшить палатку до ур. 2"
+kind = "level"
+structure = "hq"
+level = 2
+reward = 120
+
+[sub_resource type="Resource" id="hire_gunsmith"]
+script = ExtResource("2_def")
+id = "hire_gunsmith"
+title = "Нанять оружейника"
+kind = "hire"
+role = "gunsmith"
+reward = 90
+
+[sub_resource type="Resource" id="nights5"]
+script = ExtResource("2_def")
+id = "nights5"
+title = "Пережить 5 ночей"
+kind = "nights"
+level = 5
+reward = 120
+
+[sub_resource type="Resource" id="kills150"]
+script = ExtResource("2_def")
+id = "kills150"
+title = "Уничтожить 150 зомби"
+kind = "kills"
+level = 150
+reward = 150
+
+[sub_resource type="Resource" id="medpost3"]
+script = ExtResource("2_def")
+id = "medpost3"
+title = "Улучшить медицинский пункт до ур. 3"
+kind = "level"
+structure = "medpost"
+level = 3
+reward = 160
+
+[sub_resource type="Resource" id="armory3"]
+script = ExtResource("2_def")
+id = "armory3"
+title = "Улучшить оружейную до ур. 3"
+kind = "level"
+structure = "armory"
+level = 3
+reward = 160
+
+[sub_resource type="Resource" id="fence3"]
+script = ExtResource("2_def")
+id = "fence3"
+title = "Улучшить ограждения до ур. 3"
+kind = "level"
+structure = "fence"
+level = 3
+reward = 190
+
+[sub_resource type="Resource" id="supply3"]
+script = ExtResource("2_def")
+id = "supply3"
+title = "Улучшить мастерскую до ур. 3"
+kind = "level"
+structure = "supply"
+level = 3
+reward = 170
+
+[sub_resource type="Resource" id="hq3"]
+script = ExtResource("2_def")
+id = "hq3"
+title = "Улучшить палатку до ур. 3"
+kind = "level"
+structure = "hq"
+level = 3
+reward = 220
+
+[sub_resource type="Resource" id="nights10"]
+script = ExtResource("2_def")
+id = "nights10"
+title = "Пережить 10 ночей"
+kind = "nights"
+level = 10
+reward = 250
+
+[sub_resource type="Resource" id="kills400"]
+script = ExtResource("2_def")
+id = "kills400"
+title = "Уничтожить 400 зомби"
+kind = "kills"
+level = 400
+reward = 300
+
+[sub_resource type="Resource" id="medpost4"]
+script = ExtResource("2_def")
+id = "medpost4"
+title = "Улучшить медицинский пункт до ур. 4"
+kind = "level"
+structure = "medpost"
+level = 4
+reward = 260
+
+[sub_resource type="Resource" id="armory4"]
+script = ExtResource("2_def")
+id = "armory4"
+title = "Улучшить оружейную до ур. 4"
+kind = "level"
+structure = "armory"
+level = 4
+reward = 260
+
+[sub_resource type="Resource" id="fence4"]
+script = ExtResource("2_def")
+id = "fence4"
+title = "Улучшить ограждения до ур. 4"
+kind = "level"
+structure = "fence"
+level = 4
+reward = 300
+
+[sub_resource type="Resource" id="supply4"]
+script = ExtResource("2_def")
+id = "supply4"
+title = "Улучшить мастерскую до ур. 4"
+kind = "level"
+structure = "supply"
+level = 4
+reward = 260
+
+[sub_resource type="Resource" id="hq4"]
+script = ExtResource("2_def")
+id = "hq4"
+title = "Улучшить палатку до ур. 4"
+kind = "level"
+structure = "hq"
+level = 4
+reward = 340
+
+[sub_resource type="Resource" id="nights15"]
+script = ExtResource("2_def")
+id = "nights15"
+title = "Пережить 15 ночей"
+kind = "nights"
+level = 15
+reward = 400
+
+[sub_resource type="Resource" id="kills800"]
+script = ExtResource("2_def")
+id = "kills800"
+title = "Уничтожить 800 зомби"
+kind = "kills"
+level = 800
+reward = 500
+
+[resource]
+script = ExtResource("1_config")
+quests = Array[ExtResource("2_def")]([SubResource("first_night"), SubResource("medpost2"), SubResource("kills30"), SubResource("armory2"), SubResource("hire_medic"), SubResource("supply2"), SubResource("hire_engineer"), SubResource("fence2"), SubResource("hire_guard"), SubResource("repair1"), SubResource("hero1"), SubResource("hq2"), SubResource("hire_gunsmith"), SubResource("nights5"), SubResource("kills150"), SubResource("medpost3"), SubResource("armory3"), SubResource("fence3"), SubResource("supply3"), SubResource("hq3"), SubResource("nights10"), SubResource("kills400"), SubResource("medpost4"), SubResource("armory4"), SubResource("fence4"), SubResource("supply4"), SubResource("hq4"), SubResource("nights15"), SubResource("kills800")])

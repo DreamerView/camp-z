@@ -79,6 +79,7 @@ class Enemy:
 	var strike_time := -1.0
 	var strike_kind := ""
 	var strike_structure := ""          # "camp" strikes: the camp structure it hits (the fence while it stands)
+	var strike_segment := ""            # fence strikes: the one segment the blow lands on ("" elsewhere)
 	var strike_fighter
 	var strike_duration := STRIKE_DURATION
 	var strike_impact := STRIKE_IMPACT
@@ -143,6 +144,18 @@ var camp_config: CampConfig
 ## The run's camp: structures, upgrades, damage and repairs (plain data, kept whether its scene is loaded or not).
 var camp := CampState.new()
 var camp_guards := CampGuards.new()
+## The sequential quests (assets/quests.tres): one active at a time, measured from the live camp state and the
+## persistent counters below; a finished one's coins land once (quest_done), then the next takes its place.
+var quest_config: QuestConfig
+var quest_index := 0
+var quest_done := {}
+var counters := {"kills": 0, "nights": 0, "repairs": 0, "hero": 0}
+## The camp between sessions (section "progress" of the profile): money, the camp snapshot (segments and staff
+## included), the quest counters and the night reached. Off headless (the checks), in dev runs and in co-op
+## rooms; flushed a few seconds after the last change and at every door out of a run.
+var persistence_on := true
+var progress_dirty := false
+var progress_flush := 0.0
 var economy := Economy.new().setup(EconomyConfig.get_shared())
 ## Built behind the start menu's card (scripts/start_menu.gd) once menu.pck is in: the live camp with the chosen
 ## hero is the menu's background, the HUD stays hidden, the run's models load behind the menu once content.pck is
@@ -302,6 +315,8 @@ static var glow_materials := {}
 
 func _ready() -> void:
 	DevMode.from_launch()
+	if DisplayServer.get_name() == "headless":
+		persistence_on = false        # the checks: every scenario starts from a fresh camp
 	settings.load(profile_path)
 	hero_id = settings.get_value("options", "hero", "engineer")
 	if not Rules.heroes().has(hero_id):
@@ -743,7 +758,7 @@ func start_game() -> void:
 	weapon_model = null
 	hero_model = null
 	set_weapon("pistol")
-	make_starting_camp()
+	make_starting_camp(true)
 	if dev_run():
 		apply_dev_mode()
 	var spots := camp_level().spawn_points()
@@ -807,6 +822,7 @@ func exit_to_menu() -> void:
 	firing = false
 	shoulder_aim = false
 	set_camp_menu(false)
+	save_progression()            # the camp waits in the profile exactly as it stands now
 	reset_nights()
 	clear_run()
 	remaining = 0
@@ -829,12 +845,69 @@ func exit_to_menu() -> void:
 	else:
 		ui.show_menu("start")
 
-## A run starts with every structure at level 1 and whole; the scene stays loaded and only shows that.
-func make_starting_camp() -> void:
+## A run starts from the saved camp when there is one (between sessions the camp, its money, its people and its
+## quests simply wait); a first-ever profile starts every structure at level 1, whole. `apply_perks` (a run
+## start, not the menu preview): the saved dawn upgrades take effect on the hero again.
+func make_starting_camp(apply_perks := false) -> void:
 	load_camp_view()
-	camp.reset()
-	camp_guards.reset()
-	show_camp()
+	if restore_progression(apply_perks):
+		camp_guards.reset()
+		show_camp()
+		check_quests()
+	else:
+		camp.reset()
+		camp_guards.reset()
+		show_camp()
+
+# --- the camp between sessions (profile section "progress") --------------------------------------------------
+
+func persistence_enabled() -> bool:
+	return persistence_on and not DevMode.enabled \
+			and not (coop_players != null and coop_players.client.in_room())
+
+func mark_progress_dirty() -> void:
+	progress_dirty = true
+
+## Writes the whole progression (money, camp snapshot incl. segments and staff, quests, counters, night, perks)
+## into the profile. Cheap enough a few times a run; called on the doors out and by the step_camp flush.
+func save_progression() -> void:
+	if not persistence_enabled():
+		return
+	settings.set_value("progress", "saved", true)
+	settings.set_value("progress", "money", economy.money)
+	settings.set_value("progress", "night", night)
+	settings.set_value("progress", "camp", camp.snapshot())
+	settings.set_value("progress", "counters", counters.duplicate())
+	settings.set_value("progress", "quest_index", quest_index)
+	settings.set_value("progress", "quest_done", quest_done.duplicate())
+	settings.set_value("progress", "perks", perks.duplicate())
+	ability.save_due = 1        # a web save now, not at the next flush (save_profile syncs the FS)
+	save_profile()
+	progress_dirty = false
+
+## Reads the saved progression back (the camp's own restore covers segments and staff). False on a first-ever
+## profile. `apply_perks` re-applies the saved dawn upgrades to the fresh hero (a run start only).
+func restore_progression(apply_perks := false) -> bool:
+	if not persistence_enabled():
+		return false
+	settings.load(profile_path)
+	if not bool(settings.get_value("progress", "saved", false)):
+		return false
+	camp.restore(settings.get_value("progress", "camp", {}) as Dictionary)
+	economy.reset(int(settings.get_value("progress", "money", 0)))
+	night = maxi(1, int(settings.get_value("progress", "night", 1)))
+	var saved_counters: Dictionary = settings.get_value("progress", "counters", {})
+	for key in counters:
+		counters[key] = int(saved_counters.get(key, 0))
+	quest_index = int(settings.get_value("progress", "quest_index", 0))
+	quest_done = (settings.get_value("progress", "quest_done", {}) as Dictionary).duplicate()
+	perks = (settings.get_value("progress", "perks", {}) as Dictionary).duplicate()
+	if apply_perks:
+		var vitality := float(int(perks.get("vitality", 0))) * float(Rules.PERKS.vitality.step)
+		hero_max_hp += vitality
+		hero_hp += vitality
+		hero_speed = float(Rules.heroes()[hero_id].speed) * (1.0 + perk_value("legs"))
+	return true
 
 # --- dev mode (scripts/dev_mode.gd) -------------------------------------------------------------------------
 
@@ -894,12 +967,17 @@ func set_dev_mode(on: bool) -> void:
 
 func set_up_camp() -> void:
 	camp_config = CampConfig.get_shared()
+	quest_config = QuestConfig.get_shared()
 	camp.setup(camp_config)
 	camp_guards.setup(camp_config)
 	# a hit only changes numbers (the status bar); the scene changes when a level, a ruin or a restoration does
-	camp.changed.connect(func(_id: String): refresh_camp_status())
+	camp.changed.connect(func(_id: String):
+		refresh_camp_status()
+		mark_progress_dirty())
+	economy.changed.connect(func(_money: int): mark_progress_dirty())
 	camp.upgraded.connect(structure_upgraded)
 	camp.destroyed.connect(structure_destroyed)
+	camp.fence_segment.connect(fence_segment_changed)
 	camp.restored.connect(func(id: String):
 		show_camp()
 		ui.notice("%s восстановлен%s" % [camp_config.spec(id).title, structure_ending(id)]))
@@ -930,12 +1008,14 @@ func unload_camp_view() -> void:
 	camp_status.hide()
 	squad.navigation_dirty = true
 
-## The scene shows the state: levels, the breach in a broken fence, darkened ruins; paths follow the boxes.
+## The scene shows the state: levels, the fence segments (a breach where one fell), darkened ruins; paths follow
+## the boxes. The view also (re)registers the fence segments' definitions with the state.
 func show_camp() -> void:
 	if not is_instance_valid(camp_model):
 		return
 	if camp_model.show_structures(camp):
 		squad.navigation_dirty = true
+	camp.register_fence_segments(camp_model.fence_segment_defs())
 	camp_plate_rect = camp_model.plate()
 	keep_on_tower()
 	squad.extra_followers = camp_squad_bonus()
@@ -968,6 +1048,7 @@ func structure_upgraded(id: String, level: int) -> void:
 	show_camp()
 	upgraded += 1
 	award_construction()
+	check_quests()
 	var spec := camp_config.spec(id)
 	ui.notice("%s · уровень %d · %s" % [spec.title, level, spec.level(level).benefit])
 	if active:
@@ -1007,7 +1088,7 @@ func structure_destroyed(id: String) -> void:
 	var spec := camp_config.spec(id)
 	match id:
 		CampState.HQ: ui.notice("Палатка разрушена: найм и замена охраны на паузе")
-		CampState.FENCE: ui.notice("Ограждение пробито: зомби идут в лагерь")
+		CampState.FENCE: ui.notice("Ограждение разрушено полностью: лагерь открыт")
 		_: ui.notice("%s разрушен" % spec.title)
 
 ## Detection target id of a structure's attack (ADR-0008: stable ids). The fence keeps the camp's old id.
@@ -1018,9 +1099,18 @@ static func camp_target(id: String) -> StringName:
 func camp_operational() -> bool:
 	return camp.operational(CampState.HQ)
 
-## The fence stands: the plate keeps zombies out and whoever is inside it is out of their reach.
+## The fence stands whole: the plate keeps zombies out and whoever is inside it is out of their reach. One
+## fallen segment is a breach: the camp is open exactly there, and only there.
 func camp_closed() -> bool:
-	return camp.operational(CampState.FENCE)
+	return camp.operational(CampState.FENCE) and camp.fence_breaches().is_empty()
+
+## One fence segment fell (or was repaired): its piece, boxes and gates follow at once; the rest of the fence
+## never notices. A fresh breach draws the hero's eye (throttled like the attack warning).
+func fence_segment_changed(sid: String, destroyed_now: bool) -> void:
+	show_camp()
+	if destroyed_now and camp_warning <= 0.0:
+		ui.notice("Пролом в ограждении!")
+		camp_warning = 3.2
 
 func camp_shelters(at: Vector2) -> bool:
 	return camp_closed() and is_instance_valid(camp_model) and camp_plate().has_point(at)
@@ -1209,6 +1299,10 @@ func upgrade_structure(id: String) -> bool:
 		return false
 	economy.spend(price)
 	camp.start_upgrade(id)
+	if staff_alive("engineer"):
+		var building := camp.of(id)
+		building.upgrade_left *= 0.85
+		building.upgrade_total *= 0.85
 	complete_dev_builds()
 	var item := camp.of(id)
 	if item.upgrading():
@@ -1220,7 +1314,10 @@ func upgrade_structure(id: String) -> bool:
 ## What a full repair of `id` costs (the engineer's discount included).
 func structure_repair_price(id: String) -> int:
 	var price := camp.repair_price(id)
-	return 0 if price <= 0.0 else repair_cost(price)
+	var cost := 0 if price <= 0.0 else repair_cost(price)
+	if cost > 0 and staff_alive("engineer"):
+		cost = maxi(1, roundi(cost * 0.75))
+	return cost
 
 ## "Восстановить": the whole health back for money; the level stays. A destroyed tent is always restorable.
 func repair_structure(id: String) -> bool:
@@ -1238,16 +1335,190 @@ func repair_structure(id: String) -> bool:
 	var restored := camp.repair(id)
 	credit_repair(restored, enemy_damage)
 	repaired += 1
+	counters["repairs"] = int(counters.get("repairs", 0)) + 1
+	mark_progress_dirty()
+	check_quests()
 	play_sound("build", -8.0)
 	ui.refresh()
 	return true
 
+# --- camp staff: hired, never automatic ---------------------------------------------------------------------
+# Roles, prices and requirements live in CampConfig.staff_roles; the roster (hired/alive/dead per post) lives in
+# CampState.staff and is saved with the camp. A fallen guard or sentry is rehired here for the same price.
+
+func staff_def(role: String) -> Dictionary:
+	return camp_config.staff_roles.get(role, {})
+
+func staff_price(role: String) -> int:
+	return int(staff_def(role).get("price", 0))
+
+func staff_alive(role: String) -> bool:
+	if role == "guard" or role == "sentry":
+		return staff_any_alive(role)
+	return camp.staff_single(role) == "alive"
+
+func staff_any_alive(role: String) -> bool:
+	if role == "guard":
+		for slot in camp.patrol_slots():
+			if camp.staff_patrol_at(slot) == "alive":
+				return true
+	elif role == "sentry":
+		for slot in camp.staff.get("sentries", []).size():
+			if camp.staff_sentry_at(slot) == "alive":
+				return true
+	return false
+
+## Sentry posts there are to hire for: the watchtowers of the shown camp (7 in the shelter).
+func sentry_post_count() -> int:
+	return camp_model.watch_markers.size() if is_instance_valid(camp_model) else 7
+
+## Why `role` (in `slot`, -1: the first free post) cannot be hired now ("" when it can). Money is the caller's.
+func staff_block(role: String, slot := -1) -> String:
+	var def := staff_def(role)
+	if def.is_empty():
+		return "Нет такой должности"
+	var structure := String(def.get("structure", "hq"))
+	var item := camp.of(structure)
+	if item == null:
+		return "Нет такой постройки"
+	if item.destroyed():
+		return "%s разрушен" % camp_config.spec(structure).title
+	var min_level := int(def.get("min_level", 1))
+	if item.level < min_level:
+		return "Нужен %s ур. %d" % [camp_config.spec(structure).title, min_level]
+	match role:
+		"guard":
+			if slot >= 0 and slot >= camp.patrol_slots():
+				return "Нет такого поста"
+			if slot >= 0 and camp.staff_patrol_at(slot) == "alive":
+				return "Уже на посту"
+			if slot < 0 and not camp.patrol_slots() > 0:
+				return "Палатка не держит постов"
+		"sentry":
+			if slot >= 0 and slot >= sentry_post_count():
+				return "Нет такой вышки"
+			if slot >= 0 and camp.staff_sentry_at(slot) == "alive":
+				return "Уже на вышке"
+		_:
+			if camp.staff_single(role) == "alive":
+				return "Уже работает"
+	return ""
+
+## The tent menu's "Нанять": paid now, the person reports at once (the guards' step spawns them, the staff
+## places sync with the view) and stays in the roster between sessions. Returns the filled slot (-1: none).
+func hire_staff(role: String, slot := -1) -> bool:
+	if not active:
+		return false
+	var blocked := staff_block(role, slot)
+	var price := staff_price(role)
+	if blocked == "" and not economy.can_afford(price):
+		blocked = "Для найма нужно $%d" % price
+	if blocked != "":
+		ui.notice(blocked)
+		return false
+	var filled := slot
+	match role:
+		"guard":
+			if filled < 0:
+				for i in camp.patrol_slots():
+					if camp.staff_patrol_at(i) != "alive":
+						filled = i
+						break
+			camp.staff_set_patrol(filled, "alive")
+		"sentry":
+			if filled < 0:
+				for i in sentry_post_count():
+					if camp.staff_sentry_at(i) != "alive":
+						filled = i
+						break
+			camp.staff_set_sentry(filled, "alive")
+		_:
+			camp.staff_set(role, "alive")
+	economy.spend(price)
+	if is_instance_valid(camp_model):
+		camp_guards.sync_staff(self, camp_model)
+	ui.notice("%s нанят%s" % [String(staff_def(role).get("title", role)), " · пост %d" % (filled + 1) if filled >= 0 else ""])
+	play_sound("build", -8.0)
+	mark_progress_dirty()
+	check_quests()
+	ui.refresh()
+	return true
+
+## A weapon's price after the gunsmith's discount (he works the armory counter).
+func weapon_price(id: String) -> int:
+	var cost := int(Rules.WEAPONS[id].cost)
+	return maxi(1, ceili(cost * 0.85)) if staff_alive("gunsmith") and cost > 0 else cost
+
+# --- quests: one at a time, measured from the live state, paid once -------------------------------------------
+# The chain (QuestConfig) only ever asks for things the camp already does; progress is read from the counters
+# and the camp at the moment something relevant happens (a kill, a dawn, an upgrade, a hire, a repair, a perk)
+# — never polled. A requirement already met when its turn comes is paid at once, so nothing ever blocks.
+
+func quest_def() -> QuestDef:
+	if quest_config == null or quest_index < 0 or quest_index >= quest_config.quests.size():
+		return null
+	return quest_config.quests[quest_index]
+
+## [current, target] of a quest against the live camp and counters.
+func quest_progress(def: QuestDef) -> Array:
+	match def.kind:
+		"nights":
+			return [int(counters.get("nights", 0)), def.level]
+		"kills":
+			return [int(counters.get("kills", 0)), def.level]
+		"repairs":
+			return [int(counters.get("repairs", 0)), def.level]
+		"hero":
+			return [int(counters.get("hero", 0)), def.level]
+		"level":
+			var item := camp.of(def.structure)
+			return [0 if item == null else item.level, def.level]
+		"hire":
+			return [1 if staff_alive(def.role) else 0, 1]
+	return [0, def.level]
+
+## The HUD chip's line for the active quest ("" when the chain is finished).
+func quest_text() -> String:
+	var def := quest_def()
+	if def == null:
+		return ""
+	var progress := quest_progress(def)
+	return "%s · %d/%d · +%d$" % [def.title, mini(int(progress[0]), int(progress[1])), int(progress[1]), def.reward]
+
+## Pays every quest whose requirement is already met (in chain order), then refreshes the chip. Called after
+## each event that can move a counter or a level; the payout itself is the quest's reward, once per quest id.
+func check_quests() -> void:
+	if quest_config == null:
+		return
+	var guard := 0
+	while guard < quest_config.quests.size():
+		guard += 1
+		var def := quest_def()
+		if def == null:
+			break
+		var progress := quest_progress(def)
+		if int(progress[0]) < int(progress[1]):
+			break
+		if quest_done.has(def.id):
+			quest_index += 1
+			continue
+		quest_done[def.id] = true
+		quest_index += 1
+		economy.earn(def.reward, "quest")
+		ui.notice("Задание выполнено: %s  +%d$" % [def.title, def.reward])
+		play_sound("gold", -8.0)
+		mark_progress_dirty()
+	ui.refresh_quest()
+
 ## The medical post heals the hero (and at its top level the fighters and guards) within its radius of each of
 ## its places (its first corner; from the survivors' camp on also the medical zone), once however many reach.
+## A hired medic speeds the post's care up (and from level 2 tends the hired watch too).
 func step_medpost(delta: float) -> void:
 	var heal := float(camp_effect("medpost", "heal", 0.0))
 	if heal <= 0.0 or not is_instance_valid(camp_model):
 		return
+	if staff_alive("medic"):
+		heal *= 1.6
 	var radius := float(camp_effect("medpost", "radius", 0.0))
 	var centers := camp_model.structure_centers("medpost")
 	if hero_hp > 0.0:
@@ -1255,7 +1526,9 @@ func step_medpost(delta: float) -> void:
 			if hero_at.distance_squared_to(center) < radius * radius:
 				hero_hp = minf(hero_max_hp, hero_hp + heal * delta)
 				break
-	if camp_effect("medpost", "allies", false):
+	var heals_allies: bool = bool(camp_effect("medpost", "allies", false)) \
+			or (staff_alive("medic") and camp.of("medpost").level >= 2)
+	if heals_allies:
 		var fraction := heal * delta / 100.0
 		if centers.size() == 1:
 			squad.heal_near(centers[0], radius, fraction, camp_guards.alive())
@@ -1607,6 +1880,9 @@ func start_day() -> void:
 	var bonus := economy.dawn_bonus(night, float(night_mods.dawn_bonus), reward)
 	reset_nights()
 	economy.earn(bonus, "dawn")
+	counters["nights"] = int(counters.get("nights", 0)) + 1
+	mark_progress_dirty()
+	check_quests()
 	night += 1
 	phase = "day"
 	squad.dawn(self)
@@ -1656,6 +1932,9 @@ func pick_perk(id: String) -> void:
 			hero_speed = float(Rules.heroes()[hero_id].speed) * (1.0 + perk_value("legs"))
 		"mags":
 			ammo = magazine(weapon)
+	counters["hero"] = int(counters.get("hero", 0)) + 1
+	mark_progress_dirty()
+	check_quests()
 	ui.notice("%s  ·  %s" % [Rules.PERKS[id].title, Rules.PERKS[id].text])
 	play_sound("build", -6.0)
 	paused = false
@@ -1760,6 +2039,7 @@ func night_dev_key(key: int) -> void:
 
 func finish() -> void:
 	stop_ability()
+	save_progression()            # death ends the run, not the camp: it waits as it was left
 	active = false
 	MusicManager.stop_music()
 	camp_status.hide()
@@ -2028,7 +2308,7 @@ func equip(id: String) -> void:
 		if blocked != "":
 			ui.notice(blocked)
 			return
-		economy.spend(int(spec.cost))
+		economy.spend(weapon_price(id))
 		weapons[id] = true
 		reserves[id] = magazine(id) * economy.config.reserve_start
 		magazines[weapon] = ammo
@@ -2050,8 +2330,8 @@ func weapon_block(id: String) -> String:
 		return "%s: нужен оружейный пост выше" % spec.title
 	if not at_shop_counter():
 		return "Оружие продаётся у оружейного павильона"
-	if not economy.can_afford(int(spec.cost)):
-		return "Для покупки нужно $%d" % spec.cost
+	if not economy.can_afford(weapon_price(id)):
+		return "Для покупки нужно $%d" % weapon_price(id)
 	return ""
 
 ## 1, 2 ... switch between weapons the hero already owns.
@@ -2062,7 +2342,7 @@ func switch_weapon(index: int) -> void:
 	if weapons.has(id):
 		equip(id)
 	else:
-		ui.notice("%s продаётся у оружейного павильона · $%d" % [Rules.WEAPONS[id].title, Rules.WEAPONS[id].cost])
+		ui.notice("%s продаётся у оружейного павильона · $%d" % [Rules.WEAPONS[id].title, weapon_price(id)])
 
 ## Spare rounds of a weapon (-1: endless, the pistol).
 func reserve(id: String) -> int:
@@ -2307,12 +2587,13 @@ func enemy_hurt_hero(e: Enemy, amount: float, protection := 0.42) -> void:
 	if audible:
 		detection.hear(e.detection_id, e.at, hero_at)
 
-## Enemy damage to a camp structure (the fence while it stands, else what they reach). Losing a structure costs its
-## benefit only (structure_destroyed); the run goes on.
-func hurt_structure(id: String, amount: float) -> void:
+## Enemy damage to a camp structure (the fence segment it strikes, else the structure it reaches). Losing a
+## structure costs its benefit only (structure_destroyed); the run goes on. `at` is the blow's place: for the
+## fence it picks the one segment that takes the hit.
+func hurt_structure(id: String, amount: float, at := Vector2.INF) -> void:
 	if dev_run_on:                  # the dev mode's endless camp: no structure is hurt or falls
 		return
-	if camp.damage(id, amount) <= 0.0:
+	if camp.damage(id, amount, at) <= 0.0:
 		return
 	camp_shake = 0.18
 	if camp.operational(id) and camp_warning <= 0:
@@ -2358,8 +2639,25 @@ func camp_structure_point(id: String) -> Vector2:
 		return Rules.CAMP_AT
 	return camp_model.structure_rect(id).get_center()
 
-## Damage and the detection event of a blow on a camp structure.
+## Damage and the detection event of a blow on a camp structure. A fence blow hurts only the segment under it.
 func strike_structure(e: Enemy, id: String, amount: float) -> void:
+	if id == CampState.FENCE:
+		if dev_run_on:
+			return
+		var sid := e.strike_segment if e.strike_segment != "" else camp.fence_segment_at(e.at)
+		if sid == "" or not camp.fence_segments.has(sid):
+			return
+		if camp.damage_fence_segment(sid, amount) <= 0.0:
+			return
+		camp_shake = 0.18
+		if camp_warning <= 0.0 and camp.operational(id):
+			ui.notice("Ограждение под атакой")
+			camp_warning = 3.2
+		if camp.operational(id):
+			detection.attack(e.detection_id, camp_target(id), e.at, e.at)
+		else:
+			detection.stop_target(camp_target(id))
+		return
 	hurt_structure(id, amount)
 	if camp.operational(id):
 		detection.attack(e.detection_id, camp_target(id), camp_structure_point(id), e.at)
@@ -2736,6 +3034,7 @@ var targets_cached := false
 var hunt_fighters: Array = []
 ## Standing camp structures other than the fence -> where zombies aim for them (once the fence is down).
 var camp_points := {}
+var breach_points := {}
 var camp_closed_now := true
 var hero_focus := 1.0
 var camp_focus := 1.0
@@ -2749,10 +3048,17 @@ func cache_targets() -> void:
 	hunt_fighters.append_array(camp_guards.alive())
 	camp_closed_now = camp_closed()
 	camp_points.clear()
+	breach_points.clear()
 	if not camp_closed_now:
 		for id in camp.order:
 			if id != CampState.FENCE and camp.operational(id):
 				camp_points[id] = camp_structure_point(id)
+		# the breaches are open doors: the horde streams for the nearest one first
+		for sid in camp.fence_breaches():
+			var seg: Dictionary = camp.fence_segments.get(sid, {})
+			var center: Vector2 = seg.get("center", Vector2.INF)
+			if center.is_finite():
+				breach_points[sid] = center
 
 func enemy_target(at: Vector2) -> Vector2:
 	if not targets_cached:
@@ -2765,8 +3071,8 @@ func enemy_target(at: Vector2) -> Vector2:
 		if unit.down <= 0.0 and distance < best and (unit.role == "follower" or distance < Survivors.GUARD_THREAT_RADIUS * Survivors.GUARD_THREAT_RADIUS):
 			best = distance
 			target = unit.at
-	# the camp: its plate while the fence stands, else the nearest standing structure inside; a camp in ruins
-	# draws no one
+	# the camp: its plate while the fence stands whole, else the nearest breach (in) and the standing
+	# structures inside; a camp in ruins draws no one
 	var point := Rules.CAMP_AT
 	var camp_distance := INF
 	if camp_closed_now:
@@ -2777,6 +3083,12 @@ func enemy_target(at: Vector2) -> Vector2:
 			if distance < camp_distance:
 				camp_distance = distance
 				point = camp_points[id]
+		for sid in breach_points:
+			# a breach is the way in: it draws the horde from farther than the buildings do
+			var distance := at.distance_squared_to(breach_points[sid]) * 0.25
+			if distance < camp_distance:
+				camp_distance = distance
+				point = breach_points[sid]
 	camp_distance *= 0.46 / camp_focus
 	if camp_distance < minf(best, 324.0 * camp_focus):
 		target = point
@@ -2786,21 +3098,29 @@ func resolve_enemy_hits(e: Enemy) -> void:
 	if not targets_cached:
 		cache_targets()
 	if camp_closed_now:
-		# the camp's plate is solid for enemies while the fence stands: touching it is hitting the fence
+		# the camp's plate is solid for enemies while the fence stands whole: touching it is hitting the
+		# one segment under the blow
 		if camp_plate_distance(e.at) < e.radius:
 			e.at = Camp.push_out_of_rect(e.at, e.radius, camp_plate())
-			start_enemy_strike(e, "camp", CampState.FENCE)
-	elif not camp_points.is_empty() and camp_plate_distance(e.at) < e.radius + 1.0:
-		# through the breach: the camp's objects are solid, touching a structure is hitting it
+			start_enemy_strike(e, "camp", CampState.FENCE, camp.fence_segment_at(e.at))
+	elif not camp_points.is_empty() or not breach_points.is_empty() or camp.operational(CampState.FENCE):
+		# through the breach: the camp's standing segments and objects are solid, touching one is hitting
+		# that segment (or structure); the gap itself lets them pass
 		if is_instance_valid(camp_model):
-			e.at = camp_model.push_out(e.at, e.radius, e.floor_height)
-			for id in camp_points:
-				if camp_model.structure_distance(id, e.at) < e.radius + 0.12:
-					start_enemy_strike(e, "camp", id)
-					break
+			if camp_plate_distance(e.at) < e.radius + 1.0:
+				e.at = camp_model.push_out(e.at, e.radius, e.floor_height)
+				var hit: Dictionary = camp_model.push_out_of_fence(e.at, e.radius)
+				e.at = hit.at
+				if String(hit.id) != "":
+					start_enemy_strike(e, "camp", CampState.FENCE, String(hit.id))
+				else:
+					for id in camp_points:
+						if camp_model.structure_distance(id, e.at) < e.radius + 0.12:
+							start_enemy_strike(e, "camp", id)
+							break
 		elif camp_plate_distance(e.at) < e.radius:
 			e.at = Camp.push_out_of_rect(e.at, e.radius, camp_plate())
-			start_enemy_strike(e, "camp", camp_target_structure(e.at))
+			start_enemy_strike(e, "camp", camp_target_structure(e.at), camp.fence_segment_at(e.at))
 	if e.at.distance_squared_to(hero_at) < pow(e.radius + PLAYER_RADIUS, 2) and absf(hero_altitude() - e.floor_height) < 0.66 and not camp_shelters(hero_at):
 		e.at = push_circle(e.at, hero_at, e.radius + PLAYER_RADIUS)   # it stops at the hero, not inside him
 		start_enemy_strike(e, "hero")
@@ -2814,7 +3134,7 @@ func resolve_enemy_hits(e: Enemy) -> void:
 				e.strike_fighter = unit
 			break
 
-func start_enemy_strike(e: Enemy, kind: String, structure := "") -> void:
+func start_enemy_strike(e: Enemy, kind: String, structure := "", segment := "") -> void:
 	if e.attack > 0 or e.strike_time >= 0:
 		return
 	var p: Dictionary = Rules.ENEMIES[e.kind]
@@ -2822,6 +3142,7 @@ func start_enemy_strike(e: Enemy, kind: String, structure := "") -> void:
 	e.strike_time = 0
 	e.strike_kind = kind
 	e.strike_structure = structure
+	e.strike_segment = segment
 	e.strike_move = "strike"
 	var moves: Dictionary = p.get("moves", {})
 	if moves.has("swipe") and randf() < float(p.get("swipe_chance", 0.0)) and e.anim != null and e.anim.has_role("swipe"):
@@ -2912,6 +3233,7 @@ func advance_enemy_strike(e: Enemy, delta: float) -> void:
 		detection.stop_attack(e.detection_id)
 		e.strike_time = -1.0
 		e.strike_structure = ""
+		e.strike_segment = ""
 		e.strike_fighter = null
 
 func advance_enemy_jump(e: Enemy, delta: float) -> void:
@@ -2952,6 +3274,9 @@ func land_enemy_jump(e: Enemy, jump: Dictionary) -> void:
 	var struck := camp_target_structure(e.at)
 	if struck != "" and camp_structure_distance(struck, e.at) < reach:
 		strike_structure(e, struck, damage * float(p.building) * 0.4)
+	elif camp.operational(CampState.FENCE) and camp.fence_segment_at(e.at) != "" \
+			and camp_plate_distance(e.at) < reach:
+		strike_structure(e, CampState.FENCE, damage * float(p.building) * 0.4)
 	spark(e.at, 0.15, 0.5)
 	if e.at.distance_squared_to(hero_at) < 196:
 		play_sound("hit", -8.0)
@@ -3157,21 +3482,20 @@ func kill_enemy(index: int, e: Enemy) -> void:
 		release_pin(false)
 	var p: Dictionary = Rules.ENEMIES[e.kind]
 	kills += 1
+	counters["kills"] = int(counters.get("kills", 0)) + 1
+	check_quests()
 	var reward := nights.context.reward if nights.context != null else 1.0
 	score += roundi(int(p.score) * float(night_mods.score) * reward * (3.0 if e.golden else 1.0))
 	spark(e.at, 0.9, 0.27)
 	var chance := minf(1.0, float(p.loot) * float(night_mods.loot_chance) * (2.0 if e.golden else 1.0))
-	var pay := float(night_mods.loot_amount) * reward * (2.0 if e.golden else 1.0)
+	# one roll pays the kind's coin value scaled by the wave, the night kind and the looter perk (golden x2)
+	var coin_value := economy.loot_value(e.kind, night) * float(night_mods.loot_amount) * reward * (2.0 if e.golden else 1.0)
+	coin_value *= 1.0 + perk_value("looter")
 	# The loot goes straight to the hero (no coins to run after in the middle of a wave).
-	pay *= 1.0 + perk_value("looter")
 	var paid := 0
 	for roll in int(p.get("loot_rolls", 1)) + (3 if e.golden else 0):
 		if randf() <= chance:
-			var coin := 1
-			if night >= 7 and randf() < 0.22:
-				coin += 1
-			# night rewards: the fraction pays out as a chance of one more coin, so x1.3 is 30 % more on average
-			var amount := coin * pay
+			var amount := coin_value
 			paid += maxi(1, floori(amount) + (1 if randf() < amount - floorf(amount) else 0))
 			coins_paid += 1
 	var bounty := economy.bounty(e.kind)
@@ -3203,6 +3527,10 @@ func kill_enemy(index: int, e: Enemy) -> void:
 ## the tent menu closing as the hero walks away. The state ticks wherever the hero is.
 func step_camp(delta: float) -> void:
 	camp.step(delta / frame_time_scale * build_speed())
+	progress_flush += delta
+	if progress_dirty and progress_flush >= 3.0:
+		progress_flush = 0.0
+		save_progression()
 	step_medpost(delta)
 	watch_tent()
 	camp_shake = maxf(0, camp_shake - delta)

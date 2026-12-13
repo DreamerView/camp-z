@@ -347,6 +347,11 @@ var wave_label: Label
 var weapon_label: Label
 var ammo_label: Label
 var gold_label: Label
+## The active quest's chip (desktop row in the combat panel; touch chip under the money chip): text + reward.
+var quest_label: Label
+var quest_chip: PanelContainer
+var quest_chip_label: Label
+var quest_shown := ""
 var kills_label: Label
 var touch_kills_label: Label
 var combat_streak: CombatArt.Streak
@@ -550,7 +555,7 @@ func make_status() -> void:
 	status.add_child(night_view)
 
 func make_combat_status() -> void:
-	bag_panel = stack_at(status, Control.PRESET_TOP_RIGHT, Vector4(-362, 12, -12, 213))
+	bag_panel = stack_at(status, Control.PRESET_TOP_RIGHT, Vector4(-362, 12, -12, 262))
 	bag_panel.pivot_offset.x = COMBAT_PANEL_WIDTH
 	var skin := Style.panel(Color("#1a1b1bef"), Color("#807970"), 13, 17)
 	skin.shadow_size = 6
@@ -585,6 +590,16 @@ func make_combat_status() -> void:
 	var kill_line := kills_label.get_parent() as Control
 	kill_line.set_anchors_preset(Control.PRESET_FULL_RECT)
 	set_offsets(kill_line, Vector4(10, 0, -10, 0))
+
+	# the active quest: one compact wrapped line under the kills (the touch chip hangs under the money chip)
+	var quest_separator := ColorRect.new()
+	quest_separator.color = Color("#877f7461")
+	quest_separator.custom_minimum_size.y = 1
+	quest_separator.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	rows.add_child(quest_separator)
+	quest_label = label("", 13, Color("#ffd98a"), rows, false, true)
+	quest_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	quest_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 	var gap := Control.new()
 	gap.custom_minimum_size.y = 9
@@ -727,6 +742,17 @@ func make_touch() -> void:
 	touch_kills_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	touch_kills_label.set_anchors_preset(Control.PRESET_RIGHT_WIDE)
 	set_offsets(touch_kills_label, Vector4(-31, 0, -6, 0))
+	# the active quest rides under the money chip on touch (follows its layout in both touch branches)
+	quest_chip = PanelContainer.new()
+	quest_chip.add_theme_stylebox_override("panel", chip_skin)
+	quest_chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	gold_chip.add_child(quest_chip)
+	quest_chip.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	set_offsets(quest_chip, Vector4(-120, 46, 0, 96))
+	quest_chip_label = label("", 12, Color("#ffd98a"), quest_chip, false, true)
+	quest_chip_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	quest_chip_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	quest_chip.hide()
 	weapon_chip = pill("Пистолет", touch_layer, cycle_weapon)
 	weapon_chip.add_theme_font_size_override("font_size", 13)
 	weapon_chip.icon = CombatArt.icon("weapon")
@@ -1177,6 +1203,7 @@ func refresh() -> void:
 	time_label.text = "%02d:%02d" % [floori(seconds / 60.0), seconds % 60]
 	wave_label.text = "До ночи" if is_day else "В волне   %d" % (game.remaining + game.enemies.size())
 	gold_label.text = str(game.gold)
+	refresh_quest()
 	var spec: Dictionary = Rules.WEAPONS[game.weapon]
 	weapon_label.text = "Перезарядка…" if game.reload_time > 0 else spec.title
 	ammo_label.text = "" if game.reload_time > 0 else ammo_text()
@@ -1215,6 +1242,20 @@ func refresh() -> void:
 	refresh_stamina()
 	reticle.queue_redraw()
 	night_view.refresh(game)
+
+## The active quest chip (title, progress, reward): updated when its text changes (kills move it each refresh,
+## so the compare keeps it to a string build per call and a layout only on change).
+func refresh_quest() -> void:
+	var text: String = game.quest_text()
+	if text == quest_shown:
+		return
+	quest_shown = text
+	if quest_label != null:
+		quest_label.text = text
+		quest_label.visible = text != ""
+	if quest_chip != null:
+		quest_chip_label.text = text
+		quest_chip.visible = text != ""
 
 func refresh_touch(is_day: bool, spec: Dictionary) -> void:
 	gold_chip.text = str(game.gold)

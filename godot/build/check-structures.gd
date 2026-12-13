@@ -82,12 +82,14 @@ func verify() -> void:
 		assert(module.visible or Camp.camp_level_of(module) > 1)
 	assert(game.camp_shelters(Rules.CAMP_AT))
 
-	# ---- guards: the tent's level calls them, they fall, they come back on the timer
+	# ---- guards: hired into the tent's slots (never automatic), they fall for good until rehired
 	assert(game.camp_guards.wanted(camp) == 1)
+	assert(game.camp_guards.alive().is_empty(), "no guard is posted until hired")
 	game.hero_at = Rules.CAMP_AT + Vector2(1, 6)
 	assert(game.upgrade_structure("hq"))
 	camp.step(config.spec("hq").level(2).build_seconds + 0.01)
 	assert(camp.of("hq").level == 2 and game.camp_guards.wanted(camp) == 2)
+	assert(game.hire_staff("guard", 0) and game.hire_staff("guard", 1))
 	game.camp_guards.step(game, camp, 0.1)
 	var guards: Array = game.camp_guards.alive()
 	assert(guards.size() == 2 and guards[0].role == CampGuards.ROLE and not game.squad.fighters.has(guards[0]), "guards are not followers")
@@ -106,21 +108,22 @@ func verify() -> void:
 	for i in 4:
 		game.camp_guards.step(game, camp, 0.1)
 	assert(guards[0].enemy == null)
-	# death and the respawn timer (the second guard keeps his post meanwhile)
+	# death: the roster entry falls with the guard; the slot stays empty until rehired in the tent menu
 	game.squad.hurt(game, guards[0], 9999.0)
-	assert(game.camp_guards.alive().size() == 1 and game.camp_guards.next_return() == config.guard_respawn)
-	game.camp_guards.step(game, camp, config.guard_respawn * 0.5)
-	assert(game.camp_guards.units[0] == null)
-	# the tent below the threshold pauses the count
+	assert(game.camp_guards.alive().size() == 1 and camp.staff_patrol_at(0) == "dead")
+	game.camp_guards.step(game, camp, 1.0)
+	assert(game.camp_guards.units[0] == null, "no replacement without hiring")
+	# a rehired guard reports only once the tent stands high enough (the old pause, now on reporting)
 	camp.damage("hq", camp.of("hq").max_hp * (1.0 - config.guard_pause_below) + 5.0)
 	assert(not game.camp_guards.respawn_open(camp))
-	game.camp_guards.step(game, camp, config.guard_respawn)
-	assert(game.camp_guards.units[0] == null, "no replacement while the tent is low")
+	assert(game.hire_staff("guard", 0))
+	game.camp_guards.step(game, camp, 1.0)
+	assert(game.camp_guards.units[0] == null, "a hired guard waits while the tent is low")
 	assert(game.camp_status.health_label.text == "%d / %d" % [ceili(camp.of("hq").hp), int(camp.of("hq").max_hp)])
 	game.repair_structure("hq")
 	assert(camp.of("hq").hp == camp.of("hq").max_hp and game.camp_guards.respawn_open(camp))
-	game.camp_guards.step(game, camp, config.guard_respawn * 0.5 + 0.1)
-	assert(game.camp_guards.alive().size() == 2, "the replacement comes once the tent stands")
+	game.camp_guards.step(game, camp, 0.1)
+	assert(game.camp_guards.alive().size() == 2, "the rehired guard comes once the tent stands")
 
 	# ---- the tent destroyed: upgrades pause, the others cannot be repaired, guards stay down; it is restorable
 	assert(game.upgrade_structure("medpost"))
@@ -150,8 +153,12 @@ func verify() -> void:
 	game.hurt_structure("fence", 99999.0)
 	assert(not game.camp_closed() and not game.camp_shelters(Rules.CAMP_AT))
 	assert(game.camp_target_structure(Rules.CAMP_AT + Vector2(0, 9)) != "" and game.camp_target_structure(Rules.CAMP_AT + Vector2(0, 9)) != "fence")
+	# every segment took its own ruin (the positionless test blow walks them in order): all of them are breaches
+	assert(camp.fence_segments.size() > 0 and camp.fence_breaches().size() == camp.fence_segments.size(),
+			"each segment is destroyed on its own")
 	for module in game.camp_level().modules_of("fence"):
-		assert(not module.visible, "a broken fence leaves a breach")
+		if module.has_meta(&"pieces"):
+			assert(camp.fence_segments.size() > 0, "the fence has segments")
 	var repair_before: int = game.structure_repair_price("fence")
 	game.repair_structure("fence")
 	assert(game.camp_closed() and repair_before > 0)
@@ -186,7 +193,7 @@ func verify() -> void:
 	assert(economy.streak_bonus(economy.config.streak_every) == economy.config.streak_reward)
 	assert(economy.streak_bonus(economy.config.streak_every * 2) == economy.config.streak_reward + economy.config.streak_step)
 	assert(economy.streak_bonus(economy.config.streak_every + 1) == 0)
-	assert(economy.bounty("tank") == 60 and economy.bounty("zombie") == 0)
+	assert(economy.bounty("tank") == 150 and economy.bounty("zombie") == 0)
 	assert(economy.dawn_bonus(1, 1.0, 1.0) == economy.config.dawn_base + economy.config.dawn_per_night)
 	assert(economy.dawn_bonus(99, 1.0, 1.0) == economy.config.dawn_base + economy.config.dawn_night_cap)
 	var earned_before: int = economy.money

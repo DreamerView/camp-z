@@ -86,7 +86,7 @@ func verify() -> void:
 	var gold_at_dusk: int = game.gold
 	game.step_phase(0.0)
 	assert(game.phase == "day" and game.night == 2 and game.hero_hp == 64)
-	assert(game.camp.of("fence").hp == game.camp.of("fence").max_hp - 40.0, "dawn does not mend the camp")
+	assert(is_equal_approx(game.camp.of("fence").hp, game.camp.of("fence").max_hp - 40.0), "dawn does not mend the camp")
 	assert(game.gold > gold_at_dusk and int(game.economy.totals.get("dawn", 0)) > 0, "surviving the night pays")
 	# dawn offers perks and waits for the pick: no pause menu meanwhile, the pick makes the hero stronger
 	assert(game.paused and game.perk_choices.size() == 3 and game.ui.overlay.visible, "dawn offers three perks")

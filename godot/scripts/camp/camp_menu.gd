@@ -13,12 +13,13 @@ var hud
 var game
 var balance: Label
 var title_label: Label
-const PAGE_NAMES := {"camp": "ЛАГЕРЬ", "shop": "ОРУЖЕЙНАЯ", "medpost": "МЕДПУНКТ", "supply": "СНАБЖЕНИЕ"}
+const PAGE_NAMES := {"camp": "ЛАГЕРЬ", "shop": "ОРУЖЕЙНАЯ", "medpost": "МЕДПУНКТ", "supply": "СНАБЖЕНИЕ", "staff": "ПЕРСОНАЛ"}
 var pages := {}                   # "camp" / "shop" -> VBoxContainer
 var scroll: ScrollContainer
 var tab := "camp"
 var rows := {}                    # structure id -> {title, level, hp, bar, line, upgrade, repair}
 var gear := {}                    # item id -> {line, act}
+var staff_rows := {}              # staff key ("medic" / "guard:0" / "sentry:2") -> {card, line, act}
 
 var built := false
 
@@ -50,6 +51,15 @@ func build() -> void:
 	var close: Button = hud.button("✕", head, func(): game.set_camp_menu(false))
 	close.custom_minimum_size = Vector2(44, 40)
 	close.tooltip_text = "Закрыть (Esc / B)"
+	# the pages: the counter points open their own, the strip reaches the rest (the staff page has no counter)
+	var tabs := HBoxContainer.new()
+	tabs.add_theme_constant_override("separation", 4)
+	content.add_child(tabs)
+	for id in PAGE_NAMES:
+		var tab_button: Button = hud.button(PAGE_NAMES[id], tabs, show_tab.bind(id))
+		tab_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tab_button.custom_minimum_size = Vector2(0, 34)
+		tab_button.add_theme_font_size_override("font_size", 12)
 	scroll = ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -73,6 +83,12 @@ func build() -> void:
 			make_gear_row("ammo:" + id, "Патроны · %s" % Rules.WEAPONS[id].title, "ammo", game.buy_ammo.bind(id))
 	make_gear_row("vest", "Бронежилет", "armor", game.buy_armor)
 	make_gear_row("medkit", "Аптечка", "heart", game.buy_medkit)
+	for role in ["medic", "gunsmith", "engineer"]:
+		make_staff_row(role, role, -1)
+	for slot in 4:
+		make_staff_row("guard:%d" % slot, "guard", slot)
+	for slot in 7:
+		make_staff_row("sentry:%d" % slot, "sentry", slot)
 	show_tab(tab)
 
 func card(parent: Control) -> VBoxContainer:
@@ -131,6 +147,28 @@ func make_gear_row(id: String, title: String, icon: String, action: Callable) ->
 	act.add_theme_font_size_override("font_size", 14)
 	gear[id] = {"page": page, "card": box.get_parent(), "line": line, "act": act}
 
+func make_staff_row(key: String, role: String, slot: int) -> void:
+	var def: Dictionary = game.camp_config.staff_roles.get(role, {})
+	var box := card(pages["staff"])
+	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation", 6)
+	box.add_child(top)
+	hud.Style.graphic(top, hud.Icons.texture("camp" if role == "guard" or role == "sentry" else "heart" if role == "medic" else "build"), hud.PAPER).custom_minimum_size = Vector2(20, 20)
+	var copy := VBoxContainer.new()
+	copy.add_theme_constant_override("separation", 0)
+	copy.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top.add_child(copy)
+	var title := String(def.get("title", role))
+	if slot >= 0:
+		title += " · пост %d" % (slot + 1)
+	hud.label(title, 15, hud.PAPER, copy, false, true)
+	var line: Label = hud.label("", 12, hud.KHAKI, copy)
+	line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var act: Button = hud.button("", top, press.bind(game.hire_staff.bind(role, slot)))
+	act.custom_minimum_size = Vector2(118, 40)
+	act.add_theme_font_size_override("font_size", 14)
+	staff_rows[key] = {"card": box.get_parent(), "line": line, "act": act, "role": role, "slot": slot}
+
 func press(action: Callable) -> void:
 	action.call()
 	refresh()
@@ -171,8 +209,10 @@ func refresh() -> void:
 	build()
 	balance.text = "$%d" % game.gold
 	refresh_camp()
-	if tab != "camp":
+	if tab == "shop" or tab == "medpost" or tab == "supply":
 		refresh_shop()
+	if tab == "staff":
+		refresh_staff()
 
 func refresh_camp() -> void:
 	for id in rows:
@@ -187,16 +227,23 @@ func refresh_camp() -> void:
 		row.bar.value = 0.0 if item.max_hp <= 0.0 else item.hp / item.max_hp * 100.0
 		var now := item.current().benefit
 		var text := ""
-		if item.destroyed():
-			text = "Разрушено — польза потеряна (%s)" % now
-		elif item.upgrading():
-			var paused: bool = not game.camp.developing()
-			text = "Улучшение до ур. %d · %s%s" % [item.level + 1, clock(item.upgrade_left), " · пауза: палатка разрушена" if paused else ""]
-		elif item.maxed():
-			text = "%s · максимум" % now
-		else:
-			var next := item.next()
-			text = "Сейчас: %s\nУр. %d: %s · %s" % [now, item.level + 1, next.benefit, clock(next.build_seconds)]
+		if id == CampState.FENCE and not game.camp.fence_segments.is_empty():
+			var breaches: int = game.camp.fence_destroyed_count()
+			text = "Сегменты целы: %d/%d%s" % [game.camp.fence_segments.size() - breaches, game.camp.fence_segments.size(),
+					" · ПРОЛОМЫ: %d" % breaches if breaches > 0 else ""]
+			if not item.destroyed():
+				text += "\n" + now
+		if text == "":
+			if item.destroyed():
+				text = "Разрушено — польза потеряна (%s)" % now
+			elif item.upgrading():
+				var paused: bool = not game.camp.developing()
+				text = "Улучшение до ур. %d · %s%s" % [item.level + 1, clock(item.upgrade_left), " · пауза: палатка разрушена" if paused else ""]
+			elif item.maxed():
+				text = "%s · максимум" % now
+			else:
+				var next := item.next()
+				text = "Сейчас: %s\nУр. %d: %s · %s" % [now, item.level + 1, next.benefit, clock(next.build_seconds)]
 		row.line.text = text
 		var upgrade: Button = row.upgrade
 		var blocked: String = game.camp.upgrade_block(id)
@@ -231,7 +278,7 @@ func refresh_shop() -> void:
 				var owned: bool = game.weapons.has(id)
 				blocked = game.weapon_block(id)
 				entry.line.text = blocked if blocked != "" and not owned else hud.weapon_hint(id)
-				act.text = "В руках" if id == game.weapon else ("Взять" if owned else "$%d" % spec.cost)
+				act.text = "В руках" if id == game.weapon else ("Взять" if owned else "$%d" % game.weapon_price(id))
 				act.disabled = id == game.weapon or blocked != ""
 			"ammo":
 				entry.card.visible = game.weapons.has(id)
@@ -252,3 +299,34 @@ func refresh_shop() -> void:
 				act.text = "$%d" % game.economy.config.medkit_price
 				act.disabled = blocked != ""
 		act.tooltip_text = blocked
+
+## The staff page: who is hired (and doing what), who fell (rehire for the same price), which posts the camp's
+## buildings do not hold yet. Prices and blocks come from the game (CampConfig.staff_roles, Game.staff_block).
+func refresh_staff() -> void:
+	for key in staff_rows:
+		var entry: Dictionary = staff_rows[key]
+		var role: String = entry.role
+		var slot: int = entry.slot
+		var def: Dictionary = game.staff_def(role)
+		var act: Button = entry.act
+		var state := "none"
+		var capacity := true
+		match role:
+			"guard":
+				capacity = slot < game.camp.patrol_slots()
+				state = game.camp.staff_patrol_at(slot)
+			"sentry":
+				capacity = slot < game.sentry_post_count()
+				state = game.camp.staff_sentry_at(slot)
+			_:
+				state = game.camp.staff_single(role)
+		entry.card.visible = capacity
+		if not capacity:
+			continue
+		var blocked: String = game.staff_block(role, slot)
+		var price: int = game.staff_price(role)
+		var status := "На посту" if state == "alive" else "Погиб — можно нанять заново" if state == "dead" else "Свободен"
+		entry.line.text = "%s\n%s%s" % [String(def.get("effect", "")), status, " · " + blocked if blocked != "" and state != "alive" else ""]
+		act.text = "На месте" if state == "alive" else "Нанять · $%d" % price
+		act.disabled = state == "alive" or blocked != "" or not game.economy.can_afford(price)
+		act.tooltip_text = blocked if blocked != "" else ("Нужно $%d" % price if not game.economy.can_afford(price) else "")

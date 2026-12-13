@@ -28,7 +28,10 @@
 ##
 ## A module with `batch` metadata whose children are copies of one model (the palisade's panels) is drawn as one
 ## MultiMesh per mesh (Camp._ready): one draw call for the lot. Its panels stay as data (`pieces`: transform and
-## bounds) for the boxes and rectangles, and the module shows, hides and ruins as one. show_structures(state) shows what each structure's
+## bounds) for the boxes and rectangles, and the module shows and ruins as one — except the fence, whose pieces
+## are individual segments with their own health (CampState.fence_segments): a destroyed segment's piece is
+## zero-scaled in its MultiMesh (set_piece_visible), its box gone, a breach exactly where it stood, and every
+## other panel keeps standing. show_structures(state) shows what each structure's
 ## level has, hides the fence while it lies broken (the breach) and darkens a destroyed structure, then rebuilds
 ## the boxes once if anything was shown or hidden. A module with `solid = false` metadata (the radio on its
 ## table, a lantern on its crate) adds no box of its own; one with `boxes` (Array of AABB in module space) uses those
@@ -41,7 +44,7 @@
 ## A fence module with `gate` metadata (the palisade's gate, the outpost's metal gate) is a closed gate (ADR-0025):
 ## as solid as the fence, it fills the whole opening; the hero passes it by E from either side (Game.use_gate) and
 ## his followers with him or by the same way (Squad.move_toward_goal). `gates` lists the visible ones (rebuilt with
-## the boxes); the breach hides them with the fence, and then the camp is open.
+## the boxes); a destroyed gate segment hides it and then the camp is open at the gate.
 ##
 ## A module with `tower` metadata (the outpost's watchtowers) has a deck the hero climbs to by E at its stairs' foot
 ## and leaves by E on it (Game.use_tower): `deck` (AABB in module space: the floor's rectangle, its height and the
@@ -88,6 +91,16 @@ var structure_rects := {}
 ## What show_structures last applied: id -> [level, destroyed], and the camp level.
 var shown := {}
 var shown_camp := 1
+## The fence segments' health the view last applied (id -> hp): a segment at 0 is hidden on its own (its piece
+## zero-scaled in its batch, its module off for the gate and props) and leaves a breach where it stood.
+var shown_seg := {}
+## Segment id -> last visibility the view applied (so a blow that only dents a segment rebuilds nothing).
+var seg_applied := {}
+## Segment id -> [module, piece index (-1 for a whole module)] at the shown fence level, and the standing
+## segments' ground rectangles (world space), rebuilt with the boxes for enemies to push out of and strike.
+var seg_refs := {}
+var fence_rects: Array[Rect2] = []
+var fence_rect_ids: Array[String] = []
 ## Structure id -> its modules' rectangles grouped by place: first the union of its first camp level's modules
 ## (its home: the tent, the medical post's corner, exactly as before camp levels), then groups of later camp
 ## levels' modules (the medical ward, the guard post), a module within a metre of a group joining it. Distances
@@ -152,9 +165,13 @@ static func drawn(module: Node3D) -> Array:
 		func(item): return item is MeshInstance3D or item is MultiMeshInstance3D)
 
 ## A batch module: its children (copies of one model) become one MultiMesh per mesh; each copy's transform and
-## bounds stay in `pieces` ([Transform3D in module space, AABB in piece space] each) for boxes and rectangles.
+## bounds stay in `pieces` ([Transform3D in module space, AABB in piece space] each) for boxes and rectangles,
+## and which MultiMesh instance draws each piece in `piece_instances` (parallel to `pieces`:
+## [[MultiMeshInstance3D, instance index, transform], ...] per piece), so one piece can be hidden on its own
+## (a destroyed fence segment) without touching the others.
 func batch(module: Node3D) -> void:
 	var pieces: Array = []
+	var piece_instances: Array = []
 	var by_mesh := {}                 # Mesh -> transforms in module space
 	var model := ""
 	for piece in module.get_children():
@@ -164,6 +181,7 @@ func batch(module: Node3D) -> void:
 			model = piece.scene_file_path.get_file().get_basename()
 		var bounds := AABB()
 		var first := true
+		var mine: Array = []
 		for mesh: MeshInstance3D in piece.find_children("*", "MeshInstance3D", true, false):
 			var inside := Transform3D.IDENTITY
 			var at: Node = mesh
@@ -175,11 +193,15 @@ func batch(module: Node3D) -> void:
 			first = false
 			if not by_mesh.has(mesh.mesh):
 				by_mesh[mesh.mesh] = []
-			by_mesh[mesh.mesh].append(piece.transform * inside)
+			var place: Transform3D = piece.transform * inside
+			mine.append([mesh.mesh, by_mesh[mesh.mesh].size(), place])
+			by_mesh[mesh.mesh].append(place)
 		if not first:
 			pieces.append([piece.transform, bounds])
+			piece_instances.append(mine)
 		module.remove_child(piece)
 		piece.free()
+	var nodes := {}
 	for mesh: Mesh in by_mesh:
 		var places: Array = by_mesh[mesh]
 		var multi := MultiMesh.new()
@@ -192,8 +214,24 @@ func batch(module: Node3D) -> void:
 		drawn_batch.name = "Batch"
 		drawn_batch.multimesh = multi
 		module.add_child(drawn_batch)
+		nodes[mesh] = drawn_batch
+	for mine: Array in piece_instances:
+		for entry in mine:
+			entry[0] = nodes[entry[0]]
 	module.set_meta(&"pieces", pieces)
+	module.set_meta(&"piece_instances", piece_instances)
 	module.set_meta(&"model", model)
+
+## Show or hide one piece of a batch module (zero-scale transform: drawn nowhere, still one instance).
+func set_piece_visible(module: Node3D, piece_index: int, visible: bool) -> void:
+	var entries: Array = module.get_meta(&"piece_instances", [])
+	if piece_index < 0 or piece_index >= entries.size():
+		return
+	for entry: Array in entries[piece_index]:
+		var node: MultiMeshInstance3D = entry[0]
+		var place: Transform3D = entry[2]
+		var shown_place := place if visible else Transform3D(Basis(Vector3.ZERO, Vector3.ZERO, Vector3.ZERO), place.origin)
+		node.multimesh.set_instance_transform(int(entry[1]), shown_place)
 
 ## Solid parts of a module for boxes and rectangles: [placement in world space, bounds in that placement's space].
 ## A plain module is one part (all its meshes in module space); a batch module one part per piece.
@@ -247,14 +285,16 @@ func show_structures(state: CampState) -> bool:
 		var item: CampStructure = state.of(id)
 		levels[id] = [item.level, item.destroyed()]
 	footprint = state.territory()
-	return show_levels(levels, state.camp_level)
+	return show_levels(levels, state.camp_level, state.fence_segment_hp())
 
 ## id -> [level, destroyed]; a structure not listed shows its first level, whole. `camp_level`: the whole camp's.
-func show_levels(levels: Dictionary, camp_level := 1) -> bool:
-	if not shown.is_empty() and levels == shown and camp_level == shown_camp:
+## `seg_hp`: fence segment id -> health (0: that segment alone is down, a breach where it stood).
+func show_levels(levels: Dictionary, camp_level := 1, seg_hp := {}) -> bool:
+	if not shown.is_empty() and levels == shown and camp_level == shown_camp and seg_hp == shown_seg:
 		return false
 	shown = levels.duplicate(true)
 	shown_camp = camp_level
+	shown_seg = seg_hp.duplicate()
 	var moved := false
 	if defense != null:
 		var ground_scale := footprint.size / base_footprint_size
@@ -272,8 +312,7 @@ func show_levels(levels: Dictionary, camp_level := 1) -> bool:
 	for module in modules():
 		var id := structure_of(module)
 		var entry: Array = levels.get(id, [1, false])
-		var visible_now := at_camp_level(module, camp_level) and (id == "" or (at_structure_level(module, int(entry[0])) \
-				and not (id == CampState.FENCE and bool(entry[1]))))
+		var visible_now := at_camp_level(module, camp_level) and (id == "" or at_structure_level(module, int(entry[0])))
 		if module.visible != visible_now:
 			module.visible = visible_now
 			moved = true
@@ -282,6 +321,7 @@ func show_levels(levels: Dictionary, camp_level := 1) -> bool:
 			var overlay: Material = ruins() if ruined else null
 			if mesh.material_overlay != overlay:
 				mesh.material_overlay = overlay
+	moved = apply_fence_segments() or moved
 	for light in electric_lights(true):
 		if not at_camp_level(light, camp_level):
 			light.visible = false
@@ -292,6 +332,106 @@ func show_levels(levels: Dictionary, camp_level := 1) -> bool:
 		rebuild_towers()
 	measure_structures()
 	return rebuilt
+
+## The fence segment id of a batch module's piece at the shown fence level ("p<level>:<i>" for a fence batch,
+## "w<level>:<i>" for the watch posts), and of a whole fence module ("gate", "m:<name>").
+func seg_id_for(module: Node3D, piece_index := -1) -> String:
+	if module.has_meta(&"gate"):
+		return "gate"
+	if piece_index >= 0:
+		var fence_level: int = int((shown.get(CampState.FENCE, [1, false]) as Array)[0])
+		return "w%d:%d" % [fence_level, piece_index] if module.name == "WatchPosts" else "p%d:%d" % [fence_level, piece_index]
+	return "m:" + module.name
+
+func seg_destroyed(sid: String) -> bool:
+	return shown_seg.has(sid) and float(shown_seg[sid]) <= 0.0
+
+## Hides the destroyed fence segments (and brings repaired ones back), each on its own: a batch piece is
+## zero-scaled in its MultiMesh, a whole module (the gate, a sandbag wall) is switched off. True when anything
+## changed (boxes, gates and towers follow).
+func apply_fence_segments() -> bool:
+	var moved := false
+	var fence_level: int = int((shown.get(CampState.FENCE, [1, false]) as Array)[0])
+	for module in modules():
+		if structure_of(module) != CampState.FENCE or level_of(module) != fence_level or not at_structure_level(module, fence_level):
+			continue
+		if module.has_meta(&"pieces"):
+			var count: int = (module.get_meta(&"pieces") as Array).size()
+			for i in count:
+				var sid := seg_id_for(module, i)
+				var want_visible := not seg_destroyed(sid)
+				if bool(seg_applied.get(sid, true)) != want_visible:
+					set_piece_visible(module, i, want_visible)
+					seg_applied[sid] = want_visible
+					moved = true
+		else:
+			var sid := seg_id_for(module)
+			var want_visible := at_camp_level(module, shown_camp) and not seg_destroyed(sid)
+			if module.visible != want_visible:
+				module.visible = want_visible
+				moved = true
+	if moved:
+		rebuild_fence_segments()
+	return moved
+
+## The segments of the shown fence level as CampState registers them: [{"id", "kind", "center"}] (world centre).
+## Also refreshes seg_refs and the standing segments' rectangles for enemies.
+func fence_segment_defs() -> Array:
+	var defs := rebuild_fence_segments()
+	return defs
+
+func rebuild_fence_segments() -> Array:
+	seg_refs.clear()
+	fence_rects.clear()
+	fence_rect_ids.clear()
+	var defs: Array = []
+	var fence_level: int = int((shown.get(CampState.FENCE, [1, false]) as Array)[0])
+	for module in modules():
+		if structure_of(module) != CampState.FENCE or not at_structure_level(module, fence_level) or not at_camp_level(module, shown_camp):
+			continue
+		if module.has_meta(&"pieces"):
+			var parts := solid_parts(module)
+			for i in parts.size():
+				var sid := seg_id_for(module, i)
+				var kind := "post" if module.name == "WatchPosts" else "panel"
+				var box: AABB = (parts[i][0] as Transform3D) * (parts[i][1] as AABB)
+				var center := Vector3(box.get_center().x, 0.0, box.get_center().z)
+				defs.append({"id": sid, "kind": kind, "center": Vector2(center.x, center.z)})
+				seg_refs[sid] = [module, i]
+				if not seg_destroyed(sid):
+					fence_rects.append(Rect2(box.position.x, box.position.z, box.size.x, box.size.z))
+					fence_rect_ids.append(sid)
+		else:
+			var sid := seg_id_for(module)
+			var kind := "gate" if module.has_meta(&"gate") else "panel"
+			var rect := ground_rect(module)
+			defs.append({"id": sid, "kind": kind, "center": rect.get_center()})
+			seg_refs[sid] = [module, -1]
+			if not seg_destroyed(sid):
+				fence_rects.append(rect)
+				fence_rect_ids.append(sid)
+	return defs
+
+## Whether the watch post in `slot` still stands (its segment not destroyed): the sentry there steps away.
+func post_standing(slot: int) -> bool:
+	var fence_level: int = int((shown.get(CampState.FENCE, [1, false]) as Array)[0])
+	return not seg_destroyed("w%d:%d" % [fence_level, slot])
+
+## Push a circle out of the standing fence segments' rectangles (enemies at the perimeter); returns
+## {"at": corrected place, "id": a segment it touched ("" when none)}.
+func push_out_of_fence(at: Vector2, radius: float) -> Dictionary:
+	var touched := ""
+	var best := INF
+	for i in fence_rects.size():
+		var rect := fence_rects[i]
+		var nearest := at.clamp(rect.position, rect.end)
+		if nearest.distance_squared_to(at) < radius * radius:
+			at = push_out_of_rect(at, radius, rect)
+			var d := nearest.distance_squared_to(rect.get_center())
+			if d < best:
+				best = d
+				touched = fence_rect_ids[i]
+	return {"at": at, "id": touched}
 
 func watch_center(slot: Vector2) -> Vector2:
 	return slot * (base_footprint_size * 0.5 + Vector2(0.34, 0.34))
@@ -429,6 +569,21 @@ func measure_structures() -> void:
 		if not at_structure_level(module, level) or not at_camp_level(module, shown_camp):
 			continue
 		var area := ground_rect(module)
+		if id == CampState.FENCE and module.has_meta(&"pieces"):
+			# the fence's rectangle follows its standing segments only (a breach is not struck any more)
+			var standing := Rect2()
+			var any := false
+			var parts := solid_parts(module)
+			for i in parts.size():
+				if seg_destroyed(seg_id_for(module, i)):
+					continue
+				var box: AABB = (parts[i][0] as Transform3D) * (parts[i][1] as AABB)
+				var part_rect := Rect2(box.position.x, box.position.z, box.size.x, box.size.z)
+				standing = part_rect if not any else standing.merge(part_rect)
+				any = true
+			if not any:
+				continue
+			area = standing
 		structure_rects[id] = area if not structure_rects.has(id) else (structure_rects[id] as Rect2).merge(area)
 		if camp_level_of(module) <= 1:
 			structure_home[id] = area if not structure_home.has(id) else (structure_home[id] as Rect2).merge(area)
@@ -495,15 +650,19 @@ func box_height(index: int) -> float:
 
 ## The obstacle boxes of the visible solid modules, from their meshes' bounds. A module turned off the grid (a
 ## sandbag wall at 12 degrees) is cut into a few pieces along its length, so its boxes hug it instead of one
-## loose square swallowing the path beside it.
+## loose square swallowing the path beside it. A destroyed fence segment contributes no box: the breach is open.
 func rebuild_boxes() -> void:
 	var result := PackedFloat32Array()
 	for module in modules():
 		if not module.visible or not bool(module.get_meta(&"solid", true)):
 			continue
 		var shot_cap := float(module.get_meta(&"shot_height", 0.0))
-		for part: Array in solid_parts(module):
-			add_boxes(result, part[0], part[1], shot_cap)
+		var parts := solid_parts(module)
+		for i in parts.size():
+			if structure_of(module) == CampState.FENCE and module.has_meta(&"pieces") \
+					and seg_destroyed(seg_id_for(module, i)):
+				continue
+			add_boxes(result, parts[i][0], parts[i][1], shot_cap)
 	boxes = result
 
 ## The visible gates (`gate` metadata) from their bounds: the opening they close and the camp's side of it.
@@ -554,6 +713,8 @@ func rebuild_towers() -> void:
 func rebuild_watch_access() -> void:
 	var parts := solid_parts(watch_batch)
 	for i in watch_markers.size():
+		if not post_standing(i):
+			continue        # a fallen post: no deck to climb (its segment is the breach there)
 		var part: Array = parts[i]
 		var bounds: AABB = (part[0] as Transform3D) * (part[1] as AABB)
 		var rect := Rect2(Vector2(bounds.position.x, bounds.position.z), Vector2(bounds.size.x, bounds.size.z))

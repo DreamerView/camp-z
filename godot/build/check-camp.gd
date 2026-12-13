@@ -52,6 +52,9 @@ func verify() -> void:
 	for spot in camp.spawn_points():
 		assert(not camp.blocked(spot, 0.45), "open spawn point")
 	game.gold = 9999
+	for slot in 7:
+		assert(game.hire_staff("sentry", slot), "every watch post is manned by a hire")
+	assert(game.hire_staff("gunsmith") and game.hire_staff("medic"), "the armory and medpost staff are hired")
 	game.camp_guards.step_sentries(game, 10.0, true, false)
 	var original_sentries: Array = game.camp_guards.sentries.duplicate()
 	check_posts(game, camp, 1, original_sentries)

@@ -19,6 +19,41 @@ static var PATH: String = ModelSet.camp_config()
 ## A destroyed structure also pays this per level to stand up again.
 @export var ruin_fee := 10
 
+@export_group("Fence segments")
+## Every fence panel, the gate and every watch post is its own segment with its own health (CampState): a blow
+## hurts only the segment it lands on, and a destroyed one leaves a breach only where it stood. The segments'
+## health budget is the fence level's max_hp times this factor, split by the shares below.
+@export var segment_budget_factor := 2.0
+## Share of the budget the panels, sandbags and barricades get together (split equally between them).
+@export var segment_panel_share := 0.62
+## Share the gate gets on its own (it is one segment, and the widest opening).
+@export var segment_gate_share := 0.10
+## Share the watch posts get together (split equally between the posts).
+@export var segment_post_share := 0.28
+## A destroyed segment also pays this flat fee to stand up again (on top of its missing health).
+@export var segment_ruin_fee := 3
+
+@export_group("Camp staff")
+## Who can be hired in the tent menu's "Персонал" page, and what each role does. Nobody of the camp's people
+## appears on their own: a role stands here only while its roster entry (CampState.staff) is hired and alive.
+## Keys: medic, gunsmith, engineer (one post each, at their NPC place), guard (patrol slots: the tent's `guards`
+## effect decides how many), sentry (one slot per watch post). "structure"/"min_level": the building that must
+## stand at that level to hire. Effects are wired where they are used (step_medpost, weapon prices, repairs).
+@export var staff_roles := {
+	"medic": {"title": "Медик", "price": 100, "structure": "medpost", "min_level": 1,
+			"effect": "Медпункт лечит на 60% быстрее; со 2-го ур. медпункта лечит и охрану рядом."},
+	"gunsmith": {"title": "Оружейник", "price": 120, "structure": "armory", "min_level": 1,
+			"effect": "Оружие у прилавка на 15% дешевле."},
+	"engineer": {"title": "Инженер", "price": 140, "structure": "supply", "min_level": 2,
+			"effect": "Ремонт сооружений на 25% дешевле, улучшения на 15% быстрее."},
+	"guard": {"title": "Часовой", "price": 70, "structure": "hq", "min_level": 1,
+			"effect": "Патрулирует лагерь и стреляет по зомби. Число постов даёт палатка."},
+	"sentry": {"title": "Часовой на вышке", "price": 110, "structure": "fence", "min_level": 1,
+			"effect": "Сторожит вышку и стреляет по зомби с платформы. Один на пост."},
+}
+## NPC place name (Camp.staff_places) -> staff role: the place's person stands only while hired.
+@export var staff_places_role := {"Medic": "medic", "Gunsmith": "gunsmith", "Engineer": "engineer"}
+
 @export_group("Camp levels")
 ## A finished camp level waits at most this many seconds for its ground to clear (nobody standing where its
 ## buildings appear) before it comes in anyway; whoever is still there is pushed out of the new boxes.

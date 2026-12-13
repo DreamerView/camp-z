@@ -92,7 +92,10 @@ func verify() -> void:
 			assert(not camp.blocked(at, 0.3), "centre free at %s" % (at - camp.origin()))
 	assert(camp.electric_lights(true).is_empty(), "no electric light at level 1")
 	assert(camp.gates.size() == 1 and camp.blocked(camp.gates[0].centre, 0.3), "the primitive gate is shut")
-	# the armory's seller, the medic and the wounded man on the ward bed (ADR-0031, the existing staff system)
+	# the armory's seller, the medic (both hired: nobody of the camp's people appears on their own) and the
+	# wounded man on the ward bed (scenery, always there)
+	game.gold = 5000
+	assert(game.hire_staff("gunsmith") and game.hire_staff("medic"), "the seller and the medic are hired")
 	assert(game.camp_guards.staff.has("Gunsmith") and game.camp_guards.staff.has("Medic") and game.camp_guards.staff.has("Patient"), "level 1 staff placed")
 	for who in ["Gunsmith", "Medic", "Patient"]:
 		assert(game.camp_guards.staff[who].model.visible, who + " stands at camp level 1")
@@ -135,7 +138,8 @@ func verify() -> void:
 	game.place_hero(Rules.CAMP_AT + Vector2(0, 2))
 	if game.squad.navigation_dirty:
 		game.squad.update_navigation(game)
-	assert(game.camp_guards.wanted(game.camp) == 1, "the first tent level fields its guard")
+	assert(game.camp_guards.wanted(game.camp) == 1, "the first tent level holds one guard post")
+	assert(game.hire_staff("guard", 0), "the guard is hired into it")
 	assert(game.camp_guards.residents.size() == 5, "five residents at level 1: cook, radio op, three walkers")
 	for point in CampConfig.get_shared().patrol_route(1):
 		assert(not camp.blocked(Rules.CAMP_AT + point, 0.4), "level 1 patrol point %s is free" % point)

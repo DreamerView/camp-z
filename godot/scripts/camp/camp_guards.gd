@@ -1,8 +1,9 @@
-## Camp guards: the tent's own watch, apart from the hero's followers (Squad). Their number is the tent level's
-## `guards` effect plus the camp level's (the guard post of the survivors' camp); the route is the camp level's. They walk the patrol route point to point, pausing to look outwards, shoot the nearest zombie they can see (over level 1's low fence included), close in on it no further
-## than the leash from the camp and walk back to the route. A fallen guard comes back after
-## CampConfig.guard_respawn seconds; while the tent is below CampConfig.guard_pause_below of its health (or in
-## ruins) the count pauses, and the living keep fighting.
+## Camp guards: hired watchmen (CampState's staff roster), apart from the hero's followers (Squad). Nobody
+## appears on their own: a patrol slot (the tent's `guards` effect plus the camp level's) or a tower post is
+## manned only while its roster entry is hired and alive (Game.hire_staff); a fallen one stays empty until
+## rehired in the tent menu. They walk the patrol route point to point, pausing to look outwards, shoot the
+## nearest zombie they can see (over level 1's low fence included), close in on it no further
+## than the leash from the camp and walk back to the route.
 ##
 ## Bodies, clips, paths and shots are the squad's (Squad.make_fighter, move_toward_goal, can_see, fire_at,
 ## update_model): nothing is duplicated. Zombies see them through Game.cache_targets like any fighter, and
@@ -12,9 +13,9 @@
 ## (the simplified simulation): their state is kept, so nothing resets when the hero comes back.
 ##
 ## Sentries (the military outpost's watchtowers, CampLevelSpec.posts) are guards too, on top of that count: one per
-## platform. They stand on it (floor height), look farther (CampConfig.sentry_sight) and shoot whatever zombie they
+## platform, hired per post like the patrol. They stand on it (floor height), look farther (CampConfig.sentry_sight) and shoot whatever zombie they
 ## see; they never walk, chase or come down, so zombies neither hunt nor reach them (they are not in alive()). A
-## fallen one (checks, a future ranged enemy) comes back like a guard. New towers' sentries report one after another
+## fallen one's post stays empty until rehired; a fallen post segment steps its sentry away until repaired. New towers' sentries report one after another
 ## (CampConfig.sentry_stagger), so the level's completion creates no burst of bodies.
 ##
 ## Camp staff (the medic, the gunsmith) stand at the camp's NPC places of the camp's level (Camp.staff_places).
@@ -41,7 +42,10 @@ const Squad = preload("res://scripts/squad.gd")
 const ROLE := "camp_guard"
 
 var config: CampConfig
-## One entry per slot (the tent's level decides how many): the guard, or null while it waits to come back.
+## The last state seen (step/sync_staff): a fall marks its roster entry dead there (rehire in the tent menu).
+var state: CampState
+## One entry per slot (the tent's level decides how many): the guard, or null while the slot waits to be hired
+## (or to report once hired, while the tent is low).
 var units: Array = []
 ## Seconds left before each empty slot's guard comes back.
 var respawn: Array[float] = []
@@ -91,8 +95,9 @@ func reset() -> void:
 func alive() -> Array:
 	return units.filter(func(unit): return unit != null and unit.down <= 0.0)
 
+## Patrol slots the camp may hire for (the tent's `guards` effect plus the camp level's).
 func wanted(state: CampState) -> int:
-	return int(state.of(CampState.HQ).current().effects.get("guards", 0)) + int(state.camp_effect("guards", 0))
+	return state.patrol_slots()
 
 ## The tent standing high enough for the fallen to come back.
 func respawn_open(state: CampState) -> bool:
@@ -100,21 +105,27 @@ func respawn_open(state: CampState) -> bool:
 	return hq.operational() and hq.hp >= hq.max_hp * config.guard_pause_below
 
 func step(game, state: CampState, delta: float) -> void:
+	self.state = state
 	var count := wanted(state)
 	route = config.patrol_route(state.camp_level)
 	while units.size() < count:
 		units.append(null)
-		respawn.append(0.0)        # a new slot's guard reports at once (if the tent allows it)
+		respawn.append(0.0)
 	var open := respawn_open(state)
 	var threat := zombies_near(game)
 	var near: bool = game.hero_at.distance_to(Rules.CAMP_AT) < config.far_distance or threat
 	for slot in units.size():
 		var unit = units[slot]
+		if unit != null and (slot >= count or state.staff_patrol_at(slot) != "alive"):
+			# the roster says this slot is no longer manned (it fell, or the tent lost the slot): step away
+			if is_instance_valid(unit.model):
+				unit.model.queue_free()
+			units[slot] = null
+			unit = null
 		if unit == null:
-			if open:
-				respawn[slot] = maxf(0.0, respawn[slot] - delta)
-				if respawn[slot] == 0.0:
-					units[slot] = spawn(game, slot)
+			# a hired guard reports at once once the tent allows it; an unhired slot stays empty
+			if open and slot < count and state.staff_patrol_at(slot) == "alive":
+				units[slot] = spawn(game, slot)
 			continue
 		if near:
 			step_guard(game, unit, delta)
@@ -159,15 +170,26 @@ func patrol_point(index: int) -> Vector2:
 	return Rules.CAMP_AT + points[posmod(index, points.size())]
 
 ## The camp's people as the camp's view has them: a place of the camp's level gets its person once (never a
-## second one), who hides while the place's structure lies in ruins. Cheap; called when the view changes.
+## second one), who hides while the place's structure lies in ruins. Places with a hired role (CampConfig.
+## staff_places_role: the medic, the gunsmith, the engineer) get their person only while that role is hired;
+## other places (the patient) are scenery and always stand. Cheap; called when the view changes.
 func sync_staff(game, camp: Camp) -> void:
 	if camp == null:
 		return
+	state = game.camp
 	var seen := {}
 	for marker in camp.staff_places():
 		seen[marker.name] = true
-		var live := camp.marker_live(marker)
+		var role := String(config.staff_places_role.get(marker.name, ""))
+		var hired: bool = role == "" or state.staff_single(role) == "alive"
+		var live := hired and camp.marker_live(marker)
 		var person = staff.get(marker.name)
+		if not hired:
+			if person != null:
+				if is_instance_valid(person.model):
+					person.model.queue_free()
+				staff.erase(marker.name)
+			continue
 		if person == null:
 			if not live:
 				continue
@@ -472,8 +494,10 @@ func find_target(game, unit: Squad.Fighter):
 func sentries_alive() -> Array:
 	return sentries.filter(func(unit): return unit != null and unit.down <= 0.0 and unit.model.visible)
 
-## One stable slot per perimeter anchor. An upgrade moves the living unit to the new floor.
+## One stable slot per perimeter anchor. An upgrade moves the living unit to the new floor. A sentry stands
+## only while its post is hired (CampState) and its tower segment still stands.
 func sync_sentries(game, camp: Camp) -> void:
+	state = game.camp
 	sentry_markers = camp.watch_markers.duplicate()
 	while sentries.size() > sentry_markers.size():
 		var gone = sentries.pop_back()
@@ -483,6 +507,7 @@ func sync_sentries(game, camp: Camp) -> void:
 	while sentries.size() < sentry_markers.size():
 		sentries.append(null)
 		sentry_respawn.append(config.sentry_stagger * sentries.size())
+	state.ensure_sentry_slots(sentry_markers.size())
 	var standing := is_instance_valid(camp.watch_batch) and camp.watch_batch.visible
 	for slot in sentries.size():
 		var unit: Squad.Fighter = sentries[slot]
@@ -495,7 +520,7 @@ func sync_sentries(game, camp: Camp) -> void:
 			unit.post = at
 			unit.floor_height = place.origin.y
 			unit.model.position = place.origin
-		unit.model.visible = standing
+		unit.model.visible = standing and camp.post_standing(slot) and state.staff_sentry_at(slot) == "alive"
 
 func step_sentries(game, delta: float, open: bool, near: bool) -> void:
 	var camp: Camp = game.camp_model
@@ -504,11 +529,9 @@ func step_sentries(game, delta: float, open: bool, near: bool) -> void:
 	for slot in sentries.size():
 		var unit = sentries[slot]
 		if unit == null:
-			if open:
-				sentry_respawn[slot] = maxf(0.0, sentry_respawn[slot] - delta)
-				if sentry_respawn[slot] == 0.0:
-					sentries[slot] = spawn_sentry(game, slot, camp.relative(sentry_markers[slot]).origin)
-		elif near:
+			if open and state != null and state.staff_sentry_at(slot) == "alive" and camp.post_standing(slot):
+				sentries[slot] = spawn_sentry(game, slot, camp.relative(sentry_markers[slot]).origin)
+		elif near and camp.post_standing(slot):
 			step_sentry(game, unit, delta)
 
 func spawn_sentry(game, slot: int, post: Vector3) -> Squad.Fighter:
@@ -564,7 +587,8 @@ func step_sentry(game, unit: Squad.Fighter, delta: float) -> void:
 		unit.heading = (unit.at - Rules.CAMP_AT).normalized()
 	game.squad.update_model(game, unit, unit.at, delta)
 
-## Squad.hurt: a guard down. Its slot waits CampConfig.guard_respawn seconds (paused while the tent is low).
+## Squad.hurt: a guard down. Its roster entry falls with it: the slot stays empty until rehired in the tent
+## menu (CampState.staff), never on a timer.
 func fall(game, unit: Squad.Fighter) -> void:
 	var post := sentries.find(unit)
 	if post >= 0:
@@ -574,6 +598,10 @@ func fall(game, unit: Squad.Fighter) -> void:
 			unit.model.queue_free()
 		sentries[post] = null
 		sentry_respawn[post] = config.guard_respawn
+		if state != null:
+			state.staff_set_sentry(post, "dead")
+		game.mark_progress_dirty()
+		game.ui.notice("%s погиб — наймите замену в палатке" % unit.spec.name)
 		return
 	var slot := units.find(unit)
 	unit.down = INF
@@ -586,15 +614,14 @@ func fall(game, unit: Squad.Fighter) -> void:
 		return
 	units[slot] = null
 	respawn[slot] = config.guard_respawn
-	game.ui.notice("%s погиб — замена через %d с" % [unit.spec.name, int(config.guard_respawn)])
+	if state != null:
+		state.staff_set_patrol(slot, "dead")
+	game.mark_progress_dirty()
+	game.ui.notice("%s погиб — наймите замену в палатке" % unit.spec.name)
 
-## Seconds until the next guard comes back (INF: nobody is waiting), for the tent menu.
+## Nobody comes back on a timer any more (the roster decides): kept for the checks that ask.
 func next_return() -> float:
-	var best := INF
-	for slot in units.size():
-		if units[slot] == null:
-			best = minf(best, respawn[slot])
-	return best
+	return INF
 
 ## Every camp person standing for the tent's watch: guards on patrol and sentries (the menu, checks).
 func watch_count() -> int:
