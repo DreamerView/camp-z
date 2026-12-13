@@ -44,6 +44,10 @@
 [ext_resource type="PackedScene" path="res://assets/models/level_4_wall.glb" id="level4_wall"]
 [ext_resource type="PackedScene" path="res://assets/models/level_4_gate.glb" id="level4_gate"]
 
+[ext_resource type="PackedScene" path="res://assets/models/med_station_2.glb" id="med_station_2"]
+[ext_resource type="PackedScene" path="res://assets/models/med_station_3.glb" id="med_station_3"]
+[ext_resource type="PackedScene" path="res://assets/models/med_station_4.glb" id="med_station_4"]
+
 [node name="Camp" type="Node3D"]
 script = ExtResource("1_camp")
 footprint = Rect2(-8, -8, 16, 16)
@@ -92,6 +96,31 @@ transform = Transform3D(0, 0, -1, 0, 1, 0, 1, 0, 0, 5.6, 0, -0.5)
 metadata/boxes = Array[AABB]([AABB(-1.9, 0, -1.66, 3.8, 2.67, 0.18), AABB(-1.9, 0, -1.66, 0.18, 2.67, 3.32), AABB(1.72, 0, -1.66, 0.18, 2.67, 3.32)])
 metadata/structure = "medpost"
 metadata/level = 1
+metadata/level_until = 1
+
+[node name="MedicalStation2" parent="Structures" instance=ExtResource("med_station_2")]
+transform = Transform3D(0, 0, -1, 0, 1, 0, 1, 0, 0, 5.6, 0, -0.5)
+visible = false
+metadata/boxes = Array[AABB]([AABB(-1.9, 0, -1.41, 3.8, 2.3, 0.22), AABB(-1.9, 0, -1.19, 0.24, 2.3, 2.6), AABB(1.66, 0, -1.19, 0.24, 2.3, 2.6)])
+metadata/structure = "medpost"
+metadata/level = 2
+metadata/level_until = 2
+
+[node name="MedicalStation3" parent="Structures" instance=ExtResource("med_station_3")]
+transform = Transform3D(0, 0, -1, 0, 1, 0, 1, 0, 0, 5.6, 0, -0.5)
+visible = false
+metadata/boxes = Array[AABB]([AABB(-1.9, 0, -1.41, 3.8, 2.3, 0.22), AABB(-1.9, 0, -1.19, 0.24, 2.3, 2.6), AABB(1.66, 0, -1.19, 0.24, 2.3, 2.6)])
+metadata/structure = "medpost"
+metadata/level = 3
+metadata/level_until = 3
+
+[node name="MedicalStation4" parent="Structures" instance=ExtResource("med_station_4")]
+transform = Transform3D(0, 0, -1, 0, 1, 0, 1, 0, 0, 5.6, 0, -0.5)
+visible = false
+metadata/boxes = Array[AABB]([AABB(-1.9, 0, -1.41, 3.8, 2.3, 0.22), AABB(-1.9, 0, -1.19, 0.24, 2.3, 2.6), AABB(1.66, 0, -1.19, 0.24, 2.3, 2.6)])
+metadata/structure = "medpost"
+metadata/level = 4
+metadata/level_until = 4
 
 [node name="Furniture" type="Node3D" parent="."]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0)
@@ -795,10 +824,25 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0)
 [node name="Repair" type="Marker3D" parent="InteractionPoints"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -5, 0, 4.5)
 
+[node name="CommandDesk" type="Marker3D" parent="InteractionPoints"]
+position = Vector3(0, 0, -4.92)
+metadata/menu = "camp"
+metadata/menu_radius = 0.52
+
 [node name="StallCounter" type="Marker3D" parent="InteractionPoints"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 4.15, 0, -5.5)
+position = Vector3(4.15, 0, -5.5)
 metadata/menu = "shop"
-metadata/structure = "armory"
+metadata/menu_radius = 0.78
+
+[node name="MedicalDesk" type="Marker3D" parent="InteractionPoints"]
+position = Vector3(4.45, 0, 0.5)
+metadata/menu = "medpost"
+metadata/menu_radius = 0.72
+
+[node name="SupplyDesk" type="Marker3D" parent="InteractionPoints"]
+position = Vector3(-3.35, 0, -5.25)
+metadata/menu = "supply"
+metadata/menu_radius = 0.72
 
 [node name="SpawnPoints" type="Node3D" parent="."]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0)

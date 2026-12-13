@@ -22,8 +22,9 @@ func verify() -> void:
 	ui.adapt_layout()
 	ui.refresh()
 	assert(not ui.rotate_screen.visible and not ui.bag_panel.visible and not ui.camp_menu.visible)
-	for widget in [ui.fire_button, ui.jump_button, ui.reload_button, ui.scope_button, ui.menu_toggle, ui.shop_toggle]:
+	for widget in [ui.fire_button, ui.jump_button, ui.reload_button, ui.scope_button, ui.menu_toggle]:
 		assert(widget.visible and widget.size.x >= 54, "big round buttons")
+	assert(not ui.shop_toggle.visible, "the camp menu button is contextual")
 	assert(ui.fire_button.size.x >= 150 and ui.jump_button.size.x >= 96 and ui.reload_button.size.x >= 80, "thumb-sized fire, jump, reload")
 	assert(ui.stick.RADIUS >= 90.0, "big stick")
 	assert(game.camp_status.visible and game.camp_status.squad_label.text == "0 / 3", "the squad count is in the world")
@@ -116,8 +117,7 @@ func verify() -> void:
 	assert(not ui.context_button.visible)
 	# at the tent: the context button opens its menu; big rows and buttons, inside the screen, the thumbs' fire
 	# controls hidden meanwhile; the game is not paused
-	var tent: Vector2 = game.camp_level().structure_rect("hq").get_center()
-	game.place_hero(tent + Vector2(0, 2.2))
+	game.place_hero(game.Rules.CAMP_AT + Vector2(0, -4.92))
 	ui.root.size = Vector2(863, 420)
 	ui.adapt_layout()
 	ui.refresh()
@@ -129,14 +129,23 @@ func verify() -> void:
 	var menu_rect: Rect2 = ui.camp_menu.get_global_rect()
 	assert(Rect2(Vector2.ZERO, ui.root.size).encloses(menu_rect), "the menu fits the phone screen: %s" % menu_rect)
 	for id in ui.camp_menu.rows:
-		assert(ui.camp_menu.rows[id].upgrade.size.y >= 40, "thumb-sized upgrade buttons")
+		var row: Dictionary = ui.camp_menu.rows[id]
+		assert(row.upgrade.is_visible_in_tree() == (id in ["hq", "fence"]))
+		if row.upgrade.is_visible_in_tree():
+			assert(row.upgrade.size.y >= 40, "thumb-sized upgrade buttons")
+	game.place_hero(game.Rules.CAMP_AT + Vector2(-3.35, -5.25))
+	game.watch_tent()
+	assert(not game.camp_menu_open)
+	ui.use_context()
+	assert(ui.camp_menu.tab == "supply")
 	game.gold = 500
 	ui.camp_menu.rows.supply.upgrade.pressed.emit()
 	assert(game.camp.of("supply").upgrading() and game.gold < 500)
 	assert(ui.camp_menu.rows.supply.upgrade.disabled and ui.camp_menu.rows.supply.line.text.begins_with("Улучшение до ур. 2"))
-	ui.camp_menu.tabs.shop.pressed.emit()
+	game.place_hero(game.Rules.CAMP_AT + Vector2(4.15, -5.5))
+	game.watch_tent()
+	ui.use_context()
 	assert(ui.camp_menu.tab == "shop" and ui.camp_menu.pages.shop.visible and not ui.camp_menu.pages.camp.visible)
-	game.place_hero(game.Rules.CAMP_AT + Vector2(4.15, -5.5))   # weapons are bought at the armory counter (ADR-0031)
 	ui.camp_menu.gear["weapon:shotgun"].act.pressed.emit()
 	assert(game.weapon == "shotgun" and game.weapons.has("shotgun"))
 	assert(ui.camp_menu.gear["ammo:shotgun"].card.visible and not ui.camp_menu.gear["ammo:m4"].card.visible)

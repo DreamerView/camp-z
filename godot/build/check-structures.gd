@@ -232,8 +232,17 @@ func verify() -> void:
 
 	# ---- the tent menu opens only by the button, never by walking up; walking away closes it
 	game.set_camp_menu(false)
-	var hq_at: Vector2 = game.camp_level().structure_rect("hq").get_center()
-	game.place_hero(hq_at + Vector2(0, 2.2))
+	for entry in [["camp", Vector2(0, -4.92)], ["shop", Vector2(4.15, -5.5)],
+			["medpost", Vector2(4.45, 0.5)], ["supply", Vector2(-3.35, -5.25)]]:
+		var point: Vector2 = Rules.CAMP_AT + entry[1]
+		assert(not game.camp_level().blocked(point, 0.35), "clear approach to " + entry[0])
+		game.place_hero(point)
+		assert(game.menu_spot() == entry[0])
+		game.interact_nearby()
+		assert(game.camp_menu_open and game.ui.camp_menu.tab == entry[0])
+		game.set_camp_menu(false)
+	assert(game.menu_spot(Rules.CAMP_AT + Vector2(0, -3.9)) == "", "no camp interaction outside the door")
+	game.place_hero(Rules.CAMP_AT + Vector2(0, -4.92))
 	assert(game.near_tent())
 	for i in 10:
 		game.step_camp(0.1)
@@ -261,7 +270,7 @@ func verify() -> void:
 	game.auto_aim = true
 	assert(game.firing_by_itself())
 	game.toggle_camp_menu()
-	game.place_hero(hq_at + Vector2(0, 40.0))
+	game.place_hero(Rules.CAMP_AT + Vector2(0, 40.0))
 	game.step_camp(0.1)
 	assert(not game.camp_menu_open, "walking away closes the menu")
 	game.kill_enemy(game.enemies.find(near_foe), near_foe)

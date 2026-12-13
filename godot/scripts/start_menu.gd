@@ -67,6 +67,8 @@ var reveal_in := -1            # frames until the picture starts to fade (-1: no
 var game: Node = null
 var building := false          # the game scene is about to be built (next frames)
 var waiting := false           # "Начать игру" pressed, loading screen up
+var web_loading := OS.has_feature("web")
+var web_loading_tick := 0.0
 var touch := false
 var bold := FontVariation.new()
 var coop: CoopClient           # the room connection, made when the co-op panel first opens
@@ -230,12 +232,19 @@ func start() -> void:
 		enter_run()
 		return
 	waiting = true
-	loading.open()
-	loading.report(loading_progress(), loading_text())
+	if OS.has_feature("web"):
+		web_loading = true
+		web_loading_tick = 0.0
+		JavaScriptBridge.eval("window.campZLoadingShow && window.campZLoadingShow()", true)
+	else:
+		loading.open()
+		loading.report(loading_progress(), loading_text())
 	if game != null:
 		game.request_start()
 
 func _process(delta: float) -> void:
+	if web_loading:
+		update_web_loading(delta)
 	if story_player != null:
 		get_viewport().disable_3d = ready_to_play()     # loading or warming up: the camp keeps drawing behind
 	show_progress()
@@ -245,11 +254,24 @@ func _process(delta: float) -> void:
 		start_glow_panel.modulate.a = lerpf(0.42, 1.0, wave)
 	if not waiting:
 		return
-	loading.report(loading_progress(), loading_text())
+	if not OS.has_feature("web"):
+		loading.report(loading_progress(), loading_text())
 	if game != null and game.active:
 		waiting = false
-		loading.close()
+		if not OS.has_feature("web"):
+			loading.close()
 		enter_run()
+
+func update_web_loading(delta: float) -> void:
+	if (waiting and game != null and game.active) or (not waiting and ready_to_play()):
+		web_loading = false
+		JavaScriptBridge.eval("window.campZLoadingDone && window.campZLoadingDone()", true)
+		return
+	web_loading_tick -= delta
+	if web_loading_tick <= 0.0:
+		web_loading_tick = 0.15
+		JavaScriptBridge.eval("window.campZLoadingReport && window.campZLoadingReport(%s, %s)" %
+				[loading_progress(), JSON.stringify(loading_text())], true)
 
 func update_orientation() -> void:
 	var screen := get_window().size

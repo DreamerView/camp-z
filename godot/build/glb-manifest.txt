@@ -170,6 +170,9 @@ ad26c96387b2d8070c7bc1efce547913917c877cd04dbf039d2480909447278d  res://assets/m
 0c3e6cb9187989e22b02cc1b7334c32a63d204f4ed6f7e4527930855b21eb5e6  res://assets/models-optimized/m4.glb
 f396bb5aeaff41f0437c29d97f0af0dca3cd8e4d8dbf5c4c85f328bfea0323f3  res://assets/models-optimized/maple.glb
 b3c77cc9694455d97bfc21d384c3b062de1b8c6f86e3a46c0d7be1406b11fe47  res://assets/models-optimized/med_station.glb
+1e57335820548f95c32c8e056b15690f396d67f3cff34a817b7213474aff660c  res://assets/models-optimized/med_station_2.glb
+d0c52c49ef9edf030ad49bac276fb52c4cccce8ddb1f1f2224254597960e01cf  res://assets/models-optimized/med_station_3.glb
+908d9060f6a39a600c69a44aca8a9b85ba9cdd4d880cfbc74f07a96bedcbfebc  res://assets/models-optimized/med_station_4.glb
 d6c6665ac8432573c5de56512d886b6a6e17e0d0e8a0e1f7db5a888e94f960d6  res://assets/models-optimized/medic.glb
 c563fdee381b7ef7b47b17b740dd179efee7fcf1ff390b837b326d785e867a5e  res://assets/models-optimized/medic_post.glb
 be9312cdf9a3d5ba83f7731ec1938dae083583cb46d490dcafa886c73ee00f0f  res://assets/models-optimized/medical_bed.glb
@@ -301,6 +304,9 @@ aea73a865475a56cc549f8e22167b7aa08ae25c3975e81281eaa0db90bc9399b  res://assets/m
 0c3e6cb9187989e22b02cc1b7334c32a63d204f4ed6f7e4527930855b21eb5e6  res://assets/models/m4.glb
 f396bb5aeaff41f0437c29d97f0af0dca3cd8e4d8dbf5c4c85f328bfea0323f3  res://assets/models/maple.glb
 b3c77cc9694455d97bfc21d384c3b062de1b8c6f86e3a46c0d7be1406b11fe47  res://assets/models/med_station.glb
+f98f4bce2f1784e60d0f5fb92e2d78e9e38c530dcf8f50a8bd0586205c862a41  res://assets/models/med_station_2.glb
+b39a6f280bbcd4685b83bb29e8e00a146a765add56abccc3032ba035102e2cd2  res://assets/models/med_station_3.glb
+c6f62cf98848405a3f35527e379adee842b2244d92ce38c9b30bc647dae18647  res://assets/models/med_station_4.glb
 87c7d49384a80a546604bbf1266f26bdb6f48e52ac820854ee9f0e9ccc16a299  res://assets/models/medic.glb
 c563fdee381b7ef7b47b17b740dd179efee7fcf1ff390b837b326d785e867a5e  res://assets/models/medic_post.glb
 be9312cdf9a3d5ba83f7731ec1938dae083583cb46d490dcafa886c73ee00f0f  res://assets/models/medical_bed.glb

@@ -1138,24 +1138,16 @@ func squad_facing() -> Vector2:
 func camp_effect(id: String, key: String, fallback: Variant = null) -> Variant:
 	return camp.of(id).effect(key, fallback)
 
-## Within reach of the tent (its menu, its restoration).
+## The command menu is available only at the point inside the shelter.
 func near_tent(at := Vector2.INF) -> bool:
-	if not is_instance_valid(camp_model):
-		return false
-	return camp_model.home_distance(CampState.HQ, hero_at if not at.is_finite() else at) <= camp_config.menu_reach
+	return menu_spot(at) == "camp"
 
-## Where the tent menu opens: "camp" at the tent, the tab of a menu point (the armory's counter: "shop") at one of
-## the camp level's points, "" elsewhere. One menu, one shop: a point only opens it on another tab.
 func menu_spot(at := Vector2.INF) -> String:
 	if not is_instance_valid(camp_model):
 		return ""
-	var point := hero_at if not at.is_finite() else at
-	var marker := camp_model.menu_marker_near(point, camp_config.menu_reach)
-	if marker != null and String(marker.get_meta(&"menu")) == "shop":
-		return "shop"   # the armory's counter (its seller, ADR-0031): gear sold there, even within the tent's reach
-	if near_tent(at):
-		return "camp"
-	return camp_model.menu_point_near(point, camp_config.menu_reach)
+	if not at.is_finite() and (not hero_tower.is_empty() or hero_altitude() > 0.4):
+		return ""
+	return camp_model.menu_point_near(at if at.is_finite() else hero_at)
 
 func set_camp_menu(open: bool) -> void:
 	if camp_menu_open == open:
@@ -1172,7 +1164,6 @@ func set_camp_menu(open: bool) -> void:
 		capture_mouse()
 	ui.refresh()
 
-## B, E at the tent, the touch button: the menu opens at the tent; elsewhere it says where it is.
 func toggle_camp_menu() -> void:
 	if not active or paused or hero_hp <= 0:
 		return
@@ -1180,36 +1171,12 @@ func toggle_camp_menu() -> void:
 		set_camp_menu(false)
 		return
 	var spot := menu_spot()
-	if spot == "camp":
-		# the barracks' door stands within the tent's reach: it still opens on the camp tab and says what it is for
-		if menu_report() or not near_tent():
-			ui.camp_menu.show_tab(spot)
-		set_camp_menu(true)
-	elif spot != "":
+	if spot != "":
 		ui.camp_menu.show_tab(spot)
 		set_camp_menu(true)
-	else:
-		ui.notice("Меню лагеря — у главного навеса, оружие и патроны — у оружейного павильона")
 
-## A menu point with a `report` (the barracks' door: the squad; the workshop's bench: repairs) says what it is for
-## as the same tent menu opens there; true when there is one.
-func menu_report() -> bool:
-	var marker := camp_model.menu_marker_near(hero_at, camp_config.menu_reach) if is_instance_valid(camp_model) else null
-	if marker == null or String(marker.get_meta(&"report", "")) == "":
-		return false
-	match String(marker.get_meta(&"report", "")):
-		"squad":
-			ui.notice("Казарма · отряд %d/%d · охрана лагеря %d · выживших нанимают днём в лесу" % [squad.fighters.size(),
-					squad.role_limit("follower"), camp_guards.watch_count()])
-		"repair":
-			var off := workshop_discount()
-			ui.notice("Мастерская · ремонт построек%s" % ("" if off <= 0.0 else " дешевле на %d%%" % roundi(off * 100.0)))
-	return true
-
-## The menu opens only by E / B / the touch button (toggle_camp_menu); walking away from the tent (or the point
-## it was opened at) closes it.
 func watch_tent() -> void:
-	if camp_menu_open and menu_spot() == "":
+	if camp_menu_open and menu_spot() != ui.camp_menu.tab:
 		set_camp_menu(false)
 
 func structure_upgrade_price(id: String) -> int:
@@ -2053,7 +2020,7 @@ func equip(id: String) -> void:
 
 ## Weapons and rounds are bought at the armory's counter, where its seller stands — not at the tent (ADR-0031).
 func at_shop_counter() -> bool:
-	return is_instance_valid(camp_model) and camp_model.menu_point_near(hero_at, camp_config.menu_reach) == "shop"
+	return menu_spot() == "shop" and camp.operational("armory")
 
 ## Why a weapon cannot be bought now ("" when it can): the armory must stand and its level have it on sale.
 func weapon_block(id: String) -> String:
@@ -3237,16 +3204,13 @@ func interact_nearby() -> void:
 		return
 	if not active or paused:
 		return
-	if not camp_menu_open and at_shop_counter():
-		toggle_camp_menu()   # the armory's counter (ADR-0031): gear from its seller, not the tent's repair
-		return
 	if near_tent() and camp.of(CampState.HQ).destroyed() and not camp_menu_open:
 		repair_structure(CampState.HQ)
 		return
 	if camp_menu_open or menu_spot() != "":
 		toggle_camp_menu()
 	elif not use_tower() and not use_gate():
-		ui.notice("Подойди к палатке лагеря")
+		ui.notice("Подойди к точке взаимодействия у постройки")
 
 ## The engineer's "repair" stat (ADR-0009): upgrades run this many times faster while he is in the run.
 func build_speed() -> float:

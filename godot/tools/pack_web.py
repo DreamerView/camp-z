@@ -82,6 +82,14 @@ def pack(html, archive, open_server):
     shell = html.read_text(encoding="utf-8")
     source = js.read_text(encoding="utf-8")
     game_data = html.with_suffix(".pck").read_bytes()
+    frames = sorted((Path(__file__).resolve().parents[1] / "assets" / "loading").glob("*.webp"))
+    frame_urls = []
+    for frame in frames:
+        data = frame.read_bytes()
+        destination = html.parent / "loading" / frame.name
+        destination.parent.mkdir(exist_ok=True)
+        destination.write_bytes(data)
+        frame_urls.append(f"loading/{frame.name}?v={hashlib.sha256(data).hexdigest()[:12]}")
     if FETCH not in source and PACKED_FETCH not in source:
         raise ValueError("The Godot Web loader changed. Export with the supported 4.7.2 template.")
     with wasm.open("rb") as raw:
@@ -116,7 +124,8 @@ def pack(html, archive, open_server):
     gz = {pack.name: gzipped(pack, data) for pack, data in zip(later, later_data)}
     gz.update({phone[name].name: gzipped(phone[name], data) for name, data in phone_data.items()})
     # One revision for the whole build: the patched loader already carries the wasm and pck hashes.
-    pack_rev = hashlib.sha256(js.read_bytes() + game_data + b"".join(later_data) + b"".join(phone_data.values())).hexdigest()[:12]
+    pack_rev = hashlib.sha256(shell.encode() + json.dumps(frame_urls).encode() + js.read_bytes() + game_data
+                              + b"".join(later_data) + b"".join(phone_data.values())).hexdigest()[:12]
     # Fetched with no-store by the page to notice a newer deployment (stale tab or stale cached HTML).
     # The game version (project.godot, tools/bump_version.py) goes along for the loader and the update banner.
     found = re.search(r'^config/version="([^"]*)"$', (Path(__file__).resolve().parent.parent / "project.godot").read_text(encoding="utf-8"), re.M)
@@ -124,6 +133,8 @@ def pack(html, archive, open_server):
     (html.parent / "version.json").write_text(json.dumps({"revision": pack_rev, "version": game_version}) + "\n", encoding="utf-8")
     if SHELL_MARKER in shell:
         marker = f'const buildRevision = "{pack_rev}"; const buildVersion = "{game_version}";'
+        marker += f" window.campZLoadingFrames = {json.dumps(frame_urls)};"
+        marker += f" window.campZBootBytes = {wasm.stat().st_size + len(game_data)};"
         packs = []
         for pack, data in zip(later, later_data):
             rev_of = hashlib.sha256(data).hexdigest()[:12]
@@ -154,6 +165,9 @@ def pack(html, archive, open_server):
                 if asset.is_file():
                     mode = ZIP_STORED if asset == compressed else ZIP_DEFLATED
                     bundle.write(asset, asset.name, compress_type=mode)
+            for frame in frames:
+                relative = "loading/" + frame.name
+                bundle.write(html.parent / relative, relative, compress_type=ZIP_STORED)
     percentage = compressed.stat().st_size / wasm.stat().st_size * 100
     print(f"Build revision: {pack_rev}")
     sizes = [(f"{html.stem}.pck", len(game_data))] + [(pack.name, len(data)) for pack, data in zip(later, later_data)]

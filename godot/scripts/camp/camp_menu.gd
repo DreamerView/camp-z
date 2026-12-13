@@ -12,7 +12,8 @@ const Rules = preload("res://scripts/rules.gd")
 var hud
 var game
 var balance: Label
-var tabs := {}                    # "camp" / "shop" -> TapButton
+var title_label: Label
+const PAGE_NAMES := {"camp": "ЛАГЕРЬ", "shop": "ОРУЖЕЙНАЯ", "medpost": "МЕДПУНКТ", "supply": "СНАБЖЕНИЕ"}
 var pages := {}                   # "camp" / "shop" -> VBoxContainer
 var scroll: ScrollContainer
 var tab := "camp"
@@ -41,24 +42,14 @@ func build() -> void:
 	head.add_theme_constant_override("separation", 8)
 	content.add_child(head)
 	hud.Style.graphic(head, hud.Icons.texture("camp"), hud.EMBER).custom_minimum_size = Vector2(26, 26)
-	hud.label("ЛАГЕРЬ", 20, hud.EMBER, head, false, true).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title_label = hud.label("", 20, hud.EMBER, head, false, true)
+	title_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hud.Style.graphic(head, hud.Icons.texture("coin"), hud.EMBER).custom_minimum_size = Vector2(22, 22)
 	balance = hud.label("$0", 19, hud.PAPER, head, false, true)
 	balance.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	var close: Button = hud.button("✕", head, func(): game.set_camp_menu(false))
 	close.custom_minimum_size = Vector2(44, 40)
 	close.tooltip_text = "Закрыть (Esc / B)"
-	var switch := HBoxContainer.new()
-	switch.add_theme_constant_override("separation", 6)
-	content.add_child(switch)
-	var group := ButtonGroup.new()
-	for entry in [["camp", "Постройки"], ["shop", "Снаряжение"]]:
-		var widget: Button = hud.button(entry[1], switch, show_tab.bind(entry[0]))
-		widget.toggle_mode = true
-		widget.button_group = group
-		widget.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		widget.custom_minimum_size.y = 40
-		tabs[entry[0]] = widget
 	scroll = ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -66,14 +57,14 @@ func build() -> void:
 	var stack := VBoxContainer.new()
 	stack.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(stack)
-	for id in ["camp", "shop"]:
+	for id in PAGE_NAMES:
 		var page := VBoxContainer.new()
 		page.add_theme_constant_override("separation", 6)
 		page.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		stack.add_child(page)
 		pages[id] = page
 	for id in game.camp_config.ids():
-		make_structure_row(id)
+		make_structure_row(id, {"armory": "shop", "medpost": "medpost", "supply": "supply"}.get(id, "camp"))
 	for id in Rules.WEAPONS:
 		if id != "pistol":
 			make_gear_row("weapon:" + id, Rules.WEAPONS[id].title, "weapon", game.equip.bind(id))
@@ -94,9 +85,9 @@ func card(parent: Control) -> VBoxContainer:
 	panel.add_child(box)
 	return box
 
-func make_structure_row(id: String) -> void:
+func make_structure_row(id: String, page: String) -> void:
 	var spec: StructureSpec = game.camp_config.spec(id)
-	var box := card(pages.camp)
+	var box := card(pages[page])
 	var top := HBoxContainer.new()
 	top.add_theme_constant_override("separation", 6)
 	box.add_child(top)
@@ -119,10 +110,11 @@ func make_structure_row(id: String) -> void:
 		widget.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		widget.custom_minimum_size.y = 40
 		widget.add_theme_font_size_override("font_size", 14)
-	rows[id] = {"level": level, "hp": hp, "bar": bar, "line": line, "upgrade": upgrade, "repair": repair}
+	rows[id] = {"page": page, "level": level, "hp": hp, "bar": bar, "line": line, "upgrade": upgrade, "repair": repair}
 
 func make_gear_row(id: String, title: String, icon: String, action: Callable) -> void:
-	var box := card(pages.shop)
+	var page: String = {"vest": "supply", "medkit": "medpost"}.get(id, "shop")
+	var box := card(pages[page])
 	var top := HBoxContainer.new()
 	top.add_theme_constant_override("separation", 6)
 	box.add_child(top)
@@ -137,7 +129,7 @@ func make_gear_row(id: String, title: String, icon: String, action: Callable) ->
 	var act: Button = hud.button("", top, press.bind(action))
 	act.custom_minimum_size = Vector2(118, 40)
 	act.add_theme_font_size_override("font_size", 14)
-	gear[id] = {"card": box.get_parent(), "line": line, "act": act}
+	gear[id] = {"page": page, "card": box.get_parent(), "line": line, "act": act}
 
 func press(action: Callable) -> void:
 	action.call()
@@ -155,7 +147,7 @@ func show_tab(id: String) -> void:
 		return
 	for key in pages:
 		pages[key].visible = key == id
-	tabs[id].set_pressed_no_signal(true)
+	title_label.text = PAGE_NAMES[id]
 	scroll.scroll_vertical = 0
 	if visible:
 		refresh()
@@ -178,14 +170,15 @@ static func clock(seconds: float) -> String:
 func refresh() -> void:
 	build()
 	balance.text = "$%d" % game.gold
-	if tab == "camp":
-		refresh_camp()
-	else:
+	refresh_camp()
+	if tab != "camp":
 		refresh_shop()
 
 func refresh_camp() -> void:
 	for id in rows:
 		var row: Dictionary = rows[id]
+		if row.page != tab:
+			continue
 		var item: CampStructure = game.camp.of(id)
 		var spec: StructureSpec = item.spec
 		row.level.text = "ур. %d/%d" % [item.level, spec.max_level()]
@@ -226,6 +219,8 @@ func refresh_camp() -> void:
 func refresh_shop() -> void:
 	for key in gear:
 		var entry: Dictionary = gear[key]
+		if entry.page != tab:
+			continue
 		var act: Button = entry.act
 		var kind: String = key.get_slice(":", 0)
 		var id: String = key.get_slice(":", 1)

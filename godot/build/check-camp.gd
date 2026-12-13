@@ -84,6 +84,30 @@ func verify() -> void:
 				for edge in [-7.65, 7.65]:
 					assert(camp.blocked(camp.origin() + Vector2(offset, edge), 0.1), "north/south perimeter")
 					assert(camp.blocked(camp.origin() + Vector2(edge, offset), 0.1), "west/east perimeter")
+	for level in range(2, 5):
+		assert(game.upgrade_structure("medpost"))
+		game.camp.step(150.0)
+		var model := "med_station_%d" % level
+		var visible_medical: Array[String] = []
+		for module in camp.modules_of("medpost"):
+			if module.visible:
+				visible_medical.append(type_of(module))
+				for part: Array in camp.solid_parts(module):
+					var box: AABB = (part[0] as Transform3D) * (part[1] as AABB)
+					assert(camp.plate().encloses(Rect2(Vector2(box.position.x, box.position.z),
+							Vector2(box.size.x, box.size.z))), "medical station stays inside the camp")
+		assert(model in visible_medical and not "medical_tent_open" in visible_medical)
+		assert(visible_medical.filter(func(kind: String): return kind.begins_with("med_station_")).size() == 1)
+		for step in range(9):
+			var spot := camp.origin() + Vector2(2.85 + 0.2 * step, 0.5)
+			assert(not camp.blocked(spot, 0.35),
+					"medpost %d approach at step %d" % [level, step])
+		game.place_hero(camp.origin() + Vector2(4.45, 0.5))
+		game.interact_nearby()
+		assert(game.camp_menu_open and game.ui.camp_menu.tab == "medpost")
+		game.set_camp_menu(false)
+		assert(game.camp_guards.staff["Medic"].model.visible)
+		assert(game.camp_guards.staff["Patient"].model.visible)
 	var legacy := CampState.new().setup(game.camp_config)
 	legacy.restore({CampState.CAMP: {"level": 3, "left": 12.0, "total": 40.0, "waited": 5.0}})
 	assert(legacy.camp_level == 1 and not legacy.camp_building())

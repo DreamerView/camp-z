@@ -24,10 +24,6 @@ static var PATH: String = ModelSet.camp_config()
 ## buildings appear) before it comes in anyway; whoever is still there is pushed out of the new boxes.
 @export var level_clear_wait := 20.0
 
-@export_group("Tent menu")
-## The tent menu is at hand within this many metres of the tent.
-@export var menu_reach := 2.6
-
 @export_group("Camp guards")
 ## Seconds before a fallen guard comes back.
 @export var guard_respawn := 25.0

@@ -16,13 +16,24 @@
 		canvas { display: block; outline: none; }
 		[hidden] { display: none !important; }
 		#status {
-			position: fixed; inset: 0; display: grid; place-items: center; padding: 24px;
-			background: radial-gradient(ellipse at 50% 62%, #5a3418 0%, #2a1d12 42%, #120d08 100%);
+			position: fixed; inset: 0; z-index: 15; display: grid; align-items: end; justify-items: center;
+			padding: 20px 24px max(26px, env(safe-area-inset-bottom)); overflow: hidden; background: #120d08;
+			transition: opacity 450ms ease;
 		}
-		.load { width: min(100%, 355px); text-align: center; }
-		h1 {
-			font: 900 clamp(48px, 14vw, 88px)/0.94 system-ui, sans-serif; letter-spacing: 0.04em;
-			margin: 0 0 6px; color: #ff9b42; text-shadow: 0 4px #3a1d0c, 0 0 38px #ff6a1f66;
+		#status.leaving { opacity: 0; pointer-events: none; }
+		.loading-frame, .loading-shade { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+		.loading-frame { object-fit: cover; opacity: 0; transform: scale(1.02); transition: opacity 1000ms ease; }
+		.loading-frame.current { opacity: 1; animation: loading-drift 8s linear both; }
+		@keyframes loading-drift { from { transform: scale(1.02); } to { transform: scale(1.09); } }
+		.loading-shade { background: linear-gradient(180deg, #0005, transparent 24%, transparent 56%, #100b07ee); }
+		.load { position: relative; width: min(100%, 540px); text-align: center; }
+		#message {
+			margin: 0 0 10px; font-weight: 800; letter-spacing: 0.025em; text-shadow: 0 2px 5px #000;
+		}
+		#loading-bytes { margin: 8px 0 0; color: #f6ecd6; font-size: 13px; font-variant-numeric: tabular-nums; }
+		@media (prefers-reduced-motion: reduce) {
+			.loading-frame.current { animation: none; }
+			.loading-frame, #status { transition-duration: 0ms; }
 		}
 		progress {
 			display: block; width: 100%; height: 12px; appearance: none; border: 0;
@@ -32,9 +43,6 @@
 		progress::-webkit-progress-bar { background: #0d0905; }
 		progress::-webkit-progress-value { background: linear-gradient(90deg, #d9692a, #ffb066); border-radius: 4px; }
 		progress::-moz-progress-bar { background: linear-gradient(90deg, #d9692a, #ffb066); border-radius: 4px; }
-		.version { margin: 4px 0 0; color: #7a5d3e; font-size: 12px; font-weight: 800; letter-spacing: 0.1em; }
-		.tagline { margin: 0 0 22px; color: #c9b88f; font-weight: 800; font-size: 13px; letter-spacing: 0.18em; text-transform: uppercase; }
-		#message { min-height: 3em; line-height: 1.45; color: #c9b88f; }
 		/* The boot screen hands over to Godot's full-screen orientation prompt. */
 		.turn { display: none; }
 		@media (orientation: portrait) {
@@ -57,12 +65,13 @@
 <body>
 	<canvas id="canvas" aria-label="Camp Z"></canvas>
 	<div id="status">
+		<img class="loading-frame" alt="" decoding="async">
+		<img class="loading-frame" alt="" decoding="async">
+		<div class="loading-shade" aria-hidden="true"></div>
 		<div class="load">
-			<h1>CAMP Z</h1>
-			<p class="tagline">Лесной лагерь · Последняя ночь</p>
+			<p id="message" role="status">Загрузка игры…</p>
 			<progress id="progress" aria-label="Загрузка игры"></progress>
-			<p id="message" role="status">Загружаем лагерь…</p>
-			<p id="version" class="version"></p>
+			<p id="loading-bytes"></p>
 			<button id="retry" type="button" hidden>Попробовать снова</button>
 			<p class="turn"><strong>Поверните экран</strong><span>Для игры нужна альбомная ориентация</span></p>
 			<noscript>Включите JavaScript, чтобы запустить игру.</noscript>
@@ -163,7 +172,6 @@
 					get: () => Math.max(1, Math.min(realRatio(), 1600 / Math.max(innerWidth, innerHeight, 1))),
 				});
 			}
-			if (typeof buildVersion === 'string') document.getElementById('version').textContent = 'Версия ' + buildVersion;
 			// The packs after index.pck (window.campZPacks: menu.pck, content.pck, then story.pck; scripts/content_pack.gd). The page
 			// fetches them one after another, because the browser streams them many times faster than Godot's
 			// HTTPRequest reads them, keeps them in Cache Storage under their hash (a repeat visit reads them from there)
@@ -232,11 +240,110 @@
 			const status = document.getElementById('status');
 			const progress = document.getElementById('progress');
 			const message = document.getElementById('message');
+			const counter = document.getElementById('loading-bytes');
 			const retry = document.getElementById('retry');
+			const frames = window.campZLoadingFrames || [];
+			const layers = [...status.querySelectorAll('.loading-frame')];
+			const gamePacks = (window.campZPacks || []).filter((pack) => pack.name !== 'story');
+			const bootTotal = window.campZBootBytes || 0;
+			const totalBytes = bootTotal + gamePacks.reduce((sum, pack) => sum + pack.size, 0);
+			let bootLoaded = 0;
+			let warmup = 0;
+			let generation = 0;
+			let meterTimer = 0;
+			let failure = false;
+			let order = [];
+			let last = '';
+			const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+			function pickFrame() {
+				if (!order.length) {
+					order = frames.slice();
+					for (let i = order.length - 1; i > 0; i--) {
+						const j = Math.floor(Math.random() * (i + 1));
+						[order[i], order[j]] = [order[j], order[i]];
+					}
+					if (order.length > 1 && order[order.length - 1] === last) {
+						[order[0], order[order.length - 1]] = [order[order.length - 1], order[0]];
+					}
+				}
+				last = order.pop();
+				return last;
+			}
+			async function playFrames(token) {
+				if (!frames.length) return;
+				let front = 0;
+				let shownAt = 0;
+				while (token === generation) {
+					const layer = layers[front];
+					layer.src = pickFrame();
+					try {
+						await layer.decode();
+					} catch {
+						await sleep(1000);
+						continue;
+					}
+					if (shownAt) await sleep(Math.max(0, shownAt + 5500 - performance.now()));
+					if (token !== generation) return;
+					layers[1 - front].classList.remove('current');
+					layer.classList.add('current');
+					shownAt = performance.now();
+					front = 1 - front;
+					await sleep(1050); // keep the outgoing frame until the crossfade finishes
+				}
+			}
+			const mb = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 1 });
+			function renderProgress() {
+				const packs = (window.campZPackState || []).filter((pack) => pack.name !== 'story');
+				const loaded = Math.min(bootLoaded, bootTotal) + packs.reduce((sum, pack) =>
+					sum + Math.min(pack.loaded, pack.total), 0);
+				if (totalBytes > 0) {
+					counter.textContent = 'Загрузка ' + mb.format(loaded / 1000000) + ' МБ / ' +
+						mb.format(totalBytes / 1000000) + ' МБ';
+					progress.max = 1;
+					progress.value = Math.max(progress.value, Math.min(0.97, 0.97 * loaded / totalBytes), warmup);
+				}
+			}
+			function showLoading() {
+				if (meterTimer) return;
+				status.hidden = false;
+				status.classList.remove('leaving');
+				playFrames(++generation);
+				renderProgress();
+				meterTimer = setInterval(renderProgress, 125);
+			}
+			window.campZLoadingReport = (share, text) => {
+				if (status.hidden || failure) return;
+				warmup = Math.min(0.99, share);
+				message.textContent = text;
+			};
+			window.campZLoadingShow = () => { if (!failure) showLoading(); };
+			window.campZLoadingDone = () => {
+				if (status.hidden || status.classList.contains('leaving') || failure) return;
+				++generation;
+				clearInterval(meterTimer);
+				meterTimer = 0;
+				progress.value = 1;
+				performance.mark('camp-z-ready');
+				status.classList.add('leaving');
+				setTimeout(() => {
+					if (!status.classList.contains('leaving')) return;
+					status.hidden = true;
+					for (const layer of layers) {
+						layer.classList.remove('current');
+						layer.removeAttribute('src');
+					}
+					counter.textContent = '';
+				}, 460);
+			};
+			showLoading();
 			retry.addEventListener('click', () => location.reload());
 			const fail = (error) => {
 				console.error(error);
+				failure = true;
+				status.hidden = false;
+				status.classList.remove('leaving');
 				progress.hidden = true;
+				counter.hidden = true;
 				message.textContent = error instanceof Error ? error.message : String(error);
 				retry.hidden = false;
 			};
@@ -265,17 +372,12 @@
 				await engine.startGame({
 					onProgress(downloaded, total) {
 						if (total > 0) {
-							progress.max = total;
-							progress.value = downloaded;
-							if (downloaded >= total) {
-								message.textContent = 'Запускаем игру…';
-							}
+							bootLoaded = Math.min(bootTotal, downloaded);
 						}
 					},
 				});
+				bootLoaded = bootTotal;
 				window.removeEventListener('unhandledrejection', handleRejection);
-				status.remove();
-				performance.mark('camp-z-ready');
 				watchForUpdates();
 				if (typeof campZPruneCache === 'function') campZPruneCache().catch(() => {});
 			} catch (error) {

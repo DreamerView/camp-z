@@ -17,6 +17,25 @@ func capture() -> void:
 	game.ui.signal_panel.hide()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	game.set_physics_process(false)
+	if "--medical-upgrades" in OS.get_cmdline_user_args():
+		game.ui.root.hide()
+		game.gold = 9999
+		for level in range(2, 5):
+			assert(game.upgrade_structure("medpost"))
+			game.camp.step(100.0)
+			await save("camp1-medpost-%d" % level, game, Vector3(1.1, 2.0, 0.0), Vector3(6, 1.25, -0.5))
+		quit()
+		return
+	if "--building-menus" in OS.get_cmdline_user_args():
+		for view in [["command", Vector2(0, -4.92)], ["armory", Vector2(4.15, -5.5)],
+				["medical", Vector2(4.45, 0.5)], ["supply", Vector2(-3.35, -5.25)]]:
+			game.place_hero(Rules.CAMP_AT + view[1])
+			game.interact_nearby()
+			assert(game.camp_menu_open)
+			await save("camp1-menu-" + view[0], game, Vector3(2.0, 3.5, 1.5), Vector3(0, 1.0, -5.0))
+			game.set_camp_menu(false)
+		quit()
+		return
 	if "--fence-upgrades" in OS.get_cmdline_user_args():
 		game.ui.root.hide()
 		game.gold = 9999

@@ -43,6 +43,8 @@ NOT_IN_MENU = STORY + [
 # allies) and, while the town is off (scripts/rules.gd TOWN_ENABLED, ADR-0019), everything of the town: houses,
 # stations, parked vehicles, the buildings' atlases and the settlement's guards.
 NOT_SHIPPED = [
+    # The HTML loader needs these before index.pck can be mounted. pack_web.py copies them beside the page.
+    "assets/loading/*",
     "assets/models/ally_*", "assets/models/scout*", "assets/models/medic.glb*", "assets/models/rifle*", "assets/models/camp.glb*", "assets/models/camp_*",
     "assets/models/wall_*", "assets/models/gate_*", "assets/models/turret*", "assets/models/car.*", "assets/models/car_*",
     # gold: ground coins left the field in 1.18; only the warm-up queue still staged the model (entry removed)
@@ -51,7 +53,9 @@ NOT_SHIPPED = [
     "shaders/painted_boards*",
 ]
 TOWN_ONLY = [
-    "assets/models/house*", "assets/models/*_station*", "assets/models/vehicle_*", "assets/buildings/*",
+    "assets/models/house*", "assets/models/electro_station*", "assets/models/police_station*",
+    "assets/models/med_station.glb*", "assets/models/med_station_texture*",
+    "assets/models/vehicle_*", "assets/buildings/*",
     # the town's road mask and its picture on the map (scripts/world.gd, scripts/hud.gd load them only with the town)
     "assets/textures/settlement_tracks*", "assets/ui/radar_map*",
     # the settlement's guards (the camp's medic, gunsmith and engineer are staff_doctor_1, staff_electric_1 and

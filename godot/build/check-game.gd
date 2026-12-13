@@ -114,7 +114,7 @@ func verify() -> void:
 	game.ui.refresh()
 	assert(game.camp_status.visible and game.camp_status.health_label.text == "Разрушен" and game.camp_status.health_bar.value == 0.0)
 	# the tent is always restorable at the tent; the others wait for it
-	game.hero_at = game.camp_level().structure_rect("hq").get_center() + Vector2(0, 2.0)
+	game.hero_at = game.Rules.CAMP_AT + Vector2(0, -4.92)
 	assert(game.near_tent())
 	assert(game.camp.repair_block("armory") != "", "the other structures wait for the tent")
 	assert(game.ui.context_action().get("do", "") == "tent")

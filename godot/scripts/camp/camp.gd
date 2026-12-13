@@ -532,19 +532,23 @@ func marker_live(marker: Node) -> bool:
 	var id := structure_of(marker)
 	return id == "" or not bool(shown.get(id, [1, false])[1])
 
-## The tab ("shop") of a menu point within `reach` of `at`, "" when none is.
-func menu_point_near(at: Vector2, reach: float) -> String:
-	var marker := menu_marker_near(at, reach)
-	return "" if marker == null else String(marker.get_meta(&"menu"))
-
-## The live menu point within `reach` of `at` (the armory's counter, the barracks' door, the workshop's bench).
-func menu_marker_near(at: Vector2, reach: float) -> Marker3D:
-	for marker in markers("InteractionPoints"):
-		if marker.has_meta(&"menu") and marker_live(marker):
-			var spot := relative(marker).origin
-			if Vector2(spot.x, spot.z).distance_to(at) <= reach:
-				return marker
-	return null
+## Closest interaction point inside its own small radius. Points stay usable for repairs after damage.
+func menu_point_near(at: Vector2) -> String:
+	var closest := INF
+	var page := ""
+	var holder := get_node_or_null("InteractionPoints")
+	if holder == null:
+		return page
+	for marker in holder.get_children():
+		if not marker.has_meta(&"menu"):
+			continue
+		var spot := relative(marker).origin
+		var distance := Vector2(spot.x, spot.z).distance_squared_to(at)
+		var radius := float(marker.get_meta(&"menu_radius"))
+		if distance <= radius * radius and distance < closest:
+			closest = distance
+			page = String(marker.get_meta(&"menu"))
+	return page
 
 ## The ground rectangles (world space) of camp level `level`'s own solid objects, shown or not: where its buildings
 ## will stand (the level's completion waits while someone stands there, Game.camp_site_busy).

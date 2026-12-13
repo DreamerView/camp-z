@@ -35,6 +35,7 @@ const BUDGETS := [
 	# palisade (16 panels) and steel fence (27 panels) are one MultiMesh each: per panel less
 	["wooden_fence.", 5000], ["metal_fence.", 4000],
 	["level_4_wall.", 10000], ["level_4_gate.", 11000],
+	["med_station_", 18000],
 	["kerosene_lantern.", 4000], ["metal_barrel.", 4000], ["wooden_chair.", 4000], ["field_radio.", 4000],
 	["supply_sack.", 4000], ["lamp_post.", 4000], ["ammo_box.", 3000], ["fuel_canister.", 3000],
 	["turret.", 5200],

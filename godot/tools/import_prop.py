@@ -1,6 +1,6 @@
 """Turn a textured scenery GLB (a car, a crate, ...) into light, game-ready props for both model sets.
 
-blender --background --python tools/import_prop.py -- <source.glb> <model_id> [length_m] [triangles] [texture_px] [optimized_triangles] [fit] [weld_m]
+blender --background --python tools/import_prop.py -- <source.glb> <model_id> [length_m] [triangles] [texture_px] [optimized_triangles] [fit] [weld_m] [double_sided]
 
   length_m             the longest horizontal side in metres (default 4.4, a car); with fit "height", the height
   fit                  "length" (default): longest side along Z, centred on the bounding box - a still prop;
@@ -16,6 +16,7 @@ blender --background --python tools/import_prop.py -- <source.glb> <model_id> [l
                        the gate: 6 167), and the edge collapse cannot take a shard below one triangle; welding
                        them at a few centimetres (0.05) joins the shards so the budget is reached. UVs are kept
                        per face corner. Set 0 to preserve the source's split UV vertices.
+  double_sided         set to "true" for thin props visible from both sides, such as open pavilions
 
 The source stays where it is (tools/props/, not in git). What it does:
   * joins every mesh, applies the transforms, welds glTF's split seam vertices so the decimator collapses a
@@ -38,6 +39,7 @@ TEX = int(ARGS[4]) if len(ARGS) > 4 else 1024
 LIGHT_TRIS = int(ARGS[5]) if len(ARGS) > 5 else 5000
 FIT = ARGS[6] if len(ARGS) > 6 else "length"
 WELD = float(ARGS[7]) if len(ARGS) > 7 else 1e-5
+DOUBLE_SIDED = len(ARGS) > 8 and ARGS[8] == "true"
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUTS = [(os.path.join(ROOT, "assets", "models", MODEL + ".glb"), TRIS),
         (os.path.join(ROOT, "assets", "models-optimized", MODEL + ".glb"), LIGHT_TRIS)]
@@ -109,7 +111,7 @@ if WELD > 1e-5:
     obj.data.update()
 
 for material in bpy.data.materials:
-    material.use_backface_culling = True
+    material.use_backface_culling = not DOUBLE_SIDED
 
 work = tempfile.mkdtemp(prefix="prop_tex_")
 scene = bpy.context.scene
