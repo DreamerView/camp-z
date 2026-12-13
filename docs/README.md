@@ -60,3 +60,4 @@
 | [0035](adr/0035-command-post-expansion.md) | новые здания командного пункта и рост площадки убежища |
 | [0036](adr/0036-perimeter-watch-posts.md) | семь караульных постов, четыре уровня ограждения и общий контур коллизий |
 | [0037](adr/0037-fence-expansion-and-watch-access.md) | рост территории по уровню ограждения и доступ на посты по E |
+| [0038](adr/0038-universal-relay.md) | транспорт комнат CAMP-Z через Universal Relay |

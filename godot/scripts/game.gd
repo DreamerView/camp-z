@@ -749,7 +749,7 @@ func start_game() -> void:
 	var spots := camp_level().spawn_points()
 	hero_at = spots[0] if not spots.is_empty() else Rules.CAMP_AT + Vector2(0, 2.85)
 	if coop_players != null and not spots.is_empty():
-		hero_at = spots[(coop_players.client.me - 1) % spots.size()]     # players of a room start apart
+		hero_at = spots[coop_players.client.spawn_slot() % spots.size()]     # players of a room start apart
 	direction = Vector2.UP
 	hero_model = place_model(hero_id, hero_at)
 	hero_model.rotation.y = facing(direction)

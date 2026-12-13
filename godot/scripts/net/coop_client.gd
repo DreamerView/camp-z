@@ -1,8 +1,4 @@
-## The co-op room connection (server: C:\rust\camp-z-server, protocol in its src/protocol.rs). One WebSocket:
-## text frames are control messages as JSON (create, join, start ...), binary frames are the game itself, relayed
-## by the server to the others with the sender's id in front.
-##
-## The server address: the page's ?server=... (web), else the project setting camp_z/coop/server.
+## CAMP-Z room state over Universal Relay. Legacy JSON endpoints remain available.
 class_name CoopClient
 extends Node
 
@@ -22,7 +18,13 @@ const TO_HOST := 3
 const TO_PLAYER := 4
 const PING_EVERY := 10.0
 const CONNECT_TIME := 8.0
-const DEFAULT_SERVER := "ws://127.0.0.1:8090/ws"
+const DEFAULT_SERVER := "wss://universal-relay.temirkhan-onyx.workers.dev/ws"
+const Wire = preload("res://scripts/net/relay_wire.gd")
+const Rules = preload("res://scripts/rules.gd")
+const PROFILE := 5
+const STOP := 6
+const START_AGAIN := 7
+const PACKETS_PER_FRAME := 128
 
 var socket := WebSocketPeer.new()
 var hello := {}                # create or join, sent once the socket opens
@@ -35,6 +37,10 @@ var players := {}              # id -> {id, name, hero}
 var connecting := 0.0
 var ping_in := PING_EVERY
 var was_open := false
+var legacy := false
+var relay_me := ""
+var relay_ids := {}
+var relay_next_id := 1
 
 func _ready() -> void:
 	set_process(false)
@@ -51,10 +57,25 @@ static func code_in_page() -> String:
 	if not OS.has_feature("web"):
 		for arg in OS.get_cmdline_user_args():
 			if arg.begins_with("--room="):
-				return arg.substr(7).to_upper()
+				return arg.substr(7)
 		return ""
 	var from_page = JavaScriptBridge.eval("new URLSearchParams(location.search).get('room') || ''", true)
-	return str(from_page).strip_edges().to_upper() if typeof(from_page) == TYPE_STRING else ""
+	return str(from_page).strip_edges() if typeof(from_page) == TYPE_STRING else ""
+
+static func uses_legacy() -> bool:
+	if OS.has_feature("web"):
+		var protocol = JavaScriptBridge.eval("new URLSearchParams(location.search).get('protocol') || ''", true)
+		if protocol == "legacy" or protocol == "relay":
+			return protocol == "legacy"
+		if server_url() != str(ProjectSettings.get_setting("camp_z/coop/server", DEFAULT_SERVER)):
+			return server_url() != DEFAULT_SERVER
+	return ProjectSettings.get_setting("camp_z/coop/protocol", "relay") == "legacy"
+
+static func clean_code(room: String) -> String:
+	var value := room.strip_edges()
+	if uses_legacy():
+		return value.to_upper() if value.length() == 5 else ""
+	return value.to_lower() if value.length() == 32 and value.is_valid_hex_number(false) else ""
 
 ## The link a friend opens to join this room.
 func invite_link() -> String:
@@ -67,6 +88,7 @@ func invite_link() -> String:
 	var custom := server_url()
 	if custom != str(ProjectSettings.get_setting("camp_z/coop/server", DEFAULT_SERVER)):
 		link += "&server=" + custom.uri_encode()
+		link += "&protocol=legacy" if legacy else "&protocol=relay"
 	return link
 
 func create(name: String, hero: String) -> void:
@@ -78,6 +100,8 @@ func join(room: String, name: String, hero: String) -> void:
 func open(message: Dictionary) -> void:
 	leave()
 	hello = message
+	legacy = uses_legacy()
+	ping_in = PING_EVERY
 	socket = WebSocketPeer.new()
 	socket.inbound_buffer_size = 1 << 20
 	socket.outbound_buffer_size = 1 << 20
@@ -97,16 +121,23 @@ func is_host() -> bool:
 
 func leave() -> void:
 	if socket.get_ready_state() == WebSocketPeer.STATE_OPEN:
-		socket.send_text(JSON.stringify({"t": "leave"}))
+		if legacy:
+			socket.send_text(JSON.stringify({"t": "leave"}))
+		elif in_room():
+			socket.send(Wire.frame(Wire.LEAVE))
 		socket.close(1000, "leave")
 	reset()
 
 func reset() -> void:
+	hello = {}
 	code = ""
 	me = 0
 	host = 0
 	room_started = false
 	players.clear()
+	relay_me = ""
+	relay_ids.clear()
+	relay_next_id = 1
 	set_process(socket.get_ready_state() != WebSocketPeer.STATE_CLOSED)
 
 func start_run() -> void:
@@ -120,7 +151,24 @@ func set_hero(hero: String) -> void:
 
 func control(message: Dictionary) -> void:
 	if socket.get_ready_state() == WebSocketPeer.STATE_OPEN and in_room():
-		socket.send_text(JSON.stringify(message))
+		if legacy:
+			socket.send_text(JSON.stringify(message))
+			return
+		match str(message.t):
+			"start":
+				if is_host() and not room_started:
+					socket.send(Wire.frame(Wire.START))
+				elif is_host():
+					send_binary(START_AGAIN, PackedByteArray())
+					on_control({"t": "started"})
+			"stop":
+				if is_host():
+					send_binary(STOP, PackedByteArray())
+					on_control({"t": "stopped"})
+			"hero":
+				hello.hero = message.hero
+				apply_profile(me, hello)
+				send_profile()
 
 ## This player's state to everyone else, several times a second (dropped for someone who is behind).
 func send_state(data: PackedByteArray) -> void:
@@ -130,48 +178,67 @@ func send_state(data: PackedByteArray) -> void:
 func send_event(event: Dictionary) -> void:
 	send_binary(EVENT, var_to_bytes(event))
 
-func send_binary(kind: int, data: PackedByteArray) -> void:
+func send_binary(kind: int, data: PackedByteArray, target := "") -> void:
 	if socket.get_ready_state() != WebSocketPeer.STATE_OPEN or not in_room():
 		return
 	var frame := PackedByteArray([kind])
 	frame.append_array(data)
-	socket.send(frame)
+	if legacy:
+		socket.send(frame)
+		return
+	var body := Wire.number(1, Wire.OTHERS if target.is_empty() else Wire.DIRECT)
+	if not target.is_empty():
+		body.append_array(Wire.string(2, target))
+	body.append_array(Wire.blob(4, frame))
+	socket.send(Wire.frame(Wire.RELAY, body))
 
 func _process(delta: float) -> void:
 	socket.poll()
 	var state := socket.get_ready_state()
-	if state == WebSocketPeer.STATE_CONNECTING:
-		connecting -= delta
-		if connecting <= 0.0:
-			socket.close()
-			failed.emit("Сервер кооператива не отвечает")
-			reset()
-		return
-	if state == WebSocketPeer.STATE_OPEN:
-		if not was_open:
-			was_open = true
+	if state == WebSocketPeer.STATE_OPEN and not was_open:
+		was_open = true
+		if legacy:
 			socket.send_text(JSON.stringify(hello))
-		while socket.get_available_packet_count() > 0:
-			var packet := socket.get_packet()
+		else:
+			socket.send(Wire.frame(Wire.HELLO))
+	for index in mini(socket.get_available_packet_count(), PACKETS_PER_FRAME):
+		var packet := socket.get_packet()
+		if legacy:
 			if socket.was_string_packet():
 				on_text(packet.get_string_from_utf8())
 			else:
 				on_binary(packet)
-		ping_in -= delta
-		if ping_in <= 0.0 and in_room():
-			ping_in = PING_EVERY
-			socket.send_text("{\"t\":\"ping\"}")
-		return
+		elif not socket.was_string_packet():
+			on_relay(packet)
 	if state == WebSocketPeer.STATE_CLOSED:
-		set_process(false)
-		if in_room() or not was_open:
-			failed.emit("Связь с комнатой потеряна" if in_room() else "Сервер кооператива недоступен")
+		if socket.get_available_packet_count() > 0:
+			return
+		var notify := in_room() or not hello.is_empty()
+		var error := "Связь с комнатой потеряна" if in_room() else "Сервер кооператива недоступен"
 		reset()
+		if notify:
+			failed.emit(error)
+	elif not in_room() and not hello.is_empty():
+		connecting -= delta
+		if connecting <= 0.0:
+			leave()
+			failed.emit("Сервер кооператива не отвечает")
+	elif state == WebSocketPeer.STATE_OPEN:
+		ping_in -= delta
+		if ping_in <= 0.0:
+			ping_in = PING_EVERY
+			if legacy:
+				socket.send_text('{"t":"ping"}')
+			else:
+				socket.send(Wire.frame(Wire.PING))
 
 func on_text(text: String) -> void:
 	var message = JSON.parse_string(text)
 	if typeof(message) != TYPE_DICTIONARY:
 		return
+	on_control(message)
+
+func on_control(message: Dictionary) -> void:
 	match str(message.get("t", "")):
 		"room":
 			code = str(message.code)
@@ -202,8 +269,9 @@ func on_text(text: String) -> void:
 				players[int(message.id)].hero = str(message.hero)
 			room_changed.emit()
 		"started":
-			room_started = true
-			started.emit()
+			if not room_started:
+				room_started = true
+				started.emit()
 		"stopped":
 			room_started = false
 			stopped.emit()
@@ -217,7 +285,9 @@ func on_binary(packet: PackedByteArray) -> void:
 		return
 	var kind := packet[0]
 	var from := packet[1]
-	var data := packet.slice(2)
+	on_game_payload(kind, from, packet.slice(2))
+
+func on_game_payload(kind: int, from: int, data: PackedByteArray) -> void:
 	if kind == STATE:
 		state_received.emit(from, data)
 	elif kind == EVENT or kind == TO_HOST or kind == TO_PLAYER:
@@ -227,3 +297,116 @@ func on_binary(packet: PackedByteArray) -> void:
 
 func player_name(id: int) -> String:
 	return str(players[id].name) if players.has(id) else "Игрок %d" % id
+
+func on_relay(packet: PackedByteArray) -> void:
+	var envelope := Wire.parse(packet)
+	if envelope.get(1) != Wire.VERSION:
+		leave()
+		failed.emit("Несовместимая версия ретранслятора")
+		return
+	for field: int in envelope:
+		if field == 1:
+			continue
+		var body := Wire.parse(Wire.bytes(envelope, field), 2 if field == Wire.JOINED else 0)
+		match field:
+			Wire.WELCOME:
+				relay_me = Wire.text(body, 1)
+				if str(hello.get("t", "")) == "create":
+					var create_body := Wire.string(1, "CAMP-Z")
+					create_body.append_array(Wire.number(2, 1))
+					create_body.append_array(Wire.number(3, 4))
+					socket.send(Wire.frame(Wire.CREATE, create_body))
+				elif str(hello.get("t", "")) == "join":
+					socket.send(Wire.frame(Wire.JOIN, Wire.string(2, hello.room)))
+			Wire.CREATED, Wire.JOINED:
+				enter_relay_room(field, body)
+			Wire.PLAYER_JOINED:
+				var wire_id := Wire.text(body, 1)
+				var id := add_relay_id(wire_id)
+				on_control({"t": "joined", "player": empty_profile(id)})
+				send_profile(wire_id)
+			Wire.PLAYER_LEFT:
+				var wire_id := Wire.text(body, 1)
+				if relay_ids.has(wire_id):
+					on_control({"t": "left", "id": relay_ids[wire_id]})
+					relay_ids.erase(wire_id)
+			Wire.CLOSED:
+				if in_room():
+					leave()
+					failed.emit("Хозяин закрыл комнату")
+			Wire.RELAY:
+				receive_relay_payload(body)
+			Wire.START:
+				on_control({"t": "started"})
+			Wire.ERROR:
+				var reason := Wire.text(body, 1)
+				on_control({"t": "error", "text": relay_error(reason)})
+				if not in_room():
+					reset()
+
+func enter_relay_room(field: int, body: Dictionary) -> void:
+	var info := Wire.parse(Wire.bytes(body, 1))
+	var roster: Array = body.get(2, []) if field == Wire.JOINED else [relay_me.to_utf8_buffer()]
+	var profiles := []
+	for item: PackedByteArray in roster:
+		profiles.append(empty_profile(add_relay_id(item.get_string_from_utf8())))
+	var self_id := add_relay_id(relay_me)
+	for profile: Dictionary in profiles:
+		if profile.id == self_id:
+			profile.merge(profile_data(hello, self_id), true)
+	var invite := Wire.text(body, 2) if field == Wire.CREATED else str(hello.room)
+	on_control({"t": "room", "code": invite, "you": self_id,
+		"host": add_relay_id(Wire.text(info, 5)), "started": false,
+		"max": int(info.get(4, 4)), "players": profiles})
+	send_profile()
+	if int(info.get(6, 0)) != 0:
+		on_control({"t": "started"})
+
+func add_relay_id(wire_id: String) -> int:
+	if not relay_ids.has(wire_id):
+		relay_ids[wire_id] = relay_next_id
+		relay_next_id += 1
+	return int(relay_ids[wire_id])
+
+func spawn_slot() -> int:
+	return me - 1 if legacy else maxi(0, players.keys().find(me))
+
+func empty_profile(id: int) -> Dictionary:
+	return {"id": id, "name": "Игрок %d" % id, "hero": ""}
+
+func profile_data(profile: Dictionary, id: int) -> Dictionary:
+	var display_name := str(profile.get("name", "")).strip_edges().left(32)
+	var hero := str(profile.get("hero", ""))
+	return {"name": display_name if not display_name.is_empty() else "Игрок %d" % id,
+		"hero": hero if Rules.heroes().has(hero) else ""}
+
+func apply_profile(id: int, profile: Dictionary) -> void:
+	if players.has(id):
+		players[id].merge(profile_data(profile, id), true)
+		room_changed.emit()
+
+func send_profile(target := "") -> void:
+	send_binary(PROFILE, var_to_bytes({"name": str(hello.name).left(32), "hero": hello.hero}), target)
+
+func receive_relay_payload(body: Dictionary) -> void:
+	var from: int = relay_ids.get(Wire.text(body, 3), 0)
+	var payload := Wire.bytes(body, 4)
+	if from == 0 or not players.has(from) or payload.is_empty():
+		return
+	var kind := payload[0]
+	if kind == PROFILE and payload.size() <= 512:
+		var profile = bytes_to_var(payload.slice(1))
+		if profile is Dictionary:
+			apply_profile(from, profile)
+	elif kind == STOP or kind == START_AGAIN:
+		if from == host:
+			on_control({"t": "stopped" if kind == STOP else "started"})
+	else:
+		on_game_payload(kind, from, payload.slice(1))
+
+static func relay_error(reason: String) -> String:
+	match reason:
+		"room_unavailable": return "Комната не найдена или код неверный"
+		"room_full": return "Комната заполнена"
+		"room_active": return "Хозяин уже начал забег"
+		_: return "Ошибка ретранслятора (%s)" % reason

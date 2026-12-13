@@ -1081,7 +1081,7 @@ func build_coop_panel(parent: Control) -> void:
 	coop_code = LineEdit.new()
 	coop_code.name = "RoomCode"
 	coop_code.placeholder_text = "Код"
-	coop_code.max_length = 5
+	coop_code.max_length = 32
 	coop_code.custom_minimum_size.x = 92
 	coop_code.alignment = HORIZONTAL_ALIGNMENT_CENTER
 	coop_code.text_submitted.connect(func(_text): join_room(coop_code.text))
@@ -1145,12 +1145,12 @@ func create_room() -> void:
 	coop.create("", hero_id())
 
 func join_room(code: String) -> void:
-	var clean := code.strip_edges().to_upper()
-	if clean.length() != 5:
-		coop_status.text = "Код комнаты — 5 букв и цифр."
+	var clean := CoopClient.clean_code(code)
+	if clean.is_empty():
+		coop_status.text = "Код комнаты неверный. Скопируй его из ссылки приглашения."
 		return
 	coop_code.text = clean
-	coop_status.text = "Входим в комнату %s…" % clean
+	coop_status.text = "Входим в комнату…"
 	coop.join(clean, "", hero_id())
 
 func copy_link() -> void:
@@ -1167,7 +1167,7 @@ func refresh_coop() -> void:
 	coop_room.visible = inside
 	coop_back.text = "Выйти из комнаты" if inside else "Назад"
 	if inside:
-		coop_title.text = "Комната  %s   ·   %d / %d" % [coop.code, coop.players.size(), coop.room_size]
+		coop_title.text = "Комната   ·   %d / %d" % [coop.players.size(), coop.room_size]
 		coop_link.text = coop.invite_link()
 		var lines := []
 		var ids := coop.players.keys()

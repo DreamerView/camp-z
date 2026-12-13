@@ -2,7 +2,7 @@ config_version=5
 
 [application]
 
-config/version="2.23.0"
+config/version="2.24.0"
 config/name="Camp Z: Last Night 3D"
 run/main_scene="res://boot.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility")
@@ -42,4 +42,4 @@ common/max_physics_steps_per_frame=3
 
 [camp_z]
 
-coop/server="ws://127.0.0.1:8090/ws"
+coop/server="wss://universal-relay.temirkhan-onyx.workers.dev/ws"

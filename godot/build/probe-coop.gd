@@ -1,13 +1,14 @@
 extends SceneTree
-# Co-op through a running server (C:\rust\camp-z-server, default ws://127.0.0.1:8090/ws): the menu creates a room,
+# Co-op through a running server (Universal Relay, configured WSS endpoint): the menu creates a room,
 # a second client joins it by code, the host's "Начать вместе" starts the run for both, states go both ways and
 # the friend's hero walks in the host's world, leaving removes it.
 #   godot --headless --path . -s build/probe-coop.gd
 func _initialize() -> void:
 	verify.call_deferred()
 
-func wait_for(check: Callable, what: String, frames := 600) -> void:
-	for i in frames:
+func wait_for(check: Callable, what: String, seconds := 15.0) -> void:
+	var deadline := Time.get_ticks_msec() + int(seconds * 1000)
+	while Time.get_ticks_msec() < deadline:
 		if check.call():
 			return
 		await process_frame
@@ -22,7 +23,7 @@ func verify() -> void:
 	menu.create_room()
 	await wait_for(func(): return menu.coop.in_room(), "room created")
 	var code: String = menu.coop.code
-	print("PROBE room %s, link %s" % [code, menu.coop_link.text])
+	print("PROBE private room created")
 
 	var friend := CoopClient.new()
 	root.add_child(friend)
@@ -31,7 +32,7 @@ func verify() -> void:
 	var friend_started := [false]
 	friend.started.connect(func(): friend_started[0] = true)
 	friend.join(code.to_lower(), "Друг", "doctor")
-	await wait_for(func(): return friend.in_room() and menu.coop.players.size() == 2, "friend joined")
+	await wait_for(func(): return friend.in_room() and menu.coop_players.text.contains("Друг — Доктор"), "friend joined with profile")
 	assert(menu.coop_players.text.contains("Друг — Доктор"), menu.coop_players.text)
 
 	menu.coop_go.pressed.emit()
@@ -60,5 +61,5 @@ func verify() -> void:
 	friend.send_event({"e": "fire"})
 	friend.leave()
 	await wait_for(func(): return not game.coop_players.remotes.has(remote.id), "friend left")
-	print("PASS probe coop: room %s, join by code, start together, states both ways, remote hero walks, leave" % code)
+	print("PASS probe coop: join by code, start together, states both ways, remote hero walks, leave")
 	quit()
