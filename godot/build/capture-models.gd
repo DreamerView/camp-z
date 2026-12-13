@@ -47,7 +47,7 @@ func capture() -> void:
 	game.camp_holder.visible = false
 	for k in 2:
 		var folder := "res://assets/camp/" if k == 0 else "res://assets/camp-optimized/"
-		var scene: Node3D = load(folder + "Camp.tscn").instantiate()
+		var scene: Node3D = load(folder + "CampLevel1.tscn").instantiate()
 		game.field.add_child(scene)
 		scene.position = Vector3.ZERO
 		game.world.camera.look_at_from_position(Vector3(6.5, 3.6, 8.5), Vector3(0, 0.9, 0))

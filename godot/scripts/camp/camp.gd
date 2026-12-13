@@ -1,4 +1,4 @@
-## The camp: one permanent modular scene (assets/camp/Camp.tscn) that shows the five structures of CampState.
+## The camp: the level 1 shelter scene that shows the five structures of CampState.
 ## Every object is its own instance of a shared GLB (one mesh and one material per model, however many copies), so
 ## the scene can be edited by hand and an upgrade only shows nodes - nothing is rebuilt or replaced:
 ##
@@ -240,6 +240,7 @@ func show_levels(levels: Dictionary, camp_level := 1) -> bool:
 		var id := structure_of(module)
 		var entry: Array = levels.get(id, [1, false])
 		var visible_now := at_camp_level(module, camp_level) and (id == "" or (level_of(module) <= int(entry[0]) \
+				and int(entry[0]) <= int(module.get_meta(&"level_until", 4)) \
 				and not (id == CampState.FENCE and bool(entry[1]))))
 		if module.visible != visible_now:
 			module.visible = visible_now
@@ -279,7 +280,7 @@ func measure_structures() -> void:
 		if id == "" or not bool(module.get_meta(&"solid", true)) or (not module.visible and id == CampState.FENCE):
 			continue
 		var level: int = int(shown.get(id, [1, false])[0])
-		if level_of(module) > level or not at_camp_level(module, shown_camp):
+		if level_of(module) > level or level > int(module.get_meta(&"level_until", 4)) or not at_camp_level(module, shown_camp):
 			continue
 		var area := ground_rect(module)
 		structure_rects[id] = area if not structure_rects.has(id) else (structure_rects[id] as Rect2).merge(area)

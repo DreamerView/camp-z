@@ -50,10 +50,12 @@ func verify() -> void:
 	game.start_game()
 	game.set_physics_process(false)
 	var camp: Camp = game.camp_level()
-	assert(camp.scene_file_path == CampConfig.get_shared().scene_level1, "level 1 runs its own scene (ADR-0030)")
+	assert(camp.scene_file_path == CampConfig.get_shared().scene, "the shelter scene is the only camp scene")
 	var counts := {}
 	var placed := {}
 	for module in camp.modules():
+		if not module.visible:
+			continue
 		var type := type_of(module)
 		var n := 1
 		if module.has_meta(&"pieces"):
@@ -77,7 +79,7 @@ func verify() -> void:
 	var plate := camp.plate()
 	assert(plate.size == Vector2(16, 16), "level 1 territory is 16x16")
 	for module in camp.modules():
-		if not bool(module.get_meta(&"solid", true)):
+		if not module.visible or not bool(module.get_meta(&"solid", true)):
 			continue
 		for part: Array in camp.solid_parts(module):
 			var box: AABB = (part[0] as Transform3D) * (part[1] as AABB)

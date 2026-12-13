@@ -15,7 +15,7 @@ blender --background --python tools/import_prop.py -- <source.glb> <model_id> [l
                        sometimes cuts a thin flat model into thousands of loose shards (the metal fence: 10 288,
                        the gate: 6 167), and the edge collapse cannot take a shard below one triangle; welding
                        them at a few centimetres (0.05) joins the shards so the budget is reached. UVs are kept
-                       per face corner, so the texture does not smear.
+                       per face corner. Set 0 to preserve the source's split UV vertices.
 
 The source stays where it is (tools/props/, not in git). What it does:
   * joins every mesh, applies the transforms, welds glTF's split seam vertices so the decimator collapses a
@@ -77,11 +77,12 @@ bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
 obj.name = MODEL
 source_tris = triangles(obj)
 
-bm = bmesh.new()
-bm.from_mesh(obj.data)
-bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-5)
-bm.to_mesh(obj.data)
-bm.free()
+if WELD > 0.0:
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-5)
+    bm.to_mesh(obj.data)
+    bm.free()
 
 # Blender is Z-up: the longest horizontal side goes along Blender -Y (glTF / Godot +Z), the base to z = 0.
 co = np.array([v.co[:] for v in obj.data.vertices])

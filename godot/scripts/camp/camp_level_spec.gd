@@ -1,15 +1,7 @@
-## One level of the whole camp (CampConfig.camp_levels): the camp's territory and what building it takes. The
-## five structures keep their own levels (StructureSpec); a camp level adds ground round them, its fence line,
-## zones and people. Level 1 is the camp a run starts with; each next level is built once from the tent menu:
-## paid up front, then a timer that runs day and night (CampState.start_camp_level). Data in assets/camp/camp.tres.
-##
-## The scene shows a level's objects by their `camp_level` metadata (Camp.tscn): nodes, NPC places, interaction
-## points and lights of camp level N appear once the camp reaches N; `camp_level_until` hides what a later level
-## replaces. Level 3 (the military outpost) was added this way; levels 4-5 come the same way: one more entry here
-## and their nodes in Camp.tscn.
 class_name CampLevelSpec
 extends Resource
 
+## Available visual stage of the whole camp. The project currently configures only level 1.
 @export var title := ""
 ## The benefit in a few words, for the tent menu.
 @export var benefit := ""

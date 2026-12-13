@@ -164,6 +164,8 @@ b84ad54f4cbcbc0d527482d17e1ac9ab8c5e99f0e6b2e7dec326baf865a5043e  res://assets/m
 9f381c9901ed20528e830339a50ee1d9b22eca059f49ba2ab122cf397ac7e13d  res://assets/models-optimized/kerosene_lantern.glb
 fe9a3732d454b8ed3f15fc29256c8c10446e448fa36a8adf140bc9e80c6550c7  res://assets/models-optimized/lamp_post.glb
 2be80868c0bcf6c0ececf1a6073b44dc745a52f71f5adefa7538c5cf3bd480fa  res://assets/models-optimized/lantern_post.glb
+9da8b59271bd9ac99ff87b9f8d1c339f7ca7cd5030fc09c28698512de20616fa  res://assets/models-optimized/level_4_gate.glb
+ad26c96387b2d8070c7bc1efce547913917c877cd04dbf039d2480909447278d  res://assets/models-optimized/level_4_wall.glb
 68e736a4992a143eeccb30475e66b2f6cb377b78c0655cb502bd745bbb950be5  res://assets/models-optimized/m14.glb
 0c3e6cb9187989e22b02cc1b7334c32a63d204f4ed6f7e4527930855b21eb5e6  res://assets/models-optimized/m4.glb
 f396bb5aeaff41f0437c29d97f0af0dca3cd8e4d8dbf5c4c85f328bfea0323f3  res://assets/models-optimized/maple.glb
@@ -293,6 +295,8 @@ b84ad54f4cbcbc0d527482d17e1ac9ab8c5e99f0e6b2e7dec326baf865a5043e  res://assets/m
 9f381c9901ed20528e830339a50ee1d9b22eca059f49ba2ab122cf397ac7e13d  res://assets/models/kerosene_lantern.glb
 fe9a3732d454b8ed3f15fc29256c8c10446e448fa36a8adf140bc9e80c6550c7  res://assets/models/lamp_post.glb
 2be80868c0bcf6c0ececf1a6073b44dc745a52f71f5adefa7538c5cf3bd480fa  res://assets/models/lantern_post.glb
+78f1bafecbf7359172234aadccc2654f8287339d227cdb8df7dd73bcfb492637  res://assets/models/level_4_gate.glb
+aea73a865475a56cc549f8e22167b7aa08ae25c3975e81281eaa0db90bc9399b  res://assets/models/level_4_wall.glb
 68e736a4992a143eeccb30475e66b2f6cb377b78c0655cb502bd745bbb950be5  res://assets/models/m14.glb
 0c3e6cb9187989e22b02cc1b7334c32a63d204f4ed6f7e4527930855b21eb5e6  res://assets/models/m4.glb
 f396bb5aeaff41f0437c29d97f0af0dca3cd8e4d8dbf5c4c85f328bfea0323f3  res://assets/models/maple.glb

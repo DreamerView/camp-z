@@ -17,6 +17,17 @@ func capture() -> void:
 	game.ui.signal_panel.hide()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	game.set_physics_process(false)
+	if "--fence-upgrades" in OS.get_cmdline_user_args():
+		game.ui.root.hide()
+		game.gold = 9999
+		for level in range(2, 5):
+			assert(game.upgrade_structure("fence"))
+			game.camp.step(100.0)
+			await save("camp1-fence-%d" % level, game, Vector3(0, 4.0, 16.0), Vector3(0, 1.0, 6.5))
+			if level >= 3:
+				await save("camp1-fence-%d-inside" % level, game, Vector3(2.0, 2.2, 1.5), Vector3(-7.65, 1.5, 0))
+		quit()
+		return
 	var views := {
 		"top": [Vector3(0.0, 19.0, 4.0), Vector3(0, 0, 0.5)],
 		"gate": [Vector3(0.0, 1.9, 13.0), Vector3(0, 1.1, 5.0)],

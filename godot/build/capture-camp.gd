@@ -1,5 +1,5 @@
 extends SceneTree
-# The modular camp (assets/camp/Camp.tscn): start menu, top view, the zones, day and night (build/qa/camp-*.png).
+# The level 1 shelter (assets/camp/CampLevel1.tscn): start menu, top view, the zones, day and night (build/qa/camp-*.png).
 func _initialize() -> void:
 	capture.call_deferred()
 func capture() -> void:

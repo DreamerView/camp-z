@@ -17,10 +17,8 @@ const MASK_DENSITY := 2.0
 ## wood inside the siege border so the defenders see a wave coming.
 const YARD := Vector2(10.5, 9.5)
 const OPEN := 14.0
-## Half-size of the square round CAMP_AT kept free of brush and grass: the largest camp level's fenced ground
-## (CampConfig.camp_levels territory, 25.7 m at level 3) with a margin; trees and rocks keep to OPEN and out of this
-## square too (the check comes after every random draw, so the rest of the forest stays where it was).
-const GROUNDS := 13.6
+## Half-size of the square round CAMP_AT kept free of brush and grass: the level 1 camp's 16 m plate with margin.
+const GROUNDS := 8.5
 ## The wild wood: where it grows (past the world's edge too, so the edge is never bare) and the cells it is
 ## scattered over. With the town (ADR-0017) each cell is its own MultiMesh per kind, culled by the camera and by
 ## Quality "forest_range"; without it (ADR-0019) the forest round the compact arena is scattered as one and binned

@@ -6,10 +6,6 @@
 ## story.json is small and ships in index.pck so the menu knows which heroes have a story at once; the frames, the
 ## voice and the story music come in story.pck, the last web pack (tools/build_web.py).
 ##
-## Camp cutscenes (ADR-0026) are the same kind of story, in res://assets/story/camp/level_<N>/: one set of frames,
-## subtitles, motion, sounds and music for every hero, and one voice track per profile ("voices": male, female) in
-## voice/<profile>/. with_voice() picks the chosen hero's track; a story without it plays with subtitles only.
-##
 ## Watched stories are remembered per story id in the [story] section of user://camp_z.cfg (no format change: one
 ## more section, older builds ignore it).
 extends RefCounted
@@ -51,13 +47,6 @@ static func load_folder(path: String, id: String) -> Dictionary:
 	if not data.has("id"):
 		data["id"] = id
 	return data
-
-## The cutscene of the camp's level (ADR-0026), {} when that level has none.
-static func camp_folder(level: int) -> String:
-	return "%s/camp/level_%d" % [ROOT, level]
-
-static func load_camp(level: int) -> Dictionary:
-	return load_folder(camp_folder(level), "camp_level_%d" % level)
 
 ## The narrator's voice profile of a hero: from the hero table's own "woman" field (scripts/rules.gd), never from
 ## the id, the title or the model. "" for an unknown hero.

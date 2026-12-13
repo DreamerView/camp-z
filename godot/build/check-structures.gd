@@ -58,10 +58,8 @@ func verify() -> void:
 	assert(game.weapon_block("m4") == "" and game.weapon_block("ak47") != "")
 	# the scene shows each structure's own level (the fence still at its first level)
 	var view: Camp = game.camp_level()
-	if view.scene_file_path == game.camp_config.scene_level1:
-		assert(view.modules_of("armory", 2).size() == view.modules_of("armory", 1).size(), "level 1's visuals do not grow with structure levels (ADR-0030)")
-	else:
-		assert(view.modules_of("armory", 2).size() > view.modules_of("armory", 1).size())
+	assert(view.scene_file_path == game.camp_config.scene)
+	assert(view.modules_of("armory", 2).size() == view.modules_of("armory", 1).size(), "structure levels stay represented by CampState")
 	for module in view.modules_of("armory", 2):
 		assert(module.visible or Camp.camp_level_of(module) > 1)
 	for module in view.modules_of("fence"):

@@ -137,7 +137,7 @@ var profile_path := SAVE_PATH
 var ability := HeroAbility.new()
 var frame_time_scale := 1.0
 var camp_model: Camp
-var camp_view_level := 1                    # camp level the loaded camp scene was built for (ADR-0030 scenes)
+var camp_view_level := 1                    # the sole camp stage
 var camp_status := preload("res://scripts/camp_status.gd").new()
 var camp_config: CampConfig
 ## The run's camp: structures, upgrades, damage and repairs (plain data, kept whether its scene is loaded or not).
@@ -407,14 +407,6 @@ func warm_up() -> void:
 	if Survivors.GUARD_ROLES:                    # the settlement's guards: only with the town (ADR-0019)
 		for models: Array in Survivors.GUARD_MODELS.values():
 			ids.append_array(models)
-	var full_camp: Camp = null
-	if is_instance_valid(camp_model) and camp.camp_level < 2 and camp_config.scene_level1 != "" \
-			and camp_model.scene_file_path == camp_config.scene_level1:
-		# level 1 runs its own scene (ADR-0030): the later levels' people and batches still warm up now, off-tree
-		full_camp = (load(camp_config.scene) as PackedScene).instantiate() as Camp
-		for place in full_camp.staff_places():
-			if not ids.has(String(place.get_meta(&"model"))):
-				ids.append(String(place.get_meta(&"model")))
 	stream_queue.append_array(ids)
 	stream_queue.append("menus")             # the tent menu's widgets, built now instead of on its first opening
 	stream_queue.append("music")             # the day and night tracks: loaded here, not when the day or night begins
@@ -429,11 +421,6 @@ func warm_up() -> void:
 	var warm: Array = [tracer, guard_tracer, impact_mesh, blood_mesh, muzzle_flash.mesh, Camp.ruins(), StatusBar.quad(), tag, camp_tag]
 	if is_instance_valid(camp_model):
 		warm.append_array(camp_model.warm_items())       # the next camp levels' batches and models, drawn once now
-		if full_camp != null:
-			camp_holder.add_child(full_camp)
-			warm.append_array(full_camp.warm_items())
-			camp_holder.remove_child(full_camp)
-			full_camp.free()
 	world.begin_warm_up([hero_id, "pistol"], warm)
 
 ## Loads from the queue for up to `budget_ms`; when it runs dry the warm-up stage is drawn and cleared.
@@ -785,7 +772,6 @@ func start_game() -> void:
 ## Everything a run left on the field: models, bullets, effects and their pools.
 func clear_run() -> void:
 	stop_ability()
-	drop_camp_story()
 	dev_run_on = false
 	squad.reset()
 	camp_guards.reset()
@@ -869,8 +855,6 @@ func complete_dev_builds() -> void:
 		var item := camp.of(id)
 		if item.upgrading():
 			item.upgrade_left = CampState.WAIT_LEFT
-	if camp.camp_left > CampState.WAIT_LEFT:
-		camp.camp_left = CampState.WAIT_LEFT
 	camp.step(CampState.WAIT_LEFT)
 
 ## The start of a dev run: only the money; the camp and the hero are spared in hurt_structure and hurt_hero.
@@ -915,8 +899,6 @@ func set_up_camp() -> void:
 	# a hit only changes numbers (the status bar); the scene changes when a level, a ruin or a restoration does
 	camp.changed.connect(func(_id: String): refresh_camp_status())
 	camp.upgraded.connect(structure_upgraded)
-	camp.camp_grown.connect(camp_level_built)
-	camp.site_busy = camp_site_busy
 	camp.destroyed.connect(structure_destroyed)
 	camp.restored.connect(func(id: String):
 		show_camp()
@@ -930,7 +912,7 @@ func camp_level() -> Camp:
 func load_camp_view() -> void:
 	if is_instance_valid(camp_model):
 		return
-	camp_model = CampSite.new().setup(camp_config, camp_holder, camp.camp_level)
+	camp_model = CampSite.new().setup(camp_config, camp_holder)
 	camp_view_level = camp.camp_level
 	camp_plate_rect = camp_model.plate()
 	show_camp()
@@ -1017,123 +999,13 @@ func camp_site_busy(level: int) -> bool:
 				return true
 	return false
 
-## The camp's next level is built: territory, fence line, zones, lamps and people come in at once; level 1's own
-## scene (ADR-0030) is replaced by the fuller scene when the level outgrows it, and stays otherwise. Money, the
-## wave, the hour, the squad and every structure's state stay.
-func camp_level_built(level: int) -> void:
-	var wanted: String = camp_config.scene_level1 if level <= 1 and camp_config.scene_level1 != "" else camp_config.scene
-	if is_instance_valid(camp_model) and camp_model.scene_file_path != wanted:
-		unload_camp_view()      # the level's own scene takes over (ADR-0030); state, money and wave stay put
-		load_camp_view()
-	else:
-		show_camp()
-	upgraded += 1
-	award_construction()
-	var spec := camp_config.camp_level(level)
-	ui.notice("Лагерь · уровень %d «%s» построен" % [level, spec.title])
-	if active:
-		play_sound("build", -8.0)
-		queue_camp_story(level)
-
-# --- camp cutscenes (ADR-0026) ----------------------------------------------------------------------------
-## A camp level with a cutscene (assets/story/camp/level_<N>, the hero intros' StoryPlayer) shows it once per run,
-## after that level is actually built, at the first safe moment: by day (a night's wave is over first), the hero alive
-## and inside the camp, no enemy near, not just hit, the tent standing, nothing else on screen. The run is paused
-## meanwhile (`paused`: no timers, no fight) and goes on from the same moment; the new camp works while it waits.
-## The narrator is the chosen hero's voice profile (Story.voice_profile). Never in a co-op room: the others play on.
-const Story = preload("res://scripts/story/story_library.gd")
-const STORY_MARKER := "res://assets/music/story.ogg"     # story.pck is mounted (ContentPack.MARKERS)
-const STORY_THREAT := 18.0           # m: no enemy this close to the hero
-const STORY_CHECK := 0.5             # s between two looks for a safe moment
-
-var camp_story: StoryPlayer = null   # the camp cutscene on screen
-var camp_story_due := 0              # the camp level whose cutscene waits for a safe moment (0: none)
-var camp_story_state := {}           # this run: level -> "pending", "playing", "completed" or "skipped"
-var camp_story_check := 0.0
-
-func queue_camp_story(level: int) -> void:
-	if coop_players != null and coop_players.client.in_room() or camp_story_state.has(level):
-		return
-	if not Story.load_camp(level).is_empty():
-		camp_story_state[level] = "pending"
-		camp_story_due = level
-
-## Looked at twice a second while a cutscene waits (and story.pck is in, so the player never sees a loading
-## screen for it); nothing at all otherwise.
-func step_camp_story(delta: float) -> void:
-	if camp_story_due == 0 or camp_story != null:
-		return
-	camp_story_check -= delta
-	if camp_story_check > 0.0:
-		return
-	camp_story_check = STORY_CHECK
-	if camp_story_safe():
-		play_camp_story(camp_story_due)
-
-func camp_story_safe() -> bool:
-	if not active or paused or ui.portrait or hero_hp <= 0 or camp_menu_open or not perk_choices.is_empty():
-		return false
-	if phase != "day" or pinned_by != null or invincible > 0.0 or ability.is_running():
-		return false
-	if not camp_operational() or not is_instance_valid(camp_model) or not camp_plate().has_point(hero_at):
-		return false
-	return in_range(hero_at, STORY_THREAT).is_empty() and camp_story_files()
-
-func camp_story_files() -> bool:
-	return ResourceLoader.exists(STORY_MARKER)
-
-func play_camp_story(level: int) -> void:
-	camp_story_due = 0
-	var data := Story.with_voice(Story.load_camp(level), Story.voice_profile(hero_id))
-	if data.is_empty():
-		camp_story_state.erase(level)
-		return
-	camp_story_state[level] = "playing"
-	paused = true
-	firing = false
-	shoulder_aim = false
-	look_finger = -1
-	ui.reset_touch()
-	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	camp_story = StoryPlayer.new()
-	camp_story.name = "CampStory"
-	camp_story.setup(data, camp_story_files, sound_on)
-	camp_story.finished.connect(camp_story_finished.bind(level, str(data.id)))
-	add_child(camp_story)
-	get_viewport().disable_3d = true     # the story covers the screen: the camp is not drawn behind it
-
-func camp_story_finished(skipped: bool, level: int, story_id: String) -> void:
-	camp_story = null
-	camp_story_state[level] = "skipped" if skipped else "completed"
-	get_viewport().disable_3d = false
-	Story.mark_watched(settings, story_id)    # the profile's history ([story]); the run's rule is camp_story_state
-	save_profile()
-	if not active:
-		return
-	if phase == "night":
-		MusicManager.play_night()
-	else:
-		MusicManager.play_day()
-	paused = false
-	capture_mouse()
-
-## A new run or the way out: a cutscene on screen goes without a word, a waiting one is dropped, and the next run
-## may show them again.
-func drop_camp_story() -> void:
-	camp_story_due = 0
-	camp_story_state.clear()
-	if camp_story != null:
-		camp_story.queue_free()
-		camp_story = null
-		get_viewport().disable_3d = false
-
 func structure_destroyed(id: String) -> void:
 	show_camp()
 	detection.stop_target(camp_target(id))
 	camp_warning = 3.2
 	var spec := camp_config.spec(id)
 	match id:
-		CampState.HQ: ui.notice("Палатка разрушена: развитие и замена охраны на паузе")
+		CampState.HQ: ui.notice("Палатка разрушена: найм и замена охраны на паузе")
 		CampState.FENCE: ui.notice("Ограждение пробито: зомби идут в лагерь")
 		_: ui.notice("%s разрушен" % spec.title)
 
@@ -1317,8 +1189,7 @@ func toggle_camp_menu() -> void:
 		ui.camp_menu.show_tab(spot)
 		set_camp_menu(true)
 	else:
-		ui.notice("Меню лагеря — у главного навеса, оружие и патроны — у оружейного павильона" if camp.camp_level < 2 else ("Меню лагеря — у палатки или оружейного поста"
-				if camp.camp_level < 3 else "Меню лагеря — у палатки, казармы, мастерской или оружейного поста"))
+		ui.notice("Меню лагеря — у главного навеса, оружие и патроны — у оружейного павильона")
 
 ## A menu point with a `report` (the barracks' door: the squad; the workshop's bench: repairs) says what it is for
 ## as the same tent menu opens there; true when there is one.
@@ -1340,27 +1211,6 @@ func menu_report() -> bool:
 func watch_tent() -> void:
 	if camp_menu_open and menu_spot() == "":
 		set_camp_menu(false)
-
-## The tent menu's "Расширить": the camp's next level, paid now (once: a second press finds it building), built
-## when its timer runs out, day or night, wherever the hero is.
-func upgrade_camp() -> bool:
-	if not active:
-		return false
-	var blocked := camp.camp_block()
-	var price := camp.camp_cost()
-	if blocked == "" and not economy.can_afford(price):
-		blocked = "Нужно $%d" % price
-	if blocked != "":
-		ui.notice(blocked)
-		return false
-	economy.spend(price)
-	camp.start_camp_level()
-	complete_dev_builds()
-	if camp.camp_building():
-		ui.notice("Лагерь: строится уровень %d «%s» · %d с" % [camp.camp_level + 1, camp.camp_next().title, ceili(camp.camp_left)])
-	play_sound("build", -9.0)
-	ui.refresh()
-	return true
 
 func structure_upgrade_price(id: String) -> int:
 	return camp.upgrade_cost(id)
@@ -1634,7 +1484,6 @@ func _process(delta: float) -> void:
 		save_profile()
 	if not is_physics_processing():
 		return
-	step_camp_story(real_delta)
 	if ability.is_running() or ability.time_scale < 1.0:
 		ability.step(ability.now(), real_delta, active and not paused and not ui.portrait)
 		# The frame's scaled delta has already been calculated by Godot.
@@ -1677,7 +1526,7 @@ func tick(delta: float) -> void:
 		ui.refresh()
 
 func set_pause(value: bool) -> void:
-	if not active or not perk_choices.is_empty() or camp_story != null:
+	if not active or not perk_choices.is_empty():
 		return
 	paused = value
 	firing = false

@@ -44,7 +44,7 @@ func verify() -> void:
 	var menu := boot()
 	assert(not menu.content.pending(), "desktop: one pack, nothing to download")
 	assert(menu.game == null and is_instance_valid(menu.picture), "the still picture shows before the game is built")
-	assert(not ResourceLoader.has_cached("res://assets/camp/Camp.tscn"), "the still menu loads nothing of the game")
+	assert(not ResourceLoader.has_cached("res://assets/camp/CampLevel1.tscn"), "the still menu loads nothing of the game")
 	assert(menu.hero_page.find_children("Hero_*", "Button", true, false).size() == 4 and menu.look_buttons.size() == 2, "four class cards and the look switch")
 	assert(menu.home.visible and not menu.hero_page.visible)
 	assert(menu.start_button.disabled and not menu.start_button.find_child("StartTitle", true, false).visible and menu.start_button.find_child("StartLoading", true, false).visible, "start shows loading and cannot be pressed until the main scene is built")

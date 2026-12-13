@@ -18,11 +18,8 @@ func capture() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	game.set_physics_process(false)
 	game.gold = 99999
-	for step in 2:
-		game.upgrade_structure("hq")
-		game.camp.step(999.0)
-		game.upgrade_camp()
-		game.camp.step(999.0)
+	game.upgrade_structure("hq")
+	game.camp.step(999.0)
 	await save("workbench-front", game, Vector3(-8.0, 1.5, 1.7), Vector3(-11.4, 0.8, 1.8))
 	await save("workbench-close", game, Vector3(-9.7, 1.35, 1.75), Vector3(-11.5, 0.95, 1.8))
 	await save("workbench-wide", game, Vector3(-6.0, 2.6, -3.5), Vector3(-11.0, 0.7, 1.8))

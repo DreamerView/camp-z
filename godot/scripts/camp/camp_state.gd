@@ -10,9 +10,7 @@
 ##     back at the same level;
 ##   * a destroyed tent (hq) stops every upgrade: development waits until the tent is restored. The other
 ##     structures keep working;
-##   * the whole camp has a level too (CampConfig.camp_levels): its territory, fence line, zones and people. It is
-##     built like an upgrade (paid once, a timer day and night, waiting while the tent lies in ruins) and adds
-##     to the structures, never replaces them: their levels, health and timers stay as they are.
+##   * the whole camp uses its sole configured stage; legacy saved stages are clamped on restore.
 ## Money is not handled here: the game checks and spends it (Economy) around start_upgrade and repair.
 class_name CampState
 extends RefCounted
@@ -23,7 +21,6 @@ signal upgraded(id: String, level: int)
 signal destroyed(id: String)
 signal restored(id: String)
 ## The whole camp reached a new level (its territory, zones and people come in).
-signal camp_grown(level: int)
 
 const HQ := "hq"
 const FENCE := "fence"
@@ -212,7 +209,6 @@ func finish_camp_level() -> void:
 		if item.operational():
 			item.hp = minf(item.max_hp, item.hp + bonus)
 		changed.emit(id)
-	camp_grown.emit(camp_level)
 	changed.emit(CAMP)
 
 ## A benefit of the camp's level (each level lists its full set).
@@ -306,10 +302,11 @@ func restore(data: Dictionary) -> void:
 			structures[id].from_dict(data[id])
 		changed.emit(id)
 	var whole: Dictionary = data.get(CAMP, {})
-	camp_level = clampi(int(whole.get("level", 1)), 1, config.max_camp_level())
-	camp_left = float(whole.get("left", 0.0))
-	camp_total = float(whole.get("total", 0.0))
-	camp_waited = float(whole.get("waited", 0.0))
+	var saved_level := int(whole.get("level", 1))
+	camp_level = clampi(saved_level, 1, config.max_camp_level())
+	camp_left = float(whole.get("left", 0.0)) if saved_level <= config.max_camp_level() else 0.0
+	camp_total = float(whole.get("total", 0.0)) if saved_level <= config.max_camp_level() else 0.0
+	camp_waited = float(whole.get("waited", 0.0)) if saved_level <= config.max_camp_level() else 0.0
 	changed.emit(CAMP)
 
 ## Benchmarks and checks: every structure gets `hp` of health, so a long horde run keeps the camp standing.
