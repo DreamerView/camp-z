@@ -1,4 +1,4 @@
-# ADR-0032: Keep the camp at level 1
+# ADR-0033: Keep the camp at level 1
 
 **Status:** accepted
 

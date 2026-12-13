@@ -1,6 +1,6 @@
 ## Camp guards: the tent's own watch, apart from the hero's followers (Squad). Their number is the tent level's
-## `guards` effect plus the camp level's (the guard post of the survivors' camp); the route is the camp level's. They walk the patrol route, look for the nearest zombie in sight, shoot it, chase no further
-## than the leash from the camp and walk back to their route. A fallen guard comes back after
+## `guards` effect plus the camp level's (the guard post of the survivors' camp); the route is the camp level's. They walk the patrol route point to point, pausing to look outwards, shoot the nearest zombie they can see (over level 1's low fence included), close in on it no further
+## than the leash from the camp and walk back to the route. A fallen guard comes back after
 ## CampConfig.guard_respawn seconds; while the tent is below CampConfig.guard_pause_below of its health (or in
 ## ruins) the count pauses, and the living keep fighting.
 ##
@@ -24,6 +24,13 @@
 ## idle clip of their pack. A `patient` place (a wounded man on the ward bed, ADR-0031) lies instead: the pack's
 ## death clip played to its end and held, the marker's height is the bed's top. Another level's scene has its own
 ## places: a person of the same name moves to the new place, one without a place here steps away (hidden).
+##
+## Ambient residents (the camp's neighbours: the cook, the radio operator, people walking their errands
+## between the fire, the shelter, the supply corner and the posts) are visual only, from the scene's
+## `Residents` places (Camp.ambient_routes): they walk their route with the squad's paths and clips, pause
+## facing each place, and are in nobody's target lists — they never shoot and zombies never hunt them.
+## While a zombie is near the camp they stop and watch instead of walking past a fight. A scene without
+## `Residents` (levels 2+) has none; sync_staff rebuilds them when the camp's view changes.
 class_name CampGuards
 extends RefCounted
 
@@ -43,6 +50,12 @@ var spawned := 0
 var route := PackedVector2Array()
 ## Camp staff: NPC place name -> its person (Squad.Fighter, never in the squad's lists).
 var staff := {}
+## Ambient residents: the scene's Residents people (Squad.Fighter, visual only). The array object is
+## registered in Squad.body_groups once, so fighters and residents step round one another.
+var residents: Array = []
+var residents_linked := false
+## The camp scene the residents were built for ("" while a model is still missing from the loaded packs).
+var residents_key := ""
 ## Sentries: one entry per tower post (the sentry, or null while it waits to come back) and their timers.
 var sentries: Array = []
 var sentry_respawn: Array[float] = []
@@ -63,6 +76,8 @@ func reset() -> void:
 		if is_instance_valid(person.model):
 			person.model.queue_free()
 	staff.clear()
+	free_residents()
+	residents_key = ""
 	for unit in sentries:
 		if unit != null and is_instance_valid(unit.model):
 			unit.model.queue_free()
@@ -89,7 +104,8 @@ func step(game, state: CampState, delta: float) -> void:
 		units.append(null)
 		respawn.append(0.0)        # a new slot's guard reports at once (if the tent allows it)
 	var open := respawn_open(state)
-	var near: bool = game.hero_at.distance_to(Rules.CAMP_AT) < config.far_distance or zombies_near(game)
+	var threat := zombies_near(game)
+	var near: bool = game.hero_at.distance_to(Rules.CAMP_AT) < config.far_distance or threat
 	for slot in units.size():
 		var unit = units[slot]
 		if unit == null:
@@ -101,6 +117,8 @@ func step(game, state: CampState, delta: float) -> void:
 		if near:
 			step_guard(game, unit, delta)
 	step_sentries(game, state, delta, open, near)
+	if near:
+		step_residents(game, delta, threat)
 	if near:
 		for person in staff.values():
 			if bool(person.spec.get("patient", false)):
@@ -119,8 +137,11 @@ func spawn(game, slot: int) -> Squad.Fighter:
 	var stats: Dictionary = config.guard_stats.duplicate()
 	stats["model"] = config.guard_models[slot % config.guard_models.size()]
 	stats["name"] = config.guard_names[slot % config.guard_names.size()]
-	var point := patrol_point(slot)
+	var points := route if not route.is_empty() else config.patrol
+	var start_index := posmod(slot, points.size())
+	var point := patrol_point(start_index)
 	var unit: Squad.Fighter = game.squad.make_fighter(game, stats, point, 0.0, Vector2.DOWN)
+	unit.route_index = start_index
 	unit.role = ROLE
 	unit.post = point
 	unit.stationed = false
@@ -159,6 +180,7 @@ func sync_staff(game, camp: Camp) -> void:
 	for name in staff.keys():
 		if not seen.has(name) and is_instance_valid(staff[name].model) and staff[name].model.visible:
 			staff[name].model.visible = false   # a person of another level's scene steps away
+	sync_residents(game, camp)   # the scene's ambient people (Residents), rebuilt with the view
 
 func spawn_staff(game, camp: Camp, marker: Marker3D) -> Squad.Fighter:
 	# On the web the game is built behind the start menu on menu.pck alone, while the staff models (and their
@@ -211,6 +233,112 @@ static func lay_patient(person: Squad.Fighter) -> void:
 			player.seek(player.current_animation_length, true)
 			player.speed_scale = 0.0
 
+# --- ambient residents: the camp's neighbours, visual only --------------------------------------------------
+
+## The scene's `Residents` people for this view: built once per camp scene (a level without the node has
+## none), rebuilt when the view changes. A model that is not in the loaded packs yet (the web menu build)
+## leaves the key unset so the next sync (content arrived) tries again, as with the staff.
+func sync_residents(game, camp: Camp) -> void:
+	var routes := camp.ambient_routes()
+	var key := camp.scene_file_path
+	if key == residents_key and residents.size() == routes.size():
+		return
+	free_residents()
+	residents_key = key
+	if routes.is_empty():
+		return
+	for def in routes:
+		var person := spawn_resident(game, def)
+		if person == null:
+			residents_key = ""
+			free_residents()
+			return
+		residents.append(person)
+	if not residents_linked:
+		game.squad.body_groups.append(residents)
+		residents_linked = true
+
+func free_residents() -> void:
+	for person in residents:
+		if is_instance_valid(person.model):
+			person.model.queue_free()
+	residents.clear()
+
+func spawn_resident(game, def: Dictionary) -> Squad.Fighter:
+	if not ResourceLoader.exists(game.world.model_path(String(def.model))):
+		return null
+	var stats := {"model": String(def.model), "name": String(def.title), "weapon": String(def.weapon),
+			"hp": 100, "armor": 0, "speed": config.resident_speed, "range": 0.0, "damage": 0.0, "interval": 1.0, "pellets": 0}
+	var at: Array = def.at
+	var face: Array = def.face
+	var first_face: Vector2 = face[0]
+	var person: Squad.Fighter = game.squad.make_fighter(game, stats, at[0], 0.0,
+			first_face if first_face != Vector2.ZERO else Vector2.DOWN)
+	person.role = "resident"
+	person.route = PackedVector2Array(at)
+	person.route_face = PackedVector2Array(face)
+	person.pause_at = PackedFloat32Array(def.pause)
+	person.post = at[0]
+	person.stationed = person.route.size() < 2
+	person.route_index = 1 if person.route.size() > 1 else 0
+	return person
+
+## A resident walks its route point to point (the squad's throttled grid paths), pauses facing each place
+## and walks on; a one-point route stands at its place. While a zombie is near the camp everyone stops
+## and looks outwards — neighbours do not stroll past a fight at the fence.
+func step_residents(game, delta: float, threat: bool) -> void:
+	for person in residents:
+		if not is_instance_valid(person.model) or not person.model.visible:
+			continue
+		var previous: Vector2 = person.at
+		if threat:
+			var outward: Vector2 = person.at - Rules.CAMP_AT
+			if outward.length_squared() > 0.25:
+				person.heading = outward.normalized()
+		elif person.wait_left > 0.0:
+			person.wait_left -= delta
+		elif person.stationed:
+			var face0: Vector2 = person.route_face[0]
+			if face0 != Vector2.ZERO:
+				person.heading = face0
+		else:
+			var goal: Vector2 = person.route[person.route_index]
+			person.post = goal
+			if person.at.distance_squared_to(goal) < 0.25:
+				arrive_resident(person)
+			else:
+				game.squad.move_toward_goal(game, person, goal, delta, config.resident_speed)
+				if stuck_skip(person, delta):
+					arrive_resident(person)
+		game.squad.update_model(game, person, previous, delta)
+
+## At a route point: pause facing the place (its own `pause` meta, else the configured range), then on.
+func arrive_resident(person: Squad.Fighter) -> void:
+	var index := person.route_index
+	var pause := person.pause_at[index] if index < person.pause_at.size() else -1.0
+	person.wait_left = pause if pause >= 0.0 else randf_range(config.resident_pause_min, config.resident_pause_max)
+	var face: Vector2 = person.route_face[index]
+	if face != Vector2.ZERO:
+		person.heading = face
+	person.route_index = (index + 1) % person.route.size()
+	person.path.clear()
+	person.stuck_time = 0.0
+	person.stuck_at = person.at
+
+## No progress toward the goal for a few seconds (a point blocked by a body, a path that ends short):
+## report it so the caller moves on instead of pushing at the same spot forever.
+func stuck_skip(unit: Squad.Fighter, delta: float) -> bool:
+	if unit.at.distance_squared_to(unit.stuck_at) > 0.04:
+		unit.stuck_at = unit.at
+		unit.stuck_time = 0.0
+		return false
+	unit.stuck_time += delta
+	if unit.stuck_time > 2.5:
+		unit.stuck_time = 0.0
+		unit.stuck_at = unit.at
+		return true
+	return false
+
 func step_guard(game, unit: Squad.Fighter, delta: float) -> void:
 	unit.cooldown = maxf(0.0, unit.cooldown - delta)
 	unit.recoil = maxf(0.0, unit.recoil - delta)
@@ -218,41 +346,120 @@ func step_guard(game, unit: Squad.Fighter, delta: float) -> void:
 	unit.search_delay -= delta
 	var previous := unit.at
 	var enemy = unit.enemy
-	if enemy != null and (enemy.hp <= 0 or enemy.at.distance_to(Rules.CAMP_AT) > config.guard_leash):
+	var far := config.guard_sight * 1.4
+	if enemy != null and (enemy.hp <= 0 or unit.at.distance_squared_to(enemy.at) > far * far):
 		unit.enemy = null
 		enemy = null
+		unit.obscured = 0.0
 		unit.path.clear()
+		resume_patrol(unit)
 	if enemy == null and unit.search_delay <= 0.0 and not game.enemies.is_empty():
 		unit.search_delay = config.guard_search
 		enemy = find_target(game, unit)
 		unit.enemy = enemy
-	if enemy != null:
-		var reach := float(unit.spec.range) + float(enemy.radius)
-		var visible := Squad.can_see(game, unit, enemy.at, game.aim_height(enemy, 1.05))
-		if not visible or unit.at.distance_squared_to(enemy.at) > reach * reach:
-			walk_to(game, unit, enemy.at, delta)
-		else:
-			unit.heading = unit.at.direction_to(enemy.at)
-			if unit.cooldown <= 0.0:
-				game.squad.fire_at(game, unit, enemy)
-	else:
-		if unit.at.distance_squared_to(unit.post) < 0.16:
-			# next point of the route
-			var index := route.find(unit.post - Rules.CAMP_AT)
-			unit.post = patrol_point(index + 1)
+		if enemy != null:
+			unit.wait_left = 0.0
 			unit.path.clear()
-		walk_to(game, unit, unit.post, delta, float(unit.spec.speed) * 0.55)
+	if enemy != null:
+		var visible := Squad.can_see(game, unit, enemy.at, game.aim_height(enemy, 1.05))
+		unit.obscured = 0.0 if visible else unit.obscured + delta
+		if visible:
+			unit.heading = unit.at.direction_to(enemy.at)
+			var reach := float(unit.spec.range) + float(enemy.radius)
+			if unit.at.distance_squared_to(enemy.at) <= reach * reach:
+				if unit.cooldown <= 0.0:
+					game.squad.fire_at(game, unit, enemy)
+			else:
+				# close in to just inside the weapon's reach, never past the leash round the camp: a zombie
+				# at the fence is shot over it (level 1) or taken at the fence line, not run down in the forest
+				var aim: Vector2 = enemy.at - unit.heading * reach * 0.8
+				var from_camp: Vector2 = aim - Rules.CAMP_AT
+				if from_camp.length() > config.guard_leash:
+					aim = Rules.CAMP_AT + from_camp.normalized() * config.guard_leash
+				walk_to(game, unit, aim, delta)
+		elif unit.obscured > config.guard_lose_sight:
+			unit.enemy = null
+			unit.obscured = 0.0
+			unit.path.clear()
+			resume_patrol(unit)
+		else:
+			if unit.obscured > 0.6 and unit.search_delay <= 0.0 and not game.enemies.is_empty():
+				unit.search_delay = config.guard_search
+				var other = find_target(game, unit)
+				if other != null and other != enemy:
+					enemy = other
+					unit.enemy = other
+					unit.obscured = 0.0
+					unit.path.clear()
+					game.squad.update_model(game, unit, previous, delta)
+					return
+			if game.inside_gates(unit.at) == game.inside_gates(enemy.at):
+				walk_to(game, unit, enemy.at, delta)        # the same side of the fence: go and find it
+			else:
+				walk_to(game, unit, fence_line_point(game, enemy.at), delta)   # across the fence: its line, on our side
+	else:
+		patrol(game, unit, delta)
 	game.squad.update_model(game, unit, previous, delta)
+
+## Walking the patrol route: the next point is the guard's own index (never looked up by position, which
+## float drift turned into "back to the first point"), a pause at each point looking outwards, and a point
+## that cannot be reached (a body standing on it, a path ending short) is skipped after a few seconds
+## instead of being pushed at forever.
+func patrol(game, unit: Squad.Fighter, delta: float) -> void:
+	if route.is_empty():
+		return
+	unit.route_index = posmod(unit.route_index, route.size())
+	if unit.wait_left > 0.0:
+		unit.wait_left -= delta
+		return
+	var goal := Rules.CAMP_AT + route[unit.route_index]
+	unit.post = goal
+	if unit.at.distance_squared_to(goal) < 0.49:
+		var point: Vector2 = route[unit.route_index]
+		unit.wait_left = randf_range(config.guard_pause_min, config.guard_pause_max)
+		if point.length_squared() > 0.09:
+			unit.heading = point.normalized()
+		unit.route_index = posmod(unit.route_index + 1, route.size())
+		unit.path.clear()
+		unit.stuck_time = 0.0
+		unit.stuck_at = unit.at
+		return
+	walk_to(game, unit, goal, delta, float(unit.spec.speed) * config.guard_patrol_mult)
+	if stuck_skip(unit, delta):
+		unit.route_index = posmod(unit.route_index + 1, route.size())
+		unit.path.clear()
+
+## Back on the route at the point nearest to where the guard stands (no traipsing across the camp).
+func resume_patrol(unit: Squad.Fighter) -> void:
+	if route.is_empty():
+		return
+	var best := 0
+	var best_d := INF
+	for i in route.size():
+		var d := unit.at.distance_squared_to(Rules.CAMP_AT + route[i])
+		if d < best_d:
+			best_d = d
+			best = i
+	unit.route_index = best
+	unit.wait_left = 0.0
+	unit.stuck_time = 0.0
+	unit.stuck_at = unit.at
+
+## The camp's fence line (just inside the plate) nearest the way to `enemy_at`.
+func fence_line_point(game, enemy_at: Vector2) -> Vector2:
+	var inset: Rect2 = game.camp_plate().grow(-0.7)
+	return Vector2(clampf(enemy_at.x, inset.position.x, inset.end.x), clampf(enemy_at.y, inset.position.y, inset.end.y))
 
 ## The guards' paths use the squad's throttled grid paths; `post` stays the patrol point it returns to.
 func walk_to(game, unit: Squad.Fighter, goal: Vector2, delta: float, speed := -1.0) -> void:
 	game.squad.move_toward_goal(game, unit, goal, delta, speed)
 
-## The nearest zombie in sight within the leash (nearest first, sight lines only until one is clear).
+## The nearest zombie in sight (nearest first, sight lines only until one is clear). Engaging is bounded
+## by the guard's own sight; the chase stops at the leash (step_guard's intercept clamp).
 func find_target(game, unit: Squad.Fighter):
 	for item in game.in_range(unit.at, config.guard_sight):
 		var enemy = game.enemies[int(item.y)]
-		if enemy.hp > 0 and enemy.at.distance_to(Rules.CAMP_AT) <= config.guard_leash and Squad.can_see(game, unit, enemy.at, game.aim_height(enemy, 1.05)):
+		if enemy.hp > 0 and Squad.can_see(game, unit, enemy.at, game.aim_height(enemy, 1.05)):
 			return enemy
 	return null
 
@@ -307,9 +514,11 @@ func step_sentry(game, unit: Squad.Fighter, delta: float) -> void:
 	unit.recoil = maxf(0.0, unit.recoil - delta)
 	unit.search_delay -= delta
 	var enemy = unit.enemy
-	if enemy != null and (enemy.hp <= 0 or enemy.at.distance_squared_to(unit.at) > config.sentry_sight * config.sentry_sight):
+	var far := config.sentry_sight * 1.3
+	if enemy != null and (enemy.hp <= 0 or unit.at.distance_squared_to(enemy.at) > far * far):
 		enemy = null
 		unit.enemy = null
+		unit.obscured = 0.0
 	if enemy == null and unit.search_delay <= 0.0 and not game.enemies.is_empty():
 		unit.search_delay = config.guard_search
 		for item in game.in_range(unit.at, config.sentry_sight):
@@ -320,12 +529,14 @@ func step_sentry(game, unit: Squad.Fighter, delta: float) -> void:
 		unit.enemy = enemy
 	if enemy != null:
 		unit.heading = unit.at.direction_to(enemy.at)
-		var reach := float(unit.spec.range) + float(enemy.radius)
-		if unit.cooldown <= 0.0 and unit.at.distance_squared_to(enemy.at) <= reach * reach:
-			if Squad.can_see(game, unit, enemy.at, game.aim_height(enemy, 1.05)):
+		var visible := Squad.can_see(game, unit, enemy.at, game.aim_height(enemy, 1.05))
+		unit.obscured = 0.0 if visible else unit.obscured + delta
+		if unit.obscured > config.guard_lose_sight:
+			unit.enemy = null
+		elif visible and unit.cooldown <= 0.0:
+			var reach := float(unit.spec.range) + float(enemy.radius)
+			if unit.at.distance_squared_to(enemy.at) <= reach * reach:
 				game.squad.fire_at(game, unit, enemy)
-			else:
-				unit.enemy = null
 	game.squad.update_model(game, unit, unit.at, delta)
 
 ## Squad.hurt: a guard down. Its slot waits CampConfig.guard_respawn seconds (paused while the tent is low).
