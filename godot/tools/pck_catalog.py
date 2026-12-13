@@ -14,6 +14,7 @@ HEADER = struct.Struct("<4s5I2Q")
 RECORD = struct.Struct("<QQ16sI")
 U32 = struct.Struct("<I")
 UID_CACHE = ".godot/uid_cache.bin"
+SCRIPT_CLASS_CACHE = ".godot/global_script_class_cache.cfg"
 CONFIG = Path(__file__).with_name("packs.toml")
 PROJECT = CONFIG.parent.parent
 REMAP = re.compile(rb'"res://(\.godot/[^"]+)"')
@@ -144,8 +145,14 @@ def make_manifest(directory):
                            **emit(directory, "resource-index", {UID_CACHE: stories[UID_CACHE]}, patch)))
     for stage in ("menu", "content", "story"):
         source = stories if stage == "story" else read_pck(directory / f"{stage}.pck")[0]
+        phone = source if stage == "story" else read_pck(directory / f"{stage}.etc2.pck")[0]
+        # A clean import can export the global class registry again in each patch.
+        # Godot reads it at startup, so keep the copy supplied by index.pck.
+        if SCRIPT_CLASS_CACHE in boot:
+            source.pop(SCRIPT_CLASS_CACHE, None)
+            phone.pop(SCRIPT_CLASS_CACHE, None)
         desktop = divide(source, stage, catalog)
-        mobile = desktop if stage == "story" else divide(read_pck(directory / f"{stage}.etc2.pck")[0], stage, catalog)
+        mobile = desktop if stage == "story" else divide(phone, stage, catalog)
         if desktop.keys() != mobile.keys():
             raise ValueError(f"{stage}: different package ownership by GPU format")
         for name, entries in sorted(desktop.items()):
