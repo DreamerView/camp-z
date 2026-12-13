@@ -24,10 +24,14 @@ func verify() -> void:
 	var coop_button: Button = menu.home.find_child("Coop", true, false)
 	assert(coop_button != null and coop_button.tooltip_text == "Кооператив", "the co-op button is on the menu")
 	assert(not menu.coop_box.visible)
-	menu.open_coop()
+	menu.open_coop(false)
 	assert(menu.coop_box.is_visible_in_tree() and not menu.start_button.is_visible_in_tree() and menu.coop_entry.visible and not menu.coop_room.visible, "the room panel: create or join")
+	assert(CoopClient.clean_code("004281") == "004281", "leading zero is part of the room code")
+	assert(CoopClient.clean_code("12-456").is_empty(), "only six digits")
+	menu.show_public_rooms([{"id": "1234567890abcdef1234567890abcdef", "players": 8, "limit": 8, "active": true}], "")
+	assert(menu.coop_list.item_count == 1 and menu.coop_list.is_item_disabled(0), "public rooms show full occupancy")
 	menu.join_room("ab")
-	assert(menu.coop_status.text.begins_with("Код комнаты"), "a short code is refused before connecting")
+	assert(menu.coop_status.text.begins_with("Введи код"), "a short code is refused before connecting")
 	menu.close_coop()
 	assert(not menu.coop_box.visible and menu.start_button.visible)
 
@@ -35,7 +39,7 @@ func verify() -> void:
 	var client: CoopClient = menu.coop
 	client.on_text(JSON.stringify({"t": "room", "v": 1, "code": "AB2CD", "you": 1, "host": 1, "started": false, "max": 4,
 		"players": [{"id": 1, "name": "Игрок 1", "hero": "engineer"}]}))
-	menu.open_coop()
+	menu.open_coop(false)
 	assert(menu.coop_room.visible and menu.coop_go.visible and not menu.coop_wait.visible, "the host sees the room and «Начать вместе»")
 	assert(menu.coop_link.text.ends_with("?room=AB2CD"), menu.coop_link.text)
 	client.on_text(JSON.stringify({"t": "joined", "player": {"id": 2, "name": "Боря", "hero": "ranger"}}))

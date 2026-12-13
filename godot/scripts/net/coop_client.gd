@@ -5,6 +5,7 @@ extends Node
 signal room_changed            # entered a room, someone joined or left, a hero changed, the host changed
 signal started                 # the host began the run
 signal stopped
+signal rooms_listed(rooms: Array, next_cursor: String)
 signal failed(text: String)    # could not connect, the room is gone, the server refused
 signal player_joined(id: int)
 signal player_left(id: int)
@@ -25,14 +26,18 @@ const PROFILE := 5
 const STOP := 6
 const START_AGAIN := 7
 const PACKETS_PER_FRAME := 128
+const ROOM_CAPACITY := 8
+const CODE_LENGTH := 6
+const ROOM_PAGE_SIZE := 12
 
 var socket := WebSocketPeer.new()
 var hello := {}                # create or join, sent once the socket opens
 var code := ""
+var room_id := ""
 var me := 0
 var host := 0
 var room_started := false
-var room_size := 4
+var room_size := ROOM_CAPACITY
 var players := {}              # id -> {id, name, hero}
 var connecting := 0.0
 var ping_in := PING_EVERY
@@ -75,7 +80,27 @@ static func clean_code(room: String) -> String:
 	var value := room.strip_edges()
 	if uses_legacy():
 		return value.to_upper() if value.length() == 5 else ""
-	return value.to_lower() if value.length() == 32 and value.is_valid_hex_number(false) else ""
+	if is_numeric_code(value):
+		return value
+	return value.to_lower() if is_room_id(value) else ""
+
+static func is_numeric_code(value: String) -> bool:
+	if value.length() != CODE_LENGTH:
+		return false
+	for index in value.length():
+		var digit := value.unicode_at(index)
+		if digit < 48 or digit > 57:
+			return false
+	return true
+
+static func is_room_id(value: String) -> bool:
+	return value.length() == 32 and value.is_valid_hex_number(false)
+
+static func public_room_in_page() -> String:
+	if not OS.has_feature("web"):
+		return ""
+	var value = JavaScriptBridge.eval("new URLSearchParams(location.search).get('public_room') || ''", true)
+	return str(value) if value is String and is_room_id(value) else ""
 
 ## The link a friend opens to join this room.
 func invite_link() -> String:
@@ -84,15 +109,24 @@ func invite_link() -> String:
 		var here = JavaScriptBridge.eval("location.origin + location.pathname", true)
 		if typeof(here) == TYPE_STRING:
 			page = str(here)
-	var link := "%s?room=%s" % [page, code]
+	var link := "%s?public_room=%s" % [page, room_id] if code.is_empty() else "%s?room=%s" % [page, code]
 	var custom := server_url()
 	if custom != str(ProjectSettings.get_setting("camp_z/coop/server", DEFAULT_SERVER)):
 		link += "&server=" + custom.uri_encode()
 		link += "&protocol=legacy" if legacy else "&protocol=relay"
 	return link
 
-func create(name: String, hero: String) -> void:
-	open({"t": "create", "v": VERSION, "name": name, "hero": hero})
+func create(name: String, hero: String, private_room := true, preferred_code := "") -> void:
+	var request := {"t": "create", "v": VERSION, "name": name, "hero": hero}
+	if not uses_legacy():
+		request.merge({"private": private_room, "preferred_code": preferred_code})
+	open(request)
+
+func list_public(after := "") -> void:
+	open({"t": "list", "after": after})
+
+func join_public(public_id: String, hero: String) -> void:
+	open({"t": "join_public", "room": public_id, "name": "", "hero": hero})
 
 func join(room: String, name: String, hero: String) -> void:
 	open({"t": "join", "v": VERSION, "room": room, "name": name, "hero": hero})
@@ -107,6 +141,7 @@ func open(message: Dictionary) -> void:
 	socket.outbound_buffer_size = 1 << 20
 	var error := socket.connect_to_url(server_url())
 	if error != OK:
+		reset()
 		failed.emit("Не удалось подключиться к серверу")
 		return
 	connecting = CONNECT_TIME
@@ -125,12 +160,14 @@ func leave() -> void:
 			socket.send_text(JSON.stringify({"t": "leave"}))
 		elif in_room():
 			socket.send(Wire.frame(Wire.LEAVE))
+	if socket.get_ready_state() < WebSocketPeer.STATE_CLOSING:
 		socket.close(1000, "leave")
 	reset()
 
 func reset() -> void:
 	hello = {}
 	code = ""
+	room_id = ""
 	me = 0
 	host = 0
 	room_started = false
@@ -307,17 +344,21 @@ func on_relay(packet: PackedByteArray) -> void:
 	for field: int in envelope:
 		if field == 1:
 			continue
-		var body := Wire.parse(Wire.bytes(envelope, field), 2 if field == Wire.JOINED else 0)
+		var body := Wire.parse(Wire.bytes(envelope, field), 2 if field == Wire.JOINED else (1 if field == Wire.ROOM_LIST else 0))
 		match field:
 			Wire.WELCOME:
 				relay_me = Wire.text(body, 1)
-				if str(hello.get("t", "")) == "create":
-					var create_body := Wire.string(1, "CAMP-Z")
-					create_body.append_array(Wire.number(2, 1))
-					create_body.append_array(Wire.number(3, 4))
-					socket.send(Wire.frame(Wire.CREATE, create_body))
-				elif str(hello.get("t", "")) == "join":
-					socket.send(Wire.frame(Wire.JOIN, Wire.string(2, hello.room)))
+				send_room_request()
+			Wire.ROOM_LIST:
+				var rooms := []
+				for item: PackedByteArray in body.get(1, []):
+					var info := Wire.parse(item)
+					if Wire.text(info, 2) == "CAMP-Z":
+						rooms.append({"id": Wire.text(info, 1), "players": int(info.get(3, 0)),
+							"limit": int(info.get(4, ROOM_CAPACITY)), "active": int(info.get(6, 0)) != 0})
+				var cursor := Wire.text(body, 2)
+				leave()
+				rooms_listed.emit(rooms, cursor)
 			Wire.CREATED, Wire.JOINED:
 				enter_relay_room(field, body)
 			Wire.PLAYER_JOINED:
@@ -344,6 +385,24 @@ func on_relay(packet: PackedByteArray) -> void:
 				if not in_room():
 					reset()
 
+func send_room_request() -> void:
+	match str(hello.get("t", "")):
+		"create":
+			var body := Wire.string(1, "CAMP-Z")
+			body.append_array(Wire.number(2, int(bool(hello.get("private", true)))))
+			body.append_array(Wire.number(3, ROOM_CAPACITY))
+			if not str(hello.preferred_code).is_empty():
+				body.append_array(Wire.string(4, hello.preferred_code))
+			socket.send(Wire.frame(Wire.CREATE, body))
+		"join":
+			socket.send(Wire.frame(Wire.JOIN, Wire.string(2, hello.room)))
+		"join_public":
+			socket.send(Wire.frame(Wire.JOIN, Wire.string(1, hello.room)))
+		"list":
+			var body := Wire.string(1, hello.after)
+			body.append_array(Wire.number(2, ROOM_PAGE_SIZE))
+			socket.send(Wire.frame(Wire.LIST, body))
+
 func enter_relay_room(field: int, body: Dictionary) -> void:
 	var info := Wire.parse(Wire.bytes(body, 1))
 	var roster: Array = body.get(2, []) if field == Wire.JOINED else [relay_me.to_utf8_buffer()]
@@ -354,10 +413,16 @@ func enter_relay_room(field: int, body: Dictionary) -> void:
 	for profile: Dictionary in profiles:
 		if profile.id == self_id:
 			profile.merge(profile_data(hello, self_id), true)
-	var invite := Wire.text(body, 2) if field == Wire.CREATED else str(hello.room)
+	room_id = Wire.text(info, 1)
+	var invite := Wire.text(body, 2) if field == Wire.CREATED else (str(hello.room) if hello.t == "join" else "")
+	var preferred := str(hello.get("preferred_code", ""))
+	if field == Wire.CREATED and not preferred.is_empty() and invite != preferred:
+		leave()
+		failed.emit("Ретранслятор не поддерживает выбор цифрового кода.")
+		return
 	on_control({"t": "room", "code": invite, "you": self_id,
 		"host": add_relay_id(Wire.text(info, 5)), "started": false,
-		"max": int(info.get(4, 4)), "players": profiles})
+		"max": int(info.get(4, ROOM_CAPACITY)), "players": profiles})
 	send_profile()
 	if int(info.get(6, 0)) != 0:
 		on_control({"t": "started"})
@@ -408,5 +473,7 @@ static func relay_error(reason: String) -> String:
 	match reason:
 		"room_unavailable": return "Комната не найдена или код неверный"
 		"room_full": return "Комната заполнена"
+		"invite_code_taken": return "Код занят. Подбери другой."
+		"invalid_invite_code": return "Код должен состоять из шести цифр."
 		"room_active": return "Хозяин уже начал забег"
 		_: return "Ошибка ретранслятора (%s)" % reason

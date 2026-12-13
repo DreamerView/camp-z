@@ -71,6 +71,12 @@ var web_loading := OS.has_feature("web")
 var web_loading_tick := 0.0
 var touch := false
 var bold := FontVariation.new()
+var coop_mode: OptionButton
+var coop_catalog: VBoxContainer
+var coop_list: ItemList
+var coop_next: Button
+var coop_cursor := ""
+var coop_public_ids: Array[String] = []
 var coop: CoopClient           # the room connection, made when the co-op panel first opens
 var start_button: Button
 var start_glow_panel: PanelContainer
@@ -151,8 +157,12 @@ func _ready() -> void:
 		add_child(probe)
 		probe.run.call_deferred(self)
 	var invited := CoopClient.code_in_page()
-	if invited != "":
-		open_coop()
+	var public_room := CoopClient.public_room_in_page()
+	if not public_room.is_empty():
+		open_coop(false)
+		join_public_room(public_room)
+	elif not invited.is_empty():
+		open_coop(false)
 		join_room(invited)
 
 # ---------------------------------------------------------------- loading behind the menu
@@ -1071,19 +1081,48 @@ func build_coop_panel(parent: Control) -> void:
 	parent.add_child(coop_box)
 	coop_status = label("", 14, HudScript.KHAKI, coop_box)
 	coop_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	var entry := HBoxContainer.new()
-	entry.add_theme_constant_override("separation", 6)
-	coop_entry = entry
-	coop_box.add_child(entry)
-	var create := button("Создать комнату", entry, create_room, true)
+	coop_entry = VBoxContainer.new()
+	coop_entry.add_theme_constant_override("separation", 6)
+	coop_box.add_child(coop_entry)
+
+	var modes := HBoxContainer.new()
+	modes.add_theme_constant_override("separation", 6)
+	coop_entry.add_child(modes)
+	coop_mode = OptionButton.new()
+	coop_mode.name = "RoomMode"
+	coop_mode.add_item("Публичная")
+	coop_mode.add_item("Приватная")
+	coop_mode.custom_minimum_size.y = 50 if touch else 42
+	coop_mode.item_selected.connect(_on_coop_mode_changed)
+	modes.add_child(coop_mode)
+	var create := button("Создать комнату", modes, create_room, true)
 	create.name = "CreateRoom"
 	create.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+
+	coop_catalog = VBoxContainer.new()
+	coop_catalog.add_theme_constant_override("separation", 6)
+	coop_entry.add_child(coop_catalog)
+	coop_list = ItemList.new()
+	coop_list.name = "PublicRooms"
+	coop_list.custom_minimum_size.y = 116
+	coop_list.item_selected.connect(func(index: int): join_public_room(coop_public_ids[index]))
+	coop_catalog.add_child(coop_list)
+	var navigation := HBoxContainer.new()
+	navigation.add_theme_constant_override("separation", 6)
+	coop_catalog.add_child(navigation)
+	var refresh := button("Обновить список", navigation, func(): load_public_rooms())
+	refresh.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	coop_next = button("Следующие", navigation, func(): load_public_rooms(coop_cursor))
+	coop_next.disabled = true
+
+	var entry := HBoxContainer.new()
+	entry.add_theme_constant_override("separation", 6)
+	coop_entry.add_child(entry)
 	coop_code = LineEdit.new()
 	coop_code.name = "RoomCode"
-	coop_code.placeholder_text = "Код"
-	coop_code.max_length = 32
-	coop_code.custom_minimum_size.x = 92
-	coop_code.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	coop_code.placeholder_text = "Код или ссылка"
+	coop_code.max_length = 512
+	coop_code.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	coop_code.text_submitted.connect(func(_text): join_room(coop_code.text))
 	entry.add_child(coop_code)
 	button("Войти", entry, func(): join_room(coop_code.text)).name = "JoinRoom"
@@ -1125,14 +1164,19 @@ func ensure_coop() -> void:
 		coop_status.text = text
 		refresh_coop())
 	coop.started.connect(start_coop)
+	coop.rooms_listed.connect(show_public_rooms)
 
-func open_coop() -> void:
+func open_coop(show_list := true) -> void:
 	ensure_coop()
 	show_utility("Кооператив")
 	utility_back.hide()
 	coop_box.show()
-	coop_status.text = "Создай комнату или введи код друга."
+	coop_mode.visible = not CoopClient.uses_legacy()
+	coop_catalog.visible = coop_mode.visible and coop_mode.selected == 0
+	coop_status.text = "Введи код или вставь ссылку."
 	refresh_coop()
+	if show_list and coop_catalog.visible and not coop.in_room():
+		load_public_rooms()
 
 func close_coop() -> void:
 	if coop != null:
@@ -1140,14 +1184,76 @@ func close_coop() -> void:
 	coop_box.hide()
 	show_home()
 
-func create_room() -> void:
-	coop_status.text = "Создаём комнату…"
-	coop.create("", hero_id())
+func _on_coop_mode_changed(mode: int) -> void:
+	coop_catalog.visible = mode == 0
+	if mode == 0:
+		load_public_rooms()
+	else:
+		coop.leave()
+		coop_status.text = "Выбери код из шести цифр и создай комнату. Для входа введи код или вставь ссылку."
 
-func join_room(code: String) -> void:
-	var clean := CoopClient.clean_code(code)
+func load_public_rooms(after := "") -> void:
+	coop_list.clear()
+	coop_public_ids.clear()
+	coop_next.disabled = true
+	coop_status.text = "Загружаем публичные комнаты…"
+	coop.list_public(after)
+
+func show_public_rooms(rooms: Array, next_cursor: String) -> void:
+	if not is_instance_valid(coop_catalog) or not coop_catalog.visible:
+		return
+	coop_list.clear()
+	coop_public_ids.clear()
+	for room: Dictionary in rooms:
+		if not CoopClient.is_room_id(str(room.id)):
+			continue
+		var caption := "Комната %s  ·  %d / %d" % [str(room.id).right(6).to_upper(), room.players, room.limit]
+		if room.active:
+			caption += "  ·  В игре"
+		var index := coop_list.add_item(caption)
+		coop_list.set_item_disabled(index, room.players >= room.limit)
+		coop_public_ids.append(room.id)
+	coop_cursor = next_cursor
+	coop_next.disabled = coop_cursor.is_empty()
+	coop_status.text = "Выбери комнату из списка или введи код." if not coop_public_ids.is_empty() else "На этой странице пока нет публичных комнат."
+
+func create_room() -> void:
+	var legacy := CoopClient.uses_legacy()
+	var private_room := legacy or coop_mode.selected == 1
+	var preferred := coop_code.text.strip_edges() if private_room and not legacy else ""
+	if private_room and not legacy and not CoopClient.is_numeric_code(preferred):
+		coop_status.text = "Для приватной комнаты введи код из шести цифр."
+		coop_code.grab_focus()
+		return
+	coop_status.text = "Создаём комнату…"
+	coop.create("", hero_id(), private_room, preferred)
+
+func join_public_room(id: String) -> void:
+	if not CoopClient.is_room_id(id):
+		return
+	coop_status.text = "Входим в комнату…"
+	coop.join_public(id, hero_id())
+
+func join_room(value: String) -> void:
+	var target := value.strip_edges()
+	var query_start := target.find("?")
+	if query_start >= 0:
+		var query := target.substr(query_start + 1).get_slice("#", 0)
+		target = ""
+		for parameter in query.split("&", false):
+			var pair := parameter.split("=", true, 1)
+			if pair.size() != 2:
+				continue
+			if pair[0] == "public_room" and not CoopClient.uses_legacy():
+				var id := pair[1].uri_decode()
+				if CoopClient.is_room_id(id):
+					join_public_room(id)
+					return
+			elif pair[0] == "room":
+				target = pair[1].uri_decode()
+	var clean := CoopClient.clean_code(target)
 	if clean.is_empty():
-		coop_status.text = "Код комнаты неверный. Скопируй его из ссылки приглашения."
+		coop_status.text = "Введи код комнаты или вставь ссылку приглашения."
 		return
 	coop_code.text = clean
 	coop_status.text = "Входим в комнату…"
@@ -1167,7 +1273,10 @@ func refresh_coop() -> void:
 	coop_room.visible = inside
 	coop_back.text = "Выйти из комнаты" if inside else "Назад"
 	if inside:
-		coop_title.text = "Комната   ·   %d / %d" % [coop.players.size(), coop.room_size]
+		var title := "Публичная комната" if coop.code.is_empty() else "Приватная комната"
+		if CoopClient.is_numeric_code(coop.code):
+			title += " " + coop.code
+		coop_title.text = "%s  ·  %d / %d" % [title, coop.players.size(), coop.room_size]
 		coop_link.text = coop.invite_link()
 		var lines := []
 		var ids := coop.players.keys()
