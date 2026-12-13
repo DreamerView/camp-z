@@ -341,7 +341,8 @@ func play_story(for_run: bool) -> void:
 		return
 	story_player = StoryPlayer.new()
 	story_player.name = "StoryPlayer"
-	story_player.setup(data, content.has.bind("story"), sound_on())
+	content.request_story(hero_id())
+	story_player.setup(data, content.story_ready.bind(hero_id()), sound_on())
 	story_player.finished.connect(story_finished.bind(str(data.id), for_run))
 	add_child(story_player)
 
@@ -403,11 +404,16 @@ func replay_story() -> void:
 func probe_start() -> void:
 	var began := Time.get_ticks_msec()
 	print("PROBE menu up, packs pending: %s, game built: %s" % [content.pending(), game != null])
-	await get_tree().process_frame
-	start()
-	while game == null or not game.active:
+	while not ready_to_play():
 		await get_tree().process_frame
-	print("PROBE run started after %d ms, streamed: %s, enemies' clips: %s" % [Time.get_ticks_msec() - began, game.streamed(), game.zombie_library != null])
+	if game.camp_level() == null:
+		push_error("PROBE missing shelter after mounting the required packs")
+		get_tree().quit(1)
+		return
+	game.request_start()
+	while not game.active:
+		await get_tree().process_frame
+	print("PROBE run started after %d ms, streamed: %s" % [Time.get_ticks_msec() - began, game.streamed()])
 	game.spawn_enemy()
 	for i in 30:
 		await get_tree().process_frame

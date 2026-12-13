@@ -179,22 +179,36 @@
 			// mounts them. Started by the game's start menu.
 			function startContentLoader(engine) {
 				const packs = window.campZPacks || [];
-				const state = window.campZPackState = packs.map((pack) => ({ name: pack.name, loaded: 0, total: pack.size, path: '' }));
-				let started = false;
-				async function fetchPack(pack, into) {
-					const store = typeof caches !== 'undefined' ? await caches.open('camp-z-files').catch(() => null) : null;
-					// <name>.pck.gz where the browser can inflate it (tools/pack_web.py), the plain pack otherwise
+				const state = window.campZPackState = packs.map((pack) => ({ name: pack.name, stage: pack.stage, loaded: 0, total: pack.size, path: '' }));
+				const storeReady = typeof caches !== 'undefined' ? caches.open('camp-z-files').catch(() => null) : Promise.resolve(null);
+				const sources = packs.map((pack) => {
 					const packed = !!pack.gz && typeof DecompressionStream === 'function';
-					const url = packed ? pack.gz : pack.url;
+					return { packed, url: packed ? pack.gz : pack.url, size: packed ? pack.download : pack.size };
+				});
+				let started = false;
+				async function fetchPack(pack, into, source) {
+					const store = await storeReady;
+					const { packed, url, size } = source;
 					let reply = store ? await store.match(url).catch(() => null) : null;
+					const fromNetwork = !reply;
 					if (!reply) {
+						into.networkTotal = size;
 						reply = await fetch(url);
 						if (!reply.ok || (reply.headers.get('content-type') || '').includes('text/html')) throw new Error('HTTP ' + reply.status);
 						if (store) store.put(url, reply.clone()).catch(() => {});
 					}
 					// a host that already sent it with Content-Encoding: gzip has the browser inflate it
-					const body = packed && reply.headers.get('content-encoding') !== 'gzip'
-						? reply.body.pipeThrough(new DecompressionStream('gzip')) : reply.body;
+					const inflate = packed && reply.headers.get('content-encoding') !== 'gzip';
+					let body = reply.body;
+					if (fromNetwork && inflate) {
+						body = body.pipeThrough(new TransformStream({
+							transform(chunk, controller) {
+								into.networkLoaded = (into.networkLoaded || 0) + chunk.byteLength;
+								controller.enqueue(chunk);
+							}
+						}));
+					}
+					if (inflate) body = body.pipeThrough(new DecompressionStream('gzip'));
 					const reader = body.getReader();
 					let bytes = new Uint8Array(pack.size);
 					let at = 0;
@@ -209,6 +223,7 @@
 						bytes.set(value, at);
 						at += value.length;
 						into.loaded = at;
+						if (fromNetwork && !inflate) into.networkLoaded = Math.min(size, size * at / pack.size);
 					}
 					if (at !== pack.size) {
 						if (store) await store.delete(url).catch(() => {});
@@ -217,25 +232,49 @@
 					const path = '/tmp/camp-z-' + pack.name + '-' + pack.rev + '.pck';
 					engine.copyToFS(path, bytes);
 					into.path = path;
+					if (into.networkTotal) into.networkLoaded = into.networkTotal;
 				}
-				window.campZStartContent = function () {
-					if (started || !packs.length) return;
-					started = true;
-					(async () => {
-						for (let i = 0; i < packs.length; i++) {
+				const downloads = new Map();
+				function load(i) {
+					if (!downloads.has(i)) {
+						downloads.set(i, (async () => {
 							for (let tries = 1; ; tries++) {
 								try {
-									await fetchPack(packs[i], state[i]);
-									break;
+									await fetchPack(packs[i], state[i], sources[i]);
+									return;
 								} catch (error) {
 									console.warn(error);
 									state[i].loaded = 0;
+									state[i].networkLoaded = 0;
 									await new Promise((resolve) => setTimeout(resolve, 3000 * Math.min(tries, 5)));
 								}
 							}
-						}
-					})();
+						})());
+					}
+					return downloads.get(i);
+				}
+				async function runStage(stage) {
+					const queue = packs.map((p, i) => p.stage === stage ? i : -1).filter((i) => i >= 0);
+					await Promise.all(Array.from({ length: Math.min(4, queue.length) }, async () => {
+						while (queue.length) await load(queue.shift());
+					}));
+				}
+				window.campZStartContent = async function () {
+					if (started) return;
+					started = true;
+					const store = await storeReady;
+					await Promise.all(state.map(async (pack, i) => {
+						if (pack.stage === 'story') return;
+						const source = sources[i];
+						const cached = store && await store.match(source.url).catch(() => null);
+						pack.networkTotal = cached ? 0 : source.size;
+					}));
+					await runStage('menu');
+					await runStage('content');
 				};
+				window.campZRequestStory = (name) => packs.forEach((pack, i) => {
+					if (pack.name === name || pack.name === 'music-story') load(i);
+				});
 			}
 			const status = document.getElementById('status');
 			const progress = document.getElementById('progress');
@@ -244,7 +283,7 @@
 			const retry = document.getElementById('retry');
 			const frames = window.campZLoadingFrames || [];
 			const layers = [...status.querySelectorAll('.loading-frame')];
-			const gamePacks = (window.campZPacks || []).filter((pack) => pack.name !== 'story');
+			const gamePacks = (window.campZPacks || []).filter((pack) => pack.stage !== 'story');
 			const bootTotal = window.campZBootBytes || 0;
 			const totalBytes = bootTotal + gamePacks.reduce((sum, pack) => sum + pack.size, 0);
 			let bootLoaded = 0;
@@ -293,12 +332,19 @@
 			}
 			const mb = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 1 });
 			function renderProgress() {
-				const packs = (window.campZPackState || []).filter((pack) => pack.name !== 'story');
+				const packs = (window.campZPackState || []).filter((pack) => pack.stage !== 'story');
 				const loaded = Math.min(bootLoaded, bootTotal) + packs.reduce((sum, pack) =>
 					sum + Math.min(pack.loaded, pack.total), 0);
 				if (totalBytes > 0) {
-					counter.textContent = 'Загрузка ' + mb.format(loaded / 1000000) + ' МБ / ' +
-						mb.format(totalBytes / 1000000) + ' МБ';
+					const networkTotal = packs.reduce((sum, pack) => sum + (pack.networkTotal || 0), 0);
+					const networkLoaded = packs.reduce((sum, pack) => sum + (pack.networkLoaded || 0), 0);
+					if (networkTotal) {
+						counter.textContent = 'Пакеты ' + mb.format(Math.min(networkTotal, networkLoaded) / 1000000) +
+							' МБ / ' + mb.format(networkTotal / 1000000) + ' МБ';
+					} else {
+						counter.textContent = packs.some((pack) => pack.networkTotal !== undefined)
+							? 'Подготовка пакетов из кэша' : 'Запуск движка';
+					}
 					progress.max = 1;
 					progress.value = Math.max(progress.value, Math.min(0.97, 0.97 * loaded / totalBytes), warmup);
 				}

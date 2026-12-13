@@ -65,8 +65,23 @@ jobs:
           GODOT="$godot" python3 godot/tools/build_web.py --output "$output/index.html" --ci
           test -s "$output/index.wasm.gz"
           test -s "$output/index.pck"
-          test -s "$output/menu.pck"
-          test -s "$output/content.pck"
+          python3 - "$output" <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+
+          root = Path(sys.argv[1])
+          packs = json.loads((root / "manifest.json").read_text())["packs"]
+          missing_stages = {"menu", "content", "story"} - {pack["stage"] for pack in packs}
+          if missing_stages:
+              raise SystemExit(f"Missing pack stages: {sorted(missing_stages)}")
+          for pack in packs:
+              for variant in (pack, pack.get("etc2", pack)):
+                  for entry, size in (("url", "size"), ("gz", "download")):
+                      path = root / variant[entry]
+                      if not path.is_file() or path.stat().st_size != variant[size]:
+                          raise SystemExit(f"Missing or incomplete pack: {path}")
+          PY
 
       - name: Upload GitHub Pages artifact
         uses: actions/upload-pages-artifact@v4

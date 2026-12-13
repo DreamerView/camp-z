@@ -1,0 +1,43 @@
+# Rules are ordered from specific to general. Match exported res:// paths without the prefix.
+[[package]]
+pattern = "assets/camp*/CampLevel1*"
+id = "camp-layout"
+[[package]]
+pattern = "assets/camp*/camp.tres*"
+id = "camp-rules"
+[[package]]
+pattern = "assets/models*/woman_*"
+id = "hero-"
+unit = "model"
+[[package]]
+pattern = "assets/models*/zombie*"
+id = "enemy-"
+unit = "model"
+[[package]]
+pattern = "assets/models*/follower_*"
+id = ""
+unit = "model"
+[[package]]
+pattern = "assets/models*/*"
+id = ""
+unit = "model"
+[[package]]
+pattern = "assets/staff*/*"
+id = ""
+unit = "model"
+[[package]]
+pattern = "assets/animations/*"
+id = "anim-"
+unit = "file"
+[[package]]
+pattern = "assets/audio/*"
+id = "sfx-"
+unit = "file"
+[[package]]
+pattern = "assets/music/*"
+id = "music-"
+unit = "file"
+[[package]]
+pattern = "assets/story/*"
+id = "story-"
+unit = "hero"

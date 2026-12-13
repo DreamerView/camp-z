@@ -145,3 +145,7 @@ if options.ci:
     run(sys.executable, "tools/pack_web.py", html)
 else:
     run(sys.executable, "tools/pack_web.py", html, "--open-server", "--archive", "build/Camp-Z-Web.zip")
+# These files are intermediate Godot exports. The published page only uses the manifest's shards.
+for name in ("menu", "menu.etc2", "content", "content.etc2", "story"):
+    for suffix in (".pck", ".pck.gz"):
+        html.with_name(name + suffix).unlink(missing_ok=True)

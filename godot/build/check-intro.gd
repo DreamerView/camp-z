@@ -150,7 +150,8 @@ func verify() -> void:
 	# ---------------------------------------------------------------- wiring
 	var menu_source := FileAccess.get_file_as_string("res://scripts/start_menu.gd")
 	assert(menu_source.contains("Story.pending(hero_id(), settings)"), "the first run of a hero starts with its story")
-	assert(menu_source.contains("content.has.bind(\"story\")"), "the story waits for story.pck")
+	assert(menu_source.contains("content.request_story(hero_id())"), "the menu requests the selected hero's story")
+	assert(menu_source.contains("content.story_ready.bind(hero_id())"), "the player waits for the selected story and its music")
 	assert(menu_source.contains("game.save_profile()"), "the mark goes through the game's save, not around it")
 	var pack_source := FileAccess.get_file_as_string("res://scripts/content_pack.gd")
 	assert(pack_source.contains("\"story\": \"res://assets/music/story.ogg\""), "story.pck has a marker")

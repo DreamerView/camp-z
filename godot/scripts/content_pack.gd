@@ -32,6 +32,7 @@ var request: HTTPRequest      # desktop test: the pack being fetched
 var fetching := -1
 var retry_in := 0.0
 var failures := 0
+var page_poll_left := 0.0
 
 func _ready() -> void:
 	page = OS.has_feature("web")
@@ -40,7 +41,8 @@ func _ready() -> void:
 		var name := str(spec.get("name", ""))
 		var mounted: bool = MARKERS.has(name) and ResourceLoader.exists(MARKERS[name])
 		packs.append({"name": name, "url": str(spec.get("url", "")), "size": int(spec.get("size", 0)),
-			"rev": str(spec.get("rev", "0")), "loaded": 0, "path": "", "mounted": mounted})
+			"rev": str(spec.get("rev", "0")), "loaded": 0, "path": "", "mounted": mounted,
+			"stage": str(spec.get("stage", name)), "requested": str(spec.get("stage", name)) != "story" or not page})
 	drop_old_packs()
 	if not pending():
 		return
@@ -52,23 +54,37 @@ func _ready() -> void:
 ## Something still has to be fetched and mounted.
 func pending() -> bool:
 	for pack in packs:
-		if not pack.mounted:
+		if pack.requested and not pack.mounted:
 			return true
 	return false
 
 ## That pack's files are there (mounted, or the build has everything in one pack).
 func has(name: String) -> bool:
 	for pack in packs:
-		if pack.name == name:
-			return pack.mounted
+		if (pack.name == name or pack.stage == name) and not pack.mounted:
+			return false
 	return true
+
+func request_story(hero: String) -> void:
+	if not page:
+		return
+	var name := "story-" + hero.replace("_", "-")
+	for pack in packs:
+		if pack.name in [name, "music-story"]:
+			pack.requested = true
+	JavaScriptBridge.eval("window.campZRequestStory && window.campZRequestStory(%s)" % JSON.stringify(name), true)
+
+func story_ready(hero: String) -> bool:
+	if not page:
+		return has("story")
+	return has("story-" + hero.replace("_", "-")) and has("music-story")
 
 ## Share of all the bytes to fetch that are in, 0..1 (1 when nothing has to be fetched).
 func progress() -> float:
 	var total := 0
 	var loaded := 0
 	for pack in packs:
-		if OPTIONAL.has(pack.name):
+		if pack.stage == "story":
 			continue
 		total += int(pack.size)
 		loaded += int(pack.size) if pack.mounted else mini(int(pack.loaded), int(pack.size))
@@ -80,7 +96,10 @@ func _process(delta: float) -> void:
 	if not pending():
 		return
 	if page:
-		poll_page()
+		page_poll_left -= delta
+		if page_poll_left <= 0.0:
+			page_poll_left = 0.12
+			poll_page()
 		return
 	if request != null and fetching >= 0:
 		packs[fetching].loaded = request.get_downloaded_bytes()
@@ -114,7 +133,8 @@ func mount(i: int) -> void:
 			retry_in = RETRY_DELAY
 		return
 	pack.mounted = true
-	pack_mounted.emit(str(pack.name))
+	if has(pack.stage):
+		pack_mounted.emit(str(pack.stage))
 
 func page_specs() -> Array:
 	var info = JavaScriptBridge.eval("JSON.stringify(window.campZPacks || [])", true)
@@ -127,8 +147,9 @@ func command_line_specs() -> Array:
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--pack="):
 			var parts := arg.substr(7).split("|")
-			if parts.size() == 4:
-				specs.append({"name": parts[0], "url": parts[1], "size": parts[2], "rev": parts[3]})
+			if parts.size() in [4, 5]:
+				specs.append({"name": parts[0], "url": parts[1], "size": parts[2], "rev": parts[3],
+					"stage": parts[4] if parts.size() == 5 else parts[0]})
 	return specs
 
 # ---------------------------------------------------------------- desktop test: HTTPRequest into user://
