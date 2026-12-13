@@ -1138,7 +1138,7 @@ func squad_facing() -> Vector2:
 func camp_effect(id: String, key: String, fallback: Variant = null) -> Variant:
 	return camp.of(id).effect(key, fallback)
 
-## The command menu is available only at the point inside the shelter.
+## The command menu is available at the active command post's interaction point.
 func near_tent(at := Vector2.INF) -> bool:
 	return menu_spot(at) == "camp"
 

@@ -108,9 +108,43 @@ func verify() -> void:
 		game.set_camp_menu(false)
 		assert(game.camp_guards.staff["Medic"].model.visible)
 		assert(game.camp_guards.staff["Patient"].model.visible)
+	var start_gate: Vector2 = camp.gates[0].centre - camp.origin()
+	for level in range(2, 5):
+		assert(game.upgrade_structure("hq"))
+		game.camp.step(150.0)
+		var side := 15.0 + level
+		assert(game.camp.camp_level == 1 and camp.plate().size == Vector2(side, side))
+		var buildings := camp.modules_of("hq").filter(func(module: Node3D):
+			return module.visible and module.get_parent().name == &"Structures")
+		assert(buildings.size() == 1 and type_of(buildings[0]) == "command_%d" % level)
+		for path in ["Furniture/FieldBed", "Furniture/WeaponTable", "Furniture/TableChair",
+				"Equipment/FieldRadio", "Equipment/SurvivalBackpack", "Lighting/CommandLantern"]:
+			assert(camp.get_node(path).visible, "command %d keeps %s" % [level, path])
+		var hq_bounds := camp.ground_rect(buildings[0])
+		assert(camp.plate().encloses(hq_bounds))
+		assert(camp.blocked(Vector2(hq_bounds.get_center().x, hq_bounds.position.y + 0.1), 0.2))
+		for step in range(12):
+			var spot := camp.origin() + Vector2(0.0, -3.35 - 0.2 * step)
+			assert(not camp.blocked(spot, 0.35), "command %d entrance and interior at step %d" % [level, step])
+		assert(game.menu_spot(camp.origin() + Vector2(0, -4.92)) == "", "old desk no longer opens the menu")
+		game.place_hero(camp.origin() + Vector2(0, -3.35))
+		game.interact_nearby()
+		assert(game.camp_menu_open, "command desk is reachable")
+		game.set_camp_menu(false)
+		assert(camp.gates.size() == 1)
+		var gate: Dictionary = camp.gates[0]
+		assert((gate.centre - camp.origin()).is_equal_approx(start_gate * side / 16.0))
+		game.place_hero(Camp.gate_spot(gate, gate.centre + Vector2(0, 2), 1.0))
+		assert(game.use_gate() and game.inside_gates(game.hero_at))
+		assert(game.use_gate() and not game.inside_gates(game.hero_at))
+		for point in game.camp_config.patrol_route(1):
+			assert(not camp.blocked(camp.origin() + point, 0.35), "patrol route stays open at command %d" % level)
+	var restored := CampState.new().setup(game.camp_config)
+	restored.restore(game.camp.snapshot())
+	assert(restored.camp_level == 1 and restored.territory().size == Vector2(19, 19))
 	var legacy := CampState.new().setup(game.camp_config)
 	legacy.restore({CampState.CAMP: {"level": 3, "left": 12.0, "total": 40.0, "waited": 5.0}})
 	assert(legacy.camp_level == 1 and not legacy.camp_building())
 	assert(not ResourceLoader.exists("res://assets/camp/Camp.tscn"))
-	print("PASS check-camp: one 16x16 shelter scene, 34 props, clear spawns, closed primitive gate, structure levels and legacy save clamp")
+	print("PASS check-camp: shelter, four HQ models with 16–19 m territory, free approaches, gates, patrol and legacy saves")
 	quit()

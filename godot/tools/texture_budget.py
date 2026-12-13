@@ -24,6 +24,7 @@ RULES = [
     (r"^assets/ui/(hud_health_icon|hud_armor_icon|stamina_lightning)\.png$", 64, "lossless"),
     (r"^assets/camp(-optimized)?/level_\d+_texture_pbr_[^/]*\.jpg$", 2048, "vram"),  # camp colour: big and close
     (r"^assets/camp(-optimized)?/", 1024, "vram"),                                   # camp normal / ORM
+    (r"^assets/models(-optimized)?/command_[234]_.*(metallic|roughness|orm)[^/]*$", 512, "vram"),
     (r"^assets/models(-optimized)?/[^/]*_atlas\.png$", None),                         # foliage cards: as imported
     # wire cards (tools/import_wire_card.py): chain link 1.5 px wide at 1024 px, gone at 512
     (r"^assets/models(-optimized)?/[^/]*_card\.png$", 1024),
