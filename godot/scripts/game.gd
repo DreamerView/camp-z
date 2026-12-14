@@ -143,6 +143,7 @@ var camp_status := preload("res://scripts/camp_status.gd").new()
 ## Per-structure and per-segment health shown in the world (StructureStatus), refreshed on CampState changes.
 var structure_statuses := {}
 var segment_statuses := {}
+var camp_fire_shown := false                 # the fire light exists: the camp card may show (only while hurt)
 var camp_config: CampConfig
 ## The run's camp: structures, upgrades, damage and repairs (plain data, kept whether its scene is loaded or not).
 var camp := CampState.new()
@@ -1046,18 +1047,22 @@ func sync_camp_fire() -> void:
 	world.set_fire(fire_light)
 	world.set_lantern(camp_level().lantern_light())
 	world.set_electric(camp_level().electric_lights())
-	camp_status.visible = active and fire_light != null
+	camp_fire_shown = fire_light != null
+	camp_status.visible = active and camp_fire_shown and camp_hp < camp_max_hp
 	if fire_light != null and fire_light.is_inside_tree() and camp_status.is_inside_tree():
 		camp_status.global_position = fire_light.global_position + Vector3.UP * 1.05
 
 func refresh_camp_status() -> void:
+	# The fire card carries the whole camp's health; at full health nothing is shown (each hurt building and
+	# fence segment has its own status).
+	camp_status.visible = active and camp_fire_shown and camp_hp < camp_max_hp
 	if camp_status.visible:
-		# the fire card carries the whole camp's health; each building and fence segment has its own status
 		camp_status.set_values(camp_hp, camp_max_hp, squad.fighters.size(), squad.role_limit("follower"))
 
 ## Structures and damaged fence segments show their health in the world (bar + numbers over the object).
 ## Refreshed from CampState events and camp rebuilds only; the fence aggregate stands over the gate, and a
-## segment's own status appears where it was hurt (a breach the player can find and repair).
+## segment's own status appears where it was hurt (a breach the player can find and repair). At full health a
+## structure shows nothing, like the segments always did.
 func refresh_structure_status() -> void:
 	if not is_instance_valid(camp_model):
 		for status in structure_statuses.values():
@@ -1070,7 +1075,7 @@ func refresh_structure_status() -> void:
 		var status := _structure_status(id)
 		status.set_values(item.hp, item.max_hp, camp_config.spec(id).title)
 		status.global_position = _structure_status_at(id)
-		status.set_shown(true)
+		status.set_shown(item.hp < item.max_hp)
 	for sid in segment_statuses:
 		(segment_statuses[sid] as StructureStatus).set_shown(false)
 	for sid in camp.fence_segments:
@@ -1427,6 +1432,59 @@ func repair_structure(id: String) -> bool:
 	check_quests()
 	play_sound("build", -8.0)
 	ui.refresh()
+	return true
+
+# --- fence repair in place: the hero walks up to the hurt segment and repairs it with E ----------------------
+
+## Metres from a damaged segment's centre within which E repairs it (a standing panel stops the hero about a
+## metre short of its centre; a breach lets him stand on it).
+const FENCE_REPAIR_REACH := 2.2
+
+## The damaged fence segment the hero may repair now ("" when none): on the ground, not in the tent menu, not held.
+func fence_segment_at_hero() -> String:
+	if not active or paused or hero_hp <= 0 or camp_menu_open or pinned_by != null or not is_instance_valid(camp_model):
+		return ""
+	if not hero_tower.is_empty() or hero_altitude() > 0.4:
+		return ""
+	return camp.fence_segment_damaged_near(hero_at, FENCE_REPAIR_REACH)
+
+## What repairing the segment `sid` costs (the engineer's discount included, as structure_repair_price).
+func fence_segment_price(sid: String) -> int:
+	var price := camp.fence_segment_repair_price(sid)
+	var cost := 0 if price <= 0.0 else repair_cost(price)
+	if cost > 0 and staff_alive("engineer"):
+		cost = maxi(1, roundi(cost * 0.75))
+	return cost
+
+## E at a damaged segment: that segment whole again for money, in the place it stands (no menu trip to the tent).
+func repair_fence_segment(sid: String) -> bool:
+	if not active or sid == "":
+		return false
+	var blocked := camp.fence_segment_block(sid)
+	var price := fence_segment_price(sid)
+	if blocked == "" and not economy.can_afford(price):
+		blocked = "Для ремонта нужно $%d" % price
+	if blocked != "":
+		ui.notice(blocked)
+		return false
+	var enemy_damage := camp.of(CampState.FENCE).enemy_damage
+	economy.spend(price)
+	var restored := camp.repair_fence_segment(sid)
+	credit_repair(restored, enemy_damage)
+	repaired += 1
+	counters["repairs"] = int(counters.get("repairs", 0)) + 1
+	mark_progress_dirty()
+	check_quests()
+	play_sound("build", -8.0)
+	ui.refresh()
+	return true
+
+## E (or the touch button) at the damaged segment under the hero. True when a segment was repaired.
+func use_fence_repair() -> bool:
+	var sid := fence_segment_at_hero()
+	if sid == "":
+		return false
+	repair_fence_segment(sid)
 	return true
 
 # --- camp staff: hired, never automatic ---------------------------------------------------------------------
@@ -2308,16 +2366,22 @@ func _hero_head_eye() -> Vector3:
 		return Vector3.INF
 	return hero_rig.global_transform * hero_rig.get_bone_global_pose(hero_rig_head).origin + Vector3.UP * 0.04
 
-## First person hides the hero's body meshes under his own head (the weapon in his hands stays in view);
-## leaving the view restores them exactly as they were.
+## First person: the eye sits on the hero's Head bone and his own body fills the view around it — arms, hands,
+## weapon, torso and legs when he looks down. His own head would block the eye (the ranger's cap is fused into
+## the one body mesh, so it cannot be hidden alone), so the Head bone is scaled away for the view and restored
+## on leaving; the blob shadow under his feet hides too.
 func sync_first_person_hero() -> void:
 	var want := active and world.camera.is_first_person() and world.camera.head_eye.is_finite() and is_instance_valid(hero_model)
+	if want and hero_rig != null and is_instance_valid(hero_rig) and hero_rig_head >= 0:
+		hero_rig.set_bone_pose_scale(hero_rig_head, Vector3.ONE * 0.001)
 	if want == hero_fp_hidden:
 		return
 	hero_fp_hidden = want
 	for node in hero_model.find_children("*", "MeshInstance3D", true, false):
-		var mesh := node as GeometryInstance3D
+		var mesh := node as MeshInstance3D
 		if want:
+			if mesh.skin != null:
+				continue   # the skinned body mesh stays: the hands and body around the eye are the point of the view
 			if is_instance_valid(weapon_model) and weapon_model.is_ancestor_of(mesh):
 				continue
 			hero_fp_saved[mesh.get_instance_id()] = mesh.visible
@@ -2326,6 +2390,8 @@ func sync_first_person_hero() -> void:
 			mesh.visible = bool(hero_fp_saved[mesh.get_instance_id()])
 	if not want:
 		hero_fp_saved.clear()
+		if hero_rig != null and is_instance_valid(hero_rig) and hero_rig_head >= 0:
+			hero_rig.set_bone_pose_scale(hero_rig_head, Vector3.ONE)
 
 ## The hero faces the camera and moves in any direction under it (backs up, steps aside), as in mobile
 ## shooters: always on touch screens, and with the mouse while aiming or building. Otherwise
@@ -3664,7 +3730,8 @@ func contextual_action() -> void:
 		return
 	interact_nearby()
 
-## E: break free, else the tent: restore it when it lies in ruins, open its menu otherwise; at a shut gate: through it.
+## E: break free, else the tent: restore it when it lies in ruins, open its menu otherwise; at a hurt fence
+## segment: repair it in place; at a shut gate: through it.
 func interact_nearby() -> void:
 	if struggle():
 		return
@@ -3677,6 +3744,8 @@ func interact_nearby() -> void:
 		return
 	if camp_menu_open or menu_spot() != "":
 		toggle_camp_menu()
+	elif use_fence_repair():
+		pass
 	elif not use_tower() and not use_gate():
 		ui.notice("Подойди к точке взаимодействия у постройки")
 

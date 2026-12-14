@@ -158,8 +158,8 @@ func track(at: Vector3, aiming: bool, delta: float, clip: Callable, immediate :=
 	if recoil > 0.0001:
 		rotate_object_local(Vector3.RIGHT, recoil)
 
-## On the hero's head: yaw turns the view, pitch looks up and down; the hero's own meshes are hidden by
-## Game (the weapon stays), so nothing blocks the eye. No boom to clip through walls behind.
+## On the hero's head: yaw turns the view, pitch looks up and down; the hero's own head is scaled away by
+## Game (his body and hands stay around the eye), so nothing blocks it. No boom to clip through walls behind.
 func track_first_person() -> void:
 	fov = FP_FOV
 	near = 0.05

@@ -231,6 +231,7 @@ func refresh_camp() -> void:
 			var breaches: int = game.camp.fence_destroyed_count()
 			text = "Сегменты целы: %d/%d%s" % [game.camp.fence_segments.size() - breaches, game.camp.fence_segments.size(),
 					" · ПРОЛОМЫ: %d" % breaches if breaches > 0 else ""]
+			text += "\nПочинка — у самого ограждения: подойти и нажать E"
 			if not item.destroyed():
 				text += "\n" + now
 		if text == "":
@@ -258,7 +259,7 @@ func refresh_camp() -> void:
 		var fix_price: int = game.structure_repair_price(id)
 		if fix_block == "" and not game.economy.can_afford(fix_price):
 			fix_block = "Нужно $%d" % fix_price
-		repair.visible = item.hp < item.max_hp
+		repair.visible = id != CampState.FENCE and item.hp < item.max_hp   # the fence is repaired in place, with E
 		repair.text = "Восстановить · $%d" % fix_price
 		repair.disabled = fix_block != ""
 		repair.tooltip_text = fix_block

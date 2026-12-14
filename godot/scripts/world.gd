@@ -764,7 +764,8 @@ func _role_clip(animator: Node, role: String) -> Animation:
 
 ## The weapon transform in the hand socket that puts the grip in the trigger palm on the settled pose
 ## of `clip`: the sample where the support hand reaches furthest along the gun (two-handed) or the
-## trigger palm is pushed furthest forward and up (one-handed). t=0 alone is a transition frame in
+## trigger palm is pushed furthest forward and up (one-handed; a close support palm then centres the grip
+## between both hands). t=0 alone is a transition frame in
 ## several packs (the rifle pack's aiming idle still lowers the gun there), which canted every weapon.
 func _fit_grip(skeleton: Skeleton3D, hand: int, support: int, clip: Animation, two_handed: bool, correction: Dictionary) -> Transform3D:
 	var times: Array[float] = [0.0]
@@ -773,6 +774,7 @@ func _fit_grip(skeleton: Skeleton3D, hand: int, support: int, clip: Animation, t
 	var grip := Transform3D.IDENTITY
 	var palm := Vector3.ZERO
 	var forward := Vector3.BACK
+	var best_span := Vector3.ZERO
 	var best := -INF
 	for fraction in times:
 		var at := fraction * (clip.length if clip != null else 0.0)
@@ -782,8 +784,10 @@ func _fit_grip(skeleton: Skeleton3D, hand: int, support: int, clip: Animation, t
 		var sample_palm := palm_of(skeleton, hand, "Right", pose)
 		var sample_forward := Vector3.BACK
 		var score := sample_palm.z + sample_palm.y * 0.35
-		if two_handed and support >= 0 and clip != null:
-			var span := palm_of(skeleton, support, "Left", pose) - sample_palm
+		var span := Vector3.ZERO
+		if support >= 0 and clip != null:
+			span = palm_of(skeleton, support, "Left", pose) - sample_palm
+		if two_handed:
 			score = span.z
 			if span.z > 0.12:
 				# The support palm is underneath the fore-end. Its height relative to the trigger hand is
@@ -793,10 +797,18 @@ func _fit_grip(skeleton: Skeleton3D, hand: int, support: int, clip: Animation, t
 			best = score
 			grip = sample_grip
 			palm = sample_palm
+			best_span = span
 			forward = sample_forward
 	var side := Vector3.UP.cross(forward).normalized()
 	var basis := Basis(side, forward.cross(side), forward)
-	var fitted := grip.affine_inverse() * Transform3D(basis, palm)
+	var origin := palm
+	# A close two-handed grip played one-handed (the pistol pack): both palms meet at the grip, but the
+	# retargeted span between them grows with the model's proportions (4-13 cm across the heroes), so a grip
+	# fitted to the trigger palm alone leaves the support hand floating beside it. Centre the grip between
+	# the palms: each hand then cups the grip from its own side, together.
+	if not two_handed and best_span.length() >= 0.03 and best_span.length() <= 0.17:
+		origin += best_span * 0.5
+	var fitted := grip.affine_inverse() * Transform3D(basis, origin)
 	if not correction.is_empty():
 		var corr := Basis(Vector3.RIGHT, deg_to_rad(float(correction.get("pitch", 0.0)))) * Basis(Vector3.BACK, deg_to_rad(float(correction.get("roll", 0.0))))
 		fitted = fitted * Transform3D(corr, correction.get("offset", Vector3.ZERO) as Vector3)

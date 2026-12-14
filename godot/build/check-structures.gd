@@ -120,14 +120,14 @@ func verify() -> void:
 	game.camp_guards.step(game, camp, 1.0)
 	assert(game.camp_guards.units[0] == null, "a hired guard waits while the tent is low")
 	assert(game.camp_status.health_label.text == "%d / %d" % [ceili(game.camp_hp), int(game.camp_max_hp)], "the fire card carries the whole camp's health")
-	# every structure shows its own health in the world; a hurt fence segment shows its own too
+	# every structure has its own status in the world, but only a hurt one shows: at full health nothing is drawn
 	game.refresh_structure_status()
 	assert(game.structure_statuses.size() == camp.order.size(), "one status per structure")
 	for id in camp.order:
 		var status = game.structure_statuses[id]
-		assert(status.visible and status.label.text.contains(" / ") or status.label.text.contains("Разрушен"), "%s status shows numbers: %s" % [id, status.label.text])
+		assert(status.visible == (camp.of(id).hp < camp.of(id).max_hp), "%s status shows only while hurt: %s" % [id, status.label.text])
 	var hq_status = game.structure_statuses["hq"]
-	assert(hq_status.label.text.contains("%d / %d" % [ceili(camp.of("hq").hp), int(camp.of("hq").max_hp)]), "the tent shows its own health: %s" % hq_status.label.text)
+	assert(hq_status.visible and hq_status.label.text.contains("%d / %d" % [ceili(camp.of("hq").hp), int(camp.of("hq").max_hp)]), "the tent shows its own health: %s" % hq_status.label.text)
 	assert(hq_status.bar.health < 1.0, "the tent's bar dropped with its health")
 	var seg_before: Dictionary = camp.fence_segments.values()[0]
 	camp.damage("fence", 12.0, (seg_before.get("center", Vector2.INF) as Vector2))
@@ -137,6 +137,22 @@ func verify() -> void:
 		if game.segment_statuses[sid].visible:
 			hurt_segments += 1
 	assert(hurt_segments >= 1, "a damaged fence segment shows its own health where it stands")
+	# the hurt segment is repaired in place, by walking up and pressing E (no fence repair in the tent menu)
+	var hurt_sid := ""
+	for sid in camp.fence_segments:
+		if float(camp.fence_segments[sid].hp) < float(camp.fence_segments[sid].max_hp):
+			hurt_sid = sid
+			break
+	assert(hurt_sid != "")
+	var seg_center: Vector2 = camp.fence_segments[hurt_sid].center
+	var seg_price: int = game.fence_segment_price(hurt_sid)
+	assert(seg_price > 0)
+	game.place_hero(seg_center + Vector2(0.0, -1.2))
+	assert(game.fence_segment_at_hero() != "", "standing at the hurt segment offers its repair")
+	var gold_before_seg_repair: int = game.gold
+	assert(game.use_fence_repair(), "E repairs the segment in place")
+	assert(float(camp.fence_segments[hurt_sid].hp) >= float(camp.fence_segments[hurt_sid].max_hp), "the segment is whole again")
+	assert(game.gold == gold_before_seg_repair - seg_price, "the segment repair costs its price")
 	game.repair_structure("hq")
 	assert(camp.of("hq").hp == camp.of("hq").max_hp and game.camp_guards.respawn_open(camp))
 	game.camp_guards.step(game, camp, 0.1)
@@ -176,9 +192,11 @@ func verify() -> void:
 	for module in game.camp_level().modules_of("fence"):
 		if module.has_meta(&"pieces"):
 			assert(camp.fence_segments.size() > 0, "the fence has segments")
-	var repair_before: int = game.structure_repair_price("fence")
-	game.repair_structure("fence")
-	assert(game.camp_closed() and repair_before > 0)
+	var repair_before: int = game.fence_segment_price(camp.fence_segments.keys()[0])
+	assert(repair_before > 0)
+	for sid in camp.fence_segments.keys():
+		assert(game.repair_fence_segment(sid), "segment %s rebuilt in place" % sid)
+	assert(game.camp_closed(), "every segment repaired in place closes the camp again")
 
 	# ---- the whole camp destroyed: the run goes on, waves come, the hero keeps everything
 	game.equip("shotgun")
@@ -202,7 +220,11 @@ func verify() -> void:
 		game.pick_perk(game.perk_choices[0])
 	game.gold = 99999
 	for id in camp.order:
+		if id == "fence":
+			continue   # the fence has no menu repair any more: its segments are rebuilt in place, below
 		assert(game.repair_structure(id), id)
+	for sid in camp.fence_segments.keys():
+		assert(game.repair_fence_segment(sid), sid)
 	assert(not camp.all_destroyed())
 
 	# ---- money: streaks, bounties, dawn; spent on rounds and medkits

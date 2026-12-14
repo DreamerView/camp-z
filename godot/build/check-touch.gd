@@ -27,7 +27,11 @@ func verify() -> void:
 	assert(not ui.shop_toggle.visible, "the camp menu button is contextual")
 	assert(ui.fire_button.size.x >= 150 and ui.jump_button.size.x >= 96 and ui.reload_button.size.x >= 80, "thumb-sized fire, jump, reload")
 	assert(ui.stick.RADIUS >= 90.0, "big stick")
-	assert(game.camp_status.visible and game.camp_status.squad_label.text == "0 / 3", "the squad count is in the world")
+	assert(not game.camp_status.visible, "at full health the camp card shows nothing")
+	game.hurt_structure("hq", 1.0)
+	ui.refresh()
+	assert(game.camp_status.visible and game.camp_status.squad_label.text == "0 / 3", "the squad count is in the world once the camp is hurt")
+	game.camp.repair("hq")
 	# no button overlaps another
 	var boxes := []
 	assert(ui.map_position_panel.visible and not ui.radar.visible, "position stays visible on a compact touch screen")

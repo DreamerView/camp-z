@@ -895,6 +895,12 @@ func context_action() -> Dictionary:
 	var spot: String = game.menu_spot()
 	if spot != "":
 		return {"text": building_prompt(spot, false), "do": "tent" if spot == "camp" else "building"}
+	var segment: String = game.fence_segment_at_hero()
+	if segment != "":
+		var blocked: String = game.camp.fence_segment_block(segment)
+		if blocked == "" and game.gold < game.fence_segment_price(segment):
+			blocked = "Нужно $%d" % game.fence_segment_price(segment)
+		return {"text": fence_prompt(segment, false), "do": "fence", "disabled": blocked != ""}
 	var person = game.squad.nearby_recruit(game)
 	if person != null:
 		var role: Dictionary = game.Survivors.ROLES[person.role]
@@ -927,6 +933,17 @@ func tent_prompt(key_hint: bool) -> String:
 		return "%sВосстановить палатку · $%d" % ["E  " if key_hint else "", game.structure_repair_price("hq")]
 	return "%sМеню лагеря" % ("E  " if key_hint else "")
 
+## A hurt fence segment under the hero (E repairs it in place; there is no fence repair in the tent menu).
+func fence_prompt(segment: String, key_hint: bool) -> String:
+	var seg: Dictionary = game.camp.fence_segments.get(segment, {})
+	var what := "ограждение"
+	match String(seg.get("kind", "panel")):
+		"gate":
+			what = "ворота"
+		"post":
+			what = "караульный пост"
+	return "%sВосстановить %s · $%d" % ["E  " if key_hint else "", what, game.fence_segment_price(segment)]
+
 func recruit_prompt(role: Dictionary, key_hint: bool) -> String:
 	return "%s\n%sНанять · $%d" % [role.title, "J  " if key_hint else "", role.cost]
 
@@ -938,6 +955,8 @@ func use_context() -> void:
 		game.recruit_nearby()
 	elif action.get("do", "") == "tower":
 		game.use_tower()
+	elif action.get("do", "") == "fence":
+		game.use_fence_repair()
 	elif action.get("do", "") == "gate":
 		game.use_gate()
 	refresh()
@@ -1236,6 +1255,8 @@ func refresh() -> void:
 				building_label.text = recruit_prompt(game.Survivors.ROLES[person.role], true)
 			"tower":
 				building_label.text = tower_prompt(true)
+			"fence":
+				building_label.text = fence_prompt(game.fence_segment_at_hero(), true)
 			"gate":
 				building_label.text = gate_prompt(true)
 		radar.queue_redraw()

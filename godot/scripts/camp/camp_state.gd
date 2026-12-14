@@ -448,6 +448,73 @@ func repair_price(id: String) -> float:
 		price += config.ruin_fee * item.level
 	return price
 
+## The damaged fence segment nearest `at` within `reach` metres of its centre ("" when none is hurt there):
+## the segment the hero standing at the fence (or in the breach) repairs with E.
+func fence_segment_damaged_near(at: Vector2, reach: float) -> String:
+	var best := ""
+	var best_d := reach * reach
+	for sid in fence_def_order:
+		var seg: Dictionary = fence_segments[sid]
+		if float(seg.hp) >= float(seg.max_hp):
+			continue
+		var center: Vector2 = seg.get("center", Vector2.INF)
+		if not center.is_finite():
+			continue
+		var d := at.distance_squared_to(center)
+		if d <= best_d:
+			best_d = d
+			best = sid
+	return best
+
+## Money one fence segment's repair costs, before the engineer's discount: its share of the fence formula in
+## repair_price (missing health priced against the level's own max_hp), plus the ruin fee when it lies in ruins.
+func fence_segment_repair_price(sid: String) -> float:
+	if not fence_segments.has(sid):
+		return 0.0
+	var seg: Dictionary = fence_segments[sid]
+	var missing_seg := float(seg.max_hp) - float(seg.hp)
+	if missing_seg <= 0.0:
+		return 0.0
+	var item := of(FENCE)
+	var sum_max := 0.0
+	for other in fence_segments:
+		sum_max += float(fence_segments[other].max_hp)
+	var missing := missing_seg / maxf(sum_max, 1.0) * item.current().max_hp
+	var price := missing * config.repair_per_hp * (1.0 + (item.level - 1) * config.repair_level_scale)
+	if float(seg.hp) <= 0.0:
+		price += config.segment_ruin_fee
+	return price
+
+## Why one fence segment cannot be repaired now ("" when it can); the same standing-tent rule as repair_block.
+func fence_segment_block(sid: String) -> String:
+	if not fence_segments.has(sid):
+		return "Нет такой части ограждения"
+	var seg: Dictionary = fence_segments[sid]
+	if float(seg.hp) >= float(seg.max_hp):
+		return "Цела"
+	if not developing():
+		return "Сначала палатка"
+	return ""
+
+## Repair one fence segment whole, where it stands; returns the health restored. A rebuilt breach fires the same
+## signals as the full fence repair in repair(), so the view redraws the piece and drops its breach status.
+func repair_fence_segment(sid: String) -> float:
+	if fence_segment_block(sid) != "":
+		return 0.0
+	var seg: Dictionary = fence_segments[sid]
+	var was_destroyed := float(seg.hp) <= 0.0
+	var restored_hp := float(seg.max_hp) - float(seg.hp)
+	seg.hp = float(seg.max_hp)
+	fence_segments[sid] = seg
+	var item := of(FENCE)
+	item.enemy_damage = maxf(0.0, item.enemy_damage - restored_hp)
+	sync_fence_aggregate()
+	if was_destroyed:
+		restored.emit(FENCE)
+		fence_segment.emit(sid, false)
+	changed.emit(FENCE)
+	return restored_hp
+
 ## Why `id` cannot be repaired now ("" when it can). The tent can always be restored; while it lies in ruins the
 ## others wait for it.
 func repair_block(id: String) -> String:
