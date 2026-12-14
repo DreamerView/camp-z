@@ -11,7 +11,7 @@ const EXPECTED := {
  "lantern_post": ["Lighting", 4], "medical_bed": ["MedicalZone", 2], "medical_cabinet": ["MedicalZone", 1],
  "medical_supply_crate": ["MedicalZone", 2], "medical_table": ["MedicalZone", 1],
  "medical_tent_open": ["MedicalZone", 1], "metal_barrel": ["SupplyZone", 2], "military_tent": ["RestZone", 1],
- "notice_board": ["CommandZone", 1], "primitive_fence": ["Perimeter", 24], "primitive_gate": ["Perimeter", 1],
+ "notice_board": ["CommandZone", 1], "primitive_fence": ["Perimeter", 32], "primitive_gate": ["Perimeter", 1],
  "camp_watch_1": ["Perimeter", 7], "sandbag_wall": ["Perimeter", 2], "supply_crate": ["SupplyZone", 4],
  "supply_sack": ["SupplyZone", 2], "survival_backpack": ["CommandZone", 1], "survival_shelter": ["CommandZone", 1],
  "tree_stump": ["CookingZone", 1], "water_barrel": ["SupplyZone", 1], "weapon_display": ["WeaponZone", 1],
@@ -75,9 +75,9 @@ func verify() -> void:
 	assert(counts.size() == EXPECTED.size(), "no extra prop types (%d)" % counts.size())
 	for node_name in ZONES:
 		assert(placed.has(node_name), node_name + " placed")
-	# every solid module stands on the 16x16 plate; nothing stands in the free centre
+	# every solid module stands on the 20x20 plate; nothing stands in the free centre
 	var plate := camp.plate()
-	assert(plate.size == Vector2(16, 16), "level 1 territory is 16x16")
+	assert(plate.size == Vector2(20, 20), "level 1 territory is 20x20")
 	for module in camp.modules():
 		if not module.visible or not bool(module.get_meta(&"solid", true)):
 			continue
@@ -120,8 +120,8 @@ func verify() -> void:
 	game.place_hero(Rules.CAMP_AT + Vector2(6.6, 2))
 	game.spawn_enemy("zombie")
 	var foe = game.enemies[-1]
-	foe.at = Rules.CAMP_AT + Vector2(8.6, 2)
-	assert(camp.blocked(Rules.CAMP_AT + Vector2(7.89, 2), 0.3), "the fence still stops walking")
+	foe.at = Rules.CAMP_AT + Vector2(10.6, 2)
+	assert(camp.blocked(Rules.CAMP_AT + Vector2(9.89, 2), 0.3), "the fence still stops walking")
 	assert(game.obstacle_hit(World.to_3d(game.hero_at, game.muzzle_height()), World.to_3d(foe.at, game.aim_height(foe)), null, 0.045) > 1.0, "the hero sees over the fence")
 	assert(game.obstacle_hit(World.to_3d(game.hero_at, 1.18), World.to_3d(foe.at, 1.05), null, 0.065) > 1.0, "a fighter's eyes clear the fence")
 	game.direction = Vector2.RIGHT
@@ -173,7 +173,7 @@ func verify() -> void:
 	# the guard spots a zombie outside the east fence, closes in and shoots over the low fence
 	game.spawn_enemy("zombie")
 	var fence_foe = game.enemies[-1]
-	fence_foe.at = Rules.CAMP_AT + Vector2(9.5, 2)
+	fence_foe.at = Rules.CAMP_AT + Vector2(10.8, 2)
 	fence_foe.hp = 9999.0
 	var fence_hp: float = fence_foe.hp
 	for i in 600:

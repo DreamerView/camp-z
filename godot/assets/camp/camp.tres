@@ -208,10 +208,10 @@ levels = Array[ExtResource("2_level")]([SubResource("fence_1"), SubResource("fen
 [sub_resource type="Resource" id="camp_level_1"]
 script = ExtResource("4_camp_level")
 title = "Убежище"
-benefit = "Главный навес, пять построек и шесть зон на площадке 16 × 16 м"
+benefit = "Главный навес, пять построек и шесть зон на площадке 20 × 20 м"
 cost = 0
 build_seconds = 0.0
-territory = Rect2(-8, -8, 16, 16)
+territory = Rect2(-10, -10, 20, 20)
 patrol = PackedVector2Array(0, 6.8, 3.95, 4.4, 2.6, -0.5, 2.8, -3.65, 0, -3.3, -2.6, -3.65, -3.3, 0.5, -4.05, 3.35)
 
 [resource]

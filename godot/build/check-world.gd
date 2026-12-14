@@ -202,8 +202,8 @@ func verify_arena(game) -> void:
 	var region: Rect2i = game.squad.navigation.region
 	assert(region.size.x * region.size.y < 30000, "a small navigation grid: %s" % region.size)
 	var corner := arena.position + Vector2(6.0, 6.0)
-	var path: PackedVector2Array = game.squad.path_between(corner, Rules.CAMP_AT + Vector2(0, 9.2), false)
-	assert(path.size() > 20 and path[-1].distance_to(Rules.CAMP_AT + Vector2(0, 9.2)) < 2.0, "a grid path from the arena's corner to the camp")
+	var path: PackedVector2Array = game.squad.path_between(corner, Rules.CAMP_AT + Vector2(0, 11.2), false)
+	assert(path.size() > 20 and path[-1].distance_to(Rules.CAMP_AT + Vector2(0, 11.2)) < 2.0, "a grid path from the arena's corner to the camp")
 	# the radar: the whole arena round the hero
 	var radar = game.ui.radar
 	radar.size = Vector2(160, 110)

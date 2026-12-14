@@ -572,6 +572,10 @@ func move_toward_goal(game, unit: Fighter, goal: Vector2, delta: float, speed :=
 		var gate: Dictionary = game.gate_between(unit.at, goal)
 		if not gate.is_empty():
 			var front := Camp.gate_spot(gate, unit.at, game.GATE_CLEARANCE)
+			if game.inside_gates(front) != game.inside_gates(unit.at):
+				# approaching diagonally from past a corner, the inward projection picks the far side's spot:
+				# the front must be on the unit's own side of the fence
+				front = Camp.gate_spot(gate, unit.at, game.GATE_CLEARANCE, true)
 			if unit.at.distance_squared_to(front) < GATE_USE * GATE_USE:
 				var through: Vector2 = game.resolve_ground_actor(Camp.gate_spot(gate, unit.at, game.GATE_CLEARANCE, true), RADIUS, 0.0)
 				if game.inside_gates(through) != game.inside_gates(unit.at):
@@ -584,12 +588,12 @@ func move_toward_goal(game, unit: Fighter, goal: Vector2, delta: float, speed :=
 			unit.path_delay = Survivors.GUARD_MOVE_INTERVAL
 			if unit.path.is_empty() or unit.path_goal != goal or unit.at.distance_squared_to(unit.route_sample) < 0.09:
 				unit.path_goal = goal
-				var blocked: bool = game.obstacle_hit(World.to_3d(unit.at, 0.31), World.to_3d(goal, 0.31), null, RADIUS * 0.72, true) <= 1.0
+				var blocked: bool = game.obstacle_hit(World.to_3d(unit.at, 0.25), World.to_3d(goal, 0.25), null, RADIUS * 0.72, true) <= 1.0
 				unit.path = path_between(unit.at, goal) if blocked else PackedVector2Array()
 				if blocked and (unit.path.is_empty() or unit.path[-1].distance_squared_to(goal) > 2.25):
 					unit.path_delay = 1.25
 			unit.route_sample = unit.at
-	elif use_navigation and game.obstacle_hit(World.to_3d(unit.at, 0.31), World.to_3d(goal, 0.31), null, RADIUS * 0.72, true) <= 1.0:
+	elif use_navigation and game.obstacle_hit(World.to_3d(unit.at, 0.25), World.to_3d(goal, 0.25), null, RADIUS * 0.72, true) <= 1.0:
 		if unit.path_delay <= 0 or unit.path_goal.distance_squared_to(goal) > 1.25:
 			unit.path_delay = 0.37
 			unit.path_goal = goal

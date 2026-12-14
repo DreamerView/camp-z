@@ -26,7 +26,7 @@ func verify() -> void:
 		assert(game.camp.of(id).level == 1 and game.camp.of(id).operational())
 	assert(game.weapon_model != null and game.ammo == 14)
 	# the fence closes the plate: zombies stop at it and the hero inside is sheltered
-	assert(game.camp_closed() and game.camp_shelters(Rules.CAMP_AT) and not game.camp_shelters(Rules.CAMP_AT + Vector2(9, 0)))
+	assert(game.camp_closed() and game.camp_shelters(Rules.CAMP_AT) and not game.camp_shelters(Rules.CAMP_AT + Vector2(11, 0)))
 	var tent: Vector2 = game.camp_level().structure_rect("hq").get_center()
 	assert(game.obstacle_hit(Vector3(tent.x - 3.0, 0.5, tent.y), Vector3(tent.x + 3.0, 0.5, tent.y), null, 0.0) <= 1.0, "camp modules stop shots")
 	game.gold = 200

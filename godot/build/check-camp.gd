@@ -41,10 +41,10 @@ func verify() -> void:
 	for type in L1_TYPES:
 		assert(counts.has(type), "shelter includes " + type)
 	assert(counts.size() == L1_TYPES.size(), "shelter has exactly 34 prop types")
-	assert(camp.plate().size == Vector2(16, 16))
+	assert(camp.plate().size == Vector2(20, 20))
 	var fence: Node3D = camp.get_node("Defense/Fence")
 	var batches := fence.find_children("*", "MultiMeshInstance3D", true, false)
-	assert(batches.size() == 1 and batches[0].multimesh.instance_count == 24)
+	assert(batches.size() == 1 and batches[0].multimesh.instance_count == 32)
 	for part: Array in camp.solid_parts(fence):
 		var box: AABB = (part[0] as Transform3D) * (part[1] as AABB)
 		assert(box.end.y >= 1.2 and box.end.y <= 1.5)
@@ -72,7 +72,7 @@ func verify() -> void:
 		elif level == 3:
 			expected = ["metal_fence", "metal_gate"]
 		assert(game.camp.of("fence").level == level)
-		assert(game.camp.camp_level == 1 and camp.plate().size == Vector2.ONE * (15.0 + level))
+		assert(game.camp.camp_level == 1 and camp.plate().size == Vector2.ONE * (19.0 + level))
 		var visible_barriers: Array[String] = []
 		for module in camp.modules_of("fence"):
 			if module.visible and (module.has_meta(&"gate") or module.has_meta(&"batch")):
@@ -99,7 +99,7 @@ func verify() -> void:
 	assert(camp.towers.is_empty() and game.hero_tower.is_empty())
 	assert(not camp.blocked(game.hero_at, game.PLAYER_RADIUS) and is_zero_approx(game.hero_altitude()))
 	game.repair_structure("fence")
-	assert(camp.towers.size() == 7 and camp.plate().size == Vector2(19, 19))
+	assert(camp.towers.size() == 7 and camp.plate().size == Vector2(23, 23))
 	var rest_tent := camp.relative(camp.get_node("Structures/RestTent")).origin
 	assert(rest_tent.x > camp.origin().x and rest_tent.z < camp.origin().y - 4.0)
 	assert(camp.get_node("Structures/WeaponStall").position.x < 0.0)
@@ -150,7 +150,7 @@ func verify() -> void:
 	for level in range(2, 5):
 		assert(game.upgrade_structure("hq"))
 		game.camp.step(150.0)
-		assert(game.camp.camp_level == 1 and camp.plate().size == Vector2(19, 19))
+		assert(game.camp.camp_level == 1 and camp.plate().size == Vector2(23, 23))
 		var buildings := camp.modules_of("hq").filter(func(module: Node3D):
 			return module.visible and module.get_parent().name == &"Structures")
 		assert(buildings.size() == 1 and type_of(buildings[0]) == "command_%d" % level)
@@ -178,7 +178,7 @@ func verify() -> void:
 			assert(not camp.blocked(camp.origin() + point, 0.35), "patrol route stays open at command %d" % level)
 	var restored := CampState.new().setup(game.camp_config)
 	restored.restore(game.camp.snapshot())
-	assert(restored.camp_level == 1 and restored.territory().size == Vector2(19, 19))
+	assert(restored.camp_level == 1 and restored.territory().size == Vector2(23, 23))
 	var legacy := CampState.new().setup(game.camp_config)
 	legacy.restore({CampState.CAMP: {"level": 3, "left": 12.0, "total": 40.0, "waited": 5.0}})
 	assert(legacy.camp_level == 1 and not legacy.camp_building())
