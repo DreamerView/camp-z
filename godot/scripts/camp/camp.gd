@@ -765,7 +765,7 @@ func tower_stands(tower: Dictionary) -> bool:
 func gate_near(at: Vector2, reach: float) -> Dictionary:
 	for gate in gates:
 		var offset: Vector2 = at - gate.centre
-		if absf(offset.dot(gate.along)) <= float(gate.half) + 0.3 and absf(offset.dot(gate.inward)) <= float(gate.depth) + reach:
+		if absf(offset.dot(gate.along)) <= float(gate.half) + 0.9 and absf(offset.dot(gate.inward)) <= float(gate.depth) + reach:
 			return gate
 	return {}
 

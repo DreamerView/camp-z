@@ -895,6 +895,8 @@ func context_action() -> Dictionary:
 	var spot: String = game.menu_spot()
 	if spot != "":
 		return {"text": building_prompt(spot, false), "do": "tent" if spot == "camp" else "building"}
+	if not game.gate_at_hero().is_empty():
+		return {"text": gate_prompt(false), "do": "gate"}
 	var segment: String = game.fence_segment_at_hero()
 	if segment != "":
 		var blocked: String = game.camp.fence_segment_block(segment)
@@ -908,8 +910,6 @@ func context_action() -> Dictionary:
 		return {"text": recruit_prompt(role, false), "do": "recruit", "disabled": disabled}
 	if not tower.is_empty():
 		return {"text": tower_prompt(false), "do": "tower"}
-	if not game.gate_at_hero().is_empty():
-		return {"text": gate_prompt(false), "do": "gate"}
 	return {}
 
 ## A watchtower (ADR-0025): up to its deck from the stairs' foot, down from the deck.

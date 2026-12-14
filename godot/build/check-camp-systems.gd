@@ -4,8 +4,8 @@ const Rules = preload("res://scripts/rules.gd")
 ## Camp-Z systems (2026 rework): individual fence segments (a blow hurts only the segment under it, a breach
 ## there only, zombies walk through it, repair restores it in place), hired-only staff (guards/sentries fall
 ## for good until rehired; the medic/gunsmith/engineer stand only while hired), the sequential quest chain
-## (paid once, in order, no doubles), the rebalanced kill/dawn economy, and the camp (segments, staff, quests,
-## money, night) surviving between sessions through the profile.
+## (paid once, in order, no doubles), the rebalanced kill/dawn economy, and every run starting fresh at
+## level 1 (ADR-0042: an earlier run's camp, money, quests and night never carry into a new run).
 
 func _initialize() -> void:
 	verify.call_deferred()
@@ -105,6 +105,29 @@ func verify() -> void:
 	game.camp_guards.step(game, camp, 0.1)
 	assert(game.camp_guards.sentries_alive().size() == 1, "the sentry returns to his post")
 
+	# ---- E at the gate goes through it, even under a dented gate segment (and with no money to repair it):
+	# repairing must never lock the hero in while something works on the gate
+	var gate_center: Vector2 = view.gates[0].centre
+	game.hurt_structure("fence", 5.0, gate_center)
+	var gate_hp: float = float(camp.fence_segments["gate"].hp)
+	assert(gate_hp < float(camp.fence_segments["gate"].max_hp), "the gate segment is dented")
+	game.gold = 0
+	game.place_hero(Camp.gate_spot(view.gates[0], gate_center - Vector2(0, 2), 1.0))
+	assert(game.inside_gates(game.hero_at), "the hero starts inside")
+	game.interact_nearby()
+	assert(not game.inside_gates(game.hero_at), "E at the gate takes the hero out, dent or not")
+	game.interact_nearby()
+	assert(game.inside_gates(game.hero_at), "and back in through the same gate")
+	assert(is_equal_approx(float(camp.fence_segments["gate"].hp), gate_hp), "going through spends no repair money")
+	# a hurt ordinary panel away from the gate still repairs in place with E
+	var other_outward: Vector2 = (other_center - view.plate().get_center()).normalized()
+	game.hurt_structure("fence", 5.0, other_center)
+	game.gold = 1000
+	game.place_hero(other_center - other_outward * 1.0)
+	assert(game.use_fence_repair(), "E repairs the hurt panel")
+	assert(is_equal_approx(float(camp.fence_segments[other_id].hp), float(camp.fence_segments[other_id].max_hp)), "the panel is whole again")
+	assert(game.gold < 1000, "the panel repair cost money")
+
 	# ---- hired staff only: nobody appears on their own; the fallen are rehired, not respawned
 	assert(not game.camp_guards.staff.has("Medic"), "no medic until hired")
 	assert(game.camp_guards.staff.has("Patient"), "the wounded man is scenery, always there")
@@ -146,34 +169,27 @@ func verify() -> void:
 	game.check_quests()
 	assert(game.quest_def().id == "armory2" and int(economy.totals.get("quest", 0)) == 180, "the chain walks in order")
 
-	# ---- between sessions: money, camp (segments + staff), quests and the night all come back
-	game.profile_path = "user://check-progress.cfg"
-	game.persistence_on = true
+	# ---- a new run always starts fresh (ADR-0042): upgraded structures, a breach, paid money, quests and
+	# the night from an earlier run never carry into the next start
+	game.hurt_structure("fence", 9999.0, panel_center)
+	assert(not game.camp_closed(), "the old run's camp stands breached")
+	camp.of(CampState.FENCE).level = 3
+	camp.of("armory").level = 2
 	game.gold = 777
 	game.night = 3
 	game.counters["kills"] = 42
-	var doomed: Dictionary = camp.fence_segments[panel_id]
-	game.hurt_structure("fence", 9999.0, doomed.center)
-	var breaches_before: Array = camp.fence_breaches()
-	game.save_progression()
-	game.gold = 0
-	camp.reset()
-	game.counters["kills"] = 0
-	game.quest_index = 0
-	game.quest_done.clear()
+	game.quest_index = 3
+	game.quest_done["first_night"] = true
 	game.start_game()
-	assert(game.gold == 777, "the money waited (%d)" % game.gold)
-	assert(game.night == 3 and int(game.counters.kills) == 42, "the night and the counters waited")
-	assert(game.quest_index == 3 and game.quest_done.has("first_night"), "the chain waited")
-	assert(camp.staff_patrol_at(0) == "alive" and camp.staff_single("medic") == "alive", "the hired staff waited")
-	assert(camp.fence_breaches() == breaches_before, "the breach waited where it fell")
-	assert(not game.camp_closed(), "and the camp is still open there")
-	var saved_path := ProjectSettings.globalize_path("user://check-progress.cfg")
-	if FileAccess.file_exists(saved_path):
-		DirAccess.remove_absolute(saved_path)
-	game.persistence_on = false
+	for id in camp.order:
+		assert(camp.of(id).level == 1 and camp.of(id).operational(), "fresh run: %s at level 1" % id)
+	assert(game.gold == 95, "fresh run: starting money (%d)" % game.gold)
+	assert(game.night == 1 and int(game.counters.kills) == 0, "fresh run: night 1, counters at zero")
+	assert(game.quest_index == 0 and game.quest_done.is_empty() and game.perks.is_empty(), "fresh run: the quest chain starts over")
+	assert(camp.staff_patrol_at(0) == "none" and camp.staff_single("medic") == "none", "fresh run: nobody hired")
+	assert(camp.fence_breaches().is_empty() and game.camp_closed(), "fresh run: the fence stands whole")
 
-	print("PASS check-camp-systems: segment damage/breach/repair, zombie through the breach, post+sentry, hired-only staff and rehire, quest chain without doubles, kill/dawn economy, session persistence")
+	print("PASS check-camp-systems: segment damage/breach/repair, E through the gate under a dented gate segment, zombie through the breach, post+sentry, hired-only staff and rehire, quest chain without doubles, kill/dawn economy, fresh level 1 run")
 	quit()
 
 func camp_model_blocked(view: Camp, at: Vector2) -> bool:

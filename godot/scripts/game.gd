@@ -149,17 +149,12 @@ var camp_config: CampConfig
 var camp := CampState.new()
 var camp_guards := CampGuards.new()
 ## The sequential quests (assets/quests.tres): one active at a time, measured from the live camp state and the
-## persistent counters below; a finished one's coins land once (quest_done), then the next takes its place.
+## run counters below; a finished one's coins land once (quest_done), then the next takes its place. Every run
+## starts the chain from the first quest (ADR-0042).
 var quest_config: QuestConfig
 var quest_index := 0
 var quest_done := {}
 var counters := {"kills": 0, "nights": 0, "repairs": 0, "hero": 0}
-## The camp between sessions (section "progress" of the profile): money, the camp snapshot (segments and staff
-## included), the quest counters and the night reached. Off headless (the checks), in dev runs and in co-op
-## rooms; flushed a few seconds after the last change and at every door out of a run.
-var persistence_on := true
-var progress_dirty := false
-var progress_flush := 0.0
 var economy := Economy.new().setup(EconomyConfig.get_shared())
 ## Built behind the start menu's card (scripts/start_menu.gd) once menu.pck is in: the live camp with the chosen
 ## hero is the menu's background, the HUD stays hidden, the run's models load behind the menu once content.pck is
@@ -324,8 +319,6 @@ static var glow_materials := {}
 
 func _ready() -> void:
 	DevMode.from_launch()
-	if DisplayServer.get_name() == "headless":
-		persistence_on = false        # the checks: every scenario starts from a fresh camp
 	settings.load(profile_path)
 	hero_id = settings.get_value("options", "hero", "engineer")
 	if not Rules.heroes().has(hero_id):
@@ -740,6 +733,9 @@ func start_game() -> void:
 	kill_streak_left = 0.0
 	repaired = 0
 	upgraded = 0
+	counters = {"kills": 0, "nights": 0, "repairs": 0, "hero": 0}
+	quest_index = 0
+	quest_done.clear()
 	remaining = 0
 	bosses_left = 0
 	phase = "day"
@@ -767,7 +763,7 @@ func start_game() -> void:
 	weapon_model = null
 	hero_model = null
 	set_weapon("pistol")
-	make_starting_camp(true)
+	make_starting_camp()
 	if dev_run():
 		apply_dev_mode()
 	var spots := camp_level().spawn_points()
@@ -831,7 +827,6 @@ func exit_to_menu() -> void:
 	firing = false
 	shoulder_aim = false
 	set_camp_menu(false)
-	save_progression()            # the camp waits in the profile exactly as it stands now
 	reset_nights()
 	clear_run()
 	remaining = 0
@@ -854,69 +849,14 @@ func exit_to_menu() -> void:
 	else:
 		ui.show_menu("start")
 
-## A run starts from the saved camp when there is one (between sessions the camp, its money, its people and its
-## quests simply wait); a first-ever profile starts every structure at level 1, whole. `apply_perks` (a run
-## start, not the menu preview): the saved dawn upgrades take effect on the hero again.
-func make_starting_camp(apply_perks := false) -> void:
+## Every run — and the camp behind the start menu — begins from a fresh level 1 camp (ADR-0042): no structure
+## carries an earlier run's level, damage, people, money, quests or night. (The hero's ability levels still save
+## in their own profile sections via save_profile; an old "progress" section is simply never read again.)
+func make_starting_camp() -> void:
 	load_camp_view()
-	if restore_progression(apply_perks):
-		camp_guards.reset()
-		show_camp()
-		check_quests()
-	else:
-		camp.reset()
-		camp_guards.reset()
-		show_camp()
-
-# --- the camp between sessions (profile section "progress") --------------------------------------------------
-
-func persistence_enabled() -> bool:
-	return persistence_on and not DevMode.enabled \
-			and not (coop_players != null and coop_players.client.in_room())
-
-func mark_progress_dirty() -> void:
-	progress_dirty = true
-
-## Writes the whole progression (money, camp snapshot incl. segments and staff, quests, counters, night, perks)
-## into the profile. Cheap enough a few times a run; called on the doors out and by the step_camp flush.
-func save_progression() -> void:
-	if not persistence_enabled():
-		return
-	settings.set_value("progress", "saved", true)
-	settings.set_value("progress", "money", economy.money)
-	settings.set_value("progress", "night", night)
-	settings.set_value("progress", "camp", camp.snapshot())
-	settings.set_value("progress", "counters", counters.duplicate())
-	settings.set_value("progress", "quest_index", quest_index)
-	settings.set_value("progress", "quest_done", quest_done.duplicate())
-	settings.set_value("progress", "perks", perks.duplicate())
-	ability.save_due = 1        # a web save now, not at the next flush (save_profile syncs the FS)
-	save_profile()
-	progress_dirty = false
-
-## Reads the saved progression back (the camp's own restore covers segments and staff). False on a first-ever
-## profile. `apply_perks` re-applies the saved dawn upgrades to the fresh hero (a run start only).
-func restore_progression(apply_perks := false) -> bool:
-	if not persistence_enabled():
-		return false
-	settings.load(profile_path)
-	if not bool(settings.get_value("progress", "saved", false)):
-		return false
-	camp.restore(settings.get_value("progress", "camp", {}) as Dictionary)
-	economy.reset(int(settings.get_value("progress", "money", 0)))
-	night = maxi(1, int(settings.get_value("progress", "night", 1)))
-	var saved_counters: Dictionary = settings.get_value("progress", "counters", {})
-	for key in counters:
-		counters[key] = int(saved_counters.get(key, 0))
-	quest_index = int(settings.get_value("progress", "quest_index", 0))
-	quest_done = (settings.get_value("progress", "quest_done", {}) as Dictionary).duplicate()
-	perks = (settings.get_value("progress", "perks", {}) as Dictionary).duplicate()
-	if apply_perks:
-		var vitality := float(int(perks.get("vitality", 0))) * float(Rules.PERKS.vitality.step)
-		hero_max_hp += vitality
-		hero_hp += vitality
-		hero_speed = float(Rules.heroes()[hero_id].speed) * (1.0 + perk_value("legs"))
-	return true
+	camp.reset()
+	camp_guards.reset()
+	show_camp()
 
 # --- dev mode (scripts/dev_mode.gd) -------------------------------------------------------------------------
 
@@ -950,7 +890,7 @@ func top_up_dev_money(money: int) -> void:
 		economy.money = DevMode.MONEY
 
 ## The start menu turns the dev mode on or off (only between runs). The settings are read again from the file:
-## on, the dev mode's changes stay in memory; off, the game is back to the saved options and progress.
+## on, the dev mode's changes stay in memory; off, the game is back to the saved options.
 func set_dev_mode(on: bool) -> void:
 	if active or DevMode.enabled == on:
 		return
@@ -982,9 +922,7 @@ func set_up_camp() -> void:
 	# a hit only changes numbers (the status bar); the scene changes when a level, a ruin or a restoration does
 	camp.changed.connect(func(_id: String):
 		refresh_camp_status()
-		refresh_structure_status()
-		mark_progress_dirty())
-	economy.changed.connect(func(_money: int): mark_progress_dirty())
+		refresh_structure_status())
 	camp.upgraded.connect(structure_upgraded)
 	camp.destroyed.connect(structure_destroyed)
 	camp.fence_segment.connect(fence_segment_changed)
@@ -1428,7 +1366,6 @@ func repair_structure(id: String) -> bool:
 	credit_repair(restored, enemy_damage)
 	repaired += 1
 	counters["repairs"] = int(counters.get("repairs", 0)) + 1
-	mark_progress_dirty()
 	check_quests()
 	play_sound("build", -8.0)
 	ui.refresh()
@@ -1473,7 +1410,6 @@ func repair_fence_segment(sid: String) -> bool:
 	credit_repair(restored, enemy_damage)
 	repaired += 1
 	counters["repairs"] = int(counters.get("repairs", 0)) + 1
-	mark_progress_dirty()
 	check_quests()
 	play_sound("build", -8.0)
 	ui.refresh()
@@ -1584,7 +1520,6 @@ func hire_staff(role: String, slot := -1) -> bool:
 		camp_guards.sync_staff(self, camp_model)
 	ui.notice("%s нанят%s" % [String(staff_def(role).get("title", role)), " · пост %d" % (filled + 1) if filled >= 0 else ""])
 	play_sound("build", -8.0)
-	mark_progress_dirty()
 	check_quests()
 	ui.refresh()
 	return true
@@ -1652,7 +1587,6 @@ func check_quests() -> void:
 		economy.earn(def.reward, "quest")
 		ui.notice("Задание выполнено: %s  +%d$" % [def.title, def.reward])
 		play_sound("gold", -8.0)
-		mark_progress_dirty()
 	ui.refresh_quest()
 
 ## The medical post heals the hero (and at its top level the fighters and guards) within its radius of each of
@@ -2026,7 +1960,6 @@ func start_day() -> void:
 	reset_nights()
 	economy.earn(bonus, "dawn")
 	counters["nights"] = int(counters.get("nights", 0)) + 1
-	mark_progress_dirty()
 	check_quests()
 	night += 1
 	phase = "day"
@@ -2078,7 +2011,6 @@ func pick_perk(id: String) -> void:
 		"mags":
 			ammo = magazine(weapon)
 	counters["hero"] = int(counters.get("hero", 0)) + 1
-	mark_progress_dirty()
 	check_quests()
 	ui.notice("%s  ·  %s" % [Rules.PERKS[id].title, Rules.PERKS[id].text])
 	play_sound("build", -6.0)
@@ -2184,7 +2116,6 @@ func night_dev_key(key: int) -> void:
 
 func finish() -> void:
 	stop_ability()
-	save_progression()            # death ends the run, not the camp: it waits as it was left
 	active = false
 	MusicManager.stop_music()
 	camp_status.hide()
@@ -3714,10 +3645,6 @@ func kill_enemy(index: int, e: Enemy) -> void:
 ## the tent menu closing as the hero walks away. The state ticks wherever the hero is.
 func step_camp(delta: float) -> void:
 	camp.step(delta / frame_time_scale * build_speed())
-	progress_flush += delta
-	if progress_dirty and progress_flush >= 3.0:
-		progress_flush = 0.0
-		save_progression()
 	step_medpost(delta)
 	watch_tent()
 	camp_shake = maxf(0, camp_shake - delta)
@@ -3730,8 +3657,9 @@ func contextual_action() -> void:
 		return
 	interact_nearby()
 
-## E: break free, else the tent: restore it when it lies in ruins, open its menu otherwise; at a hurt fence
-## segment: repair it in place; at a shut gate: through it.
+## E: break free, else the tent: restore it when it lies in ruins, open its menu otherwise; at a shut gate:
+## through it (before repairing a hurt gate segment: a tank working on the gate must not lock the hero in);
+## at a hurt fence segment: repair it in place.
 func interact_nearby() -> void:
 	if struggle():
 		return
@@ -3744,9 +3672,11 @@ func interact_nearby() -> void:
 		return
 	if camp_menu_open or menu_spot() != "":
 		toggle_camp_menu()
+	elif use_gate():
+		pass
 	elif use_fence_repair():
 		pass
-	elif not use_tower() and not use_gate():
+	elif not use_tower():
 		ui.notice("Подойди к точке взаимодействия у постройки")
 
 ## The engineer's "repair" stat (ADR-0009): upgrades run this many times faster while he is in the run.

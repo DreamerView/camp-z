@@ -380,7 +380,7 @@ func sync_dev_settings() -> void:
 		settings = ConfigFile.new()
 		settings.load(SAVE_PATH)
 
-## Ctrl+Shift+D on the start menu: the dev mode on or off. Off brings back the saved options and progress.
+## Ctrl+Shift+D on the start menu: the dev mode on or off. Off brings back the saved options.
 func toggle_dev() -> void:
 	var on := not DevMode.enabled
 	if game != null:

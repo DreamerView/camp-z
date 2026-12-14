@@ -600,7 +600,6 @@ func fall(game, unit: Squad.Fighter) -> void:
 		sentry_respawn[post] = config.guard_respawn
 		if state != null:
 			state.staff_set_sentry(post, "dead")
-		game.mark_progress_dirty()
 		game.ui.notice("%s погиб — наймите замену в палатке" % unit.spec.name)
 		return
 	var slot := units.find(unit)
@@ -616,7 +615,6 @@ func fall(game, unit: Squad.Fighter) -> void:
 	respawn[slot] = config.guard_respawn
 	if state != null:
 		state.staff_set_patrol(slot, "dead")
-	game.mark_progress_dirty()
 	game.ui.notice("%s погиб — наймите замену в палатке" % unit.spec.name)
 
 ## Nobody comes back on a timer any more (the roster decides): kept for the checks that ask.
