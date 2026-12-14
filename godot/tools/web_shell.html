@@ -243,18 +243,26 @@
 					const reader = body.getReader();
 					let bytes = new Uint8Array(pack.size);
 					let at = 0;
-					for (;;) {
-						const { done, value } = await reader.read();
-						if (done) break;
-						if (at + value.length > bytes.length) {
-							const grown = new Uint8Array(Math.max(bytes.length * 2, at + value.length));
-							grown.set(bytes.subarray(0, at));
-							bytes = grown;
+					try {
+						for (;;) {
+							const { done, value } = await reader.read();
+							if (done) break;
+							if (at + value.length > bytes.length) {
+								const grown = new Uint8Array(Math.max(bytes.length * 2, at + value.length));
+								grown.set(bytes.subarray(0, at));
+								bytes = grown;
+							}
+							bytes.set(value, at);
+							at += value.length;
+							into.loaded = at;
+							if (fromNetwork && !inflate) into.networkLoaded = Math.min(size, size * at / pack.size);
 						}
-						bytes.set(value, at);
-						at += value.length;
-						into.loaded = at;
-						if (fromNetwork && !inflate) into.networkLoaded = Math.min(size, size * at / pack.size);
+					} catch (error) {
+						// an interrupted download stored earlier is a truncated cache entry: reading it throws here,
+						// before the size check below can reject it. Drop it, or every retry reads the same broken
+						// bytes forever and the loading bar never moves again.
+						if (store && !fromNetwork) await store.delete(url).catch(() => {});
+						throw error;
 					}
 					if (at !== pack.size) {
 						if (store) await store.delete(url).catch(() => {});
@@ -277,6 +285,15 @@
 									console.warn(error);
 									state[i].loaded = 0;
 									state[i].networkLoaded = 0;
+									if (tries >= 6) {
+										// never spin forever behind a frozen loading bar: show the error (the story
+										// packs just give up — the story screen skips itself after a timeout)
+										state[i].failed = true;
+										if (packs[i].stage !== 'story') {
+											try { fail(error instanceof Error ? error : new Error(String(error))); } catch (ignored) {}
+										}
+										return;
+									}
 									await new Promise((resolve) => setTimeout(resolve, 3000 * Math.min(tries, 5)));
 								}
 							}
@@ -306,6 +323,20 @@
 				window.campZRequestStory = (name) => packs.forEach((pack, i) => {
 					if (pack.name === name || pack.name === 'music-story') load(i);
 				});
+				// the game engine could not mount a pack it copied (mount failure in scripts/content_pack.gd):
+				// forget the cached bytes and fetch the pack again instead of waiting forever
+				window.campZRefetch = async (name) => {
+					const i = packs.findIndex((pack) => pack.name === name);
+					if (i < 0) return;
+					downloads.delete(i);
+					const store = await storeReady;
+					if (store) await store.delete(sources[i].url).catch(() => {});
+					state[i].loaded = 0;
+					state[i].networkLoaded = 0;
+					state[i].failed = false;
+					state[i].path = '';
+					load(i);
+				};
 			}
 			const status = document.getElementById('status');
 			const progress = document.getElementById('progress');
@@ -424,6 +455,7 @@
 				message.textContent = error instanceof Error ? error.message : String(error);
 				retry.hidden = false;
 			};
+			window.campZFail = (message) => fail(new Error(message));
 			try {
 				await new Promise((resolve, reject) => {
 					const script = document.createElement('script');

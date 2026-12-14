@@ -30,6 +30,7 @@ var plan := {}
 var folder := ""
 var t := 0.0
 var started := false           # the files are there and the clock runs
+var waited := 0.0              # seconds spent before the files arrived (the story pack never came: skip instead of waiting forever)
 var paused := false
 var ending := -1.0             # >= 0: fading out (skip or the end), seconds gone
 var skipped := false
@@ -169,6 +170,10 @@ func _process(delta: float) -> void:
 		status.modulate.a = minf(status.modulate.a + step, 0.8)
 		if files_ready():
 			begin()
+		else:
+			waited += step
+			if waited >= 25.0:
+				skip()        # the story pack never arrived: a black "loading" screen must not trap the player
 		return
 	var hold := MusicManager.hidden or paused
 	if voice.stream_paused != hold:

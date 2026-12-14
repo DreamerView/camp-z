@@ -131,7 +131,18 @@ func mount(i: int) -> void:
 			pack.path = ""
 			failures += 1
 			retry_in = RETRY_DELAY
+		else:
+			# the page copied a pack the engine cannot mount (corrupt bytes of the right size): fetch it again
+			# from the network instead of waiting forever behind the loading bar; give up loudly after a few tries
+			failures += 1
+			pack.path = ""
+			pack.loaded = 0
+			if failures >= 3:
+				JavaScriptBridge.eval("window.campZFail && window.campZFail(%s)" % JSON.stringify("%s.pck не удалось подключить" % pack.name), true)
+			else:
+				JavaScriptBridge.eval("window.campZRefetch && window.campZRefetch(%s)" % JSON.stringify(str(pack.name)), true)
 		return
+	failures = 0
 	pack.mounted = true
 	if has(pack.stage):
 		pack_mounted.emit(str(pack.stage))
