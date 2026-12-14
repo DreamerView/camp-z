@@ -96,5 +96,32 @@ func verify() -> void:
 				stops += 1
 		last = follower.anim.current
 	assert(switches <= 1 and stops == 0, "follower stop-go: %d clip switches, %d stopped ticks" % [switches, stops])
-	print("PASS: followers carry rifles on the Shooter Pack, the hero buys M4 / AK-47 / M14, health and armour bars for fighters and zombies, armour soaks first, fighters drop out and rejoin (not to a broken camp), one pack clip per gait, smooth following")
+	# every weapon sits straight in the settled aim pose and in the idle carry: muzzle along the body,
+	# the gun upright not rolled (the rifle pack poses the shotgun's hands differently in carry, so its
+	# grip blends between the idle and aim fits with the animator's aim weight)
+	game.shoulder_aim = true
+	for wid in ["pistol", "shotgun", "m4", "ak47", "m14"]:
+		game.set_weapon(wid)
+		game.hero_animator.aim(true)
+		for i in 6:
+			game.hero_animator.move_local(Vector2.ZERO, true, 0.25)
+		await process_frame
+		await process_frame
+		var mz: Vector3 = game.weapon_model.global_transform.basis.z.normalized()
+		var fwd: Vector3 = game.hero_model.global_transform.basis.z.normalized()
+		assert(rad_to_deg(acos(clampf(mz.dot(fwd), -1.0, 1.0))) < 16.0, "muzzle along the body: %s" % wid)
+		assert(game.weapon_model.global_transform.basis.y.normalized().dot(Vector3.UP) > 0.45, "gun upright in aim, not rolled: %s" % wid)
+		game.shoulder_aim = false
+		game.hero_animator.aim(false)
+		for i in 8:
+			game.hero_animator.move_local(Vector2.ZERO, true, 0.25)
+		await process_frame
+		await process_frame
+		game.world.refresh_weapon_grip(game.weapon_model, game.hero_animator.aiming)
+		await process_frame
+		assert(game.weapon_model.global_transform.basis.y.normalized().dot(Vector3.UP) > 0.45, "gun upright in carry, not rolled: %s" % wid)
+		game.shoulder_aim = true
+	game.shoulder_aim = false
+	game.hero_animator.aim(false)
+	print("PASS: followers carry rifles on the Shooter Pack, the hero buys M4 / AK-47 / M14, health and armour bars for fighters and zombies, armour soaks first, fighters drop out and rejoin (not to a broken camp), one pack clip per gait, smooth following, every weapon straight in the settled aim pose")
 	quit()

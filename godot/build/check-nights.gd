@@ -242,7 +242,7 @@ func check_game(catalog: NightCatalog) -> void:
 	game.bosses_left = 0
 	game.phase_time = 0
 	game.step_phase(0.01)
-	assert(game.phase == "day" and game.gold - gold_before == roundi((20 + mini(50, 6 * 5)) * 2.0 * c.reward))
+	assert(game.phase == "day" and game.gold - gold_before == roundi((game.economy.config.dawn_base + mini(game.economy.config.dawn_night_cap, 6 * game.economy.config.dawn_per_night)) * 2.0 * c.reward))
 	game.pick_perk(game.perk_choices[0])
 	# dawn: everything off
 	assert(not game.nights.active() and is_equal_approx(game.night_mods.spawn_count, 1.0))

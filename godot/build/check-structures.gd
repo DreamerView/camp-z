@@ -119,7 +119,24 @@ func verify() -> void:
 	assert(game.hire_staff("guard", 0))
 	game.camp_guards.step(game, camp, 1.0)
 	assert(game.camp_guards.units[0] == null, "a hired guard waits while the tent is low")
-	assert(game.camp_status.health_label.text == "%d / %d" % [ceili(camp.of("hq").hp), int(camp.of("hq").max_hp)])
+	assert(game.camp_status.health_label.text == "%d / %d" % [ceili(game.camp_hp), int(game.camp_max_hp)], "the fire card carries the whole camp's health")
+	# every structure shows its own health in the world; a hurt fence segment shows its own too
+	game.refresh_structure_status()
+	assert(game.structure_statuses.size() == camp.order.size(), "one status per structure")
+	for id in camp.order:
+		var status = game.structure_statuses[id]
+		assert(status.visible and status.label.text.contains(" / ") or status.label.text.contains("Разрушен"), "%s status shows numbers: %s" % [id, status.label.text])
+	var hq_status = game.structure_statuses["hq"]
+	assert(hq_status.label.text.contains("%d / %d" % [ceili(camp.of("hq").hp), int(camp.of("hq").max_hp)]), "the tent shows its own health: %s" % hq_status.label.text)
+	assert(hq_status.bar.health < 1.0, "the tent's bar dropped with its health")
+	var seg_before: Dictionary = camp.fence_segments.values()[0]
+	camp.damage("fence", 12.0, (seg_before.get("center", Vector2.INF) as Vector2))
+	game.refresh_structure_status()
+	var hurt_segments := 0
+	for sid in game.segment_statuses:
+		if game.segment_statuses[sid].visible:
+			hurt_segments += 1
+	assert(hurt_segments >= 1, "a damaged fence segment shows its own health where it stands")
 	game.repair_structure("hq")
 	assert(camp.of("hq").hp == camp.of("hq").max_hp and game.camp_guards.respawn_open(camp))
 	game.camp_guards.step(game, camp, 0.1)

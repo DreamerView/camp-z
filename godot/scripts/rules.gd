@@ -91,6 +91,18 @@ const WEAPONS := {
 
 const PIERCE_FALLOFF := 0.25
 
+## Per-weapon grip correction squared against the animation packs (World.hold_weapon): "grip_pitch" /
+## "grip_roll" in degrees and "grip_offset" in metres, all in the weapon's own space (muzzle +Z).
+## Absent fields mean the pack fit stands as sampled.
+static func weapon_grip(spec: Dictionary) -> Dictionary:
+	var grip := {}
+	for key in ["pitch", "roll"]:
+		if spec.has("grip_" + key):
+			grip[key] = spec["grip_" + key]
+	if spec.has("grip_offset"):
+		grip["offset"] = spec["grip_offset"]
+	return grip
+
 # Hero perks: at every dawn the hero picks one of PERK_OFFER random ones (game.gd offer_perks); "max" = how
 # many times one can be taken, "step" = what each pick adds. Perks last for the run.
 const PERK_OFFER := 3

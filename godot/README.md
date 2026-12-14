@@ -72,6 +72,8 @@ python tools/build_web.py
 
 На GitHub Pages заголовки задать нельзя, но хеши в адресах, Cache Storage и `version.json` работают так же.
 
+PWA включена штатным механизмом Godot (`progressive_web_app/*` в пресете Web, логотип — `assets/ui/icon.png`): игра устанавливается на домашний экран и запускается без адресной строки. Воркер адаптирует `tools/pack_web.py` (ADR-0040): `version.json` — только сеть, HTML и манифест — сеть со свежим кэшем, хэшированные файлы — кэш, WASM/PCK остаются за Cache Storage страницы; новая версия активируется по кнопке «Обновить», офлайн запускает последнюю рабочую версию.
+
 Для разовой проверки по localhost можно выполнить `python -m http.server 8000 --bind 127.0.0.1 --directory build/web` и открыть [игру на localhost](http://127.0.0.1:8000/).
 
 ### GitHub Pages

@@ -140,6 +140,9 @@ var frame_time_scale := 1.0
 var camp_model: Camp
 var camp_view_level := 1                    # the sole camp stage
 var camp_status := preload("res://scripts/camp_status.gd").new()
+## Per-structure and per-segment health shown in the world (StructureStatus), refreshed on CampState changes.
+var structure_statuses := {}
+var segment_statuses := {}
 var camp_config: CampConfig
 ## The run's camp: structures, upgrades, damage and repairs (plain data, kept whether its scene is loaded or not).
 var camp := CampState.new()
@@ -167,6 +170,11 @@ var content_ready := true
 var camp_holder := Node3D.new()
 
 var hero_model: Node3D
+## First person: the cached hero rig for the head eye, and the body meshes hidden while it is on (the weapon stays).
+var hero_rig: Skeleton3D
+var hero_rig_head := -1
+var hero_fp_hidden := false
+var hero_fp_saved := {}
 var hero_pose: ActorPose
 var hero_animator: CharacterAnimator
 var animation_library: AnimationLibrary
@@ -973,6 +981,7 @@ func set_up_camp() -> void:
 	# a hit only changes numbers (the status bar); the scene changes when a level, a ruin or a restoration does
 	camp.changed.connect(func(_id: String):
 		refresh_camp_status()
+		refresh_structure_status()
 		mark_progress_dirty())
 	economy.changed.connect(func(_money: int): mark_progress_dirty())
 	camp.upgraded.connect(structure_upgraded)
@@ -1006,6 +1015,10 @@ func unload_camp_view() -> void:
 	world.set_fire(null)
 	world.set_lantern(null)
 	camp_status.hide()
+	for status in structure_statuses.values():
+		(status as StructureStatus).set_shown(false)
+	for status in segment_statuses.values():
+		(status as StructureStatus).set_shown(false)
 	squad.navigation_dirty = true
 
 ## The scene shows the state: levels, the fence segments (a breach where one fell), darkened ruins; paths follow
@@ -1022,6 +1035,7 @@ func show_camp() -> void:
 	camp_guards.sync_staff(self, camp_model)
 	update_camp_model()
 	refresh_camp_status()
+	refresh_structure_status()
 
 func update_camp_model() -> void:
 	camp_model.rotation.z = 0.0
@@ -1038,8 +1052,81 @@ func sync_camp_fire() -> void:
 
 func refresh_camp_status() -> void:
 	if camp_status.visible:
-		var hq := camp.of(CampState.HQ)
-		camp_status.set_values(hq.hp, hq.max_hp, squad.fighters.size(), squad.role_limit("follower"))
+		# the fire card carries the whole camp's health; each building and fence segment has its own status
+		camp_status.set_values(camp_hp, camp_max_hp, squad.fighters.size(), squad.role_limit("follower"))
+
+## Structures and damaged fence segments show their health in the world (bar + numbers over the object).
+## Refreshed from CampState events and camp rebuilds only; the fence aggregate stands over the gate, and a
+## segment's own status appears where it was hurt (a breach the player can find and repair).
+func refresh_structure_status() -> void:
+	if not is_instance_valid(camp_model):
+		for status in structure_statuses.values():
+			(status as StructureStatus).set_shown(false)
+		for status in segment_statuses.values():
+			(status as StructureStatus).set_shown(false)
+		return
+	for id in camp.order:
+		var item: CampStructure = camp.of(id)
+		var status := _structure_status(id)
+		status.set_values(item.hp, item.max_hp, camp_config.spec(id).title)
+		status.global_position = _structure_status_at(id)
+		status.set_shown(true)
+	for sid in segment_statuses:
+		(segment_statuses[sid] as StructureStatus).set_shown(false)
+	for sid in camp.fence_segments:
+		var seg: Dictionary = camp.fence_segments[sid]
+		if float(seg.hp) >= float(seg.max_hp):
+			continue
+		var center: Vector2 = seg.get("center", Vector2.INF)
+		if not center.is_finite():
+			continue
+		var status := _segment_status(sid)
+		status.set_values(float(seg.hp), float(seg.max_hp))
+		var height := 2.2
+		match String(seg.get("kind", "panel")):
+			"post":
+				height = 4.0
+			"gate":
+				height = 2.45			# under the fence aggregate over the same gate (3.3)
+		status.global_position = Vector3(center.x, height, center.y)
+		status.set_shown(true)
+
+func _structure_status(id: String) -> StructureStatus:
+	if not structure_statuses.has(id):
+		var status := StructureStatus.new()
+		status.setup(1.5 if id == CampState.FENCE else 1.3)
+		add_child(status)
+		structure_statuses[id] = status
+	return structure_statuses[id]
+
+func _segment_status(sid: String) -> StructureStatus:
+	if not segment_statuses.has(sid):
+		var status := StructureStatus.new()
+		status.setup(0.95)
+		add_child(status)
+		segment_statuses[sid] = status
+	return segment_statuses[sid]
+
+## Over the gate for the fence aggregate; over the measured top of the building for the rest.
+func _structure_status_at(id: String) -> Vector3:
+	if id == CampState.FENCE:
+		var gate: Dictionary = camp.fence_segments.get("gate", {})
+		var center: Vector2 = gate.get("center", Vector2.INF)
+		if center.is_finite():
+			return Vector3(center.x, 3.3, center.y)
+		return Vector3(Rules.CAMP_AT.x, 3.3, Rules.CAMP_AT.y)
+	var rect: Rect2 = camp_model.structure_rects.get(id, Rect2())
+	var center := rect.get_center()
+	var item: CampStructure = camp.of(id)
+	var top := 2.7
+	for module in camp_model.modules_of(id, item.level):
+		if not module.visible:
+			continue
+		for item_mesh in Camp.drawn(module):
+			if item_mesh is MeshInstance3D:
+				var mesh := item_mesh as MeshInstance3D
+				top = maxf(top, (mesh.global_transform * mesh.get_aabb()).end.y)
+	return Vector3(center.x, top + 0.55, center.y)
 
 func structure_ending(id: String) -> String:
 	return "а" if id in ["hq", "fence"] else ""
@@ -2164,13 +2251,14 @@ func step_player(delta: float) -> void:
 	if hero_animator != null:
 		# Clips carry their own bob and lean; the tree matches the stride to the real ground speed.
 		hero_model.position = World.to_3d(hero_at, hero_altitude())
-		hero_animator.aim(shoulder_aim)
+		hero_animator.aim(shoulder_aim or world.camera.is_first_person())
 		# Velocity in the hero's own frame: aiming keeps him facing the camera, so he backpedals and strafes.
 		var velocity := (hero_at - previous) / maxf(delta, 0.0001)
 		# strafing: measured against where he is turning to, so a body a few degrees behind a swipe keeps its clip
 		var yaw := facing(direction) if strafing() else hero_model.rotation.y
 		var local := Vector2(velocity.dot(Vector2(-cos(yaw), sin(yaw))), velocity.dot(Vector2(sin(yaw), cos(yaw))))
 		hero_animator.move_local(local, hero_height == 0 and jump_speed <= 0, delta)
+		world.refresh_weapon_grip(weapon_model, hero_animator.aiming)
 		return
 	hero_model.position = World.to_3d(hero_at, hero_altitude() + absf(sin(stepping)) * 0.038 * stride)
 	hero_model.rotation.x = stride * (0.15 if sprinting else 0.046)
@@ -2202,15 +2290,48 @@ func jump() -> void:
 func update_camera(delta: float, immediate := false) -> void:
 	var at := World.to_3d(hero_at, hero_altitude())
 	var shoulder_limit := 0.20 if hero_tower.has("watch_slot") else 0.65
+	world.camera.head_eye = _hero_head_eye()
 	world.camera.track(at, shoulder_aim, delta, clip_camera, immediate, shoulder_limit)
+	sync_first_person_hero()
 	world.aim_headlamp(at)
 	aiming_point = world.camera.reticle_ground(hero_at, AIM_REACH)
+
+## Where the first-person eye sits: the hero's Head bone, a touch above the joint.
+func _hero_head_eye() -> Vector3:
+	if not is_instance_valid(hero_model):
+		return Vector3.INF
+	if hero_rig == null or not is_instance_valid(hero_rig):
+		var rigs := hero_model.find_children("*", "Skeleton3D", true, false)
+		hero_rig = rigs[0] as Skeleton3D if not rigs.is_empty() else null
+		hero_rig_head = hero_rig.find_bone("Head") if hero_rig != null else -1
+	if hero_rig == null or hero_rig_head < 0:
+		return Vector3.INF
+	return hero_rig.global_transform * hero_rig.get_bone_global_pose(hero_rig_head).origin + Vector3.UP * 0.04
+
+## First person hides the hero's body meshes under his own head (the weapon in his hands stays in view);
+## leaving the view restores them exactly as they were.
+func sync_first_person_hero() -> void:
+	var want := active and world.camera.is_first_person() and world.camera.head_eye.is_finite() and is_instance_valid(hero_model)
+	if want == hero_fp_hidden:
+		return
+	hero_fp_hidden = want
+	for node in hero_model.find_children("*", "MeshInstance3D", true, false):
+		var mesh := node as GeometryInstance3D
+		if want:
+			if is_instance_valid(weapon_model) and weapon_model.is_ancestor_of(mesh):
+				continue
+			hero_fp_saved[mesh.get_instance_id()] = mesh.visible
+			mesh.visible = false
+		elif hero_fp_saved.has(mesh.get_instance_id()):
+			mesh.visible = bool(hero_fp_saved[mesh.get_instance_id()])
+	if not want:
+		hero_fp_saved.clear()
 
 ## The hero faces the camera and moves in any direction under it (backs up, steps aside), as in mobile
 ## shooters: always on touch screens, and with the mouse while aiming or building. Otherwise
 ## (keyboard, behind the shoulder) he turns to where he runs.
 func strafing() -> bool:
-	return ui.has_touch or shoulder_aim
+	return ui.has_touch or shoulder_aim or world.camera.is_first_person()
 
 ## V: close, normal, far behind the shoulder (as in GTA).
 func cycle_view() -> void:
@@ -2258,7 +2379,7 @@ func update_weapon_model() -> void:
 	var spec: Dictionary = Rules.WEAPONS[weapon]
 	animate_hero(String(spec.get("animation", "pistol")))
 	weapon_model = world.instance_model(weapon)
-	world.hold_weapon(hero_model, weapon_model, bool(spec.get("two_handed", false)), hero_animator)
+	world.hold_weapon(hero_model, weapon_model, bool(spec.get("two_handed", false)), hero_animator, Rules.weapon_grip(spec))
 
 ## Gives the hero the clip pack of his weapon (pistol pack, rifle pack ...); keeps the animator when it already
 ## plays that pack. Without the library the procedural pose stays.
@@ -3830,6 +3951,10 @@ func place_model(id: String, at: Vector2) -> Node3D:
 	var node := world.instance_model(id)
 	field.add_child(node)
 	node.position = World.to_3d(at)
+	hero_rig = null
+	hero_rig_head = -1
+	hero_fp_hidden = false
+	hero_fp_saved.clear()
 	return node
 
 func spark(at: Vector2, height: float, size: float, mesh: Mesh = null) -> void:

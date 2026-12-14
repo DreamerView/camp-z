@@ -7,6 +7,8 @@
 	<meta name="mobile-web-app-capable" content="yes">
 	<meta name="apple-mobile-web-app-capable" content="yes">
 	<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+	<link rel="icon" href="index.icon.png">
+	<link rel="apple-touch-icon" href="index.180x180.png">
 	<title>$GODOT_PROJECT_NAME</title>
 	$GODOT_HEAD_INCLUDE
 	<style>
@@ -129,21 +131,50 @@
 					return;
 				}
 			}
+			// A waiting service worker is a fully downloaded, verified new build (its core is precached
+			// atomically at install); it activates only when the player accepts — never mid-session.
+			let waitingSW = null;
+			let updateReloading = false;
+			const applyUpdate = () => {
+				if (!waitingSW || updateReloading) {
+					location.reload();
+					return;
+				}
+				updateReloading = true;
+				navigator.serviceWorker.addEventListener('controllerchange', () => location.reload(), { once: true });
+				waitingSW.postMessage('campz-skip-waiting');
+				setTimeout(() => location.reload(), 4000);
+			};
 			const watchForUpdates = () => {
 				if (!currentRevision) return;
 				const banner = document.getElementById('update');
-				document.getElementById('update-now').addEventListener('click', () => location.reload());
+				document.getElementById('update-now').addEventListener('click', applyUpdate);
+				const showBanner = (text) => {
+					if (text) document.getElementById('update-text').textContent = text;
+					banner.hidden = false;
+				};
+				const checkSW = async () => {
+					if (!('serviceWorker' in navigator)) return;
+					try {
+						const registration = await navigator.serviceWorker.getRegistration();
+						if (!registration) return;
+						await registration.update().catch(() => {});
+						waitingSW = registration.waiting;
+						if (waitingSW) showBanner(latestVersion ? 'Вышла версия ' + latestVersion : 'Вышла новая версия игры');
+					} catch (error) { /* updates are a courtesy, never a blocker */ }
+				};
 				const check = async () => {
 					const latest = await latestRevision();
 					if (latest && latest !== currentRevision) {
-						if (latestVersion) document.getElementById('update-text').textContent = 'Вышла версия ' + latestVersion;
-						banner.hidden = false;
+						showBanner(latestVersion ? 'Вышла версия ' + latestVersion : null);
 					}
+					await checkSW();
 				};
 				setInterval(check, 5 * 60 * 1000);
 				document.addEventListener('visibilitychange', () => {
 					if (document.visibilityState === 'visible') check();
 				});
+				checkSW();
 			};
 			// Phones: the first touch takes the game full screen and locks landscape where the browser allows it
 			// (Android Chrome); elsewhere the game shows a "turn the phone" screen in portrait.

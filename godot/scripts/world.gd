@@ -717,9 +717,14 @@ func instance_model(id: String) -> Node3D:
 		mesh.material_override = finish
 	return node
 
-## GLB weapons have the firing grip at the origin and the muzzle on +Z. Fit them once on the authored aim
-## pose, then let the right hand carry the socket through movement, firing and reloads.
-func hold_weapon(model: Node3D, weapon: Node3D, two_handed: bool, animator: Node) -> void:
+## GLB weapons have the firing grip at the origin and the muzzle on +Z. Fit them once on the settled aim
+## pose (not the clip's first frame, which is often still lowering the weapon), then let the right hand
+## carry the socket through movement, firing and reloads. A two-handed weapon whose pack's idle carry
+## poses the hands differently from its aim (the rifle pack) also stores an idle fit; refresh_weapon_grip
+## blends between the two with the animator's aim weight, so the gun sits straight in both stances.
+## `correction` (Rules.WEAPONS "grip_pitch" / "grip_roll" degrees and "grip_offset" metres, in weapon
+## space) squares a model's own grip against the pack.
+func hold_weapon(model: Node3D, weapon: Node3D, two_handed: bool, animator: Node, correction: Dictionary = {}) -> void:
 	var rigs := model.find_children("*", "Skeleton3D", true, false)
 	var skeleton := rigs[0] as Skeleton3D if not rigs.is_empty() else null
 	var hand := skeleton.find_bone("RightHand") if skeleton != null else -1
@@ -734,27 +739,71 @@ func hold_weapon(model: Node3D, weapon: Node3D, two_handed: bool, animator: Node
 		socket.bone_name = "RightHand"
 		skeleton.add_child(socket)
 	socket.add_child(weapon)
-	var clip: Animation = null
-	if animator != null:
-		clip = animator.library.get_animation(animator.roles.get("aim", animator.roles["idle"]))
-	var cached: Dictionary[int, Transform3D] = {}
-	var pose := grip_pose.bind(skeleton, clip, cached)
-	var grip: Transform3D = pose.call(hand)
-	var palm := palm_of(skeleton, hand, "Right", pose)
-	var forward := Vector3.BACK
 	var support := skeleton.find_bone("LeftHand")
-	if two_handed and support >= 0 and clip != null:
-		var span := palm_of(skeleton, support, "Left", pose) - palm
-		if span.z > 0.12:
-			# The support palm is underneath the fore-end. Its height relative to the trigger hand is
-			# mostly the shape of the gun, so clamp the pitch while matching its sideways position.
-			forward = Vector3(span.x, clampf(span.y - 0.04, -0.18 * span.z, 0.18 * span.z), span.z).normalized()
+	var aim_clip := _role_clip(animator, "aim")
+	weapon.transform = _fit_grip(skeleton, hand, support, aim_clip, two_handed, correction)
+	if two_handed and animator != null:
+		var idle_clip := _role_clip(animator, "idle")
+		if idle_clip != null and idle_clip != aim_clip:
+			weapon.set_meta("grip_aim", weapon.transform)
+			weapon.set_meta("grip_idle", _fit_grip(skeleton, hand, support, idle_clip, two_handed, correction))
+
+## Blend a two-handed weapon between its idle-carry and aim fits by the animator's aim weight (0..1);
+## called by Game after the hero animator steps. One transform compose a frame for the hero's gun only.
+func refresh_weapon_grip(weapon: Node3D, aiming: float) -> void:
+	if weapon == null or not weapon.has_meta("grip_aim"):
+		return
+	weapon.transform = (weapon.get_meta("grip_idle") as Transform3D).interpolate_with(
+		weapon.get_meta("grip_aim") as Transform3D, clampf(aiming, 0.0, 1.0))
+
+func _role_clip(animator: Node, role: String) -> Animation:
+	if animator == null:
+		return null
+	var key: String = animator.roles.get(role, animator.roles["idle"])
+	return animator.library.get_animation(key)
+
+## The weapon transform in the hand socket that puts the grip in the trigger palm on the settled pose
+## of `clip`: the sample where the support hand reaches furthest along the gun (two-handed) or the
+## trigger palm is pushed furthest forward and up (one-handed). t=0 alone is a transition frame in
+## several packs (the rifle pack's aiming idle still lowers the gun there), which canted every weapon.
+func _fit_grip(skeleton: Skeleton3D, hand: int, support: int, clip: Animation, two_handed: bool, correction: Dictionary) -> Transform3D:
+	var times: Array[float] = [0.0]
+	if clip != null and clip.length > 0.01:
+		times = [0.0, 0.25, 0.5, 0.75]
+	var grip := Transform3D.IDENTITY
+	var palm := Vector3.ZERO
+	var forward := Vector3.BACK
+	var best := -INF
+	for fraction in times:
+		var at := fraction * (clip.length if clip != null else 0.0)
+		var cached: Dictionary[int, Transform3D] = {}
+		var pose := grip_pose.bind(skeleton, clip, at, cached)
+		var sample_grip: Transform3D = pose.call(hand)
+		var sample_palm := palm_of(skeleton, hand, "Right", pose)
+		var sample_forward := Vector3.BACK
+		var score := sample_palm.z + sample_palm.y * 0.35
+		if two_handed and support >= 0 and clip != null:
+			var span := palm_of(skeleton, support, "Left", pose) - sample_palm
+			score = span.z
+			if span.z > 0.12:
+				# The support palm is underneath the fore-end. Its height relative to the trigger hand is
+				# mostly the shape of the gun, so clamp the pitch while matching its sideways position.
+				sample_forward = Vector3(span.x, clampf(span.y - 0.04, -0.18 * span.z, 0.18 * span.z), span.z).normalized()
+		if score > best:
+			best = score
+			grip = sample_grip
+			palm = sample_palm
+			forward = sample_forward
 	var side := Vector3.UP.cross(forward).normalized()
 	var basis := Basis(side, forward.cross(side), forward)
-	weapon.transform = grip.affine_inverse() * Transform3D(basis, palm)
+	var fitted := grip.affine_inverse() * Transform3D(basis, palm)
+	if not correction.is_empty():
+		var corr := Basis(Vector3.RIGHT, deg_to_rad(float(correction.get("pitch", 0.0)))) * Basis(Vector3.BACK, deg_to_rad(float(correction.get("roll", 0.0))))
+		fitted = fitted * Transform3D(corr, correction.get("offset", Vector3.ZERO) as Vector3)
+	return fitted
 
-## Sample just the grip's bone chains. Retargeted position keys use the skeleton's motion scale.
-func grip_pose(bone: int, skeleton: Skeleton3D, clip: Animation, cached: Dictionary[int, Transform3D]) -> Transform3D:
+## Sample just the grip's bone chains at clip time `at`. Retargeted position keys use the skeleton's motion scale.
+func grip_pose(bone: int, skeleton: Skeleton3D, clip: Animation, at: float, cached: Dictionary[int, Transform3D]) -> Transform3D:
 	if cached.has(bone):
 		return cached[bone]
 	var local := skeleton.get_bone_rest(bone)
@@ -763,11 +812,11 @@ func grip_pose(bone: int, skeleton: Skeleton3D, clip: Animation, cached: Diction
 		var rotate := clip.find_track(path, Animation.TYPE_ROTATION_3D)
 		var translate := clip.find_track(path, Animation.TYPE_POSITION_3D)
 		if rotate >= 0:
-			local.basis = Basis(clip.rotation_track_interpolate(rotate, 0.0)).scaled_local(local.basis.get_scale())
+			local.basis = Basis(clip.rotation_track_interpolate(rotate, at)).scaled_local(local.basis.get_scale())
 		if translate >= 0:
-			local.origin = clip.position_track_interpolate(translate, 0.0) * skeleton.motion_scale
+			local.origin = clip.position_track_interpolate(translate, at) * skeleton.motion_scale
 	var parent := skeleton.get_bone_parent(bone)
-	var global := grip_pose(parent, skeleton, clip, cached) * local if parent >= 0 else local
+	var global := grip_pose(parent, skeleton, clip, at, cached) * local if parent >= 0 else local
 	cached[bone] = global
 	return global
 

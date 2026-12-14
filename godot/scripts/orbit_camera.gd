@@ -14,10 +14,13 @@ const MENU_CLOSE_EYE_HEIGHT := 1.38
 const MENU_HERO_FOCUS_HEIGHT := 0.94
 const MENU_TRAVEL_TIME := 0.82
 ## Views the V key (and the touch eye button) cycles through, as in GTA: close, normal and far behind the
-## shoulder. A boom length.
-const VIEWS: Array[float] = [3.0, NORMAL_ARM, 7.0]
-const VIEW_NAMES: Array[String] = ["Камера: близко", "Камера: обычная", "Камера: далеко"]
+## shoulder, then first person on the hero's head (boom lengths; 0 unused there). A boom length.
+const VIEWS: Array[float] = [3.0, NORMAL_ARM, 7.0, 0.0]
+const VIEW_NAMES: Array[String] = ["Камера: близко", "Камера: обычная", "Камера: далеко", "Камера: от первого лица"]
+const FIRST_PERSON := 3
+const FP_FOV := 72.0
 const PITCH_RANGE := Vector2(-22, 62)        # positive looks down
+const FP_PITCH_RANGE := Vector2(-75, 82)     # first person looks up at towers and down at the ground
 const LOOK_SENSITIVITY := 0.004
 ## Touch look, per logical pixel of swipe (the UI canvas is ~420 px tall on any phone, so the feel does not
 ## depend on the screen's density): a full-width swipe turns about 740 degrees, a quarter of the screen turns
@@ -32,6 +35,7 @@ var arm := NORMAL_ARM
 var look_pending := Vector2.ZERO      # swipe still to be applied, in radians
 var recoil := 0.0                      # radians the view is kicked up by the last shots, settling back
 var view := 1                          # index in VIEWS
+var head_eye := Vector3.INF            # first person: where the hero's head is this frame (Game sets it)
 var menu_travel: Tween
 var menu_blend := 0.0
 var menu_subject := Vector3.ZERO
@@ -43,12 +47,16 @@ func cycle_view() -> String:
 	set_view((view + 1) % VIEWS.size())
 	return VIEW_NAMES[view]
 
-## A saved index past the list (first person, removed in 1.5.2) falls back to the normal view.
+## A saved index past the list falls back to the normal view.
 func set_view(index: int) -> void:
 	view = index if index >= 0 and index < VIEWS.size() else 1
 
+func is_first_person() -> bool:
+	return view == FIRST_PERSON
+
 func clamp_pitch(value: float) -> float:
-	return clampf(value, deg_to_rad(PITCH_RANGE.x), deg_to_rad(PITCH_RANGE.y))
+	var range := FP_PITCH_RANGE if is_first_person() else PITCH_RANGE
+	return clampf(value, deg_to_rad(range.x), deg_to_rad(range.y))
 
 func _ready() -> void:
 	fov = GAME_FOV
@@ -139,11 +147,27 @@ func right_on_ground() -> Vector2:
 
 func track(at: Vector3, aiming: bool, delta: float, clip: Callable, immediate := false, shoulder_limit := 0.65) -> void:
 	apply_swipe()
-	track_behind(at, aiming, delta, clip, immediate, shoulder_limit)
+	if is_first_person() and head_eye.is_finite():
+		track_first_person()
+	else:
+		fov = GAME_FOV
+		near = 0.08
+		track_behind(at, aiming, delta, clip, immediate, shoulder_limit)
 	# recoil: the view jumps up with a shot and settles in a fraction of a second; the aim follows the view
 	recoil *= exp(-11.0 * delta) if not immediate else 0.0
 	if recoil > 0.0001:
 		rotate_object_local(Vector3.RIGHT, recoil)
+
+## On the hero's head: yaw turns the view, pitch looks up and down; the hero's own meshes are hidden by
+## Game (the weapon stays), so nothing blocks the eye. No boom to clip through walls behind.
+func track_first_person() -> void:
+	fov = FP_FOV
+	near = 0.05
+	var forward := forward_on_ground()
+	var dir := Vector3(forward.x * cos(pitch), -sin(pitch), forward.y * cos(pitch))
+	focus = head_eye
+	arm = 0.0
+	look_at_from_position(head_eye, head_eye + dir)
 
 func track_behind(at: Vector3, aiming: bool, delta: float, clip: Callable, immediate: bool, shoulder_limit := 0.65) -> void:
 	var blend := 1.0 if immediate else 1.0 - exp(-13.0 * delta)

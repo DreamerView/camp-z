@@ -277,7 +277,7 @@ Godot-физика не используется: столкновения и л
 | Brotli Compression | Brotli | UNSUPPORTED | — | P3 | — | GitHub Pages не даёт заголовков | — |
 | Gzip Compression | gzip | IMPLEMENTED | да | P1 | tools/pack_web.py + `DecompressionStream` | — | — |
 | Browser Asset Caching | кэш браузера | IMPLEMENTED | да | P1 | имена с хешем `?v=` | — | — |
-| Service Worker Caching | кэш через SW | PARTIAL | да | P2 | Cache Storage из страницы (без SW), PWA выкл. | — | — |
+| Service Worker Caching | кэш через SW | IMPLEMENTED | да | P2 | штатный воркер Godot, адаптирован в `tools/pack_web.py` (ADR-0040): HTML/манифест network-first, хэши cache-first, WASM/PCK — Cache Storage страницы; PWA устанавливаема | — | — |
 | Version-Based Cache Invalidation | обновление изменённого | IMPLEMENTED | да | P1 | `version.json` (no-store), хеши файлов | — | — |
 | Incremental Asset Download | поэтапная загрузка | VERIFIED | да | P1 | index → menu → content | меню до загрузки контента | — |
 | Resource Bundle Splitting | пакеты | IMPLEMENTED | да | P1 | 3 пакета | 0,8 / 16,8 / 29,3 МБ | — |

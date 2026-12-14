@@ -294,7 +294,7 @@ func make_fighter(game, spec: Dictionary, at: Vector2, height: float, heading: V
 		for mesh in unit.model.find_children("*", "MeshInstance3D", true, false):
 			mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	game.world.add_shadow(unit.model, Vector2(0.84, 0.69))
-	game.world.hold_weapon(unit.model, game.world.instance_model(unit.spec.weapon), bool(gun.get("two_handed", false)), unit.anim)
+	game.world.hold_weapon(unit.model, game.world.instance_model(unit.spec.weapon), bool(gun.get("two_handed", false)), unit.anim, Rules.weapon_grip(gun))
 	return unit
 
 func reset() -> void:

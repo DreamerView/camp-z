@@ -191,7 +191,7 @@ func arm(remote: Remote, weapon: String) -> void:
 	var model: Node3D = game.world.instance_model(weapon)
 	if model != null:
 		model.set_meta("held_weapon", true)
-		game.world.hold_weapon(remote.model, model, bool(spec.get("two_handed", false)), remote.animator)
+		game.world.hold_weapon(remote.model, model, bool(spec.get("two_handed", false)), remote.animator, Rules.weapon_grip(spec))
 	if remote.dead and remote.animator != null:
 		remote.animator.die()
 

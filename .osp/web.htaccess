@@ -7,7 +7,8 @@ AddType application/wasm .wasm
 # Caching for Camp Z builds (written by godot/tools/pack_web.py --open-server):
 # - files requested as name?v=<content hash> never change: cache them for a year;
 # - everything else (index.html, worklets, icons) is revalidated on every load via ETag/Last-Modified;
-# - version.json tells an open page that a newer build is live, so it is never stored.
+# - version.json tells an open page that a newer build is live, so it is never stored;
+# - the PWA worker and manifest are revalidated too (browsers bypass the HTTP cache for worker updates anyway).
 <IfModule mod_headers.c>
 	Header unset Expires
 	Header set Cache-Control "no-cache"
@@ -16,5 +17,11 @@ AddType application/wasm .wasm
 	</If>
 	<Files "version.json">
 		Header set Cache-Control "no-store"
+	</Files>
+	<Files "index.service.worker.js">
+		Header set Cache-Control "no-cache"
+	</Files>
+	<Files "index.manifest.json">
+		Header set Cache-Control "no-cache"
 	</Files>
 </IfModule>
