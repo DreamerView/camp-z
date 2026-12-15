@@ -53,6 +53,13 @@ const TERRAIN_PROBE_RADIUS := 2.50
 
 class Enemy:
 	var detection_id := 0
+	var net_id := 0                 # host-assigned co-op id (0: none); guests match proxies by it
+	var proxy := false              # a guest's mirror of a host enemy: visual only, never simulated here
+	var net_target := Vector2.ZERO  # guest proxy interpolation (see CoopWorld)
+	var net_vel := Vector2.ZERO
+	var net_age := 0.0
+	var net_yaw := 0.0
+	var strike_player := 0          # co-op int id of the remote hero this strike is aimed at (0: local hero)
 	## Setting the kind also keeps its moves and hunting reach at hand: looked up in Rules for every enemy every
 	## tick, they cost more than the moving itself.
 	var kind: String:
@@ -395,6 +402,10 @@ var stream_total := 0                    # queue length when streaming began: th
 var start_waiting := false               # "Начать игру" was pressed before everything was in: start once it is
 ## Co-op room (scripts/net): the other players' heroes in this world; null in a solo run.
 var coop_players: RemotePlayers
+## Co-op world authority (scripts/net/coop_world.gd): the host simulates the world, guests mirror it.
+var coop_world: CoopWorld
+var coop_peer: CoopClient
+var next_enemy_id := 1            # host enemy ids for replication (assigned at spawn, every mode)
 
 func warm_up() -> void:
 	if ResourceLoader.exists(ANIMATION_LIBRARY):
@@ -681,12 +692,41 @@ func toggle_sound() -> void:
 
 ## The start menu hands over its room connection before a co-op run starts.
 func join_coop(client: CoopClient) -> void:
+	coop_peer = client
 	if coop_players == null:
 		coop_players = RemotePlayers.new()
 		coop_players.name = "RemotePlayers"
 		add_child(coop_players)
 		coop_players.bind(self, client)
+	if coop_world == null:
+		coop_world = CoopWorld.new()
+		coop_world.name = "CoopWorld"
+		add_child(coop_world)
+		coop_world.bind(self, client)
 	prepare_coop_heroes(client)
+
+## Co-op on the Universal Relay protocol (the legacy JSON servers keep the old each-own-world behaviour).
+func coop_active() -> bool:
+	return coop_peer != null and coop_peer.in_room() and not coop_peer.legacy
+
+## The room host: its game is the authority for enemies, the camp, the phases and the shared wallet.
+func coop_is_host() -> bool:
+	return coop_active() and coop_peer.is_host()
+
+## A guest: its world mirrors the host's; only its own hero (and its purchases, via the host) are local.
+func coop_is_guest() -> bool:
+	return coop_active() and not coop_peer.is_host()
+
+## The remote heroes as the host's RemotePlayers sees them (id -> Remote), empty outside a co-op run.
+func coop_remotes() -> Dictionary:
+	if coop_players == null or not coop_active():
+		return {}
+	return coop_players.remotes
+
+## Where a remote hero stands on the host (Vector2.INF: unknown or gone).
+func remote_hero_at(player_id: int) -> Vector2:
+	var remote = coop_remotes().get(player_id, null)
+	return remote.at if remote != null else Vector2.INF
 
 ## Co-op: the other players' heroes are loaded behind the menu (and drawn on the warm-up stage while it runs), not
 ## when their first state comes in during the run: in the browser loading a GLB stops the game. Heroes share one
@@ -707,6 +747,9 @@ func start_game() -> void:
 	stream(1 << 30)                 # a quick start does not wait a frame per model: load the rest now
 	if coop_players != null:
 		coop_players.clear()
+	if coop_world != null:
+		coop_world.clear_all()
+	next_enemy_id = 1
 	if behind_menu:
 		ui.show()
 	clear_run()
@@ -778,7 +821,8 @@ func start_game() -> void:
 		animation_library = load(ANIMATION_LIBRARY) as AnimationLibrary
 	hero_animator = null
 	world.add_shadow(hero_model, Vector2(0.93, 0.78))
-	squad.hide_recruits(self, run_seed)
+	if not coop_is_guest():
+		squad.hide_recruits(self, run_seed)   # a guest's squad is the host's, mirrored (CoopWorld)
 	update_weapon_model()
 	world.camera.reset()
 	update_camera(0, true)
@@ -788,6 +832,8 @@ func start_game() -> void:
 	MusicManager.play_day()
 	prime_sounds()
 	capture_mouse()
+	if coop_world != null:
+		coop_world.on_run_started()   # the host sends the seed and the camp; a guest just resets its mirrors
 
 ## Everything a run left on the field: models, bullets, effects and their pools.
 func clear_run() -> void:
@@ -1327,6 +1373,9 @@ func upgrade_structure(id: String) -> bool:
 	if blocked != "":
 		ui.notice(blocked)
 		return false
+	if coop_is_guest():
+		coop_world.request_action("upgrade", id)
+		return false
 	economy.spend(price)
 	camp.start_upgrade(id)
 	if staff_alive("engineer"):
@@ -1359,6 +1408,9 @@ func repair_structure(id: String) -> bool:
 		blocked = "Для ремонта нужно $%d" % price
 	if blocked != "":
 		ui.notice(blocked)
+		return false
+	if coop_is_guest():
+		coop_world.request_action("repair", id)
 		return false
 	var enemy_damage := camp.of(id).enemy_damage
 	economy.spend(price)
@@ -1403,6 +1455,9 @@ func repair_fence_segment(sid: String) -> bool:
 		blocked = "Для ремонта нужно $%d" % price
 	if blocked != "":
 		ui.notice(blocked)
+		return false
+	if coop_is_guest():
+		coop_world.request_action("repair_fence", sid)
 		return false
 	var enemy_damage := camp.of(CampState.FENCE).enemy_damage
 	economy.spend(price)
@@ -1496,6 +1551,9 @@ func hire_staff(role: String, slot := -1) -> bool:
 		blocked = "Для найма нужно $%d" % price
 	if blocked != "":
 		ui.notice(blocked)
+		return false
+	if coop_is_guest():
+		coop_world.request_action("hire", role, slot)
 		return false
 	var filled := slot
 	match role:
@@ -1624,6 +1682,9 @@ func recruit_nearby() -> void:
 	if phase != "day":
 		ui.notice("Найм доступен днём")
 		return
+	if coop_is_guest():
+		coop_world.request_action("recruit", "", -1, hero_at)   # the host signs its waiting survivor over
+		return
 	var person = squad.nearby_recruit(self)
 	if person == null:
 		ui.notice("Подойди к выжившему")
@@ -1635,6 +1696,9 @@ func recruit_nearby() -> void:
 	var price: int = Survivors.ROLES[person.role].cost
 	if gold < price:
 		ui.notice("Для найма нужно $%d" % price)
+		return
+	if coop_is_guest():
+		coop_world.request_action("recruit", "", -1, hero_at)   # the host signs its waiting survivor over
 		return
 	if squad.sign_recruit(self, person):
 		gold -= price
@@ -1845,8 +1909,9 @@ func tick(delta: float) -> void:
 	step_camp(delta)
 	step_projectiles(delta)
 	step_enemies(delta)
-	squad.step(self, delta)
-	camp_guards.step(self, camp, delta)
+	if not coop_is_guest():
+		squad.step(self, delta)                  # a guest's fighters are host mirrors (CoopWorld)
+		camp_guards.step(self, camp, delta)
 	gold_sound = maxf(0.0, gold_sound - delta)
 	step_effects(delta)
 	world.light_for_night(phase == "night", delta)
@@ -1876,6 +1941,8 @@ func set_pause(value: bool) -> void:
 		capture_mouse()
 
 func step_phase(delta: float) -> void:
+	if coop_is_guest():
+		return   # phases, the night roll and spawning are the host's; CoopWorld mirrors them here
 	phase_time = maxf(0, phase_time - delta)
 	if phase == "day":
 		if phase_time <= 0:
@@ -1946,6 +2013,23 @@ func start_night() -> void:
 	MusicManager.play_night()
 	play_sound("phase", -5.0, night_pitch(tonight))
 	ui.refresh()
+	if coop_is_host():
+		coop_world.send_night_begin(tonight, wave)
+
+## A guest takes the host's night as rolled (seed, kinds, modifiers): no local roll, no local spawning.
+func apply_remote_night(data: Dictionary) -> void:
+	nights.apply_state(data.get("state", {}))
+	if nights.context == null:
+		return
+	night_mods = nights.context.values
+	night = nights.context.night
+	phase = "night"
+	phase_time = float(data.get("phase_time", phase_time))
+	remaining = int(data.get("remaining", remaining))
+	world.set_night_mood(night_mods)
+	ui.show_night(nights.context, str(data.get("wave", "")))
+	MusicManager.play_night()
+	ui.refresh()
 
 ## The next group of the wave: its size grows with the night, its side and spot are rolled.
 func start_group() -> void:
@@ -1969,6 +2053,23 @@ func start_day() -> void:
 	top_up(weapon)
 	reload_time = 0
 	ui.announce("РАССВЕТ", "Награда за ночь   +$%d" % bonus)
+	MusicManager.play_day()
+	play_sound("phase", -8.0)
+	offer_perks()
+	if coop_is_host():
+		coop_world.send_day_begin(bonus)
+
+## A guest's dawn, on the host's word: the same heal and top-up as solo; the dawn money is already in the
+## shared wallet the host reports (see the snapshot header), so nothing is earned twice.
+func apply_remote_day(data: Dictionary) -> void:
+	reset_nights()
+	night = int(data.get("night", night))
+	phase = "day"
+	phase_time = float(data.get("phase_time", Rules.DAY_TIME))
+	hero_hp = minf(hero_max_hp, hero_hp + 14)
+	top_up(weapon)
+	reload_time = 0
+	ui.announce("РАССВЕТ", "Награда за ночь   +$%d" % int(data.get("bonus", 0)))
 	MusicManager.play_day()
 	play_sound("phase", -8.0)
 	offer_perks()
@@ -2426,6 +2527,9 @@ func equip(id: String) -> void:
 		if blocked != "":
 			ui.notice(blocked)
 			return
+		if coop_is_guest():
+			coop_world.request_action("weapon", id)   # the host charges the shared wallet, then confirms
+			return
 		economy.spend(weapon_price(id))
 		weapons[id] = true
 		reserves[id] = magazine(id) * economy.config.reserve_start
@@ -2606,6 +2710,9 @@ func buy_armor() -> void:
 	if blocked != "":
 		ui.notice(blocked)
 		return
+	if coop_is_guest():
+		coop_world.request_action("armor")
+		return
 	economy.spend(economy.vest_price(float(camp_effect("supply", "discount", 0.0))))
 	armor = minf(economy.config.armor_cap, armor + economy.config.vest_armor)
 	play_sound("build", -9.0)
@@ -2638,6 +2745,9 @@ func buy_ammo(id: String) -> void:
 	if blocked != "":
 		ui.notice(blocked)
 		return
+	if coop_is_guest():
+		coop_world.request_action("ammo", id)
+		return
 	economy.spend(ammo_price(id))
 	reserves[id] = mini(reserve_cap(id), reserve(id) + magazine(id) * economy.config.pack_magazines)
 	if id == weapon and ammo == 0 and reload_time <= 0:
@@ -2661,6 +2771,9 @@ func buy_medkit() -> void:
 	var blocked := medkit_block()
 	if blocked != "":
 		ui.notice(blocked)
+		return
+	if coop_is_guest():
+		coop_world.request_action("medkit")
 		return
 	economy.spend(economy.config.medkit_price)
 	medkits += 1
@@ -2704,6 +2817,35 @@ func enemy_hurt_hero(e: Enemy, amount: float, protection := 0.42) -> void:
 	hurt_hero(amount, protection)
 	if audible:
 		detection.hear(e.detection_id, e.at, hero_at)
+
+## A guest takes the host's enemy blow (the host aimed it at this hero): the same protection and armor rules.
+func apply_remote_hit(amount: float, push: Vector2) -> void:
+	if not active or hero_hp <= 0:
+		return
+	if push != Vector2.ZERO:
+		hero_at = resolve_hero(hero_at + push)
+	hurt_hero(amount)
+
+## A purchase the host charged to the shared wallet and confirmed: apply its personal effect here (the camp
+## and shared actions the host already executed itself; these four only touch this hero's own gear).
+func apply_coop_purchase(action: String, id: String) -> void:
+	match action:
+		"weapon":
+			weapons[id] = true
+			reserves[id] = magazine(id) * economy.config.reserve_start
+			magazines[weapon] = ammo
+			set_weapon(id)
+			ui.notice("Выбрано оружие · %s" % Rules.WEAPONS[id].title)
+		"ammo":
+			reserves[id] = mini(reserve_cap(id), reserve(id) + magazine(id) * economy.config.pack_magazines)
+			if id == weapon and ammo == 0 and reload_time <= 0:
+				start_reload()
+		"armor":
+			armor = minf(economy.config.armor_cap, armor + economy.config.vest_armor)
+		"medkit":
+			medkits += 1
+	play_sound("build", -9.0)
+	ui.refresh()
 
 ## Enemy damage to a camp structure (the fence segment it strikes, else the structure it reaches). Losing a
 ## structure costs its benefit only (structure_destroyed); the run goes on. `at` is the blow's place: for the
@@ -2784,6 +2926,8 @@ func strike_structure(e: Enemy, id: String, amount: float) -> void:
 
 func spawn_enemy(kind := "") -> void:
 	var e := Enemy.new()
+	e.net_id = next_enemy_id
+	next_enemy_id += 1
 	var in_pack := kind == "" and pack_left > 0
 	e.kind = kind if kind != "" else wave_kind()
 	e.golden = kind == "" and float(night_mods.golden_share) > 0.0 and night_roll() < float(night_mods.golden_share)
@@ -2904,6 +3048,10 @@ func step_enemies(delta: float) -> void:
 	detour_query_delay = maxf(0.0, detour_query_delay - delta)
 	cache_targets()
 	targets_cached = true
+	if coop_is_guest():
+		step_corpses(delta)   # proxies are positioned by CoopWorld; only their corpses tick here
+		targets_cached = false
+		return
 	for e in enemies:
 		e.attack = maxf(0, e.attack - delta)
 		e.jump_cooldown = maxf(0, e.jump_cooldown - delta)
@@ -2977,6 +3125,10 @@ func step_enemies(delta: float) -> void:
 		e.pose.step(e.step, minf(0.56, stride / maxf(delta * 3.8, 0.001)), -0.67 if e.at.distance_squared_to(target) < 2.7 else -0.14)
 	targets_cached = false
 	separate_enemies()
+	step_corpses(delta)
+
+## Corpses play out their death clip and return to the pool (the guest runs only this: its enemies are mirrors).
+func step_corpses(delta: float) -> void:
 	for i in range(corpses.size() - 1, -1, -1):
 		var body := corpses[i]
 		body.life -= delta
@@ -3189,6 +3341,14 @@ func enemy_target(at: Vector2) -> Vector2:
 		if unit.down <= 0.0 and distance < best and (unit.role == "follower" or distance < Survivors.GUARD_THREAT_RADIUS * Survivors.GUARD_THREAT_RADIUS):
 			best = distance
 			target = unit.at
+	# the host's zombies also hunt the guests' heroes (their damage comes back as hero_hit events)
+	for remote in coop_remotes().values():
+		if remote.dead:
+			continue
+		var distance := at.distance_squared_to(remote.at) / hero_focus
+		if distance < best:
+			best = distance
+			target = remote.at
 	# the camp: its plate while the fence stands whole, else the nearest breach (in) and the standing
 	# structures inside; a camp in ruins draws no one
 	var point := Rules.CAMP_AT
@@ -3243,6 +3403,16 @@ func resolve_enemy_hits(e: Enemy) -> void:
 		e.at = push_circle(e.at, hero_at, e.radius + PLAYER_RADIUS)   # it stops at the hero, not inside him
 		start_enemy_strike(e, "hero")
 		return
+	for id in coop_remotes():
+		var remote = coop_remotes()[id]
+		if remote.dead:
+			continue
+		if e.at.distance_squared_to(remote.at) < pow(e.radius + PLAYER_RADIUS, 2) and absf(remote.height - e.floor_height) < 0.66 and not camp_shelters(remote.at):
+			e.at = push_circle(e.at, remote.at, e.radius + PLAYER_RADIUS)
+			start_enemy_strike(e, "hero")
+			if e.strike_time >= 0:
+				e.strike_player = id
+			return
 	var touch := pow(e.radius + Squad.RADIUS, 2)
 	for unit in hunt_fighters:
 		if unit.down <= 0 and e.at.distance_squared_to(unit.at) < touch and absf(unit.floor_height - e.floor_height) < 0.66 and not camp_shelters(unit.at):
@@ -3259,6 +3429,7 @@ func start_enemy_strike(e: Enemy, kind: String, structure := "", segment := "") 
 	e.attack = float(p.attack) / float(night_mods.attack_rate)
 	e.strike_time = 0
 	e.strike_kind = kind
+	e.strike_player = 0
 	e.strike_structure = structure
 	e.strike_segment = segment
 	e.strike_move = "strike"
@@ -3285,6 +3456,9 @@ func try_enemy_jump(e: Enemy, target: Vector2) -> bool:
 		cache_targets()
 	for unit in hunt_fighters:
 		if squad.active(unit) and unit.at == target:
+			is_living = true
+	for remote in coop_remotes().values():
+		if not remote.dead and remote.at == target:
 			is_living = true
 	var distance := e.at.distance_to(target)
 	if e.windup:
@@ -3327,7 +3501,9 @@ func advance_enemy_strike(e: Enemy, delta: float) -> void:
 		return
 	var target := Vector2.ZERO
 	if e.strike_kind == "hero":
-		target = hero_at
+		target = remote_hero_at(e.strike_player) if e.strike_player != 0 else hero_at
+		if target == Vector2.INF:
+			target = e.at
 	elif e.strike_kind == "fighter" and e.strike_fighter != null:
 		target = e.strike_fighter.at
 	elif e.strike_kind == "camp":
@@ -3352,6 +3528,7 @@ func advance_enemy_strike(e: Enemy, delta: float) -> void:
 		e.strike_time = -1.0
 		e.strike_structure = ""
 		e.strike_segment = ""
+		e.strike_player = 0
 		e.strike_fighter = null
 
 func advance_enemy_jump(e: Enemy, delta: float) -> void:
@@ -3407,6 +3584,14 @@ func hit_around(e: Enemy, reach: float, damage: float, push: float, front_only: 
 	if hero_close and not camp_shelters(hero_at) and absf(hero_altitude() - e.floor_height) < 0.66 and (not front_only or ahead.dot(e.at.direction_to(hero_at)) > -0.1):
 		hero_at = resolve_hero(hero_at + e.at.direction_to(hero_at) * push)
 		enemy_hurt_hero(e, damage)
+	for id in coop_remotes():
+		var remote = coop_remotes()[id]
+		if remote.dead or e.at.distance_squared_to(remote.at) > pow(reach + PLAYER_RADIUS, 2) or camp_shelters(remote.at) \
+				or absf(remote.height - e.floor_height) >= 0.66:
+			continue
+		if front_only and ahead.dot(e.at.direction_to(remote.at)) <= -0.1:
+			continue
+		coop_world.send_hero_hit(id, damage, e.at.direction_to(remote.at) * push)
 	if not targets_cached:
 		cache_targets()
 	for unit in hunt_fighters:
@@ -3432,6 +3617,10 @@ func hunt_target(e: Enemy) -> Vector2:
 		if squad.active(unit) and e.at.distance_squared_to(unit.at) < best:
 			best = e.at.distance_squared_to(unit.at)
 			target = unit.at
+	for remote in coop_remotes().values():
+		if not remote.dead and e.at.distance_squared_to(remote.at) < best:
+			best = e.at.distance_squared_to(remote.at)
+			target = remote.at
 	return target
 
 ## Speed factor for this step, and the hunter's crawl: between the "stalk" range's min and max from its prey it
@@ -3544,6 +3733,13 @@ func land_enemy_strike(e: Enemy, target: Vector2) -> void:
 		hit_around(e, float(move.reach), e.damage * damage_scale, float(move.push), true)
 		return
 	if e.strike_kind == "hero":
+		if e.strike_player != 0:
+			var remote = coop_remotes().get(e.strike_player, null)
+			if remote != null and not remote.dead and not camp_shelters(remote.at) and absf(remote.height - e.floor_height) < 0.66 \
+					and e.at.distance_squared_to(remote.at) <= pow(e.radius + PLAYER_RADIUS + 0.22, 2):
+				var push := e.at.direction_to(remote.at) * float(move.get("push", p.get("push", 0.16)))
+				coop_world.send_hero_hit(e.strike_player, e.damage * damage_scale, push)
+			return
 		if not camp_shelters(hero_at) and absf(hero_altitude() - e.floor_height) < 0.66 and e.at.distance_squared_to(hero_at) <= pow(e.radius + PLAYER_RADIUS + 0.22, 2):
 			hero_at = resolve_hero(hero_at + e.at.direction_to(hero_at) * float(move.get("push", p.get("push", 0.16))))
 			enemy_hurt_hero(e, e.damage * damage_scale)
@@ -3567,6 +3763,10 @@ func land_enemy_strike(e: Enemy, target: Vector2) -> void:
 		detection.hear(e.detection_id, e.at, hero_at)
 
 func damage_enemy(e: Enemy, amount: float, by_player := false) -> void:
+	if e.proxy:
+		if coop_is_guest():
+			coop_world.request_damage(e.net_id, amount)   # the host's copy takes the blow, its death comes back as an event
+		return
 	if e.hp <= 0:
 		return
 	var absorbed := minf(e.armor, amount)
@@ -3596,6 +3796,8 @@ func damage_enemy(e: Enemy, amount: float, by_player := false) -> void:
 
 func kill_enemy(index: int, e: Enemy) -> void:
 	detection.remove(e.detection_id)
+	if coop_is_host():
+		coop_world.broadcast_enemy_dead(e.net_id, e.kind)
 	if e == pinned_by:
 		release_pin(false)
 	var p: Dictionary = Rules.ENEMIES[e.kind]
@@ -3644,7 +3846,8 @@ func kill_enemy(index: int, e: Enemy) -> void:
 ## The camp's tick: upgrade timers (game time, unscaled by Bullet Time), the medical post, the shake of a blow and
 ## the tent menu closing as the hero walks away. The state ticks wherever the hero is.
 func step_camp(delta: float) -> void:
-	camp.step(delta / frame_time_scale * build_speed())
+	if not coop_is_guest():
+		camp.step(delta / frame_time_scale * build_speed())   # a guest's timers ride in the host's camp snapshot
 	step_medpost(delta)
 	watch_tent()
 	camp_shake = maxf(0, camp_shake - delta)

@@ -93,7 +93,43 @@ func verify() -> void:
 
 	client.on_text(JSON.stringify({"t": "left", "id": 2}))
 	assert(not remotes.remotes.has(2) and not client.players.has(2), "leaving removes the friend")
-	print("PASS coop: menu button and room panel, link, state, remote heroes (clips, name, moves, weapon, shot, death), leave")
+
+	# --- the host's world snapshot as the guests receive it (CoopWorld) ---
+	var world: CoopWorld = game.coop_world
+	assert(world != null, "the world authority is bound with the room")
+	game.spawn_enemy("zombie")
+	var foe = game.enemies.back()
+	var snap := CoopWorld.decode_snapshot(world.build_snapshot())
+	assert(snap.money == game.economy.money and snap.night == game.night, "the snapshot header mirrors the host")
+	var record := {}
+	for rec in snap.enemies:
+		if int(rec.id) == foe.net_id:
+			record = rec
+	assert(not record.is_empty() and CoopWorld.enemy_kind(int(record.kind_idx)) == "zombie",
+		"the snapshot carries the host's enemy")
+	assert(snap.fighters.size() > 0, "the snapshot carries the host's fighters")
+	# a guest's mirror of that enemy: bullets ask the host, nothing dies locally
+	world._spawn_enemy_proxy(record)
+	var proxy = world.enemy_proxies.get(foe.net_id)
+	assert(proxy != null and proxy.proxy and game.enemies.has(proxy), "the proxy stands in the guest's field")
+	var proxy_hp: float = proxy.hp
+	game.damage_enemy(proxy, 99999.0, true)
+	assert(proxy.hp == proxy_hp and game.enemies.has(proxy), "guest damage never kills the mirror locally")
+	world._guest_enemy_dead(foe.net_id)
+	assert(not game.enemies.has(proxy), "the host's death event removes the mirror (corpse plays out)")
+	# the camp snapshot survives the wire and restores whole
+	var camp_bytes := var_to_bytes(game.camp.snapshot())
+	var camp_back = bytes_to_var(camp_bytes)
+	assert(camp_back is Dictionary and camp_back.has("fence"), "the camp snapshot is wire-serializable")
+	var fence_hp: float = float(camp_back.fence.hp)
+	game.camp.damage("fence", 7.0, Vector2.INF)
+	game.camp.restore(camp_back)
+	assert(is_equal_approx(float(game.camp.of("fence").hp), fence_hp), "the camp snapshot restores the fence")
+
+	# --- solo again: no room, no world ---
+	client.on_text(JSON.stringify({"t": "left", "id": 1}))
+	assert(game.coop_world == null or not game.coop_is_guest(), "solo runs are not guests")
+	print("PASS coop: menu button and room panel, link, state, remote heroes (clips, name, moves, weapon, shot, death), leave, world snapshot and proxies")
 	quit()
 
 const Rules = preload("res://scripts/rules.gd")

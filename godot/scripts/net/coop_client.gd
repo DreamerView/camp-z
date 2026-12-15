@@ -11,12 +11,15 @@ signal player_joined(id: int)
 signal player_left(id: int)
 signal state_received(from: int, data: PackedByteArray)
 signal event_received(from: int, event: Dictionary)
+signal world_received(from: int, data: PackedByteArray)   # host->guests binary world snapshot (kind WORLD)
+signal host_request(from: int, data: PackedByteArray)     # guest->host request payload (kind TO_HOST), host only
 
-const VERSION := 1
+const VERSION := 2
 const STATE := 1
 const EVENT := 2
 const TO_HOST := 3
 const TO_PLAYER := 4
+const WORLD := 8
 const PING_EVERY := 10.0
 const CONNECT_TIME := 8.0
 const DEFAULT_SERVER := "wss://universal-relay.temirkhan-onyx.workers.dev/ws"
@@ -214,6 +217,30 @@ func send_state(data: PackedByteArray) -> void:
 ## Something that happened, to everyone else (never dropped).
 func send_event(event: Dictionary) -> void:
 	send_binary(EVENT, var_to_bytes(event))
+
+## An already-encoded event payload (world snapshots of the camp ride this, encoded once).
+func send_event_bytes(data: PackedByteArray) -> void:
+	send_binary(EVENT, data)
+
+## The relay wire id of one of our int player ids ("" when unknown).
+func wire_id_of(int_id: int) -> String:
+	for wire_id in relay_ids:
+		if relay_ids[wire_id] == int_id:
+			return str(wire_id)
+	return ""
+
+## A guest's request to the host, straight to the host's connection only.
+func send_to_host(data: PackedByteArray) -> void:
+	if host != 0:
+		send_binary(TO_HOST, data, wire_id_of(host))
+
+## A host's world snapshot to every other player.
+func send_world(data: PackedByteArray) -> void:
+	send_binary(WORLD, data)
+
+## A payload to one player (hero hits, purchase replies).
+func send_direct(int_id: int, kind: int, data: PackedByteArray) -> void:
+	send_binary(kind, data, wire_id_of(int_id))
 
 func send_binary(kind: int, data: PackedByteArray, target := "") -> void:
 	if socket.get_ready_state() != WebSocketPeer.STATE_OPEN or not in_room():
@@ -466,6 +493,10 @@ func receive_relay_payload(body: Dictionary) -> void:
 	elif kind == STOP or kind == START_AGAIN:
 		if from == host:
 			on_control({"t": "stopped" if kind == STOP else "started"})
+	elif kind == TO_HOST:
+		host_request.emit(from, payload.slice(1))
+	elif kind == WORLD:
+		world_received.emit(from, payload.slice(1))
 	else:
 		on_game_payload(kind, from, payload.slice(1))
 

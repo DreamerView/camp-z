@@ -15,6 +15,7 @@ const LEASH := 23.0
 const GATE_USE := 0.9
 
 class Fighter:
+	var net_id := 0                # host-assigned co-op replication id (0: not yet assigned)
 	var spec: Dictionary
 	var at: Vector2
 	var floor_height := 0.0
