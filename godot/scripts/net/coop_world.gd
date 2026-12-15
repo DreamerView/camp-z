@@ -28,6 +28,23 @@ var camp_in := 0.0
 var camp_dirty := false
 var next_fighter_id := 1
 var next_request := 1
+var last_mutants := 0            # guest: header of the newest snapshot (for a takeover reconstruction)
+var last_rng_state := 0
+var takeover_pending := false    # became host, waiting for the handover dump (or the grace deadline)
+var takeover_deadline := 0
+var handover_parts := {}         # guest: part index -> data dict of the leaving host's dump
+var handover_total := 0
+var enemy_history := {}          # host: net_id -> last positions (lag-compensated damage checks)
+var dmg_windows := {}            # host: sender id -> [window_start_ms, count] (damage rate limit)
+var req_windows := {}            # host: sender id -> [window_start_ms, count] (purchase rate limit)
+var purchase_ledger := {}        # host: sender id -> {weapons, reserves, medkits} bought through the host
+var kits_by_token := {}          # host: device token -> last kit a guest reported (reconnect restore)
+var kit_restored_for := {}       # host: int ids already handed their kit back this connection
+var last_kit_bytes := PackedByteArray()
+var kit_in := 0.0
+var snap_seq := 0
+var last_seq := -1
+var missed_snapshots := 0
 
 func bind(owner_game: Node, peer: CoopClient) -> void:
 	game = owner_game
@@ -39,6 +56,9 @@ func bind(owner_game: Node, peer: CoopClient) -> void:
 	client.host_request.connect(_on_host_request)
 	client.event_received.connect(_on_event)
 	client.player_joined.connect(_on_player_joined)
+	client.host_changed.connect(_on_host_changed)
+	client.leaving.connect(_on_leaving)
+	client.profile_received.connect(_on_profile_received)
 	client.failed.connect(func(_text: String): clear_all())
 	game.camp.changed.connect(func(_id: String): camp_dirty = true)
 
@@ -61,6 +81,10 @@ func clear_all() -> void:
 	next_fighter_id = 1
 	camp_dirty = false
 	snap_in = 0.0
+	takeover_pending = false
+	handover_parts.clear()
+	handover_total = 0
+	kit_restored_for.clear()
 
 func is_host() -> bool:
 	return game != null and game.coop_is_host()
@@ -108,9 +132,76 @@ func send_hero_hit(player_id: int, amount: float, push: Vector2) -> void:
 
 # ---------------------------------------------------------------- guest -> host
 
-## A guest's bullet found a mirrored enemy: the host's copy takes the damage (and pays any kill).
-func request_damage(net_id: int, amount: float) -> void:
-	client.send_to_host(var_to_bytes({"e": "damage", "id": net_id, "amount": amount}))
+## A guest's bullet found a mirrored enemy: the host's copy takes the damage (and pays any kill). The claimed
+## hit position rides along so the host can lag-check it against the enemy's recent path.
+func request_damage(net_id: int, amount: float, at: Vector2) -> void:
+	client.send_to_host(var_to_bytes({"e": "damage", "id": net_id, "amount": amount, "at": [at.x, at.y]}))
+
+## The host froze/unfroze the shared world (its ESC pause): guests stop their tick too.
+func send_world_pause(on: bool) -> void:
+	client.send_event({"e": "world_pause", "on": on})
+
+func report_medkit_used() -> void:
+	client.send_event({"e": "medkit_used"})
+
+## The guest's personal kit, reported to the host so a reconnect can restore it (weapons, rounds, vest,
+## medkits, perks, health). Sent only when something changed.
+func _send_kit_if_changed() -> void:
+	if not game.active:
+		return
+	var kit := {
+		"weapons": game.weapons.keys(), "reserves": game.reserves.duplicate(),
+		"mags": game.magazines.duplicate(), "armor": game.armor, "medkits": game.medkits,
+		"perks": game.perks.duplicate(), "ammo": game.ammo, "weapon": game.weapon, "hp": game.hero_hp}
+	var bytes := var_to_bytes(kit)
+	if bytes == last_kit_bytes:
+		return
+	last_kit_bytes = bytes
+	client.send_event({"e": "kit", "tok": client.ensure_token(), "kit": kit})
+
+func _record_history() -> void:
+	for e in game.enemies:
+		if e.proxy:
+			continue
+		var trail: Array = enemy_history.get(e.net_id, [])
+		trail.append(e.at)
+		while trail.size() > 12:
+			trail.pop_front()
+		enemy_history[e.net_id] = trail
+
+func _rate_ok(windows: Dictionary, from: int, limit: int) -> bool:
+	var now := Time.get_ticks_msec()
+	var w: Array = windows.get(from, [now, 0])
+	if now - int(w[0]) >= 1000:
+		w = [now, 0]
+	w[1] = int(w[1]) + 1
+	windows[from] = w
+	return int(w[1]) <= limit
+
+## Lag-compensated, sanity-clamped acceptance of a guest's damage claim: the claimed hit point must be near
+## where the enemy actually was recently, from a shooter who could reach it, under a sane rate and amount.
+func _damage_allowed(from: int, e, msg: Dictionary) -> bool:
+	if not _rate_ok(dmg_windows, from, 90):
+		return false
+	var claim: Array = msg.get("at", [])
+	if claim.size() != 2:
+		return true   # older guests without a claim: amount clamp + rate still apply
+	var at := Vector2(float(claim[0]), float(claim[1]))
+	var best: float = e.at.distance_to(at)
+	for past in enemy_history.get(e.net_id, []):
+		best = minf(best, (past as Vector2).distance_to(at))
+	if best <= e.radius + 0.8:
+		return true
+	var remote = game.coop_remotes().get(from, null)
+	if remote == null:
+		return false
+	var reach := float(Rules.WEAPONS.get(remote.weapon, {}).get("range", 12.0)) + 8.0
+	return remote.at.distance_to(at) <= reach and best <= e.radius + 3.0
+
+func _ledger_for(id: int) -> Dictionary:
+	if not purchase_ledger.has(id):
+		purchase_ledger[id] = {"weapons": {}, "reserves": {}, "medkits": 0}
+	return purchase_ledger[id]
 
 ## A guest's camp/purchase action for the host to execute or charge (see _host_do_request).
 func request_action(action: String, id := "", slot := -1, at := Vector2.INF) -> void:
@@ -125,6 +216,8 @@ func request_action(action: String, id := "", slot := -1, at := Vector2.INF) -> 
 func _process(delta: float) -> void:
 	if game == null or client == null or client.legacy:
 		return
+	if takeover_pending and not _handover_complete() and Time.get_ticks_msec() >= takeover_deadline:
+		reconstruct_takeover()   # the old host vanished without a dump: rebuild from the mirrors
 	if is_host():
 		if not game.active:
 			return
@@ -136,8 +229,13 @@ func _process(delta: float) -> void:
 		if snap_in <= 0.0:
 			snap_in = SNAP_INTERVAL
 			client.send_world(build_snapshot())
+			_record_history()
 	elif is_guest():
-		if not game.active or game.paused:
+		kit_in -= delta
+		if kit_in <= 0.0:
+			kit_in = 0.5
+			_send_kit_if_changed()
+		if not game.active or game.paused or game.world_paused:
 			return
 		_step_guest(delta)
 
@@ -150,6 +248,10 @@ func build_snapshot() -> PackedByteArray:
 	out.put_float(game.phase_time)
 	out.put_u16(mini(game.remaining, 65535))
 	out.put_u8(mini(game.bosses_left, 255))
+	out.put_u8(mini(game.mutants_left, 255))
+	out.put_u64(int(game.nights.context.rng.state) if game.nights.context != null else 0)
+	out.put_u32(snap_seq)
+	snap_seq += 1
 	out.put_u32(game.economy.money)
 	out.put_u32(game.kills)
 	out.put_u32(game.score)
@@ -178,17 +280,21 @@ func build_snapshot() -> PackedByteArray:
 		out.put_u8(int(clampf(e.hp / maxf(e.max_hp, 1.0), 0.0, 1.0) * 255.0))
 		out.put_u8(int(clampf(e.armor / maxf(e.max_armor, 1.0), 0.0, 1.0) * 255.0) if e.max_armor > 0.0 else 0)
 		out.put_u8(flags)
-	var units: Array = []          # [fighter, is_waiting]
-	for unit in game.squad.fighters + game.squad.guards:
-		units.append([unit, false])
+	var units: Array = []          # [fighter, is_waiting, kind, slot] (kind: 0 squad, 1 guard, 2 waiting, 3 patrol, 4 sentry)
+	for unit in game.squad.fighters:
+		units.append([unit, false, 0, 65535])
+	for unit in game.squad.guards:
+		units.append([unit, false, 1, 65535])
 	for unit in game.squad.waiting:
-		units.append([unit, true])
-	for unit in game.camp_guards.units:
+		units.append([unit, true, 2, 65535])
+	for slot in game.camp_guards.units.size():
+		var unit = game.camp_guards.units[slot]
 		if unit != null:
-			units.append([unit, false])
-	for unit in game.camp_guards.sentries:
+			units.append([unit, false, 3, slot])
+	for slot in game.camp_guards.sentries.size():
+		var unit = game.camp_guards.sentries[slot]
 		if unit != null:
-			units.append([unit, false])
+			units.append([unit, false, 4, slot])
 	out.put_u16(units.size())
 	var weapon_keys: Array = Rules.WEAPONS.keys()
 	for pair in units:
@@ -218,6 +324,11 @@ func build_snapshot() -> PackedByteArray:
 		var bytes := model.to_utf8_buffer()
 		out.put_u8(mini(bytes.size(), 255))
 		out.put_data(bytes.slice(0, mini(bytes.size(), 255)))
+		out.put_u8(int(pair[2]))
+		out.put_u16(int(pair[3]))
+		var role_bytes := String(unit.role).to_utf8_buffer()
+		out.put_u8(mini(role_bytes.size(), 255))
+		out.put_data(role_bytes.slice(0, mini(role_bytes.size(), 255)))
 	return out.data_array
 
 static func enemy_kind(index: int) -> String:
@@ -230,7 +341,7 @@ static func weapon_id(index: int) -> String:
 
 ## The snapshot frame as plain records (pure: the probe and tests read it without a game).
 static func decode_snapshot(data: PackedByteArray) -> Dictionary:
-	if data.size() < 24:
+	if data.size() < 34:
 		return {}
 	var r := StreamPeerBuffer.new()
 	r.data_array = data
@@ -238,7 +349,8 @@ static func decode_snapshot(data: PackedByteArray) -> Dictionary:
 		return {}
 	var snap := {
 		"night_phase": r.get_u8() != 0, "night": r.get_u16(), "phase_time": r.get_float(),
-		"remaining": r.get_u16(), "bosses": r.get_u8(), "money": int(r.get_u32()),
+		"remaining": r.get_u16(), "bosses": r.get_u8(), "mutants": r.get_u8(), "rng_state": int(r.get_u64()),
+		"seq": int(r.get_u32()), "money": int(r.get_u32()),
 		"kills": int(r.get_u32()), "score": int(r.get_u32()), "enemies": [], "fighters": []}
 	var foe_count := r.get_u16()
 	for i in foe_count:
@@ -257,11 +369,18 @@ static func decode_snapshot(data: PackedByteArray) -> Dictionary:
 		var unit := {"id": int(r.get_u32()), "x": r.get_float(), "z": r.get_float(), "floor": r.get_float(),
 			"yaw": r.get_float(), "hp_share": r.get_u8(), "armor_share": r.get_u8(),
 			"max_hp": float(r.get_u16()), "max_armor": float(r.get_u16()), "flags": r.get_u8(),
-			"weapon_idx": r.get_u8(), "model": ""}
+			"weapon_idx": r.get_u8(), "model": "", "kind": 0, "slot": 65535, "role": ""}
 		var length := r.get_u8()
 		if length > 0 and r.get_available_bytes() >= length:
 			var bytes: PackedByteArray = r.get_data(length)[1]
 			unit.model = bytes.get_string_from_utf8()
+		if r.get_available_bytes() >= 4:
+			unit.kind = r.get_u8()
+			unit.slot = r.get_u16()
+			var role_length := r.get_u8()
+			if role_length > 0 and r.get_available_bytes() >= role_length:
+				var role_bytes: PackedByteArray = r.get_data(role_length)[1]
+				unit.role = role_bytes.get_string_from_utf8()
 		snap.fighters.append(unit)
 	return snap
 
@@ -279,6 +398,33 @@ func _on_player_joined(id: int) -> void:
 		client.send_direct(id, CoopClient.EVENT, var_to_bytes({"e": "night_begin", "state": game.nights.state(),
 			"wave": "Волна приближается · %d заражённых" % game.remaining,
 			"remaining": game.remaining, "phase_time": game.phase_time}))
+	# a reconnecting player (same device token) gets their kit back, and the purchase ledger reseeds from it
+	var tok := client.token_of(id)
+	if tok != "" and kits_by_token.has(tok):
+		var kit: Dictionary = kits_by_token[tok]
+		client.send_direct(id, CoopClient.EVENT, var_to_bytes({"e": "kit_restore", "kit": kit}))
+		var ledger := _ledger_for(id)
+		for wid in kit.get("weapons", []):
+			(ledger.weapons as Dictionary)[str(wid)] = true
+		ledger.reserves = (kit.get("reserves", {}) as Dictionary).duplicate()
+		ledger.medkits = int(kit.get("medkits", 0))
+
+## The token only arrives with the profile (after PlayerJoined), so the kit restore hooks here instead:
+## once per connection, when this device's last reported kit is known.
+func _on_profile_received(id: int) -> void:
+	if not is_host() or not game.active or kit_restored_for.has(id):
+		return
+	var tok := client.token_of(id)
+	if tok == "" or tok == client.ensure_token() or not kits_by_token.has(tok):
+		return
+	kit_restored_for[id] = true
+	var kit: Dictionary = kits_by_token[tok]
+	client.send_direct(id, CoopClient.EVENT, var_to_bytes({"e": "kit_restore", "kit": kit}))
+	var ledger := _ledger_for(id)
+	for wid in kit.get("weapons", []):
+		(ledger.weapons as Dictionary)[str(wid)] = true
+	ledger.reserves = (kit.get("reserves", {}) as Dictionary).duplicate()
+	ledger.medkits = int(kit.get("medkits", 0))
 
 func _on_host_request(from: int, data: PackedByteArray) -> void:
 	if not is_host():
@@ -290,7 +436,8 @@ func _on_host_request(from: int, data: PackedByteArray) -> void:
 		"damage":
 			for e in game.enemies:
 				if not e.proxy and e.net_id == int(msg.get("id", 0)):
-					game.damage_enemy(e, float(msg.get("amount", 0.0)), true)
+					if _damage_allowed(from, e, msg):
+						game.damage_enemy(e, clampf(float(msg.get("amount", 0.0)), 0.0, 400.0), true)
 					break
 		"req":
 			_host_do_request(from, msg)
@@ -315,34 +462,52 @@ func _host_do_request(from: int, msg: Dictionary) -> void:
 func _host_fail(from: int, req: int, text: String) -> void:
 	client.send_direct(from, CoopClient.EVENT, var_to_bytes({"e": "req_fail", "req": req, "text": text}))
 
-## The guest's own gear: revalidate on the host's (identical) camp, charge the shared wallet, confirm.
+## The guest's own gear: revalidate on the host's (identical) camp and the buyer's ledger, charge the
+## shared wallet, confirm. The ledger (what this guest already bought through the host) stops repeats and
+## over-cap stockpiling; the vest is capped against the armor the host sees in the guest's states.
 func _host_charge(from: int, msg: Dictionary) -> void:
 	var action := str(msg.get("action", ""))
 	var id := str(msg.get("id", ""))
 	var req := int(msg.get("req", 0))
+	if not _rate_ok(req_windows, from, 10):
+		_host_fail(from, req, "Слишком часто")
+		return
+	var ledger := _ledger_for(from)
 	var fail := ""
 	var price := 0
 	match action:
 		"weapon":
-			if game.camp.of("armory").destroyed():
+			if (ledger.weapons as Dictionary).has(id):
+				fail = "Уже куплено"
+			elif game.camp.of("armory").destroyed():
 				fail = "Оружейный пост разрушен"
 			elif not (game.camp_effect("armory", "weapons", []) as Array).has(id):
 				fail = "%s: нужен оружейный пост выше" % Rules.WEAPONS[id].title
 			else:
 				price = game.weapon_price(id)
 		"ammo":
-			if not bool(game.camp_effect("supply", "ammo", false)):
+			if not (ledger.weapons as Dictionary).has(id):
+				fail = "Нет такого оружия"
+			elif not bool(game.camp_effect("supply", "ammo", false)):
 				fail = "Пункт снабжения разрушен"
+			elif int((ledger.reserves as Dictionary).get(id, 0)) >= game.reserve_cap(id):
+				fail = "Запас полный"
 			else:
 				price = game.ammo_price(id)
 		"armor":
+			var remote = game.coop_remotes().get(from, null)
+			var worn: float = remote.armor if remote != null else 0.0
 			if not bool(game.camp_effect("supply", "armor", false)):
 				fail = "Пункт снабжения разрушен"
+			elif worn >= float(game.economy.config.armor_cap):
+				fail = "Броня уже полная"
 			else:
 				price = game.economy.vest_price(float(game.camp_effect("supply", "discount", 0.0)))
 		"medkit":
 			if not bool(game.camp_effect("medpost", "medkits", false)):
 				fail = "Медпункт разрушен"
+			elif int(ledger.medkits) >= int(game.economy.config.medkit_max):
+				fail = "Больше не унести"
 			else:
 				price = game.economy.config.medkit_price
 	if fail == "" and not game.economy.can_afford(price):
@@ -351,15 +516,30 @@ func _host_charge(from: int, msg: Dictionary) -> void:
 		_host_fail(from, req, fail)
 		return
 	game.economy.spend(price)
+	match action:
+		"weapon":
+			(ledger.weapons as Dictionary)[id] = true
+			(ledger.reserves as Dictionary)[id] = int(Rules.WEAPONS[id].size) * game.economy.config.reserve_start
+		"ammo":
+			var cap: int = game.reserve_cap(id)
+			(ledger.reserves as Dictionary)[id] = mini(cap, int((ledger.reserves as Dictionary).get(id, 0))
+				+ int(Rules.WEAPONS[id].size) * game.economy.config.pack_magazines)
+		"medkit":
+			ledger.medkits = int(ledger.medkits) + 1
 	client.send_direct(from, CoopClient.EVENT, var_to_bytes({"e": "req_ok", "req": req, "action": action, "id": id}))
 
-## A guest walked up to a waiting survivor: the host finds it at the reported spot and signs it over.
+## A guest walked up to a waiting survivor: the host finds it at the spot where the guest's hero actually
+## stands in the host's STATE stream (the claimed position in the request is not trusted).
 func _host_recruit(from: int, msg: Dictionary) -> void:
 	var req := int(msg.get("req", 0))
 	var at := Vector2.INF
-	var raw: Array = msg.get("at", [])
-	if raw.size() == 2:
-		at = Vector2(float(raw[0]), float(raw[1]))
+	var remote = game.coop_remotes().get(from, null)
+	if remote != null:
+		at = remote.at
+	else:
+		var raw: Array = msg.get("at", [])
+		if raw.size() == 2:
+			at = Vector2(float(raw[0]), float(raw[1]))
 	var best = null
 	var best_d := 2.8 * 2.8
 	for unit in game.squad.waiting:
@@ -384,10 +564,25 @@ func _host_recruit(from: int, msg: Dictionary) -> void:
 
 # ---------------------------------------------------------------- guest side: events
 
-func _on_event(_from: int, event: Dictionary) -> void:
+func _on_event(from: int, event: Dictionary) -> void:
 	if client.legacy:
 		return
 	match str(event.get("e", "")):
+		"kit":
+			if is_host() and event.get("kit") is Dictionary:
+				var tok := str(event.get("tok", client.token_of(from)))
+				if tok != "":
+					kits_by_token[tok] = event.kit
+		"medkit_used":
+			if is_host():
+				var ledger := _ledger_for(from)
+				ledger.medkits = maxi(0, int(ledger.medkits) - 1)
+		"world_pause":
+			if is_guest():
+				game.world_paused = bool(event.get("on", false))
+		"kit_restore":
+			if is_guest() and event.get("kit") is Dictionary:
+				game.apply_kit_restore(event.kit)
 		"seed":
 			if is_guest():
 				game.nights.new_run(int(event.get("seed", 0)))
@@ -418,6 +613,12 @@ func _on_event(_from: int, event: Dictionary) -> void:
 		"req_fail":
 			if is_guest():
 				game.ui.notice(str(event.get("text", "Хозяин отказал")))
+		"handover":
+			if is_guest():
+				handover_parts[int(event.get("part", 0))] = event.get("data", {})
+				handover_total = int(event.get("parts", 0))
+				if takeover_pending and _handover_complete():
+					apply_dump(_handover_assembled())
 
 func _guest_enemy_dead(net_id: int) -> void:
 	var e = enemy_proxies.get(net_id, null)
@@ -453,6 +654,16 @@ func apply_snapshot(data: PackedByteArray) -> void:
 	game.phase_time = float(snap.phase_time)
 	game.remaining = int(snap.remaining)
 	game.bosses_left = int(snap.bosses)
+	game.mutants_left = int(snap.get("mutants", 0))
+	last_mutants = int(snap.get("mutants", 0))
+	var seq: int = int(snap.get("seq", 0))
+	if last_seq >= 0 and seq > last_seq + 1:
+		missed_snapshots += seq - last_seq - 1
+	if seq > last_seq:
+		last_seq = seq
+	last_rng_state = int(snap.get("rng_state", 0))
+	if last_rng_state != 0 and game.nights.context != null:
+		game.nights.context.rng.state = last_rng_state   # kept in step, so a takeover rolls the same packs
 	game.economy.money = int(snap.money)
 	game.kills = int(snap.kills)
 	game.score = int(snap.score)
@@ -483,12 +694,12 @@ func apply_snapshot(data: PackedByteArray) -> void:
 			if is_instance_valid(unit) and is_instance_valid(unit.model):
 				unit.model.queue_free()
 
-func _spawn_enemy_proxy(rec: Dictionary) -> void:
+func _spawn_enemy_proxy(rec: Dictionary, proxy := true) -> void:
 	var kind := enemy_kind(int(rec.kind_idx))
 	var p: Dictionary = Rules.ENEMIES[kind]
 	var e = game.get_script().Enemy.new()
 	e.net_id = int(rec.id)
-	e.proxy = true
+	e.proxy = proxy
 	e.kind = kind
 	e.golden = int(rec.flags) & 1 != 0
 	e.max_hp = float(rec.max_hp)
@@ -569,6 +780,308 @@ func _remove_enemy_proxy(net_id: int) -> void:
 		e.bar.queue_free()
 	game.release_enemy(e.kind, e.node)
 
+# ---------------------------------------------------------------- host migration (handover dump + takeover)
+
+## The leaving host broadcasts its whole authoritative state (in parts, under the relay size limit) before
+## its leave frame; the successor applies it the moment the relay names it host. An abrupt disconnect sends
+## nothing: the successor then reconstructs from its mirrors after a short grace period.
+func _on_leaving() -> void:
+	if is_host() and game.active and client.players.size() > 1:
+		for event in build_handover_parts():
+			client.send_event(event)
+
+func build_handover_parts() -> Array:
+	var foes: Array = []
+	for e in game.enemies:
+		if e.proxy:
+			continue
+		foes.append([e.net_id, e.kind, e.at.x, e.at.y,
+			e.node.rotation.y if is_instance_valid(e.node) else 0.0, e.floor_height,
+			e.hp, e.max_hp, e.armor, e.max_armor, e.step, e.speed, e.damage,
+			1 if e.golden else 0, e.ai_target.x, e.ai_target.y, e.flank,
+			e.strike_time, e.strike_kind, e.strike_move, e.hold, e.attack])
+	var units: Array = []
+	for unit in game.squad.fighters:
+		units.append(_handover_fighter(unit, 0, 65535))
+	for unit in game.squad.guards:
+		units.append(_handover_fighter(unit, 1, 65535))
+	for unit in game.squad.waiting:
+		units.append(_handover_fighter(unit, 2, 65535))
+	for slot in game.camp_guards.units.size():
+		if game.camp_guards.units[slot] != null:
+			units.append(_handover_fighter(game.camp_guards.units[slot], 3, slot))
+	for slot in game.camp_guards.sentries.size():
+		if game.camp_guards.sentries[slot] != null:
+			units.append(_handover_fighter(game.camp_guards.sentries[slot], 4, slot))
+	var night_state: Dictionary = game.nights.state()
+	night_state["rng"] = int(game.nights.context.rng.state) if game.nights.context != null else 0
+	var meta := {
+		"phase": {"remaining": game.remaining, "bosses": game.bosses_left, "mutants": game.mutants_left,
+			"boss_at": game.boss_at, "mutant_at": game.mutant_at, "pack_left": game.pack_left,
+			"spawn_delay": game.spawn_delay, "spawn_interval": game.spawn_interval,
+			"group_left": game.group_left, "group_edge": game.group_edge, "group_along": game.group_along,
+			"spawn_sides": Array(game.spawn_sides), "pack_from": [game.pack_from.x, game.pack_from.y]},
+		"night": night_state, "camp": game.camp.snapshot(), "money": game.economy.money,
+		"totals": game.economy.totals.duplicate(), "kills": game.kills, "score": game.score,
+		"next_enemy": game.next_enemy_id}
+	var parts: Array = []
+	var foe_parts: int = maxi(1, ceili(float(foes.size()) / 20.0))
+	var unit_parts: int = maxi(1, ceili(float(units.size()) / 6.0))
+	var total: int = maxi(foe_parts, unit_parts)
+	for i in total:
+		var data: Dictionary = meta.duplicate() if i == 0 else {}
+		data["enemies"] = foes.slice(i * 20, (i + 1) * 20)
+		data["fighters"] = units.slice(i * 6, (i + 1) * 6)
+		parts.append({"e": "handover", "part": i, "parts": total, "data": data})
+	return parts
+
+func _handover_fighter(unit, kind: int, slot: int) -> Dictionary:
+	return {"id": unit.net_id, "kind": kind, "slot": slot, "role": unit.role,
+		"spec": unit.spec.duplicate(), "at": [unit.at.x, unit.at.y], "floor": unit.floor_height,
+		"heading": [unit.heading.x, unit.heading.y], "hp": unit.hp, "armor": unit.armor,
+		"down": unit.down, "discovered": unit.discovered, "has_bar": unit.bar != null,
+		"post": [unit.post.x, unit.post.y] if unit.post.is_finite() else []}
+
+func _handover_complete() -> bool:
+	return handover_total > 0 and handover_parts.size() >= handover_total
+
+func _handover_assembled() -> Dictionary:
+	var data: Dictionary = (handover_parts.get(0, {}) as Dictionary).duplicate()
+	var foes: Array = []
+	var units: Array = []
+	for i in handover_total:
+		var part: Dictionary = handover_parts.get(i, {})
+		foes.append_array(part.get("enemies", []))
+		units.append_array(part.get("fighters", []))
+	data["enemies"] = foes
+	data["fighters"] = units
+	return data
+
+func _on_host_changed(id: int) -> void:
+	if id != client.me or game == null or not game.active:
+		return
+	takeover_pending = true
+	takeover_deadline = Time.get_ticks_msec() + 1200
+	if _handover_complete():
+		apply_dump(_handover_assembled())
+
+## The successor rebuilds the authoritative simulation: from the dump when it arrived, else from its mirrors.
+func apply_dump(data: Dictionary) -> void:
+	for id in enemy_proxies.keys():
+		_remove_enemy_proxy(int(id))
+	for id in fighter_proxies.keys():
+		var unit = fighter_proxies[id]
+		if is_instance_valid(unit) and is_instance_valid(unit.model):
+			unit.model.queue_free()
+	fighter_proxies.clear()
+	fighter_meta.clear()
+	var max_enemy := 0
+	for arr in data.get("enemies", []):
+		var rec := {"id": int(arr[0]), "kind_idx": Rules.ENEMIES.keys().find(str(arr[1])),
+			"x": float(arr[2]), "z": float(arr[3]), "yaw": float(arr[4]), "floor": float(arr[5]),
+			"max_hp": float(arr[7]), "step": float(arr[10]),
+			"hp_share": int(clampf(float(arr[6]) / maxf(float(arr[7]), 1.0), 0.0, 1.0) * 255.0),
+			"armor_share": int(clampf(float(arr[8]) / maxf(float(arr[9]), 1.0), 0.0, 1.0) * 255.0) if float(arr[9]) > 0.0 else 0,
+			"flags": int(arr[13]) & 1}
+		_spawn_enemy_proxy(rec, false)
+		var e = enemy_proxies.get(int(arr[0]), game.enemies.back())
+		e.hp = float(arr[6])
+		e.armor = float(arr[8])
+		e.speed = float(arr[11])
+		e.damage = float(arr[12])
+		e.ai_target = Vector2(float(arr[14]), float(arr[15]))
+		e.ai_decisions = 1
+		e.flank = float(arr[16])
+		e.strike_time = float(arr[17])
+		e.strike_kind = str(arr[18])
+		e.strike_move = str(arr[19])
+		e.hold = float(arr[20])
+		e.attack = float(arr[21])
+		max_enemy = maxi(max_enemy, int(arr[0]))
+	var max_fighter := 0
+	for fd in data.get("fighters", []):
+		var heading := Vector2(float(fd.heading[0]), float(fd.heading[1]))
+		if heading.is_zero_approx():
+			heading = Vector2.UP
+		var unit = game.squad.make_fighter(game, (fd.spec as Dictionary).duplicate(),
+			Vector2(float(fd.at[0]), float(fd.at[1])), float(fd.floor), heading)
+		unit.net_id = int(fd.id)
+		unit.role = str(fd.role)
+		unit.hp = float(fd.hp)
+		unit.armor = float(fd.armor)
+		unit.down = float(fd.down)
+		unit.discovered = bool(fd.discovered)
+		if (fd.post as Array).size() == 2:
+			unit.post = Vector2(float(fd.post[0]), float(fd.post[1]))
+		if bool(fd.has_bar):
+			unit.bar = StatusBar.attach(unit.model, 2.08)
+			game.squad.show_bar(unit)
+		_place_fighter(unit, int(fd.kind), int(fd.slot))
+		max_fighter = maxi(max_fighter, int(fd.id))
+	var phase: Dictionary = data.get("phase", {})
+	game.remaining = int(phase.get("remaining", game.remaining))
+	game.bosses_left = int(phase.get("bosses", game.bosses_left))
+	game.mutants_left = int(phase.get("mutants", game.mutants_left))
+	game.boss_at = int(phase.get("boss_at", 0))
+	game.mutant_at = int(phase.get("mutant_at", 0))
+	game.pack_left = int(phase.get("pack_left", 0))
+	game.spawn_delay = float(phase.get("spawn_delay", 0.65))
+	game.spawn_interval = float(phase.get("spawn_interval", 1.0))
+	game.group_left = int(phase.get("group_left", 0))
+	game.group_edge = int(phase.get("group_edge", 0))
+	game.group_along = float(phase.get("group_along", 0.0))
+	if phase.has("spawn_sides"):
+		var sides: Array[int] = []
+		for s in phase.spawn_sides:
+			sides.append(int(s))
+		if not sides.is_empty():
+			game.spawn_sides = sides
+	if (phase.get("pack_from", []) as Array).size() == 2:
+		game.pack_from = Vector2(float(phase.pack_from[0]), float(phase.pack_from[1]))
+	var night_state: Dictionary = (data.get("night", {}) as Dictionary).duplicate()
+	game.nights.apply_state(night_state)
+	if game.nights.context != null and int(night_state.get("rng", 0)) != 0:
+		game.nights.context.rng.state = int(night_state.rng)
+	if game.nights.context != null:
+		game.night_mods = game.nights.context.values
+	game.economy.money = int(data.get("money", game.economy.money))
+	game.economy.totals = (data.get("totals", {}) as Dictionary).duplicate()
+	game.kills = int(data.get("kills", game.kills))
+	game.score = int(data.get("score", game.score))
+	if data.get("camp") is Dictionary:
+		game.camp.restore(data.camp)
+		game.show_camp()
+	game.next_enemy_id = maxi(int(data.get("next_enemy", 1)), max_enemy + 1)
+	next_fighter_id = max_fighter + 1
+	game.world_paused = false
+	send_world_pause(false)
+	takeover_pending = false
+	handover_parts.clear()
+	handover_total = 0
+
+## No dump (the old host vanished): turn the mirrors themselves into the simulation, specs rebuilt by role.
+func reconstruct_takeover() -> void:
+	for e in enemy_proxies.values():
+		e.proxy = false
+		var p: Dictionary = Rules.ENEMIES[e.kind]
+		var index: int = game.night - 1
+		e.speed = (float(p.speed) + index * float(p.speed_step)) * (1.0 + minf(0.28, index * 0.018)) \
+			/ 40.0 * float(game.night_mods.enemy_speed)
+		e.damage = float(p.damage) * (1.0 + maxi(0, game.night - 3) * 0.045)
+		e.strike_duration = float(p.get("strike", game.get_script().STRIKE_DURATION))
+		e.strike_impact = float(p.get("impact", game.get_script().STRIKE_IMPACT))
+		e.strike_time = -1.0
+		e.strike_kind = ""
+		e.strike_structure = ""
+		e.strike_segment = ""
+		e.strike_player = 0
+		e.strike_fighter = null
+		e.pinning = false
+		e.hold = 0.0
+		e.windup = false
+		e.jump_cooldown = 0.0
+		e.attack = 0.0
+		e.ai_timer = 0.0
+		e.ai_decisions = 0
+		e.ai_target = e.at
+		e.detour_path.clear()
+		e.detour = Vector2.ZERO
+		e.detour_time = 0.0
+		e.stuck = 0.0
+		game.next_enemy_id = maxi(game.next_enemy_id, e.net_id + 1)
+	var converted := fighter_proxies.duplicate()
+	fighter_proxies.clear()
+	for id in converted:
+		var unit = converted[id]
+		var meta: Dictionary = fighter_meta.get(id, {})
+		unit.spec = _fighter_full_spec(unit, meta)
+		unit.cooldown = 0.0
+		unit.search_delay = 0.0
+		unit.obscured = 0.0
+		unit.recoil = 0.0
+		unit.strike = -1.0
+		unit.pace = 0.0
+		unit.last_home = Vector2.INF
+		unit.path.clear()
+		unit.path_goal = Vector2.INF
+		unit.enemy = null
+		unit.returning = false
+		unit.exit_route.clear()
+		if bool(meta.get("down", false)) and int(meta.get("kind", 0)) == 0:
+			unit.down = Rules.FIGHTER_RESPAWN
+		if int(meta.get("kind", 0)) == 2:
+			unit.discovered = bool(meta.get("discovered", false))
+		if int(meta.get("kind", 0)) == 3:
+			unit.route_index = int(meta.get("slot", 0))
+			game.camp_guards.route = game.camp_config.patrol_route(game.camp.camp_level)
+			unit.post = game.camp_guards.patrol_point(unit.route_index)
+			unit.stationed = false
+		if int(meta.get("kind", 0)) == 4:
+			unit.stationed = true
+		if is_instance_valid(unit.model):
+			unit.model.visible = not bool(meta.get("down", false)) \
+				or (int(meta.get("kind", 0)) == 2 and bool(meta.get("discovered", false)))
+		_place_fighter(unit, int(meta.get("kind", 0)), int(meta.get("slot", 65535)))
+		next_fighter_id = maxi(next_fighter_id, int(id) + 1)
+	fighter_meta.clear()
+	game.mutants_left = last_mutants
+	game.spawn_delay = 0.65
+	game.group_left = 0
+	game.pack_left = 0
+	var all_sides: Array[int] = [0, 1, 2, 3]
+	game.spawn_sides = all_sides
+	game.group_edge = 0
+	game.group_along = 0.0
+	game.world_paused = false
+	send_world_pause(false)
+	takeover_pending = false
+	handover_parts.clear()
+	handover_total = 0
+
+func _place_fighter(unit, kind: int, slot: int) -> void:
+	match kind:
+		2:
+			game.squad.waiting.append(unit)
+		1:
+			game.squad.guards.append(unit)
+		3:
+			while game.camp_guards.units.size() <= slot:
+				game.camp_guards.units.append(null)
+			game.camp_guards.units[slot] = unit
+		4:
+			while game.camp_guards.sentries.size() <= slot:
+				game.camp_guards.sentries.append(null)
+			game.camp_guards.sentries[slot] = unit
+		_:
+			game.squad.fighters.append(unit)
+
+## The full spec a mirrored fighter had on the host, rebuilt from its role and model (reconstruction path).
+func _fighter_full_spec(unit, meta: Dictionary) -> Dictionary:
+	var kind: int = int(meta.get("kind", 0))
+	var slot: int = int(meta.get("slot", 65535))
+	var role: String = str(meta.get("role", unit.role))
+	if kind == 3:
+		var spec: Dictionary = game.camp_config.guard_stats.duplicate()
+		spec.model = unit.spec.model
+		if game.camp_config.guard_names.size() > 0:
+			spec.name = game.camp_config.guard_names[posmod(slot, game.camp_config.guard_names.size())]
+		return spec
+	if kind == 4:
+		var spec: Dictionary = game.camp_config.guard_stats.duplicate()
+		spec.model = unit.spec.model
+		spec.name = "Часовой на вышке"
+		spec.range = game.camp_config.sentry_range
+		return spec
+	if role == "follower":
+		for option in Rules.FIGHTERS:
+			if str(option.model) == str(unit.spec.model):
+				return option.duplicate()
+		return (Rules.FIGHTERS[0] as Dictionary).duplicate()
+	var spec: Dictionary = Survivors.GUARD_STATS.duplicate()
+	spec.model = unit.spec.model
+	spec.name = Survivors.ROLES.get(role, {}).get("title", role)
+	return spec
+
 func _spawn_fighter_proxy(rec: Dictionary) -> void:
 	var spec := {"model": str(rec.model), "weapon": weapon_id(int(rec.weapon_idx)),
 		"hp": float(rec.max_hp), "armor": float(rec.max_armor)}
@@ -583,7 +1096,8 @@ func _spawn_fighter_proxy(rec: Dictionary) -> void:
 	fighter_proxies[unit.net_id] = unit
 	fighter_meta[unit.net_id] = {"target": at, "vel": Vector2.ZERO, "age": 0.0,
 		"yaw": float(rec.yaw), "down": false, "firing": false, "was_firing": false,
-		"waiting": false, "discovered": false}
+		"waiting": false, "discovered": false, "kind": int(rec.get("kind", 0)),
+		"slot": int(rec.get("slot", 65535)), "role": str(rec.get("role", ""))}
 	_update_fighter_proxy(unit, rec)
 
 func _update_fighter_proxy(unit, rec: Dictionary) -> void:
@@ -600,6 +1114,9 @@ func _update_fighter_proxy(unit, rec: Dictionary) -> void:
 	meta.down = int(rec.flags) & 1 != 0
 	meta.firing = int(rec.flags) & 2 != 0
 	meta.waiting = int(rec.flags) & 4 != 0
+	meta.kind = int(rec.get("kind", 0))
+	meta.slot = int(rec.get("slot", 65535))
+	meta.role = str(rec.get("role", ""))
 	unit.floor_height = float(rec.floor)
 	unit.hp = unit.max_hp * float(rec.hp_share) / 255.0
 	unit.armor = unit.max_armor * float(rec.armor_share) / 255.0

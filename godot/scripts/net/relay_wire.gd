@@ -16,8 +16,10 @@ const PLAYER_JOINED := 12
 const PLAYER_LEFT := 13
 const RELAY := 14
 const PING := 15
+const PONG := 16
 const ERROR := 17
 const START := 18
+const HOST_CHANGED := 19
 const OTHERS := 2
 const DIRECT := 3
 

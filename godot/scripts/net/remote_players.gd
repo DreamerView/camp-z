@@ -27,6 +27,7 @@ class Remote:
 	var aim := false
 	var grounded := true
 	var dead := false
+	var armor := 0.0               # vest points, from the state tail byte (the host validates purchases against it)
 	var age := 0.0
 
 var game: Node
@@ -63,7 +64,7 @@ func _process(delta: float) -> void:
 
 # ---------------------------------------------------------------- this player
 
-## x, z, height, yaw, velocity x, velocity z (f32), flags (aim, grounded, dead), weapon index, hp share (u8).
+## x, z, height, yaw, velocity x, velocity z (f32), flags (aim, grounded, dead), weapon index, hp share (u8), armor (u8).
 func own_state() -> PackedByteArray:
 	var out := StreamPeerBuffer.new()
 	out.put_float(game.hero_at.x)
@@ -76,6 +77,7 @@ func own_state() -> PackedByteArray:
 	out.put_u8(flags)
 	out.put_u8(maxi(0, Rules.WEAPONS.keys().find(game.weapon)))
 	out.put_u8(int(clampf(game.hero_hp / maxf(game.hero_max_hp, 1.0), 0.0, 1.0) * 255.0))
+	out.put_u8(int(clampf(game.armor, 0.0, 255.0)))   # tail byte: the host caps vest purchases against it
 	return out.data_array
 
 func fired() -> void:
@@ -99,6 +101,10 @@ func on_state(from: int, data: PackedByteArray) -> void:
 	var vz := reader.get_float()
 	var flags := reader.get_u8()
 	var weapon_index := reader.get_u8()
+	reader.get_u8()   # hp share (drawn nowhere yet; death comes from the flag bit)
+	var armor_value := -1.0
+	if data.size() > 27:
+		armor_value = float(reader.get_u8())
 	var values := [x, z, height, yaw, vx, vz]
 	for v in values:
 		if not is_finite(v):
@@ -127,6 +133,8 @@ func on_state(from: int, data: PackedByteArray) -> void:
 			remote.animator.revive()
 	remote.dead = dead
 	remote.age = 0.0
+	if armor_value >= 0.0:
+		remote.armor = armor_value
 	if remote.at.distance_to(at) > SNAP:
 		remote.at = at
 

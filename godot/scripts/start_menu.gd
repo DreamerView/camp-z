@@ -1163,7 +1163,8 @@ func ensure_coop() -> void:
 	add_child(coop)
 	coop.room_changed.connect(refresh_coop)
 	coop.failed.connect(func(text: String):
-		coop_status.text = text
+		if is_instance_valid(coop_status):
+			coop_status.text = text
 		refresh_coop())
 	coop.started.connect(start_coop)
 	coop.rooms_listed.connect(show_public_rooms)
@@ -1297,6 +1298,10 @@ func refresh_coop() -> void:
 		var title := "Публичная комната" if coop.code.is_empty() else "Приватная комната"
 		if CoopClient.is_numeric_code(coop.code):
 			title += " " + coop.code
+		if coop.rtt_ms > 0:
+			title += "  ·  %d мс" % coop.rtt_ms
+			if coop.is_host():
+				title += "  ·  вы ведёте мир"
 		coop_title.text = "%s  ·  %d / %d" % [title, coop.players.size(), coop.room_size]
 		coop_link.text = coop.invite_link()
 		var lines := []

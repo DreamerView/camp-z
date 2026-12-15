@@ -406,6 +406,9 @@ var coop_players: RemotePlayers
 var coop_world: CoopWorld
 var coop_peer: CoopClient
 var next_enemy_id := 1            # host enemy ids for replication (assigned at spawn, every mode)
+var world_paused := false         # co-op: the host paused the shared world (ESC menu); freezes tick() here
+var pending_hits := 0.0           # host blows that landed while this client was paused (perk pick, menu)
+var pending_push := Vector2.ZERO
 
 func warm_up() -> void:
 	if ResourceLoader.exists(ANIMATION_LIBRARY):
@@ -1898,7 +1901,7 @@ static func sim_steps(frame: float) -> int:
 	return maxi(1, ceili(minf(frame, MAX_FRAME) / MAX_STEP - 0.0001))
 
 func tick(delta: float) -> void:
-	if not active or paused or ui.portrait:
+	if not active or paused or world_paused or ui.portrait:
 		return
 	step_player(delta)
 	if kill_streak_left > 0.0:
@@ -1931,6 +1934,9 @@ func set_pause(value: bool) -> void:
 	shoulder_aim = false
 	look_finger = -1
 	ui.reset_touch()
+	if coop_is_host():
+		world_paused = value
+		coop_world.send_world_pause(value)   # the shared world freezes/unfreezes for every guest too
 	if paused:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 		ui.show_menu("pause")
@@ -1939,6 +1945,19 @@ func set_pause(value: bool) -> void:
 	else:
 		ui.hide_menu()
 		capture_mouse()
+		flush_pending_hits()
+
+## Host blows that landed while this client was paused (perk pick or menu) apply now, as one hit.
+func flush_pending_hits() -> void:
+	if pending_hits <= 0.0:
+		return
+	var amount := pending_hits
+	var push := pending_push
+	pending_hits = 0.0
+	pending_push = Vector2.ZERO
+	if push != Vector2.ZERO:
+		hero_at = resolve_hero(hero_at + push)
+	hurt_hero(amount)
 
 func step_phase(delta: float) -> void:
 	if coop_is_guest():
@@ -2118,6 +2137,7 @@ func pick_perk(id: String) -> void:
 	paused = false
 	ui.hide_menu()
 	capture_mouse()
+	flush_pending_hits()   # blows that landed during the pick apply now
 
 ## Rounds in a full magazine of this weapon, with the hero's perks.
 func magazine(id: String) -> int:
@@ -2784,6 +2804,8 @@ func use_medkit() -> void:
 	if medkits <= 0 or hero_hp <= 0.0 or hero_hp >= hero_max_hp * economy.config.medkit_trigger:
 		return
 	medkits -= 1
+	if coop_is_guest():
+		coop_world.report_medkit_used()   # the host's purchase ledger counts this one spent
 	hero_hp = minf(hero_max_hp, hero_hp + economy.config.medkit_heal)
 	ui.notice("Аптечка  +%d HP  ·  осталось %d" % [roundi(economy.config.medkit_heal), medkits])
 
@@ -2819,8 +2841,13 @@ func enemy_hurt_hero(e: Enemy, amount: float, protection := 0.42) -> void:
 		detection.hear(e.detection_id, e.at, hero_at)
 
 ## A guest takes the host's enemy blow (the host aimed it at this hero): the same protection and armor rules.
+## While this client is paused (perk pick, menu) the blow queues instead of landing unseen.
 func apply_remote_hit(amount: float, push: Vector2) -> void:
 	if not active or hero_hp <= 0:
+		return
+	if paused or world_paused:
+		pending_hits += amount
+		pending_push += push
 		return
 	if push != Vector2.ZERO:
 		hero_at = resolve_hero(hero_at + push)
@@ -2845,6 +2872,26 @@ func apply_coop_purchase(action: String, id: String) -> void:
 		"medkit":
 			medkits += 1
 	play_sound("build", -9.0)
+	ui.refresh()
+
+## A reconnecting player gets their kit back from the host (weapons, rounds, vest, medkits, perks, health):
+## perks first so the derived maxima are right when the health lands.
+func apply_kit_restore(kit: Dictionary) -> void:
+	perks = (kit.get("perks", {}) as Dictionary).duplicate()
+	hero_max_hp = float(Rules.heroes()[hero_id].hp) + perk_value("vitality")
+	hero_speed = float(Rules.heroes()[hero_id].speed) * (1.0 + perk_value("legs"))
+	weapons = {"pistol": true}
+	for id in kit.get("weapons", []):
+		if Rules.WEAPONS.has(str(id)):
+			weapons[str(id)] = true
+	reserves = (kit.get("reserves", {}) as Dictionary).duplicate()
+	magazines = (kit.get("mags", {}) as Dictionary).duplicate()
+	armor = float(kit.get("armor", 0.0))
+	medkits = int(kit.get("medkits", 0))
+	var wanted := str(kit.get("weapon", "pistol"))
+	set_weapon(wanted if weapons.has(wanted) else "pistol")
+	ammo = int(kit.get("ammo", ammo))
+	hero_hp = clampf(float(kit.get("hp", hero_hp)), 0.0, hero_max_hp)
 	ui.refresh()
 
 ## Enemy damage to a camp structure (the fence segment it strikes, else the structure it reaches). Losing a
@@ -3765,7 +3812,7 @@ func land_enemy_strike(e: Enemy, target: Vector2) -> void:
 func damage_enemy(e: Enemy, amount: float, by_player := false) -> void:
 	if e.proxy:
 		if coop_is_guest():
-			coop_world.request_damage(e.net_id, amount)   # the host's copy takes the blow, its death comes back as an event
+			coop_world.request_damage(e.net_id, amount, e.at)   # the host's copy takes the blow, its death comes back as an event
 		return
 	if e.hp <= 0:
 		return

@@ -70,7 +70,7 @@ func verify() -> void:
 	var remotes: RemotePlayers = game.coop_players
 	assert(remotes != null and remotes.remotes.is_empty())
 	var mine := remotes.own_state()
-	assert(mine.size() == 27, "this player's state is 27 bytes")
+	assert(mine.size() == 28, "this player's state is 28 bytes (with the armor tail)")
 
 	remotes.on_state(2, state(2.0, 1.0, 0.5, 0.0, 0.0, 2, 0))
 	var friend: RemotePlayers.Remote = remotes.remotes.get(2)
@@ -140,6 +140,84 @@ func verify() -> void:
 	game.camp.damage("fence", 7.0, Vector2.INF)
 	game.camp.restore(camp_back)
 	assert(is_equal_approx(float(game.camp.of("fence").hp), fence_hp), "the camp snapshot restores the fence")
+
+	# --- host migration: the mirrors become the simulation when this client is named host ---
+	game.spawn_enemy("zombie")
+	var foe2 = game.enemies.back()
+	var snap2 := CoopWorld.decode_snapshot(world.build_snapshot())
+	var rec2 := {}
+	for rec in snap2.enemies:
+		if int(rec.id) == foe2.net_id:
+			rec2 = rec
+	assert(not rec2.is_empty() and snap2.fighters.size() > 0, "the snapshot to take over from")
+	world._spawn_enemy_proxy(rec2)
+	var proxy2 = world.enemy_proxies.get(foe2.net_id)
+	assert(proxy2 != null and proxy2.proxy, "a fresh mirror before the takeover")
+	for frec in snap2.fighters:
+		world._spawn_fighter_proxy(frec)
+	client.me = 2
+	client.host = 2
+	world._on_host_changed(2)
+	world.takeover_deadline = 0
+	for i in 120:
+		if not world.takeover_pending:
+			break
+		await process_frame
+	assert(not world.takeover_pending and proxy2 != null and not proxy2.proxy and game.enemies.has(proxy2),
+		"the mirror became a real enemy on takeover")
+	var foe2_hp: float = proxy2.hp
+	game.damage_enemy(proxy2, 5.0, true)
+	assert(proxy2.hp < foe2_hp, "the taken-over enemy takes damage and simulates")
+	assert(game.squad.fighters.size() + game.squad.guards.size() + game.squad.waiting.size() >= 1,
+		"mirrored fighters rejoined the roster")
+	# the handover dump this host would send onward, applied back onto a cleared world
+	game.enemies.erase(foe2)   # test artifact: the snapshot was taken from this very enemy, its mirror is the real one now
+	var parts: Array = world.build_handover_parts()
+	assert(parts.size() >= 1 and parts.size() <= 40 and str(parts[0].e) == "handover", "the handover dump is built")
+	world.handover_parts.clear()
+	for part in parts:
+		world.handover_parts[int(part.part)] = part.data
+	world.handover_total = int(parts[0].parts)
+	world.apply_dump(world._handover_assembled())
+	assert(world.enemy_proxies.has(foe2.net_id) and not world.enemy_proxies[foe2.net_id].proxy,
+		"the dump restores the enemy as a real one")
+	client.me = 1
+	client.host = 1
+
+	# --- host validation: clamped, rate-limited, lag-checked damage; purchases charged once ---
+	var victim = world.enemy_proxies.get(foe2.net_id)
+	assert(victim != null and not victim.proxy, "the dump enemy is there to validate against")
+	world._record_history()
+	var hp0: float = victim.hp
+	world._on_host_request(2, var_to_bytes({"e": "damage", "id": victim.net_id, "amount": 99999.0,
+		"at": [victim.at.x, victim.at.y]}))
+	assert(victim.hp < hp0 and victim.hp >= hp0 - 400.0, "the host clamps a guest's damage claim")
+	var hp1: float = victim.hp
+	world._on_host_request(2, var_to_bytes({"e": "damage", "id": victim.net_id, "amount": 5.0,
+		"at": [victim.at.x + 500.0, victim.at.y]}))
+	assert(victim.hp == hp1, "a far-away damage claim is refused")
+	game.economy.money = 100000
+	world._host_charge(2, {"e": "req", "req": 1, "action": "weapon", "id": "shotgun"})
+	var money1: int = game.economy.money
+	world._host_charge(2, {"e": "req", "req": 2, "action": "weapon", "id": "shotgun"})
+	assert(money1 < 100000 and game.economy.money == money1, "a repeated weapon purchase is not charged twice")
+
+	# --- pause queue: blows landing while paused apply on unpause, not unseen ---
+	client.me = 2
+	var hp_guest: float = game.hero_hp
+	game.paused = true
+	game.apply_remote_hit(10.0, Vector2.ZERO)
+	assert(game.hero_hp == hp_guest and game.pending_hits == 10.0, "a hit during pause queues")
+	game.invincible = 0.0
+	game.flush_pending_hits()
+	assert(game.hero_hp == hp_guest - 10.0 and game.pending_hits == 0.0, "the queued hit lands on unpause")
+	client.me = 1
+
+	# --- kit restore (a reconnecting player gets their gear back from the host) ---
+	game.apply_kit_restore({"weapons": ["shotgun"], "reserves": {"shotgun": 12}, "mags": {},
+		"armor": 30.0, "medkits": 2, "perks": {"vitality": 2}, "ammo": 6, "weapon": "shotgun", "hp": 50.0})
+	assert(game.weapons.has("shotgun") and game.armor == 30.0 and game.medkits == 2 and game.hero_max_hp > 100.0,
+		"the kit restores gear, perks and health")
 
 	# --- solo again: no room, no world ---
 	client.on_text(JSON.stringify({"t": "left", "id": 1}))

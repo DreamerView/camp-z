@@ -13,8 +13,11 @@ signal state_received(from: int, data: PackedByteArray)
 signal event_received(from: int, event: Dictionary)
 signal world_received(from: int, data: PackedByteArray)   # host->guests binary world snapshot (kind WORLD)
 signal host_request(from: int, data: PackedByteArray)     # guest->host request payload (kind TO_HOST), host only
+signal host_changed(id: int)                              # the relay moved host rights to this player (migration)
+signal leaving                                          # leave() is about to run (the host sends its handover dump first)
+signal profile_received(id: int)                        # a player's profile (name, hero, token) was applied
 
-const VERSION := 2
+const VERSION := 3
 const STATE := 1
 const EVENT := 2
 const TO_HOST := 3
@@ -49,6 +52,14 @@ var legacy := false
 var relay_me := ""
 var relay_ids := {}
 var relay_next_id := 1
+var rtt_ms := 0                  # last relay Ping/Pong round trip (the panel shows it)
+var player_tokens := {}          # int id -> device resume token from their profile
+var resume_token := ""           # this device's token (preset by tests before joining)
+var auto_rejoin := true          # rejoin the same room after an unexpected drop (not after leave())
+var intentionally_left := false
+var rejoin_in := 0.0
+var rejoin_left := 0
+var resume_target := {}          # {mode: code|public, target, name, hero} of the current room
 
 func _ready() -> void:
 	set_process(false)
@@ -134,8 +145,11 @@ func join_public(public_id: String, hero: String) -> void:
 func join(room: String, name: String, hero: String) -> void:
 	open({"t": "join", "v": VERSION, "room": room, "name": name, "hero": hero})
 
-func open(message: Dictionary) -> void:
+func open(message: Dictionary, reset_budget := true) -> void:
 	leave()
+	intentionally_left = false
+	if reset_budget:
+		rejoin_left = 5
 	hello = message
 	legacy = uses_legacy()
 	ping_in = PING_EVERY
@@ -158,6 +172,10 @@ func is_host() -> bool:
 	return me != 0 and me == host
 
 func leave() -> void:
+	if in_room():
+		leaving.emit()   # a leaving host broadcasts its world dump before the leave frame goes out
+	intentionally_left = true
+	rejoin_in = 0.0
 	if socket.get_ready_state() == WebSocketPeer.STATE_OPEN:
 		if legacy:
 			socket.send_text(JSON.stringify({"t": "leave"}))
@@ -175,6 +193,7 @@ func reset() -> void:
 	host = 0
 	room_started = false
 	players.clear()
+	player_tokens.clear()
 	relay_me = ""
 	relay_ids.clear()
 	relay_next_id = 1
@@ -257,6 +276,11 @@ func send_binary(kind: int, data: PackedByteArray, target := "") -> void:
 	socket.send(Wire.frame(Wire.RELAY, body))
 
 func _process(delta: float) -> void:
+	if rejoin_in > 0.0:
+		rejoin_in -= delta
+		if rejoin_in <= 0.0:
+			_rejoin()
+		return
 	socket.poll()
 	var state := socket.get_ready_state()
 	if state == WebSocketPeer.STATE_OPEN and not was_open:
@@ -279,7 +303,13 @@ func _process(delta: float) -> void:
 			return
 		var notify := in_room() or not hello.is_empty()
 		var error := "Связь с комнатой потеряна" if in_room() else "Сервер кооператива недоступен"
+		var should_rejoin := auto_rejoin and not intentionally_left and not resume_target.is_empty() and rejoin_left > 0
 		reset()
+		if should_rejoin:
+			rejoin_left -= 1
+			rejoin_in = 1.5
+			set_process(true)
+			return
 		if notify:
 			failed.emit(error)
 	elif not in_room() and not hello.is_empty():
@@ -294,7 +324,36 @@ func _process(delta: float) -> void:
 			if legacy:
 				socket.send_text('{"t":"ping"}')
 			else:
-				socket.send(Wire.frame(Wire.PING))
+				var nonce := PackedByteArray()
+				nonce.resize(8)
+				nonce.encode_u64(0, Time.get_ticks_msec())
+				socket.send(Wire.frame(Wire.PING, Wire.blob(1, nonce)))
+
+## Back into the same room after an unexpected drop (the host recognizes the device token and restores the kit).
+func _rejoin() -> void:
+	var target: Dictionary = resume_target
+	if str(target.get("mode", "")) == "public":
+		open({"t": "join_public", "room": str(target.target), "name": "", "hero": str(target.get("hero", ""))}, false)
+	else:
+		open({"t": "join", "v": VERSION, "room": str(target.target), "name": str(target.get("name", "")), "hero": str(target.get("hero", ""))}, false)
+
+## This device's reconnect token, persisted in the profile file (tests preset resume_token instead).
+func ensure_token() -> String:
+	if resume_token != "":
+		return resume_token
+	var cfg := ConfigFile.new()
+	if cfg.load("user://camp_z.cfg") == OK:
+		resume_token = str(cfg.get_value("coop", "resume_token", ""))
+	if resume_token == "":
+		var rng := RandomNumberGenerator.new()
+		rng.randomize()
+		resume_token = "%08x%08x" % [rng.randi(), rng.randi()]
+		cfg.set_value("coop", "resume_token", resume_token)
+		cfg.save("user://camp_z.cfg")
+	return resume_token
+
+func token_of(id: int) -> String:
+	return str(player_tokens.get(id, ""))
 
 func on_text(text: String) -> void:
 	var message = JSON.parse_string(text)
@@ -406,6 +465,14 @@ func on_relay(packet: PackedByteArray) -> void:
 				receive_relay_payload(body)
 			Wire.START:
 				on_control({"t": "started"})
+			Wire.HOST_CHANGED:
+				host = add_relay_id(Wire.text(body, 1))
+				host_changed.emit(host)
+				room_changed.emit()
+			Wire.PONG:
+				var nonce: PackedByteArray = Wire.bytes(body, 1)
+				if nonce.size() == 8:
+					rtt_ms = Time.get_ticks_msec() - int(nonce.decode_u64(0))
 			Wire.ERROR:
 				var reason := Wire.text(body, 1)
 				on_control({"t": "error", "text": relay_error(reason)})
@@ -450,6 +517,10 @@ func enter_relay_room(field: int, body: Dictionary) -> void:
 	on_control({"t": "room", "code": invite, "you": self_id,
 		"host": add_relay_id(Wire.text(info, 5)), "started": false,
 		"max": int(info.get(4, ROOM_CAPACITY)), "players": profiles})
+	resume_target = {"mode": "code" if invite != "" else "public",
+		"target": invite if invite != "" else room_id,
+		"name": str(hello.get("name", "")), "hero": str(hello.get("hero", ""))}
+	rejoin_left = 5
 	send_profile()
 	if int(info.get(6, 0)) != 0:
 		on_control({"t": "started"})
@@ -478,7 +549,7 @@ func apply_profile(id: int, profile: Dictionary) -> void:
 		room_changed.emit()
 
 func send_profile(target := "") -> void:
-	send_binary(PROFILE, var_to_bytes({"name": str(hello.name).left(32), "hero": hello.hero}), target)
+	send_binary(PROFILE, var_to_bytes({"v": VERSION, "tok": ensure_token(), "name": str(hello.name).left(32), "hero": hello.hero}), target)
 
 func receive_relay_payload(body: Dictionary) -> void:
 	var from: int = relay_ids.get(Wire.text(body, 3), 0)
@@ -489,7 +560,13 @@ func receive_relay_payload(body: Dictionary) -> void:
 	if kind == PROFILE and payload.size() <= 512:
 		var profile = bytes_to_var(payload.slice(1))
 		if profile is Dictionary:
+			if int(profile.get("v", 0)) != VERSION:
+				leave()
+				failed.emit("Несовместимая версия игры у игрока %s" % player_name(from))
+				return
+			player_tokens[from] = str(profile.get("tok", ""))
 			apply_profile(from, profile)
+			profile_received.emit(from)
 	elif kind == STOP or kind == START_AGAIN:
 		if from == host:
 			on_control({"t": "stopped" if kind == STOP else "started"})
