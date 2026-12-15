@@ -25,9 +25,10 @@ func find_enemy(game, net_id: int):
 	return null
 
 func verify() -> void:
-	# Against a local native relay (RELAY_CONFIG with provider=vps): the deployed relay learns
-	# host migration only when its new build is published.
-	ProjectSettings.set_setting("camp_z/coop/server", "ws://127.0.0.1:8080/ws")
+	# Against a local native relay (RELAY_CONFIG with provider=vps) by default — the deployed relay
+	# learns host migration only when its new build is published; CAMPZ_RELAY_URL overrides for the prod check.
+	ProjectSettings.set_setting("camp_z/coop/server", OS.get_environment("CAMPZ_RELAY_URL")
+		if OS.get_environment("CAMPZ_RELAY_URL") != "" else "ws://127.0.0.1:8080/ws")
 	var host_menu = load("res://boot.tscn").instantiate()
 	root.add_child(host_menu)
 	await wait_for(func(): return host_menu.game != null, "host game behind the menu")
