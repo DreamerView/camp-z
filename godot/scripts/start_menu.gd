@@ -71,7 +71,9 @@ var web_loading := OS.has_feature("web")
 var web_loading_tick := 0.0
 var touch := false
 var bold := FontVariation.new()
-var coop_mode: OptionButton
+var coop_public_button: Button
+var coop_private_button: Button
+var coop_private := false        # room mode toggle (two buttons, not an OptionButton: its popup window does not open on phones)
 var coop_catalog: VBoxContainer
 var coop_list: ItemList
 var coop_next: Button
@@ -1088,13 +1090,13 @@ func build_coop_panel(parent: Control) -> void:
 	var modes := HBoxContainer.new()
 	modes.add_theme_constant_override("separation", 6)
 	coop_entry.add_child(modes)
-	coop_mode = OptionButton.new()
-	coop_mode.name = "RoomMode"
-	coop_mode.add_item("Публичная")
-	coop_mode.add_item("Приватная")
-	coop_mode.custom_minimum_size.y = 50 if touch else 42
-	coop_mode.item_selected.connect(_on_coop_mode_changed)
-	modes.add_child(coop_mode)
+	coop_public_button = button("Публичная", modes, func(): set_coop_mode(0))
+	coop_public_button.name = "RoomModePublic"
+	coop_public_button.custom_minimum_size.y = 50 if touch else 42
+	coop_private_button = button("Приватная", modes, func(): set_coop_mode(1))
+	coop_private_button.name = "RoomModePrivate"
+	coop_private_button.custom_minimum_size.y = 50 if touch else 42
+	_style_mode_buttons()
 	var create := button("Создать комнату", modes, create_room, true)
 	create.name = "CreateRoom"
 	create.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1171,8 +1173,10 @@ func open_coop(show_list := true) -> void:
 	show_utility("Кооператив")
 	utility_back.hide()
 	coop_box.show()
-	coop_mode.visible = not CoopClient.uses_legacy()
-	coop_catalog.visible = coop_mode.visible and coop_mode.selected == 0
+	var modes_visible := not CoopClient.uses_legacy()
+	coop_public_button.visible = modes_visible
+	coop_private_button.visible = modes_visible
+	coop_catalog.visible = modes_visible and not coop_private
 	coop_status.text = "Введи код или вставь ссылку."
 	refresh_coop()
 	if show_list and coop_catalog.visible and not coop.in_room():
@@ -1183,6 +1187,23 @@ func close_coop() -> void:
 		coop.leave()
 	coop_box.hide()
 	show_home()
+
+## Public (0) or private (1) room: the toggle buttons call this; a real change leaves/loads as before.
+func set_coop_mode(mode: int) -> void:
+	if (mode == 1) == coop_private:
+		return
+	coop_private = mode == 1
+	_style_mode_buttons()
+	_on_coop_mode_changed(mode)
+
+## The chosen mode wears the pressed plate (Style.button's pressed colours), the other the normal plate.
+func _style_mode_buttons() -> void:
+	if coop_public_button == null or coop_private_button == null:
+		return
+	coop_public_button.add_theme_stylebox_override("normal",
+		Style.panel(Color("#5c310be8") if not coop_private else Color("#171614d9"), Style.ORANGE if not coop_private else Style.EDGE))
+	coop_private_button.add_theme_stylebox_override("normal",
+		Style.panel(Color("#5c310be8") if coop_private else Color("#171614d9"), Style.ORANGE if coop_private else Style.EDGE))
 
 func _on_coop_mode_changed(mode: int) -> void:
 	coop_catalog.visible = mode == 0
@@ -1219,7 +1240,7 @@ func show_public_rooms(rooms: Array, next_cursor: String) -> void:
 
 func create_room() -> void:
 	var legacy := CoopClient.uses_legacy()
-	var private_room := legacy or coop_mode.selected == 1
+	var private_room := legacy or coop_private
 	var preferred := coop_code.text.strip_edges() if private_room and not legacy else ""
 	if private_room and not legacy and not CoopClient.is_numeric_code(preferred):
 		coop_status.text = "Для приватной комнаты введи код из шести цифр."
@@ -1331,6 +1352,27 @@ func place_card() -> void:
 	hero_framing = Rect2(Vector2(left, top) / root.size, Vector2(right - left, height) / root.size)
 	if game != null and not game.active:
 		game.world.camera.resize_menu_framing(hero_framing)
+
+## Touch taps the GUI would otherwise miss with mouse-from-touch emulation off: a plain Button ignores
+## ScreenTouch (the menu's TapButtons handle it themselves) and LineEdit focuses only on mouse press,
+## so a phone tap on the room-mode buttons or the code field does nothing. Hit-test here, before the GUI.
+func _input(event: InputEvent) -> void:
+	if not (event is InputEventScreenTouch and event.pressed):
+		return
+	focus_text_field_at(event.position)
+	if coop_private_button != null and coop_private_button.is_visible_in_tree() \
+			and coop_private_button.get_global_rect().has_point(event.position):
+		set_coop_mode(1)
+	elif coop_public_button != null and coop_public_button.is_visible_in_tree() \
+			and coop_public_button.get_global_rect().has_point(event.position):
+		set_coop_mode(0)
+
+func focus_text_field_at(at: Vector2) -> void:
+	for field in [coop_code, coop_link]:
+		if field != null and field.editable and field.is_visible_in_tree() \
+				and field.get_global_rect().has_point(at):
+			field.grab_focus()
+			return
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	if not is_instance_valid(layer) or not event.pressed or event.echo or waiting:

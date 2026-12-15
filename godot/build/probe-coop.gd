@@ -23,7 +23,7 @@ func verify() -> void:
 	root.add_child(menu)
 	await wait_for(func(): return menu.game != null, "game behind the menu")
 	menu.open_coop(false)
-	menu.coop_mode.select(1)
+	menu.set_coop_mode(1)
 	menu.coop_code.text = "%06d" % (randi() % 1000000)
 	menu.create_room()
 	await wait_for(func(): return menu.coop.in_room(), "room created")

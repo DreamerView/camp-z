@@ -471,7 +471,11 @@
 				}
 				const handleRejection = (event) => fail(event.reason);
 				window.addEventListener('unhandledrejection', handleRejection);
-				const engine = new Engine($GODOT_CONFIG);
+				const engineConfig = $GODOT_CONFIG;
+				// The room-code field needs the phone's virtual keyboard: without the experimental VK the
+				// engine never creates its DOM input, so a tap on the field cannot bring the keyboard up.
+				engineConfig.experimentalVK = true;
+				const engine = new Engine(engineConfig);
 				// the perf overlay (?perf=1) reads the WASM heap here: Godot's static memory monitor is 0 on the web
 				window.campZHeapBytes = () => {
 					const heap = engine.rtenv && engine.rtenv.HEAP8;

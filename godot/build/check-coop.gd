@@ -32,6 +32,21 @@ func verify() -> void:
 	assert(menu.coop_list.item_count == 1 and menu.coop_list.is_item_disabled(0), "public rooms show full occupancy")
 	menu.join_room("ab")
 	assert(menu.coop_status.text.begins_with("Введи код"), "a short code is refused before connecting")
+	# a phone tap on the code field focuses it (LineEdit alone ignores touch with emulation off),
+	# and the room mode is two toggle buttons (an OptionButton popup does not open on phones)
+	var tap := InputEventScreenTouch.new()
+	tap.pressed = true
+	tap.position = menu.coop_code.get_global_rect().get_center()
+	menu._input(tap)
+	assert(menu.coop_code.has_focus(), "a touch tap focuses the room-code field")
+	menu.set_coop_mode(1)
+	assert(menu.coop_private and not menu.coop_catalog.visible, "the private-mode toggle switches the panel")
+	await process_frame   # let the layout settle after the catalog hid
+	var mode_tap := InputEventScreenTouch.new()
+	mode_tap.pressed = true
+	mode_tap.position = menu.coop_public_button.get_global_rect().get_center()
+	menu._input(mode_tap)
+	assert(not menu.coop_private, "a touch tap switches the mode back")
 	menu.close_coop()
 	assert(not menu.coop_box.visible and menu.start_button.visible)
 
