@@ -2,7 +2,7 @@ config_version=5
 
 [application]
 
-config/version="3.6.3"
+config/version="3.6.4"
 config/icon="res://assets/ui/icon.png"
 config/name="Camp Z: Last Night 3D"
 run/main_scene="res://boot.tscn"

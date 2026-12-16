@@ -10,6 +10,7 @@ import shutil
 from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile
 
 from pck_catalog import make_manifest
+from pck_reuse import export_identity
 
 
 FETCH = "return fetch(file).then(function (response) {"
@@ -191,7 +192,7 @@ def patch_pwa(directory, rev):
 					  encoding="utf-8", newline="\n")
 
 
-def pack(html, archive, open_server):
+def pack(html, archive, open_server, reuse_from=None):
     wasm = html.with_suffix(".wasm")
     js = html.with_suffix(".js")
     compressed = wasm.with_suffix(".wasm.gz")
@@ -209,7 +210,8 @@ def pack(html, archive, open_server):
     if FETCH not in source and PACKED_FETCH not in source:
         raise ValueError("The Godot Web loader changed. Export with the supported 4.7.2 template.")
     with wasm.open("rb") as raw:
-        rev = hashlib.file_digest(raw, "sha256").hexdigest()[:12]
+        wasm_sha = hashlib.file_digest(raw, "sha256").hexdigest()
+        rev = wasm_sha[:12]
         raw.seek(0)
         with compressed.open("wb") as destination:
             with gzip.GzipFile(fileobj=destination, filename="", mtime=0, mode="wb") as packed:
@@ -222,7 +224,8 @@ def pack(html, archive, open_server):
         source = source.replace("\tfunction loadFetch(file,", loader + "\tfunction loadFetch(file,", 1)
         source = source.replace(FETCH, PACKED_FETCH, 1)
         js.write_text(source, encoding="utf-8", newline="\n")
-    packs = make_manifest(html.parent)
+    toolchain = export_identity(Path(__file__).resolve().parents[1], wasm_sha)
+    packs, reuse = make_manifest(html.parent, reuse_from, toolchain)
     pack_rev = hashlib.sha256(shell.encode() + json.dumps(frame_urls).encode() + js.read_bytes()
                               + game_data + json.dumps(packs).encode()).hexdigest()[:12]
     # Fetched with no-store by the page to notice a newer deployment (stale tab or stale cached HTML).
@@ -244,7 +247,7 @@ def pack(html, archive, open_server):
         shell = shell.replace(SHELL_MARKER, marker, 1)
         html.write_text(shell, encoding="utf-8", newline="\n")
     (html.parent / "manifest.json").write_text(json.dumps(
-        {"version": game_version, "revision": pack_rev, "packs": packs}, indent=2) + "\n", encoding="utf-8")
+        {"version": game_version, "revision": pack_rev, "packs": packs, "reuse": reuse}, indent=2) + "\n", encoding="utf-8")
     patch_pwa(html.parent, pack_rev)
     package_files = {variant[key] for pack in packs for variant in [pack, pack.get("etc2", pack)]
                      for key in ("url", "gz")}
@@ -275,5 +278,6 @@ if __name__ == "__main__":
     parser.add_argument("html", type=Path, help="Path to the newly exported index.html")
     parser.add_argument("--archive", type=Path, help="Optional deployable zip")
     parser.add_argument("--open-server", action="store_true", help="Add the camp-z.local HTTPS redirect")
+    parser.add_argument("--reuse-from", help="Previous web build directory or HTTPS base URL")
     options = parser.parse_args()
-    pack(options.html, options.archive, options.open_server)
+    pack(options.html, options.archive, options.open_server, options.reuse_from)

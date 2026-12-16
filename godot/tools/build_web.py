@@ -85,10 +85,12 @@ def run(*args):
 parser = argparse.ArgumentParser()
 parser.add_argument("--output", default=str(WEB / "index.html"), help="where index.html goes")
 parser.add_argument("--ci", action="store_true", help="skip the Open Server rules and the zip archive")
+parser.add_argument("--reuse-from", help="Previous web build directory or HTTPS base URL")
 options = parser.parse_args()
 html = Path(options.output).resolve()
 
 godot = godot_binary()
+os.environ["CAMPZ_EDITOR_VERSION"] = subprocess.check_output([str(godot), "--version"], text=True).strip()
 html.parent.mkdir(parents=True, exist_ok=True)
 for old in [*html.parent.glob("index.*"), *html.parent.glob("menu*.pck"), *html.parent.glob("content*.pck"), html.with_name("story.pck")]:
     if old.exists():
@@ -142,10 +144,12 @@ try:
         "--patches", f"{html.with_suffix('.pck')},{html.with_name('menu.pck')},{html.with_name('content.pck')}")
 finally:
     presets.write_bytes(original_presets.encode("utf-8"))
-if options.ci:
-    run(sys.executable, "tools/pack_web.py", html)
-else:
-    run(sys.executable, "tools/pack_web.py", html, "--open-server", "--archive", "build/Camp-Z-Web.zip")
+pack_args = [sys.executable, "tools/pack_web.py", html]
+if options.reuse_from:
+    pack_args += ["--reuse-from", options.reuse_from]
+if not options.ci:
+    pack_args += ["--open-server", "--archive", "build/Camp-Z-Web.zip"]
+run(*pack_args)
 # These files are intermediate Godot exports. The published page only uses the manifest's shards.
 for name in ("menu", "menu.etc2", "content", "content.etc2", "story"):
     for suffix in (".pck", ".pck.gz"):

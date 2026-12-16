@@ -1,5 +1,6 @@
 """Partition Godot 4.7's exported, unencrypted PCKs without reimporting assets."""
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
 import fnmatch
 import gzip
@@ -9,6 +10,8 @@ from pathlib import Path
 import re
 import struct
 import tomllib
+
+from pck_reuse import PackReuse
 
 HEADER = struct.Struct("<4s5I2Q")
 RECORD = struct.Struct("<QQ16sI")
@@ -115,9 +118,17 @@ def divide(entries, stage, catalog):
     return buckets
 
 
-def emit(directory, package, entries, patch):
+def emit(directory, package, entries, patch, variant="s3tc", reuse=None):
+    source = reuse.key(entries, patch, variant) if reuse else None
+    if source:
+        saved = reuse.restore(directory, package, variant, source)
+        if saved:
+            spec, sha = saved
+            reuse.remember(package, variant, source, spec, sha)
+            return spec
     data = write_pck(entries, patch)
-    rev = hashlib.sha256(data).hexdigest()[:16]
+    sha = hashlib.sha256(data).hexdigest()
+    rev = sha[:16]
     url = f"packs/{package}.{rev}.pck"
     gz = url + ".gz"
     target = directory / gz
@@ -129,10 +140,14 @@ def emit(directory, package, entries, patch):
         with temporary.open("wb") as stream, gzip.GzipFile(filename="", mode="wb", fileobj=stream, mtime=0, compresslevel=6) as out:
             out.write(data)
         temporary.replace(target)
-    return {"gz": gz, "url": url, "rev": rev, "size": len(data), "download": target.stat().st_size}
+    spec = {"gz": gz, "url": url, "rev": rev, "size": len(data), "download": target.stat().st_size}
+    if reuse:
+        reuse.remember(package, variant, source, spec, sha)
+    return spec
 
 
-def make_manifest(directory):
+def make_manifest(directory, reuse_from=None, toolchain=None):
+    reuse = PackReuse(PROJECT, reuse_from, toolchain)
     catalog = tomllib.loads(CONFIG.read_text(encoding="utf-8"))
     (directory / "packs").mkdir(exist_ok=True)
     boot, patch = read_pck(directory / "index.pck")
@@ -155,15 +170,27 @@ def make_manifest(directory):
         mobile = desktop if stage == "story" else divide(phone, stage, catalog)
         if desktop.keys() != mobile.keys():
             raise ValueError(f"{stage}: different package ownership by GPU format")
-        for name, entries in sorted(desktop.items()):
+        def emit_package(item):
+            name, entries = item
+            spec = dict(name=name, stage=stage, **emit(directory, name, entries, patch, reuse=reuse))
+            if entries != mobile[name]:
+                spec["etc2"] = emit(directory, name, mobile[name], patch, variant="etc2", reuse=reuse)
+            return spec
+
+        items = sorted(desktop.items())
+        for name, entries in items:
             if seen.intersection(entries):
                 raise ValueError(f"{name}: duplicate export paths: {sorted(seen.intersection(entries))[:5]}")
             seen.update(entries)
-            spec = dict(name=name, stage=stage, **emit(directory, name, entries, patch))
-            if entries != mobile[name]:
-                spec["etc2"] = emit(directory, name, mobile[name], patch)
-            result.append(spec)
-    return result
+        if reuse.remote and reuse.previous and not reuse.disabled.is_set():
+            with ThreadPoolExecutor(max_workers=6) as workers:
+                result.extend(workers.map(emit_package, items))
+        else:
+            result.extend(map(emit_package, items))
+    if reuse_from:
+        print(f"Reused model packages: {len(reuse.reused)}, {sum(reuse.reused):,} compressed bytes")
+    reuse.manifest["entries"] = dict(sorted(reuse.manifest["entries"].items()))
+    return result, reuse.manifest
 
 
 def main():
