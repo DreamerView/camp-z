@@ -15,6 +15,7 @@ const ActorPose = preload("res://scripts/actor_pose.gd")
 # cycle back into it breaks its compilation.)
 const SNAP_INTERVAL := 0.1
 const CAMP_INTERVAL := 0.25
+const SUPPLY_TAIL := 0xDA
 const ANIM_ROLES := ["", "strike", "swipe", "jump_attack", "maul"]
 const ANIM_INDEX := {"strike": 1, "swipe": 2, "jump_attack": 3, "maul": 4}
 
@@ -329,6 +330,17 @@ func build_snapshot() -> PackedByteArray:
 		var role_bytes := String(unit.role).to_utf8_buffer()
 		out.put_u8(mini(role_bytes.size(), 255))
 		out.put_data(role_bytes.slice(0, mini(role_bytes.size(), 255)))
+	# Optional tail: old clients stop after fighters and ignore it. Idle runs add no bytes.
+	var supply: Dictionary = game.supply_drop.state()
+	if not supply.is_empty():
+		out.put_u8(SUPPLY_TAIL)
+		out.put_u32(int(supply.id))
+		out.put_float(float(supply.x))
+		out.put_float(float(supply.z))
+		out.put_float(float(supply.heading))
+		out.put_float(float(supply.age))
+		out.put_u8(1 if supply.opened else 0)
+		out.put_float(float(supply.open_left))
 	return out.data_array
 
 static func enemy_kind(index: int) -> String:
@@ -382,10 +394,14 @@ static func decode_snapshot(data: PackedByteArray) -> Dictionary:
 				var role_bytes: PackedByteArray = r.get_data(role_length)[1]
 				unit.role = role_bytes.get_string_from_utf8()
 		snap.fighters.append(unit)
+	if r.get_available_bytes() >= 26 and r.get_u8() == SUPPLY_TAIL:
+		snap["supply"] = {"id": int(r.get_u32()), "x": r.get_float(), "z": r.get_float(),
+			"heading": r.get_float(), "age": r.get_float(), "opened": r.get_u8() != 0,
+			"open_left": r.get_float()}
 	return snap
 
-func _on_world(_from: int, data: PackedByteArray) -> void:
-	if is_guest() and game.active:
+func _on_world(from: int, data: PackedByteArray) -> void:
+	if is_guest() and game.active and from == client.host:
 		apply_snapshot(data)
 
 func _on_player_joined(id: int) -> void:
@@ -456,8 +472,16 @@ func _host_do_request(from: int, msg: Dictionary) -> void:
 			game.hire_staff(id, int(msg.get("slot", -1)))
 		"recruit":
 			_host_recruit(from, msg)
+		"supply_drop":
+			if _rate_ok(req_windows, from, 8) and id.is_valid_int() and int(id) == game.supply_drop.serial:
+				# Use the host's last position for this guest, never the coordinates in a request.
+				game.collect_supply_drop(game.remote_hero_at(from), from)
 		"weapon", "ammo", "armor", "medkit":
 			_host_charge(from, msg)
+
+func send_supply_bonus(to: int, id: int, coins: int, ammo_weapon: String) -> void:
+	client.send_direct(to, CoopClient.EVENT, var_to_bytes({"e": "supply_bonus", "id": id,
+		"coins": coins, "ammo_weapon": ammo_weapon}))
 
 func _host_fail(from: int, req: int, text: String) -> void:
 	client.send_direct(from, CoopClient.EVENT, var_to_bytes({"e": "req_fail", "req": req, "text": text}))
@@ -607,6 +631,10 @@ func _on_event(from: int, event: Dictionary) -> void:
 				if raw.size() == 2:
 					push = Vector2(float(raw[0]), float(raw[1]))
 				game.apply_remote_hit(float(event.get("amount", 0.0)), push)
+		"supply_bonus":
+			if is_guest() and from == client.host:
+				game.apply_supply_bonus(int(event.get("id", 0)), int(event.get("coins", 0)),
+					str(event.get("ammo_weapon", "")))
 		"req_ok":
 			if is_guest():
 				game.apply_coop_purchase(str(event.get("action", "")), str(event.get("id", "")))
@@ -657,6 +685,8 @@ func apply_snapshot(data: PackedByteArray) -> void:
 	game.mutants_left = int(snap.get("mutants", 0))
 	last_mutants = int(snap.get("mutants", 0))
 	var seq: int = int(snap.get("seq", 0))
+	if seq >= last_seq:
+		game.supply_drop.apply_state(game, snap.get("supply", {}))
 	if last_seq >= 0 and seq > last_seq + 1:
 		missed_snapshots += seq - last_seq - 1
 	if seq > last_seq:
@@ -823,7 +853,9 @@ func build_handover_parts() -> Array:
 			"spawn_sides": Array(game.spawn_sides), "pack_from": [game.pack_from.x, game.pack_from.y]},
 		"night": night_state, "camp": game.camp.snapshot(), "money": game.economy.money,
 		"totals": game.economy.totals.duplicate(), "kills": game.kills, "score": game.score,
-		"next_enemy": game.next_enemy_id}
+		"next_enemy": game.next_enemy_id,
+		"supply": game.supply_drop.state(), "supply_rng": game.supply_drop.rng.state,
+		"supply_remaining": game.supply_drop.remaining, "supply_serial": game.supply_drop.serial}
 	var parts: Array = []
 	var foe_parts: int = maxi(1, ceili(float(foes.size()) / 20.0))
 	var unit_parts: int = maxi(1, ceili(float(units.size()) / 6.0))
@@ -951,6 +983,11 @@ func apply_dump(data: Dictionary) -> void:
 	if data.get("camp") is Dictionary:
 		game.camp.restore(data.camp)
 		game.show_camp()
+	if data.get("supply") is Dictionary:
+		game.supply_drop.apply_state(game, data.supply, false)
+		game.supply_drop.rng.state = int(data.get("supply_rng", game.supply_drop.rng.state))
+		game.supply_drop.remaining = clampf(float(data.get("supply_remaining", 70.0)), 0.0, 145.0)
+		game.supply_drop.serial = maxi(game.supply_drop.serial, int(data.get("supply_serial", 0)))
 	game.next_enemy_id = maxi(int(data.get("next_enemy", 1)), max_enemy + 1)
 	next_fighter_id = max_fighter + 1
 	game.world_paused = false

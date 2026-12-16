@@ -9,6 +9,7 @@ const ActorPose = preload("res://scripts/actor_pose.gd")
 const Squad = preload("res://scripts/squad.gd")
 const Survivors = preload("res://scripts/survivor_config.gd")
 const HeroAbility = preload("res://scripts/hero_ability.gd")
+const SupplyDrop = preload("res://scripts/supply_drop.gd")
 const PLAYER_RADIUS := 0.425
 const STEP_HEIGHT := 0.26
 const BASE_REACH := 3.8
@@ -307,6 +308,8 @@ var perf_overlay: PerfOverlay
 ## reads only the combined modifiers in `night_mods` (neutral by day).
 var nights := NightManager.new()
 var night_mods := NightContext.neutral()
+var supply_drop := SupplyDrop.new()
+var last_supply_bonus := 0
 var run_seed := 0                       # 0: a random run; tests and replays set it
 var mutants_left := 0
 var mutant_at := 0
@@ -433,6 +436,7 @@ func warm_up() -> void:
 		if not ids.has(Rules.ENEMIES[kind].model):
 			ids.append(Rules.ENEMIES[kind].model)
 	ids.append_array(Rules.WEAPONS.keys())
+	ids.append_array(SupplyDrop.MODELS)
 	ids.append_array(camp_config.guard_models)
 	if is_instance_valid(camp_model):
 		for place in camp_model.staff_places():
@@ -775,6 +779,7 @@ func start_game() -> void:
 	reset_nights()
 	detour_query_delay = 0.0
 	nights.new_run(run_seed)
+	supply_drop.reset(nights.run_seed)
 	score = 0
 	kills = 0
 	kill_streak = 0
@@ -851,6 +856,8 @@ func clear_run() -> void:
 	detection.reset()
 	separation_grid.clear()
 	reset_first_person_hero()
+	supply_drop.reset(0)
+	last_supply_bonus = 0
 	for child in field.get_children():
 		field.remove_child(child)
 		child.queue_free()
@@ -2014,6 +2021,7 @@ func tick(delta: float) -> void:
 		if kill_streak_left == 0.0:
 			kill_streak = 0
 	step_phase(delta)
+	supply_drop.step(self, delta, not coop_is_guest())
 	step_camp(delta)
 	step_projectiles(delta)
 	step_enemies(delta)
@@ -4060,6 +4068,8 @@ func interact_nearby() -> void:
 		return
 	if not active or paused:
 		return
+	if not camp_menu_open and claim_supply_nearby():
+		return
 	if tower_at_hero().has("watch_slot") and use_tower():
 		return
 	if near_tent() and camp.of(CampState.HQ).destroyed() and not camp_menu_open:
@@ -4073,6 +4083,51 @@ func interact_nearby() -> void:
 		pass
 	elif not use_tower():
 		ui.notice("Подойди к точке взаимодействия у постройки")
+
+func supply_in_reach() -> bool:
+	return hero_altitude() < 1.25 and supply_drop.ready_at(hero_at)
+
+func claim_supply_nearby() -> bool:
+	if not supply_in_reach():
+		return false
+	if coop_is_guest():
+		coop_world.request_action("supply_drop", str(supply_drop.serial))
+		return true
+	return collect_supply_drop(hero_at)
+
+func collect_supply_drop(point: Vector2, player_id := 0) -> bool:
+	if not active or world_paused or coop_is_guest():
+		return false
+	var coins := supply_drop.claim(self, point)
+	if coins <= 0:
+		return false
+	economy.earn(coins, "supplies")
+	var wid := weapon
+	if player_id != 0:
+		var remote = coop_remotes().get(player_id)
+		wid = str(remote.weapon) if remote != null else "pistol"
+	var ammo_bonus := wid != "pistol" and Rules.WEAPONS.has(wid) and supply_drop.rng.randf() < 0.6
+	if player_id != 0 and coop_is_host():
+		coop_world.send_supply_bonus(player_id, supply_drop.serial, coins, wid if ammo_bonus else "")
+	else:
+		apply_supply_bonus(supply_drop.serial, coins, wid if ammo_bonus else "")
+	return true
+
+func apply_supply_bonus(id: int, coins: int, ammo_weapon: String) -> void:
+	if not active or id <= last_supply_bonus or coins < 45 or coins > 75:
+		return
+	last_supply_bonus = id
+	var bonus := ""
+	if ammo_weapon != "pistol" and weapons.has(ammo_weapon) and Rules.WEAPONS.has(ammo_weapon):
+		var before := reserve(ammo_weapon)
+		reserves[ammo_weapon] = mini(reserve_cap(ammo_weapon), before + magazine(ammo_weapon) * 2)
+		if reserve(ammo_weapon) > before:
+			bonus = " · патроны +%d" % (reserve(ammo_weapon) - before)
+	if bonus.is_empty() and medkits < economy.config.medkit_max:
+		medkits += 1
+		bonus = " · аптечка +1"
+	ui.notice("Припасы: +$%d%s" % [coins, bonus])
+	ui.refresh()
 
 ## The engineer's "repair" stat (ADR-0009): upgrades run this many times faster while he is in the run.
 func build_speed() -> float:

@@ -156,6 +156,9 @@ class Radar:
 		# the camp: on the map when in the window, else on its rim towards it
 		var camp_at := project(Rules.CAMP_AT).clamp(Vector2.ONE * 4.0, size - Vector2.ONE * 4.0)
 		draw_circle(camp_at, 3.2, Style.ORANGE if game.camp_operational() else Style.MUT, false, 1.4, true)
+		if game.supply_drop.running and not game.supply_drop.opened:
+			var supplies := project(game.supply_drop.at).clamp(Vector2.ONE * 5.0, size - Vector2.ONE * 5.0)
+			draw_rect(Rect2(supplies - Vector2.ONE * 3.0, Vector2.ONE * 6.0), Color("#ffce79"))
 		marker_view.update_from(self, game.detection)
 		for unit in game.squad.fighters:
 			draw_circle(project(unit.at), 2.3, Style.MOSS)
@@ -830,6 +833,8 @@ func cycle_weapon() -> void:
 func context_action() -> Dictionary:
 	if not game.active or game.paused or game.hero_hp <= 0 or game.camp_menu_open:
 		return {}
+	if game.supply_in_reach():
+		return {"text": "Открыть ящик с припасами", "do": "supplies"}
 	var tower: Dictionary = game.tower_at_hero()
 	if tower.has("watch_slot"):
 		return {"text": tower_prompt(false), "do": "tower"}
@@ -890,7 +895,7 @@ func recruit_prompt(role: Dictionary, key_hint: bool) -> String:
 
 func use_context() -> void:
 	var action := context_action()
-	if action.get("do", "") in ["tent", "building"]:
+	if action.get("do", "") in ["tent", "building", "supplies"]:
 		game.interact_nearby()
 	elif action.get("do", "") == "recruit":
 		game.recruit_nearby()

@@ -18,6 +18,9 @@ RECORD = struct.Struct("<QQ16sI")
 U32 = struct.Struct("<I")
 UID_CACHE = ".godot/uid_cache.bin"
 SCRIPT_CLASS_CACHE = ".godot/global_script_class_cache.cfg"
+# These self-contained shards are not referenced by the live menu. Defer delivery
+# without changing the Godot export configuration/fingerprints of existing models.
+RUN_ONLY = {"airdrop-plane", "airdrop-parachute", "airdrop-crate", "airdrop-crate-open"}
 CONFIG = Path(__file__).with_name("packs.toml")
 PROJECT = CONFIG.parent.parent
 REMAP = re.compile(rb'"res://(\.godot/[^"]+)"')
@@ -172,7 +175,8 @@ def make_manifest(directory, reuse_from=None, toolchain=None):
             raise ValueError(f"{stage}: different package ownership by GPU format")
         def emit_package(item):
             name, entries = item
-            spec = dict(name=name, stage=stage, **emit(directory, name, entries, patch, reuse=reuse))
+            load_stage = "content" if name in RUN_ONLY else stage
+            spec = dict(name=name, stage=load_stage, **emit(directory, name, entries, patch, reuse=reuse))
             if entries != mobile[name]:
                 spec["etc2"] = emit(directory, name, mobile[name], patch, variant="etc2", reuse=reuse)
             return spec

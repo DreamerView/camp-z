@@ -71,3 +71,5 @@
 | [0046](adr/0046-menu-pointer-and-touch-scroll.md) | виртуальный курсор в Pointer Lock и свайпы в меню |
 | [0047](adr/0047-browser-pointer-lock-recovery.md) | восстановление захвата браузером без паузы мира |
 | [0048](adr/0048-unlimited-sprint.md) | бег и прыжок без выносливости |
+
+- [ADR-0049: поставка припасов с самолёта](adr/0049-airdrop-supplies.md)

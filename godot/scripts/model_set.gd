@@ -38,6 +38,9 @@ const BUDGETS := [
 	["med_station_", 18000],
 	["kerosene_lantern.", 4000], ["metal_barrel.", 4000], ["wooden_chair.", 4000], ["field_radio.", 4000],
 	["supply_sack.", 4000], ["lamp_post.", 4000], ["ammo_box.", 3000], ["fuel_canister.", 3000],
+	# One airdrop at a time; explicit caps keep the parachute lines and open crate silhouette intact.
+	["airdrop_plane.", 14000], ["airdrop_parachute.", 11000],
+	["airdrop_crate.", 9500], ["airdrop_crate_open.", 13500],
 	["turret.", 5200],
 	["electro_station.", 8000], ["police_station.", 8000],   # buildings (town only): interiors keep their atlas
 	# the forest (tools/build_foliage.py): leaf and grass cards cut out by their PNG atlas' alpha. Simplifying

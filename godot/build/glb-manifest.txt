@@ -417,3 +417,11 @@ a115772772a5dd62108412e23cdf43c0ae7f3cca89de9864cf3f157c74849dfd  res://assets/s
 75af746529ffdc2ea27f6e1667ee5c55125b0ae89108fd6abb0939b1196ca882  res://assets/staff/staff_electric_2.glb
 1cc4e8ce1b19cf32891a319177d5c8643cafb303a4a8d6093ea65c4bcbb8efc0  res://assets/staff/staff_guard_1.glb
 0012ea5829ebc1792be66db1606336b8b82e2513e3b3042c95cc081f7f1ce321  res://assets/staff/staff_guard_2.glb
+7afaf44db6fbc1e38abe2f97744117e66f3a2a542e62f5297102e1f0a46fc694  res://assets/models/airdrop_crate.glb
+2e67c7cc90fdeaf9b2623387e2bfed5d050ee35923c76e71f222f64930bb1b22  res://assets/models/airdrop_crate_open.glb
+26b3115814824a003cf9ab9fe4c2afca46b4cc46d45151a8877b886b6962b6d4  res://assets/models/airdrop_parachute.glb
+f4ffa596548b964303dc883f4043e29f00ee6c2f032536e66917612cae4da6d4  res://assets/models/airdrop_plane.glb
+7afaf44db6fbc1e38abe2f97744117e66f3a2a542e62f5297102e1f0a46fc694  res://assets/models-optimized/airdrop_crate.glb
+2e67c7cc90fdeaf9b2623387e2bfed5d050ee35923c76e71f222f64930bb1b22  res://assets/models-optimized/airdrop_crate_open.glb
+26b3115814824a003cf9ab9fe4c2afca46b4cc46d45151a8877b886b6962b6d4  res://assets/models-optimized/airdrop_parachute.glb
+f4ffa596548b964303dc883f4043e29f00ee6c2f032536e66917612cae4da6d4  res://assets/models-optimized/airdrop_plane.glb
