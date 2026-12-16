@@ -312,6 +312,9 @@ class TapButton:
 			accept_event()
 
 var game
+var chat = preload("res://scripts/ui/room_chat.gd").new()
+var relay_indicator = preload("res://scripts/ui/relay_indicator.gd").new()
+var relay_ui_in := 0.0
 var root := Control.new()
 var status := Control.new()
 var overlay := ColorRect.new()
@@ -445,6 +448,12 @@ func bind(source) -> void:
 	status.add_child(camp_menu)
 	camp_menu.setup(self)
 	make_overlay()
+	status.add_child(chat)
+	chat.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	chat.setup(game)
+	status.add_child(relay_indicator)
+	relay_indicator.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	relay_indicator.pivot_offset = Vector2.ZERO
 	rotate_screen.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	rotate_screen.mouse_filter = Control.MOUSE_FILTER_STOP
 	rotate_screen.hide()
@@ -1009,6 +1018,7 @@ func show_menu(mode: String) -> void:
 # ---------------------------------------------------------------- refresh / layout
 
 func refresh() -> void:
+	chat.sync()
 	if not status.visible:
 		return
 	var from_camp: Vector2 = game.hero_at - Rules.CAMP_AT     # metres from the camp, Y to the north
@@ -1183,6 +1193,7 @@ func adapt_layout() -> void:
 		layout_touch()
 	else:
 		layout_desktop()
+	set_offsets(relay_indicator, Vector4(-76, 98 if has_touch else 149, 76, 124 if has_touch else 175))
 	signal_panel.grow_vertical = Control.GROW_DIRECTION_END
 	night_view.layout(has_touch)
 	place_supply_status()
@@ -1271,6 +1282,10 @@ func notice(message: String) -> void:
 	notice_panel.show()
 
 func _process(delta: float) -> void:
+	relay_ui_in -= delta
+	if relay_ui_in <= 0.0:
+		relay_ui_in = 0.25
+		relay_indicator.refresh(game.coop_peer, game.active and not game.camp_menu_open and not portrait)
 	delta /= game.frame_time_scale
 	if signal_time > 0:
 		signal_time = maxf(0, signal_time - delta)

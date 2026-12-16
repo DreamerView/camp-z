@@ -130,6 +130,8 @@ var coop: CoopClient           # the room connection, made when the co-op panel 
 var start_button: Button
 var orientation_prompt := HudScript.RotateScreen.new()
 var coop_status: Label
+var coop_indicator: PanelContainer
+var coop_indicator_in := 0.0
 var coop_entry: Control
 var coop_code: LineEdit
 var coop_room: Control
@@ -310,6 +312,11 @@ func start() -> void:
 		game.request_start()
 
 func _process(delta: float) -> void:
+	coop_indicator_in -= delta
+	if coop_indicator_in <= 0.0:
+		coop_indicator_in = 0.25
+		if is_instance_valid(coop_indicator):
+			coop_indicator.refresh(coop, coop_room.is_visible_in_tree())
 	if web_loading:
 		update_web_loading(delta)
 	if story_player != null:
@@ -1216,7 +1223,11 @@ func build_coop_page() -> void:
 
 	coop_room = Style.column(stack, 10 if touch else 16)
 	coop_room.name = "CoopRoom"
-	coop_title = Style.text(coop_room, "", 16, Style.SOFT, true, 500)
+	var lobby_line := Style.row(coop_room, 8)
+	coop_title = Style.text(lobby_line, "", 16, Style.SOFT, true, 500)
+	coop_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	coop_indicator = preload("res://scripts/ui/relay_indicator.gd").new()
+	lobby_line.add_child(coop_indicator)
 	coop_players = GridContainer.new()
 	coop_players.name = "CoopPlayers"
 	coop_players.columns = 2
@@ -1542,10 +1553,6 @@ func refresh_coop() -> void:
 		var title := "Публичная комната" if coop.code.is_empty() else "Приватная комната"
 		if CoopClient.is_numeric_code(coop.code):
 			title += " " + coop.code
-		if coop.rtt_ms > 0:
-			title += "  ·  %d мс" % coop.rtt_ms
-			if coop.is_host():
-				title += "  ·  вы ведёте мир"
 		coop_title.text = "%s  ·  %d / %d" % [title, coop.players.size(), coop.room_size]
 		coop_link.text = coop.invite_link()
 		coop_code_big.text = coop.code
@@ -1556,6 +1563,7 @@ func refresh_coop() -> void:
 			_set_coop_status("Ты хозяин комнаты." if coop.is_host() else "Ты в комнате.")
 			_sync_coop_controls()
 	_apply_coop_visibility()
+	coop_indicator.refresh(coop, inside)
 	if not inside:
 		coop_menu_room = ""
 		refresh_coop_play()

@@ -731,6 +731,7 @@ func toggle_sound() -> void:
 func join_coop(client: CoopClient) -> void:
 	tutorial_requested = false
 	coop_peer = client
+	ui.chat.bind_peer(client)
 	if coop_players == null:
 		coop_players = RemotePlayers.new()
 		coop_players.name = "RemotePlayers"
@@ -1251,10 +1252,10 @@ func camp_shelters(at: Vector2) -> bool:
 const GATE_REACH := 1.9
 const GATE_CLEARANCE := 1.1
 
-## The camp's gates are shut: the fence stands and the camp's level has a gate (camp levels 2 and 3). The breach
-## hides the gate with the fence, and then anyone walks in and out.
+## A gate depends on its own visible segment, not on whether the entire perimeter is intact.
+## A breach elsewhere disables camp shelter but does not disable a standing gate.
 func camp_gated() -> bool:
-	return camp_closed() and is_instance_valid(camp_model) and not camp_model.gates.is_empty()
+	return is_instance_valid(camp_model) and not camp_model.gates.is_empty()
 
 ## Inside the closed perimeter: the camp's plate (the fence line runs along its edge).
 func inside_gates(at: Vector2) -> bool:
@@ -1457,6 +1458,10 @@ func repair_structure(id: String) -> bool:
 	if not active:
 		return false
 	var blocked := camp.repair_block(id)
+	# The room owner checks and pays for repairs to the shared perimeter.
+	if id == CampState.FENCE and blocked == "" and coop_is_guest():
+		coop_world.request_action("repair", id)
+		return false
 	var price := structure_repair_price(id)
 	if blocked == "" and not economy.can_afford(price):
 		blocked = "Для ремонта нужно $%d" % price
@@ -1795,6 +1800,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if ui.portrait:
 		return
+	if ui.chat.key_event(event):
+		get_viewport().set_input_as_handled()
+		return
 	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_F3:
 		perf_overlay.toggle()
 		get_viewport().set_input_as_handled()
@@ -1973,14 +1981,14 @@ func manages_browser_pointer() -> bool:
 	return browser_pointer_managed and not ui.has_touch
 
 func pointer_input_blocked() -> bool:
-	return active and manages_browser_pointer() and not browser_pointer_locked
+	return ui.chat.is_open() or (active and manages_browser_pointer() and not browser_pointer_locked)
 
 func mouse_has_capture() -> bool:
 	return browser_pointer_locked if manages_browser_pointer() else Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
 
 func _sync_browser_pointer_prompt() -> void:
 	if browser_pointer_bridge != null:
-		browser_pointer_bridge.setGameplay(manages_browser_pointer() and active and not paused and not camp_menu_open and not ui.portrait)
+		browser_pointer_bridge.setGameplay(manages_browser_pointer() and active and not paused and not camp_menu_open and not ui.portrait and not ui.chat.is_open())
 
 func _sync_locked_cursor() -> void:
 	locked_cursor.show_cursor(active and not ui.has_touch and not ui.portrait \
@@ -2312,8 +2320,8 @@ static func wave_edge_point(edge: int, along: float) -> Vector2:
 func start_day(from_clock := false) -> void:
 	if phase != "night" or not active or coop_is_guest() or hero_hp <= 0.0:
 		return
-	var retreat_beat := from_clock and not enemies.is_empty()
-	begin_retreat()
+	var collapse_beat := from_clock and not enemies.is_empty()
+	collapse_at_dawn()
 	remaining = 0
 	bosses_left = 0
 	var reward := nights.context.reward if nights.context != null else 1.0
@@ -2332,8 +2340,8 @@ func start_day(from_clock := false) -> void:
 	ui.announce("РАССВЕТ", "Награда за ночь   +$%d" % bonus)
 	MusicManager.play_day()
 	play_sound("phase", -8.0)
-	dawn_perk_delay = WaveDirector.PERK_BEAT if retreat_beat else 0.0
-	if not retreat_beat:
+	dawn_perk_delay = WaveDirector.PERK_BEAT if collapse_beat else 0.0
+	if not collapse_beat:
 		offer_perks()
 	if coop_is_host():
 		coop_world.send_day_begin(bonus)
@@ -2519,7 +2527,7 @@ func end_tutorial(success: bool) -> void:
 	tutorial.succeeded = success
 	if success:
 		Profile.mark_tutorial_answered()
-		begin_retreat()
+		collapse_at_dawn()
 		phase = "day"
 		world.light_for_night(false, 3.0)
 		MusicManager.play_day()
@@ -2937,6 +2945,8 @@ func top_up(id: String) -> void:
 	var taken := mini(need, spare)
 	ammo += taken
 	reserves[id] = spare - taken
+	if taken > 0 and coop_is_guest():
+		coop_world.report_ammo_spent(id, taken)
 
 func start_reload() -> void:
 	var spec: Dictionary = Rules.WEAPONS[weapon]
@@ -3083,7 +3093,9 @@ func ammo_block(id: String) -> String:
 		return "Патроны к пистолету бесконечны" if id == "pistol" else "Нет такого оружия"
 	if not camp_effect("supply", "ammo", false):
 		return "Пункт снабжения разрушен"
-	if id != weapon and not camp_effect("supply", "ammo_all", false):
+	# If an empty weapon auto-switched to the pistol, supply can still refill that weapon.
+	var exhausted := reserve(id) == 0 and int(magazines.get(id, magazine(id))) == 0
+	if id != weapon and not exhausted and not camp_effect("supply", "ammo_all", false):
 		return "Патроны к оружию не в руках — пункт снабжения ур. 2"
 	if reserve(id) >= reserve_cap(id):
 		return "Запас полный"
@@ -3440,13 +3452,17 @@ func refresh_enemy_ai(e: Enemy) -> void:
 		if e.at.distance_squared_to(e.ai_target) <= pow(float(jump.max) + 2.0, 2.0):
 			e.ai_timer = 0.0
 
-## Remove enemies from combat immediately, but keep their actual models until they leave.
-func begin_retreat() -> void:
+## Dawn kills the remaining enemies visually, not as player kills: no XP, loot or quest credit.
+func collapse_at_dawn() -> void:
 	if pinned_by != null:
-		release_pin()
-	for e in enemies.duplicate():
-		begin_enemy_retreat(e)
+		release_pin(false)
+	while not enemies.is_empty():
+		var e: Enemy = enemies.pop_back()
+		detection.remove(e.detection_id)
+		e.hp = 0.0
+		retire_enemy_body(e)
 
+## Old co-op handovers can still contain a retreating enemy.
 func begin_enemy_retreat(e: Enemy) -> void:
 	if retreats.has(e):
 		return
@@ -4345,9 +4361,12 @@ func kill_enemy(index: int, e: Enemy) -> void:
 			gold_sound = 0.12
 			play_sound("gold", -13.0)
 	enemies.remove_at(index)
-	if e.bar != null:
+	retire_enemy_body(e)
+
+func retire_enemy_body(e: Enemy) -> void:
+	if is_instance_valid(e.bar):
 		e.bar.queue_free()
-		e.bar = null
+	e.bar = null
 	if e.anim != null and e.anim.has_role("dead"):
 		# The body plays its death clip and fades from the game logic at once: no hits, no collisions.
 		var body := Corpse.new()

@@ -430,11 +430,21 @@ static func menu_row(widget: Button, title: String, size := 27) -> void:
 	name_label.name = "Title"
 	name_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	name_label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	widget.mouse_entered.connect(func():
-		if not widget.disabled:
-			widget.grab_focus())                # one lit row whatever lights it
+	widget.mouse_entered.connect(func(): focus_menu_control(widget))  # one lit row whatever lights it
 	widget.focus_entered.connect(light_row.bind(widget))
 	widget.focus_exited.connect(light_row.bind(widget))
+
+## GUI callbacks can arrive after a page is hidden or its controls are detached.
+static func focus_menu_control(widget: Control) -> void:
+	if not is_instance_valid(widget) or widget.is_queued_for_deletion() or not widget.is_visible_in_tree():
+		return
+	if widget is BaseButton and widget.disabled:
+		return
+	widget.grab_focus()
+
+static func defer_menu_focus(widget: Control) -> void:
+	var target: WeakRef = weakref(widget)
+	(func(): focus_menu_control(target.get_ref() as Control)).call_deferred()
 
 static func light_row(widget: Button) -> void:
 	var lit := widget.has_focus() and not widget.disabled

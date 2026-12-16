@@ -215,6 +215,20 @@ func verify() -> void:
 	var money1: int = game.economy.money
 	world._host_charge(2, {"e": "req", "req": 2, "action": "weapon", "id": "shotgun"})
 	assert(money1 < 100000 and game.economy.money == money1, "a repeated weapon purchase is not charged twice")
+	# A full reserve blocks the purchase, but a completed guest reload frees room on the host too.
+	client.players[2] = {"id": 2, "name": "Guest", "hero": "ranger"}
+	var ledger := world._ledger_for(2)
+	var reserve_cap: int = game.reserve_cap("shotgun")
+	ledger.reserves["shotgun"] = reserve_cap
+	world._host_charge(2, {"req": 3, "action": "ammo", "id": "shotgun"})
+	assert(game.economy.money == money1, "a full reserve never charges")
+	world._on_host_request(2, var_to_bytes({"e": "ammo_spent", "weapon": "shotgun", "rounds": -2}))
+	assert(ledger.reserves.shotgun == reserve_cap)
+	world._on_host_request(2, var_to_bytes({"e": "ammo_spent", "weapon": "shotgun", "rounds": 2}))
+	assert(ledger.reserves.shotgun == reserve_cap - 2, "guest reload consumes host-tracked reserve")
+	world._host_charge(2, {"req": 4, "action": "ammo", "id": "shotgun"})
+	assert(game.economy.money == money1 - game.ammo_price("shotgun") and ledger.reserves.shotgun == reserve_cap,
+		"the same weapon accepts another paid refill")
 
 	# --- pause queue: blows landing while paused apply on unpause, not unseen ---
 	client.me = 2

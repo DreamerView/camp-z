@@ -62,6 +62,13 @@ func verify() -> void:
 	assert(is_equal_approx(float(camp.fence_segments[other_id].hp), other_hp), "the neighbour is untouched")
 	assert(is_equal_approx(camp.of(CampState.FENCE).hp, aggregate_before - 5.0), "the aggregate follows the one segment")
 	assert(game.camp_closed(), "a dented segment is no breach yet")
+	var gate: Dictionary = view.gates[0]
+	var outside_gate := Camp.gate_spot(gate, gate.centre - gate.inward, 1.0)
+	game.place_hero(outside_gate)
+	game.interact_nearby()
+	assert(game.inside_gates(game.hero_at), "dented panel does not block E at the gate")
+	game.interact_nearby()
+	assert(not game.inside_gates(game.hero_at))
 	# destroy it: a breach exactly there — its box gone, the neighbour's standing, the camp open there only
 	game.hurt_structure("fence", 9999.0, panel_center)
 	assert(float(camp.fence_segments[panel_id].hp) <= 0.0 and camp.fence_breaches() == [panel_id], "one breach, where it fell")
@@ -70,6 +77,13 @@ func verify() -> void:
 	assert(view.seg_destroyed(panel_id) and not view.seg_destroyed(other_id), "the view hides that piece alone")
 	assert(not camp_model_blocked(view, panel_center), "no collision left in the breach")
 	assert(camp_model_blocked(view, other_center), "the standing neighbour still blocks")
+	assert(view.gates.size() == 1 and game.camp_gated(), "a separate breach does not disable a standing gate")
+	game.place_hero(outside_gate)
+	game.interact_nearby()
+	assert(game.inside_gates(game.hero_at), "E still enters through the standing gate")
+	game.interact_nearby()
+	assert(not game.inside_gates(game.hero_at), "E still exits through the standing gate")
+	assert(game.gate_between(outside_gate, Rules.CAMP_AT)  .get("centre") == gate.centre, "followers can still pass through the gate")
 	var push: Dictionary = view.push_out_of_fence(panel_center, 0.4)
 	assert(String(push.id) == "", "nothing pushes back inside the breach")
 	# a zombie outside walks through the gap into the camp
@@ -87,11 +101,40 @@ func verify() -> void:
 	for e in game.enemies.duplicate():
 		game.kill_enemy(game.enemies.find(e), e)
 	# repair puts the segment back whole, in place; the camp closes again
-	assert(game.structure_repair_price("fence") > 0, "a breach costs money to mend")
-	assert(game.repair_structure("fence"))
+	game.hurt_structure("fence", 5.0, other_center)
+	var full_price: int = game.structure_repair_price("fence")
+	assert(full_price > 0, "a breach costs money to mend")
+	var journal = game.ui.camp_menu
+	journal.show()
+	journal.show_tab("camp")
+	var whole_button: Button = journal.rows["fence"].repair
+	var wallet: int = game.gold
+	game.gold = full_price - 1
+	journal.refresh()
+	assert(whole_button.is_visible_in_tree() and whole_button.disabled, "show but disable unaffordable full repair")
+	assert(journal.press_shortcut(KEY_V) and not camp.fence_breaches().is_empty(), "shortcut cannot bypass cost")
+	game.gold = wallet
+	journal.refresh()
+	assert(not whole_button.disabled and whole_button.text.contains(str(full_price)), "journal offers the full price")
+	whole_button.pressed.emit()
+	assert(game.gold == wallet - full_price, "one action charges the full price once")
+	assert(is_equal_approx(float(camp.fence_segments[other_id].hp), other_hp), "full repair also fixes dents")
+	journal.hide()
 	assert(camp.fence_breaches().is_empty() and game.camp_closed(), "repaired: whole again")
 	assert(is_equal_approx(float(camp.fence_segments[panel_id].hp), float(camp.fence_segments[panel_id].max_hp)), "the segment is whole")
 	assert(camp_model_blocked(view, panel_center), "its collision is back")
+	# A dented gate still passes on E; destroying just the gate opens its own walking gap.
+	camp.damage_fence_segment("gate", 5.0)
+	game.place_hero(outside_gate)
+	game.interact_nearby()
+	assert(game.inside_gates(game.hero_at), "a damaged but standing gate functions")
+	camp.damage_fence_segment("gate", 99999.0)
+	assert(view.gates.is_empty() and not game.camp_gated(), "destroyed gate cannot be interacted with as a door")
+	assert(not camp_model_blocked(view, gate.centre), "destroyed gate leaves a walkable gap")
+	assert(game.repair_fence_segment("gate") and view.gates.size() == 1, "repair restores the door")
+	game.place_hero(outside_gate)
+	game.interact_nearby()
+	assert(game.inside_gates(game.hero_at), "restored gate works again")
 	# a watch post is a segment too: lose it and its sentry steps away; mend it and he returns
 	assert(game.hire_staff("sentry", 0))
 	game.camp_guards.step(game, camp, 0.1)

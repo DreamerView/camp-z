@@ -48,24 +48,15 @@ func verify() -> void:
 			assert(peak <= Rules.MAX_ENEMIES)
 		assert(stages.size() == 3 and game.phase == "day" and game.night == n + 1)
 		assert(tanks == Rules.bosses(n) and mutants == int(n == 5))
-		assert(game.enemies.is_empty() and game.retreats.size() == spawned and spawned > 0)
+		assert(game.enemies.is_empty() and game.retreats.is_empty() and not game.corpses.is_empty() and spawned > 0)
 		assert(game.kills == 0 and game.dawn_perk_delay > 0.0 and not game.paused)
 		pacing.append("%d:%d/%d" % [n, spawned, tanks + mutants])
 		if n == 3:
 			var snap := CoopWorld.decode_snapshot(host.build_snapshot())
-			assert(not snap.night_phase and snap.night == 4 and snap.enemies.size() == spawned)
-			for e in snap.enemies:
-				assert((int(e.flags) & CoopWorld.ENEMY_RETREAT) != 0 and (int(e.flags) & 2) == 0)
+			assert(not snap.night_phase and snap.night == 4 and snap.enemies.is_empty(), "no live enemy after dawn")
 			var parts := host.build_handover_parts()
-			assert(parts[0].data.phase.dawn_perk_delay > 0.0 and parts[0].data.enemies[0][22])
-			var e = game.retreats.front()
-			var distance: float = e.at.distance_to(e.exit_goal)
-			var hp: float = game.hero_hp
-			game.damage_enemy(e, 20000, true)
-			for i in 8:
-				game.step_retreats(STEP)
-			assert(e.hp > 0.0 and game.kills == 0 and is_equal_approx(game.hero_hp, hp))
-			assert(e.at.distance_to(e.exit_goal) < distance)
+			assert(parts[0].data.phase.dawn_perk_delay > 0.0 and parts[0].data.enemies.is_empty())
+			assert(game.retreats.is_empty() and not game.corpses.is_empty(), "models die instead of walking away")
 			var pay: int = game.gold
 			game.start_day()
 			assert(game.gold == pay and game.night == 4, "dawn is idempotent")
@@ -92,5 +83,5 @@ func verify() -> void:
 	game.tick(STEP)
 	assert(not game.active and game.night == 2, "a dead player does not win a wave")
 	host.free()
-	print("PASS wave director: first ten nights, groups and bosses, no-kill dawn, retreat, co-op wire, one payout, reinforcements: ", ", ".join(pacing))
+	print("PASS wave director: first ten nights, groups and bosses, no-kill dawn, death animations, co-op wire, one payout, reinforcements: ", ", ".join(pacing))
 	quit()

@@ -11,6 +11,7 @@ signal player_joined(id: int)
 signal player_left(id: int)
 signal state_received(from: int, data: PackedByteArray)
 signal event_received(from: int, event: Dictionary)
+signal chat_received(from: int, text: String)
 signal world_received(from: int, data: PackedByteArray)   # host->guests binary world snapshot (kind WORLD)
 signal host_request(from: int, data: PackedByteArray)     # guest->host request payload (kind TO_HOST), host only
 signal host_changed(id: int)                              # the relay moved host rights to this player (migration)
@@ -28,6 +29,7 @@ const CONNECT_TIME := 8.0
 const DEFAULT_SERVER := "wss://universal-relay.temirkhan-onyx.workers.dev/ws"
 const Wire = preload("res://scripts/net/relay_wire.gd")
 const Rules = preload("res://scripts/rules.gd")
+const Hybrid = preload("res://scripts/net/hybrid_transport.gd")
 const PROFILE := 5
 const STOP := 6
 const START_AGAIN := 7
@@ -37,6 +39,8 @@ const CODE_LENGTH := 6
 const ROOM_PAGE_SIZE := 12
 
 var socket := WebSocketPeer.new()
+var hybrid := Hybrid.new(self)
+var chat_last_ms := {}
 var hello := {}                # create or join, sent once the socket opens
 var code := ""
 var room_id := ""
@@ -52,7 +56,9 @@ var legacy := false
 var relay_me := ""
 var relay_ids := {}
 var relay_next_id := 1
-var rtt_ms := 0                  # last relay Ping/Pong round trip (the panel shows it)
+var rtt_ms := -1                 # last relay Ping/Pong round trip; -1 means no matched sample
+var last_pong_ms := -1
+var ping_sent_ms := -1
 var player_tokens := {}          # int id -> device resume token from their profile
 var resume_token := ""           # this device's token (preset by tests before joining)
 var auto_rejoin := true          # rejoin the same room after an unexpected drop (not after leave())
@@ -63,6 +69,21 @@ var resume_target := {}          # {mode: code|public, target, name, hero} of th
 
 func _ready() -> void:
 	set_process(false)
+
+func _exit_tree() -> void:
+	hybrid.reset()
+
+func active_transport() -> String:
+	return hybrid.transport()
+
+func game_latency_ms() -> int:
+	return hybrid.latency() if not legacy else -1
+
+func game_latency_status() -> String:
+	if not in_room() or legacy:
+		# Keep disconnect/retry UI; never use the Worker-only number for this badge.
+		return relay_quality()
+	return hybrid.latency_status()
 
 static func server_url() -> String:
 	if OS.has_feature("web"):
@@ -152,6 +173,8 @@ func open(message: Dictionary, reset_budget := true) -> void:
 		rejoin_left = 5
 	hello = message
 	legacy = uses_legacy()
+	if not legacy:
+		hybrid.check_browser()
 	ping_in = PING_EVERY
 	socket = WebSocketPeer.new()
 	socket.inbound_buffer_size = 1 << 20
@@ -186,6 +209,11 @@ func leave() -> void:
 	reset()
 
 func reset() -> void:
+	hybrid.reset()
+	rtt_ms = -1
+	last_pong_ms = -1
+	ping_sent_ms = -1
+	chat_last_ms.clear()
 	hello = {}
 	code = ""
 	room_id = ""
@@ -264,8 +292,9 @@ func wire_id_of(int_id: int) -> String:
 
 ## A guest's request to the host, straight to the host's connection only.
 func send_to_host(data: PackedByteArray) -> void:
-	if host != 0:
-		send_binary(TO_HOST, data, wire_id_of(host))
+	var target := wire_id_of(host)
+	if (legacy and host != 0) or not target.is_empty():
+		send_binary(TO_HOST, data, target)
 
 ## A host's world snapshot to every other player.
 func send_world(data: PackedByteArray) -> void:
@@ -273,21 +302,30 @@ func send_world(data: PackedByteArray) -> void:
 
 ## A payload to one player (hero hits, purchase replies).
 func send_direct(int_id: int, kind: int, data: PackedByteArray) -> void:
-	send_binary(kind, data, wire_id_of(int_id))
+	var target := wire_id_of(int_id)
+	if legacy or not target.is_empty():
+		send_binary(kind, data, target)
 
 func send_binary(kind: int, data: PackedByteArray, target := "") -> void:
 	if socket.get_ready_state() != WebSocketPeer.STATE_OPEN or not in_room():
 		return
+	if not legacy and kind in [STATE, WORLD] and hybrid.send_fast(kind, data, target):
+		return
+	_send_relay(kind, data, target)
+
+## Explicit primary room socket path; used for signaling, reliable actions and fallback.
+func _send_relay(kind: int, data: PackedByteArray, target := "") -> bool:
+	if socket.get_ready_state() != WebSocketPeer.STATE_OPEN or not in_room():
+		return false
 	var frame := PackedByteArray([kind])
 	frame.append_array(data)
 	if legacy:
-		socket.send(frame)
-		return
+		return socket.send(frame) == OK
 	var body := Wire.number(1, Wire.OTHERS if target.is_empty() else Wire.DIRECT)
 	if not target.is_empty():
 		body.append_array(Wire.string(2, target))
 	body.append_array(Wire.blob(4, frame))
-	socket.send(Wire.frame(Wire.RELAY, body))
+	return socket.send(Wire.frame(Wire.RELAY, body)) == OK
 
 func _process(delta: float) -> void:
 	if rejoin_in > 0.0:
@@ -332,16 +370,44 @@ func _process(delta: float) -> void:
 			leave()
 			failed.emit("Сервер кооператива не отвечает")
 	elif state == WebSocketPeer.STATE_OPEN:
+		if not legacy:
+			hybrid.poll()
 		ping_in -= delta
 		if ping_in <= 0.0:
 			ping_in = PING_EVERY
 			if legacy:
 				socket.send_text('{"t":"ping"}')
 			else:
+				ping_sent_ms = Time.get_ticks_msec()
 				var nonce := PackedByteArray()
 				nonce.resize(8)
-				nonce.encode_u64(0, Time.get_ticks_msec())
+				nonce.encode_u64(0, ping_sent_ms)
 				socket.send(Wire.frame(Wire.PING, Wire.blob(1, nonce)))
+
+## Quality describes the player's relay connection, not host FPS or host-to-guest latency.
+func relay_quality(now := Time.get_ticks_msec()) -> String:
+	if not in_room():
+		if intentionally_left or resume_target.is_empty():
+			return "hidden"
+		return "retrying" if rejoin_in > 0.0 or not hello.is_empty() else "lost"
+	if legacy:
+		return "connected"
+	if (last_pong_ms >= 0 and now - last_pong_ms >= int(PING_EVERY * 1000.0) + 4000) 			or (last_pong_ms < 0 and ping_sent_ms >= 0 and now - ping_sent_ms >= 4000):
+		return "stale"
+	if rtt_ms < 0:
+		return "waiting"
+	if rtt_ms <= 100:
+		return "good"
+	return "fair" if rtt_ms <= 200 else "poor"
+
+func accept_pong(nonce: PackedByteArray, now := Time.get_ticks_msec()) -> void:
+	if not in_room() or nonce.size() != 8 or ping_sent_ms < 0 or now < ping_sent_ms:
+		return
+	if nonce.decode_u64(0) != ping_sent_ms:
+		return
+	rtt_ms = now - ping_sent_ms
+	last_pong_ms = now
+	ping_sent_ms = -1
 
 ## Back into the same room after an unexpected drop (the host recognizes the device token and restores the kit).
 func _rejoin() -> void:
@@ -383,6 +449,7 @@ func on_control(message: Dictionary) -> void:
 			host = int(message.host)
 			room_started = bool(message.started)
 			room_size = int(message.get("max", 4))
+			ping_in = 0.0   # measure the new room on the next socket tick, then use the usual cadence
 			players.clear()
 			for p in message.players:
 				players[int(p.id)] = {"id": int(p.id), "name": str(p.name), "hero": str(p.hero)}
@@ -397,6 +464,8 @@ func on_control(message: Dictionary) -> void:
 		"left":
 			player_left.emit(int(message.id))      # before erasing: listeners still read the name
 			players.erase(int(message.id))
+			chat_last_ms.erase(int(message.id))
+			hybrid.forget(int(message.id))
 			room_changed.emit()
 		"host":
 			host = int(message.id)
@@ -430,7 +499,41 @@ func on_game_payload(kind: int, from: int, data: PackedByteArray) -> void:
 	elif kind == EVENT or kind == TO_HOST or kind == TO_PLAYER:
 		var event = bytes_to_var(data)      # bytes_to_var never builds objects: safe for data from other players
 		if typeof(event) == TYPE_DICTIONARY:
-			event_received.emit(from, event)
+			if event.get("t") == "room_chat":
+				if kind == EVENT and data.size() <= 768:
+					_receive_chat(from, event.get("text"))
+			else:
+				event_received.emit(from, event)
+
+static func clean_chat(value: Variant) -> String:
+	if not value is String or value.length() > 160:
+		return ""
+	var result := ""
+	for i in value.length():
+		var c: int = value.unicode_at(i)
+		if c < 32 or (c >= 127 and c <= 159) or (c >= 8232 and c <= 8238) or (c >= 8294 and c <= 8297):
+			result += " "
+		else:
+			result += value[i]
+	return result.strip_edges()
+
+func _receive_chat(from: int, value: Variant) -> bool:
+	if not in_room() or not players.has(from):
+		return false
+	var text := clean_chat(value)
+	var now := Time.get_ticks_msec()
+	if text.is_empty() or now - int(chat_last_ms.get(from, -800)) < 800:
+		return false
+	chat_last_ms[from] = now
+	chat_received.emit(from, text)
+	return true
+
+func send_chat(value: String) -> bool:
+	var text := clean_chat(value)
+	if socket.get_ready_state() != WebSocketPeer.STATE_OPEN or not _receive_chat(me, text):
+		return false
+	send_event({"t": "room_chat", "text": text})
+	return true
 
 func player_name(id: int) -> String:
 	return str(players[id].name) if players.has(id) else "Игрок %d" % id
@@ -481,12 +584,11 @@ func on_relay(packet: PackedByteArray) -> void:
 				on_control({"t": "started"})
 			Wire.HOST_CHANGED:
 				host = add_relay_id(Wire.text(body, 1))
+				hybrid.role_changed()
 				host_changed.emit(host)
 				room_changed.emit()
 			Wire.PONG:
-				var nonce: PackedByteArray = Wire.bytes(body, 1)
-				if nonce.size() == 8:
-					rtt_ms = Time.get_ticks_msec() - int(nonce.decode_u64(0))
+				accept_pong(Wire.bytes(body, 1))
 			Wire.ERROR:
 				var reason := Wire.text(body, 1)
 				on_control({"t": "error", "text": relay_error(reason)})
@@ -573,7 +675,8 @@ func apply_profile(id: int, profile: Dictionary) -> void:
 		room_changed.emit()
 
 func send_profile(target := "") -> void:
-	send_binary(PROFILE, var_to_bytes({"v": VERSION, "tok": ensure_token(), "name": str(hello.name).left(32), "hero": hello.hero}), target)
+	send_binary(PROFILE, var_to_bytes({"v": VERSION, "tok": ensure_token(), "name": str(hello.name).left(32),
+		"hero": hello.hero, "hybrid": Hybrid.CAPABILITY, "rtc": hybrid.supported}), target)
 
 func receive_relay_payload(body: Dictionary) -> void:
 	var sender := Wire.text(body, 3)
@@ -588,25 +691,34 @@ func receive_relay_payload(body: Dictionary) -> void:
 			return
 		from = add_relay_id(sender)
 		on_control({"t": "joined", "player": empty_profile(from)})
+	var data := payload.slice(1)
+	if hybrid.receive(kind, from, data, false):
+		return
 	if kind == PROFILE and payload.size() <= 512:
-		var profile = bytes_to_var(payload.slice(1))
+		var profile = bytes_to_var(data)
 		if profile is Dictionary:
 			if int(profile.get("v", 0)) != VERSION:
 				leave()
 				failed.emit("Несовместимая версия игры у игрока %s" % player_name(from))
 				return
 			player_tokens[from] = str(profile.get("tok", ""))
+			hybrid.enrolled(from, profile)
 			apply_profile(from, profile)
 			profile_received.emit(from)
 	elif kind == STOP or kind == START_AGAIN:
 		if from == host:
 			on_control({"t": "stopped" if kind == STOP else "started"})
-	elif kind == TO_HOST:
-		host_request.emit(from, payload.slice(1))
-	elif kind == WORLD:
-		world_received.emit(from, payload.slice(1))
 	else:
-		on_game_payload(kind, from, payload.slice(1))
+		_dispatch_game(kind, from, data)
+
+func _dispatch_game(kind: int, from: int, data: PackedByteArray) -> void:
+	if kind == TO_HOST:
+		host_request.emit(from, data)
+	elif kind == WORLD:
+		if from == host:
+			world_received.emit(from, data)
+	else:
+		on_game_payload(kind, from, data)
 
 static func relay_error(reason: String) -> String:
 	match reason:

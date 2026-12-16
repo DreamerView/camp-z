@@ -362,6 +362,9 @@ Godot-физика не используется: столкновения и л
 | Authoritative State Separation | авторитетное состояние | PLANNED | да | P2 | — | — | игровой мир клиента пока локальный |
 | Entity State Serialization | сериализация | PARTIAL | да | P2 | scripts/net/remote_players.gd (27 байт состояния) | — | — |
 | Snapshot Interpolation | плавность снимков | IMPLEMENTED | да | P2 | remote_players.gd (`FOLLOW`, `EXTRAPOLATE`) | — | — |
+| Сглаживание сетевых зомби (3.11.0) | Скорость по двум снимкам хоста и их интервалу; прогноз до 150 мс, коррекция до 20 м/с | IMPLEMENTED | да | P1 | `scripts/net/coop_world.gd` | `check-coop-zombie-motion.gd`: пропуск снимка, ограничение шага и прогноза | Формат и частота снимков не меняются; при большой задержке видимая позиция догоняет постепенно. A/B в браузере не проводился. |
+| Частота снимков мира (3.11.3) | Перенос остатка кадра без догоняющих пакетов после зависания | VERIFIED | да | P1 | `scripts/net/coop_world.gd` | `check-coop-snapshot-cadence.gd`; два клиента через Cloudflare, 60 FPS: 8,57 → 10,00 Гц днём и ночью, без разрывов последовательности | P95 интервала ночью 133,1 → 106,8 мс; медианный RTT между игроками остался около 300 мс. |
+| Гибридный транспорт (3.12.0) | Движение и снимки через WebRTC; резерв через тот же Relay | VERIFIED | да | P1 | `scripts/net/hybrid_transport.gd` | Edge WASM, три клиента: прямое соединение, MIXED, резерв после закрытия канала за 0,51 с без смены комнаты, повторный переход на P2P | Локальные медианы 14,1 и 14,2 мс; проверка на разных провайдерах не проводилась. |
 | Client-Side Visual Optimization | графика каждого клиента своя | IMPLEMENTED | да | P1 | quality.gd не влияет на правила | check-perf | — |
 | Network-Ready Entity Lifecycle | жизненный цикл с учётом сети | PARTIAL | да | P2 | CoopClient, RemotePlayers | — | — |
 

@@ -56,7 +56,7 @@ static func pause(hud) -> void:
 	Style.gap(stack, 10 if hud.has_touch else 28)
 	Style.text(stack, "v" + hud.game_version(), 14, Style.MUT, true, 500)
 	if not hud.has_touch:
-		resume.grab_focus.call_deferred()
+		Style.defer_menu_focus(resume)
 
 	# how the run stands
 	var card := Style.box(hud.overlay, Style.flat(Style.SURFACE, 16 if hud.has_touch else 24))
@@ -129,7 +129,7 @@ static func player_name(hud) -> void:
 	Style.gap(stack, 8)
 	row(hud, stack, "NameBack", "Назад", func(): hud.show_menu("settings"))
 	if not hud.has_touch:
-		field.grab_focus.call_deferred()
+		Style.defer_menu_focus(field)
 
 static func options(hud, parent: Control) -> void:
 	var game = hud.game

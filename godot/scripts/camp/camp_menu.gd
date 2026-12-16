@@ -168,8 +168,7 @@ func make_structure_row(id: String, page: String) -> void:
 	var upgrade := action_button(actions, game.upgrade_structure.bind(id), 200.0, true)
 	var repair := action_button(actions, game.repair_structure.bind(id), 200.0)
 	bind_shortcut(page, KEY_C if id == CampState.FENCE else KEY_Z, upgrade)
-	if id != CampState.FENCE:
-		bind_shortcut(page, KEY_X, repair)
+	bind_shortcut(page, KEY_V if id == CampState.FENCE else KEY_X, repair)
 	rows[id] = {"page": page, "level": level, "hp": hp, "pips": pips, "line": line, "upgrade": upgrade, "repair": repair}
 
 ## Something sold: its picture, its name with the numbers or the reason it is not sold, the price.
@@ -349,13 +348,18 @@ func refresh_camp() -> void:
 		var repair: Button = row.repair
 		var fix_block: String = game.camp.repair_block(id)
 		var fix_price: int = game.structure_repair_price(id)
-		if fix_block == "" and not game.economy.can_afford(fix_price):
+		var fence: bool = id == CampState.FENCE
+		var host_pays: bool = fence and game.coop_is_guest()
+		if fix_block == "" and not host_pays and not game.economy.can_afford(fix_price):
 			fix_block = "Нужно $%d" % fix_price
-		repair.visible = id != CampState.FENCE and item.hp < item.max_hp   # the fence is repaired in place, with E
-		repair.text = "Восстановить, $%d" % fix_price
+		repair.visible = fence or item.hp < item.max_hp
+		if fence:
+			repair.text = "Починить всё" if host_pays or fix_price == 0 else "Починить всё, $%d" % fix_price
+		else:
+			repair.text = "Восстановить, $%d" % fix_price
 		caption_action(repair)
 		repair.disabled = fix_block != ""
-		repair.tooltip_text = fix_block
+		repair.tooltip_text = "Оплачивает хозяин комнаты" if host_pays and fix_block == "" else fix_block
 
 func refresh_shop() -> void:
 	for key in gear:

@@ -14,6 +14,9 @@ const ActorPose = preload("res://scripts/actor_pose.gd")
 # (game.gd is reached through the bound instance, never preloaded: it names this class, and a preload
 # cycle back into it breaks its compilation.)
 const SNAP_INTERVAL := 0.1
+const SNAP_DUE_EPSILON := 0.000001
+const ENEMY_PREDICT_TIME := 0.15
+const ENEMY_MAX_VISUAL_SPEED := 20.0
 const CAMP_INTERVAL := 0.25
 const ENEMY_RETREAT := 32 # reserved bit beyond the existing strike animation fields
 const SUPPLY_TAIL := 0xDA
@@ -130,7 +133,7 @@ func send_perimeter_alert(side: int, gate: bool) -> void:
 
 func send_day_begin(bonus: int) -> void:
 	client.send_event({"e": "day_begin", "night": game.night, "bonus": bonus, "phase_time": game.phase_time,
-		"perk_delay": game.dawn_perk_delay})
+		"perk_delay": game.dawn_perk_delay, "collapse": true})
 
 func broadcast_enemy_dead(net_id: int, kind: String) -> void:
 	client.send_event({"e": "enemy_dead", "id": net_id, "kind": kind})
@@ -149,6 +152,10 @@ func request_damage(net_id: int, amount: float, at: Vector2) -> void:
 ## The host froze/unfroze the shared world (its ESC pause): guests stop their tick too.
 func send_world_pause(on: bool) -> void:
 	client.send_event({"e": "world_pause", "on": on})
+
+## Report only the rounds moved out of the reserve, not every shot or the entire kit.
+func report_ammo_spent(weapon_id: String, rounds: int) -> void:
+	client.send_to_host(var_to_bytes({"e": "ammo_spent", "weapon": weapon_id, "rounds": rounds}))
 
 func report_medkit_used() -> void:
 	client.send_event({"e": "medkit_used"})
@@ -222,6 +229,11 @@ func request_action(action: String, id := "", slot := -1, at := Vector2.INF) -> 
 
 # ---------------------------------------------------------------- host side
 
+static func _next_snapshot_delay(remaining: float) -> float:
+	# Keep ordinary frame overshoot; after missing a whole slot, restart from
+	# this snapshot instead of trying to send stale snapshots in a burst.
+	return SNAP_INTERVAL + remaining if remaining > SNAP_DUE_EPSILON - SNAP_INTERVAL else SNAP_INTERVAL
+
 func _process(delta: float) -> void:
 	if game == null or client == null or client.legacy:
 		return
@@ -235,8 +247,8 @@ func _process(delta: float) -> void:
 			camp_in = CAMP_INTERVAL
 			send_camp()
 		snap_in -= delta
-		if snap_in <= 0.0:
-			snap_in = SNAP_INTERVAL
+		if snap_in <= SNAP_DUE_EPSILON:
+			snap_in = _next_snapshot_delay(snap_in)
 			client.send_world(build_snapshot())
 			_record_history()
 	elif is_guest():
@@ -476,8 +488,24 @@ func _on_host_request(from: int, data: PackedByteArray) -> void:
 					if _damage_allowed(from, e, msg):
 						game.damage_enemy(e, clampf(float(msg.get("amount", 0.0)), 0.0, 400.0), true)
 					break
+		"ammo_spent":
+			if client.players.has(from) and from != client.me and game.active and _rate_ok(req_windows, from, 10):
+				_host_apply_ammo_spent(from, msg)
 		"req":
 			_host_do_request(from, msg)
+
+## Consumption can only decrease the requesting player's own purchased reserve.
+func _host_apply_ammo_spent(from: int, msg: Dictionary) -> void:
+	var id := str(msg.get("weapon", ""))
+	var rounds = msg.get("rounds", 0)
+	if id == "pistol" or not Rules.WEAPONS.has(id) or not (rounds is int) or rounds <= 0:
+		return
+	var limit := ceili(float(Rules.WEAPONS[id].size) * (1.0 + float(Rules.PERKS.mags.step) * int(Rules.PERKS.mags.max)))
+	if rounds > limit:
+		return
+	var ledger := _ledger_for(from)
+	if ledger.weapons.has(id):
+		ledger.reserves[id] = maxi(0, int(ledger.reserves.get(id, 0)) - rounds)
 
 func _host_do_request(from: int, msg: Dictionary) -> void:
 	var action := str(msg.get("action", ""))
@@ -501,6 +529,10 @@ func _host_do_request(from: int, msg: Dictionary) -> void:
 			_host_charge(from, msg)
 
 func send_supply_bonus(to: int, id: int, coins: int, ammo_weapon: String) -> void:
+	var ledger := _ledger_for(to)
+	if ammo_weapon != "pistol" and Rules.WEAPONS.has(ammo_weapon) and ledger.weapons.has(ammo_weapon):
+		ledger.reserves[ammo_weapon] = mini(game.reserve_cap(ammo_weapon), int(ledger.reserves.get(ammo_weapon, 0))
+			+ int(Rules.WEAPONS[ammo_weapon].size) * 2)
 	client.send_direct(to, CoopClient.EVENT, var_to_bytes({"e": "supply_bonus", "id": id,
 		"coins": coins, "ammo_weapon": ammo_weapon}))
 
@@ -644,7 +676,11 @@ func _on_event(from: int, event: Dictionary) -> void:
 			if is_guest() and from == client.host and int(event.get("night", 0)) == game.night:
 				game.show_perimeter_alert(int(event.get("side", -1)), bool(event.get("gate", false)))
 		"day_begin":
-			if is_guest():
+			if is_guest() and from == client.host:
+				var incoming := int(event.get("night", game.night))
+				if bool(event.get("collapse", false)) and incoming > game.remote_dawn_seen and incoming >= game.night:
+					for net_id in enemy_proxies.keys():
+						_guest_enemy_dead(int(net_id), false)
 				game.apply_remote_day(event)
 		"camp":
 			if is_guest() and event.get("snap") is Dictionary:
@@ -678,7 +714,7 @@ func _on_event(from: int, event: Dictionary) -> void:
 				if takeover_pending and _handover_complete():
 					apply_dump(_handover_assembled())
 
-func _guest_enemy_dead(net_id: int) -> void:
+func _guest_enemy_dead(net_id: int, hit_effect := true) -> void:
 	var e = enemy_proxies.get(net_id, null)
 	if e == null:
 		return
@@ -688,7 +724,7 @@ func _guest_enemy_dead(net_id: int) -> void:
 	if e.bar != null and is_instance_valid(e.bar):
 		e.bar.queue_free()
 		e.bar = null
-	if not e.retreating:
+	if hit_effect and not e.retreating:
 		game.spark(e.at, 0.9, 0.27)
 	if e.anim != null and e.anim.has_role("dead"):
 		var body = game.get_script().Corpse.new()
@@ -716,6 +752,7 @@ func apply_snapshot(data: PackedByteArray) -> void:
 	game.mutants_left = int(snap.get("mutants", 0))
 	last_mutants = int(snap.get("mutants", 0))
 	var seq: int = int(snap.get("seq", 0))
+	var sample_interval := SNAP_INTERVAL * maxi(1, seq - last_seq) if last_seq >= 0 else SNAP_INTERVAL
 	if seq >= last_seq:
 		game.supply_drop.apply_state(game, snap.get("supply", {}))
 		game.supply_drop.remote_wait = float(snap.get("supply_preview", -1.0))
@@ -736,7 +773,7 @@ func apply_snapshot(data: PackedByteArray) -> void:
 		if e == null:
 			_spawn_enemy_proxy(rec)
 		else:
-			_update_enemy_proxy(e, rec)
+			_update_enemy_proxy(e, rec, sample_interval)
 	for id in enemy_proxies.keys():
 		if not seen.has(id):
 			_remove_enemy_proxy(int(id))
@@ -813,13 +850,16 @@ func _spawn_enemy_proxy(rec: Dictionary, proxy := true) -> void:
 	if p.get("boss", false) and not e.retreating:
 		game.ui.notice("%s вышел на лагерь" % p.get("title", "Босс"))
 
-func _update_enemy_proxy(e, rec: Dictionary) -> void:
-	var target := Vector2(float(rec.x), float(rec.z))
-	e.net_vel = (target - e.net_target) / SNAP_INTERVAL
-	if e.net_vel.length_squared() > 400.0:
-		e.net_vel = e.net_vel.normalized() * 20.0
+## Keep the network sample separate from the rendered/predicted position; predicted targets would
+## feed back into the next velocity estimate and alternate between overshooting and braked steps.
+static func _enemy_sample(e, target: Vector2, interval: float) -> void:
+	var previous_sample: Vector2 = e.net_target
+	e.net_vel = ((target - previous_sample) / maxf(SNAP_INTERVAL, interval)).limit_length(ENEMY_MAX_VISUAL_SPEED)
 	e.net_target = target
 	e.net_age = 0.0
+
+func _update_enemy_proxy(e, rec: Dictionary, interval: float) -> void:
+	_enemy_sample(e, Vector2(float(rec.x), float(rec.z)), interval)
 	e.net_yaw = float(rec.yaw)
 	e.floor_height = float(rec.floor)
 	e.max_hp = float(rec.max_hp)
@@ -1235,16 +1275,19 @@ func _update_fighter_proxy(unit, rec: Dictionary) -> void:
 	game.squad.show_bar(unit)
 	fighter_meta[unit.net_id] = meta
 
+## Bound both prediction during a stalled socket and corrections after a missed snapshot.
+static func _step_enemy_visual(e, delta: float) -> void:
+	e.net_age = minf(float(e.net_age) + delta, ENEMY_PREDICT_TIME)
+	var target: Vector2 = e.net_target + e.net_vel * e.net_age
+	var at: Vector2 = e.at
+	var blended := at.lerp(target, 1.0 - exp(-delta * 12.0))
+	e.at = at.move_toward(blended, delta * ENEMY_MAX_VISUAL_SPEED)
+
 ## Per-frame glide towards the newest snapshot (the RemotePlayers pattern, for the host's whole cast).
 func _step_guest(delta: float) -> void:
 	for e in enemy_proxies.values():
-		e.net_age += delta
-		if e.net_age < 0.25:
-			e.net_target += e.net_vel * delta
 		var previous: Vector2 = e.at
-		e.at = e.at.lerp(e.net_target, 1.0 - exp(-delta * 12.0))
-		if e.at.distance_to(e.net_target) > 6.0:
-			e.at = e.net_target
+		_step_enemy_visual(e, delta)
 		var stride: float = previous.distance_to(e.at)
 		if is_instance_valid(e.node):
 			e.node.position = World.to_3d(e.at, e.floor_height)

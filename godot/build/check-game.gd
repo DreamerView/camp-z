@@ -82,7 +82,8 @@ func verify() -> void:
 	var kills_at_dusk: int = game.kills
 	game.phase_time = 0.0
 	game.step_phase(0.0)
-	assert(game.enemies.is_empty() and game.retreats.has(foe) and foe.node.visible)
+	assert(game.enemies.is_empty() and game.retreats.is_empty() and foe.hp == 0.0 and foe.node.visible)
+	assert(game.corpses.any(func(body): return body.node == foe.node), "dawn plays the corpse animation")
 	assert(game.kills == kills_at_dusk and not game.paused and game.dawn_perk_delay > 0.0)
 	var gold_at_dawn: int = game.gold
 	game.step_phase(0.0)
