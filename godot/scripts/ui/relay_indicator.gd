@@ -36,7 +36,7 @@ func refresh(peer, enabled: bool) -> void:
 	last_ms = ms
 	last_transport = transport
 	var marker := "P2P / RELAY" if transport == "MIXED" else transport
-	if marker not in ["P2P", "RELAY", "P2P / RELAY"]:
+	if marker not in ["P2P", "RELAY", "P2P / RELAY", "LAN"]:
 		marker = "Сеть"
 	var tint := Style.MUT
 	match state:

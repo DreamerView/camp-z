@@ -7,6 +7,8 @@ const Wire = preload("res://scripts/net/relay_wire.gd")
 const SIGNAL := 9
 const FAST := 10
 const PROBE := 11
+const LAN_APP := 12
+const LAN_LABEL := "camp-z-lan"
 const OFFER := 1
 const ANSWER := 2
 const ICE := 3
@@ -39,6 +41,7 @@ class Link:
 
 var own: WeakRef
 var supported := false
+var lan := false
 var caps := {}      # room peer -> can negotiate RTC (all entries understand new frames)
 var links := {}
 var retry := {}
@@ -123,6 +126,8 @@ func _active(id: int, now: int) -> bool:
 
 func transport() -> String:
 	var now := Time.get_ticks_msec()
+	if lan:
+		return "LAN"
 	var active := 0
 	var ids := _peers()
 	for id: int in ids:
@@ -136,8 +141,8 @@ func latency() -> int:
 	var worst := -1
 	for id: int in _peers():
 		var routes := _sample(id)
-		var sample: Dictionary = routes.p2p if _active(id, now) else routes.relay
-		if sample.at >= 0 and now - int(sample.at) < PROBE_STALE_MS:
+		var sample: Dictionary = routes.p2p if lan or _active(id, now) else routes.relay
+		if sample.at >= 0 and now - int(sample.at) < PROBE_STALE_MS and (not lan or _active(id, now)):
 			worst = maxi(worst, int(sample.rtt))
 	return worst
 
@@ -148,7 +153,8 @@ func latency_status() -> String:
 		return "good" if worst <= 100 else ("fair" if worst <= 200 else "poor")
 	var now := Time.get_ticks_msec()
 	for id: int in ids:
-		var sample: Dictionary = _sample(id).relay
+		var routes := _sample(id)
+		var sample: Dictionary = routes.p2p if lan else routes.relay
 		if sample.at >= 0 and now - int(sample.at) >= PROBE_STALE_MS:
 			return "stale"
 	return "waiting" if not ids.is_empty() else "connected"
@@ -199,7 +205,7 @@ static func _fast_packet(kind: int, seq: int, data: PackedByteArray) -> PackedBy
 	return out
 
 func receive(kind: int, id: int, body: PackedByteArray, direct: bool) -> bool:
-	if kind not in [SIGNAL, FAST, PROBE]:
+	if kind not in [SIGNAL, FAST, PROBE, LAN_APP]:
 		return false
 	var c = own.get_ref()
 	if c == null or not c.players.has(id) or body.size() >= FRAME_LIMIT:
@@ -207,7 +213,9 @@ func receive(kind: int, id: int, body: PackedByteArray, direct: bool) -> bool:
 	if kind == SIGNAL:
 		if not direct and body.size() <= MAX_SDP + 64:
 			_signal_received(id, Wire.parse(body))
-	elif kind == FAST and caps.has(id):
+	elif kind == LAN_APP and direct and lan and _active(id, Time.get_ticks_msec()):
+		_lan_received(id, body)
+	elif kind == FAST and not lan and caps.has(id):
 		var fields := Wire.parse(body)
 		var subtype = fields.get(1, 0)
 		var seq = fields.get(2, 0)
@@ -225,7 +233,7 @@ func receive(kind: int, id: int, body: PackedByteArray, direct: bool) -> bool:
 			return true
 		seen[subtype] = seq
 		c._dispatch_game(subtype, id, data)
-	elif kind == PROBE and caps.has(id) and _star(id) and body.size() <= 16:
+	elif kind == PROBE and (direct or not lan) and caps.has(id) and _star(id) and body.size() <= 16:
 		var fields := Wire.parse(body)
 		var op = fields.get(1, 0)
 		var nonce = fields.get(2, 0)
@@ -286,7 +294,7 @@ func poll() -> void:
 			continue
 		for i in mini(link.channel.get_available_packet_count(), RX_PER_TICK):
 			var data := link.channel.get_packet()
-			if data.size() >= 2 and data.size() <= DATA_LIMIT and data[0] in [FAST, PROBE]:
+			if data.size() >= 2 and data.size() <= DATA_LIMIT and data[0] in [FAST, PROBE, LAN_APP]:
 				receive(data[0], id, data.slice(1), true)
 		var at: int = _sample(id).p2p.at
 		if (at >= 0 and now - at >= PROBE_STALE_MS) or (at < 0 and now >= link.deadline):
@@ -306,7 +314,7 @@ func poll() -> void:
 		var samples_for_id := _sample(id)
 		if _send_probe(id, PING, now, true):
 			samples_for_id.p2p.sent = now
-		if not _active(id, now) and _send_probe(id, PING, now, false):
+		if not lan and not _active(id, now) and _send_probe(id, PING, now, false):
 			samples_for_id.relay.sent = now
 
 func _close(id: int, now := -1) -> void:
@@ -323,10 +331,14 @@ func _close(id: int, now := -1) -> void:
 
 func _make(id: int, gen: int, now: int) -> Link:
 	var pc := WebRTCPeerConnection.new()
-	if pc.initialize({"iceServers": [{"urls": ["stun:stun.cloudflare.com:3478"]}]}) != OK:
+	var ice := [] if lan else [{"urls": ["stun:stun.cloudflare.com:3478"]}]
+	if pc.initialize({"iceServers": ice}) != OK:
 		retry[id] = now + RETRY_MS
 		return null
-	var channel := pc.create_data_channel(DATA_NAME, {"id": 0, "negotiated": true, "ordered": false, "maxRetransmits": 0})
+	var options := {"id": 0, "negotiated": true, "ordered": lan}
+	if not lan:
+		options["maxRetransmits"] = 0
+	var channel := pc.create_data_channel(LAN_LABEL if lan else DATA_NAME, options)
 	if channel == null:
 		pc.close()
 		retry[id] = now + RETRY_MS
@@ -360,7 +372,7 @@ func _description(type: String, sdp: String, id: int, gen: int) -> void:
 	if link == null or link.gen != gen or type not in ["offer", "answer"]:
 		return
 	if sdp.length() > MAX_SDP or link.pc.set_local_description(type, sdp) != OK \
-			or not _send_signal(id, OFFER if type == "offer" else ANSWER, gen, sdp):
+			or not _send_signal(id, OFFER if type == "offer" else ANSWER, gen, _lan_sdp(sdp) if lan else sdp):
 		_close(id, Time.get_ticks_msec())
 		return
 	link.local_set = true
@@ -372,7 +384,7 @@ func _candidate(mid: String, index: int, value: String, id: int, gen: int) -> vo
 	var link: Link = links.get(id)
 	if link == null or link.gen != gen or mid.length() > 32 or index < 0 or index > 4 or value.length() > 2048:
 		return
-	if link.local_ice_count >= MAX_ICE:
+	if link.local_ice_count >= MAX_ICE or (lan and not local_ice_candidate(value)):
 		return
 	link.local_ice_count += 1
 	if link.local_set:
@@ -408,16 +420,130 @@ func _signal_received(id: int, fields: Dictionary) -> void:
 		var mid := Wire.text(fields, 4)
 		if not index is int or index < 0 or index > 4 or mid.length() > 32 or detail.length() > 2048 or link.ice_count >= MAX_ICE:
 			return
+		if lan and not local_ice_candidate(detail):
+			return
 		link.ice_count += 1
 		if link.remote_set:
 			link.pc.add_ice_candidate(mid, index, detail)
 		else:
 			link.remote_ice.append([mid, index, detail])
 	elif (op == OFFER or (op == ANSWER and c.is_host())) and not link.remote_set:
-		if detail.is_empty() or detail.length() > MAX_SDP or link.pc.set_remote_description("offer" if op == OFFER else "answer", detail) != OK:
+		if detail.is_empty() or detail.length() > MAX_SDP or link.pc.set_remote_description("offer" if op == OFFER else "answer", _lan_sdp(detail) if lan else detail) != OK:
 			_close(id, now)
 			return
 		link.remote_set = true
 		for entry: Array in link.remote_ice:
 			link.pc.add_ice_candidate(entry[0], entry[1], entry[2])
 		link.remote_ice.clear()
+
+
+## The address group on the signaling server is only a discovery hint. Only
+## host ICE candidates with a local/private or link-local address (or browser
+## mDNS name) may negotiate. No STUN/TURN or inline ICE candidates in LAN mode.
+static func local_ice_candidate(candidate: String) -> bool:
+	if "\r" in candidate or "\n" in candidate:
+		return false
+	var chunks := candidate.split(" ", false)
+	if chunks.size() < 8 or not chunks[0].begins_with("candidate:") or chunks[6] != "typ" or chunks[7] != "host":
+		return false
+	var address := chunks[4].to_lower()
+	if address.ends_with(".local"):
+		return address.length() > 6 and address.length() <= 253
+	if not address.is_valid_ip_address():
+		return false
+	if ":" in address:
+		if address == "::1":
+			return true
+		var segment := address.get_slice(":", 0).hex_to_int()
+		return (segment & 0xfe00) == 0xfc00 or (segment & 0xffc0) == 0xfe80
+	var octets := address.split(".")
+	if octets.size() != 4:
+		return false
+	var first := int(octets[0])
+	var second := int(octets[1])
+	return first in [10, 127] or (first == 192 and second == 168) \
+		or (first == 172 and second >= 16 and second <= 31) or (first == 169 and second == 254)
+
+static func _lan_sdp(sdp: String) -> String:
+	var lines := PackedStringArray()
+	for line in sdp.split("\n"):
+		var field := line.strip_edges().to_lower()
+		if not field.begins_with("a=candidate:") and field != "a=end-of-candidates":
+			lines.append(line)
+	return "\n".join(lines)
+
+func lan_ready() -> bool:
+	if not lan:
+		return false
+	var ids := _peers()
+	if ids.is_empty():
+		return false
+	var now := Time.get_ticks_msec()
+	for id: int in ids:
+		if not _active(id, now):
+			return false
+	return true
+
+# Dedicated reliable/ordered channel in LAN mode. No gameplay fallback to WSS.
+# The host is the only forwarding node; it sets the origin for forwarded frames.
+func send_lan(kind: int, data: PackedByteArray, target := "") -> void:
+	var c = own.get_ref()
+	if c == null or not lan or not c.room_started or data.size() > DATA_LIMIT - 96:
+		return
+	if kind not in [c.STATE, c.EVENT, c.TO_HOST, c.TO_PLAYER, c.WORLD]:
+		return
+	if not c.is_host():
+		if kind != c.WORLD:
+			_lan_put(c.host, _lan_frame(kind, data, target))
+		return
+	var frame := _lan_frame(kind, data)
+	for id: int in _peers():
+		if target.is_empty() or c.wire_id_of(id) == target:
+			_lan_put(id, frame)
+
+static func _lan_frame(kind: int, data: PackedByteArray, target := "", origin := "") -> PackedByteArray:
+	var out := PackedByteArray([LAN_APP])
+	out.append_array(Wire.number(1, kind))
+	out.append_array(Wire.blob(2, data))
+	if not target.is_empty():
+		out.append_array(Wire.string(3, target))
+	if not origin.is_empty():
+		out.append_array(Wire.string(4, origin))
+	return out
+
+func _lan_put(id: int, content: PackedByteArray) -> void:
+	if _active(id, Time.get_ticks_msec()):
+		_put(id, content)
+
+func _lan_received(id: int, body: PackedByteArray) -> void:
+	var c = own.get_ref()
+	if c == null or not c.room_started:
+		return
+	var fields := Wire.parse(body)
+	var kind = fields.get(1, 0)
+	var bytes := Wire.bytes(fields, 2)
+	if kind not in [c.STATE, c.EVENT, c.TO_HOST, c.TO_PLAYER, c.WORLD]:
+		return
+	var target := Wire.text(fields, 3)
+	var origin := Wire.text(fields, 4)
+	if c.is_host():
+		if kind == c.WORLD or not origin.is_empty():
+			return
+		if not target.is_empty() and (not c.is_room_id(target) or not c.relay_ids.has(target)):
+			return
+		if kind == c.TO_HOST:
+			if target == c.relay_me:
+				c._dispatch_game(kind, id, bytes)
+			return
+		if target.is_empty() or target == c.relay_me:
+			c._dispatch_game(kind, id, bytes)
+		if target != c.relay_me:
+			var forward := _lan_frame(kind, bytes, "", c.wire_id_of(id))
+			for peer: int in _peers():
+				if peer != id and (target.is_empty() or c.wire_id_of(peer) == target):
+					_lan_put(peer, forward)
+	elif id == c.host and target.is_empty() and kind != c.TO_HOST:
+		var sender: int = id if origin.is_empty() else int(c.relay_ids.get(origin, 0))
+		if sender == c.me or not c.players.has(sender) or (kind == c.WORLD and sender != c.host):
+			return
+		c._dispatch_game(kind, sender, bytes)

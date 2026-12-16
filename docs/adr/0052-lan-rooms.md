@@ -1,0 +1,9 @@
+# ADR 0052: Isolated LAN rooms
+
+The browser cannot perform LocalSend-style multicast discovery by itself. The LAN screen uses the existing Relay v1 room operations on a separate WebSocket endpoint, /lan/ws. Internet access is required for listing rooms, lobby membership and signaling. The ordinary online endpoint and fallback are unchanged.
+
+On the Worker side, LAN sockets use a separate Durable Object per HMAC-scoped public network (IPv4 or IPv6 /64). Public LAN rooms are visible only within this scope; they never appear in the ordinary public menu. The public egress group is a discovery hint, not proof of the same Wi-Fi: CGNAT can group unrelated devices, and dual-stack egress can split devices on the same Wi-Fi. The list contains anonymous room counts before connection.
+
+Starting and entering a LAN game requires a working host-to-guest WebRTC channel. LAN only exchanges host ICE candidates with private/link-local or browser mDNS addresses; it does not contact STUN/TURN servers and removes inline ICE candidates from SDP. Relay is never a gameplay fallback. Routed gameplay (state, world, chat and actions) uses one reliable ordered direct channel per guest. The host forwards guest-to-guest frames; it authenticates their origin against the channel's roster identity. The client and server reject LAN gameplay frames arriving through the WebSocket. If the router isolates clients or a local route is blocked, LAN does not pretend the room is connected.
+
+Native builds without browser WebRTC do not offer a fake local connection. Connecting without an Internet control plane (offline discovery) is not implemented. Real separate-device and mobile-router testing remains necessary before relying on a given home router or provider. No Worker or client is deployed as part of development.

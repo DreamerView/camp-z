@@ -70,7 +70,7 @@ const TRAINING_TOUCH := [
 	["jump", "Прыжок", "через низкие препятствия"], ["reload", "Перезарядка", "патроны — у оружейника"],
 	["camp", "Кнопка снизу", "ремонт, наём, вход: что рядом"], ["moon", "Ночь", "касание начинает её раньше"],
 ]
-enum CoopPage { HUB, BROWSE, JOIN, CREATE }
+enum CoopPage { HUB, BROWSE, JOIN, CREATE, LAN }
 const TITLE_SIZE := 42
 const HERO_FRAME := Vector2(0.085, 0.655)          # top and height of the hero in the window; the width is between the arrows
 const HERO_FRAME_TOUCH := Vector2(0.06, 0.74)
@@ -117,6 +117,12 @@ var coop_join_button: Button
 var coop_create_button: Button
 var coop_list_join: Button
 var coop_refresh: Button
+var coop_lan_route: Button
+var coop_lan_create: Button
+var coop_lan_note: Label
+var coop_share: VBoxContainer
+var coop_lan_invite: Label
+var coop_lan_verified := false
 var coop_rooms_note: Label
 var coop_create_code: LineEdit
 var coop_visibility_note: Label
@@ -317,6 +323,12 @@ func _process(delta: float) -> void:
 		coop_indicator_in = 0.25
 		if is_instance_valid(coop_indicator):
 			coop_indicator.refresh(coop, coop_room.is_visible_in_tree())
+		if _lan_view() and coop != null and coop.in_room():
+			refresh_coop_play()
+			var verified: bool = coop.lan_ready()
+			if verified != coop_lan_verified:
+				coop_lan_verified = verified
+				_rebuild_coop_players()
 	if web_loading:
 		update_web_loading(delta)
 	if story_player != null:
@@ -836,6 +848,8 @@ func play_selected() -> void:
 			return
 		start()
 		return
+	if _lan_view() and not coop.lan_ready():
+		return
 	coop_play_confirmed = true
 	coop.set_hero(hero_id())
 	if coop.room_started:
@@ -852,6 +866,9 @@ func refresh_coop_play() -> void:
 	var pending := joined and coop_play_confirmed and not coop.room_started
 	hero_play.disabled = pending or coop_starting
 	hero_play.text = ("Запускаем…" if coop.is_host() else "Ждём хоста…") if pending else "Играть"
+	if joined and _lan_view() and not coop.lan_ready():
+		hero_play.disabled = true
+		hero_play.text = "Проверяем локальную сеть…"
 	story_button.visible = not joined
 
 ## How dark the camp is behind a page: all over, on the left, on the right.
@@ -1161,8 +1178,12 @@ func build_coop_page() -> void:
 	coop_browse = coop_route_card(coop_hub, "BrowseRooms", "Публичные комнаты", "Открытый список игр", "eye", CoopPage.BROWSE)
 	coop_route_card(coop_hub, "OpenJoinRoom", "Войти по коду", "Есть код или ссылка от друга", "next", CoopPage.JOIN)
 
+	coop_lan_route = coop_route_card(coop_hub, "OpenLanRooms", "По локальной сети", "Игры в одной сети Wi-Fi или Ethernet", "eye", CoopPage.LAN)
 	coop_catalog = Style.column(coop_entry, 8)
 	coop_catalog.name = "CoopCatalog"
+	coop_lan_note = Style.paragraph(coop_catalog, "Подключитесь к одной сети. Для поиска может понадобиться интернет; перед входом проверим прямое локальное соединение.", 16)
+	coop_lan_create = button("Создать локальную комнату", coop_catalog, create_room, true, "squad")
+	coop_lan_create.name = "CreateLanRoom"
 	coop_rooms_note = Style.paragraph(coop_catalog, "", 16)
 	coop_list = ItemList.new()
 	coop_list.name = "PublicRooms"
@@ -1249,20 +1270,22 @@ func build_coop_page() -> void:
 	coop_invite.grow_vertical = Control.GROW_DIRECTION_BOTH
 	HudScript.set_offsets(coop_invite, Vector4(-310 if touch else -400, 0, 0, 0))
 	var words := Style.column(coop_invite, 10 if touch else 14)
-	var private_code := Style.column(words, 6)
+	coop_share = Style.column(words, 6)
+	coop_lan_invite = Style.paragraph(words, "Друзья найдут комнату через «По локальной сети». Код не нужен.", 16)
+	var private_code := Style.column(coop_share, 6)
 	private_code.name = "InviteCode"
 	Style.caption(private_code, "Код комнаты")
 	coop_code_big = Style.text(private_code, "", 40 if touch else 52, Style.LIGHT, true, 700)
 	coop_code_big.add_theme_font_override("font", Style.display(700, 4))
 	var copy_code := button("Скопировать код", private_code, copy_code_text, false, "copy")
 	copy_code.name = "CopyCode"
-	Style.caption(words, "Ссылка для друзей")
+	Style.caption(coop_share, "Ссылка для друзей")
 	coop_link = LineEdit.new()
 	coop_link.name = "RoomLink"
 	coop_link.editable = false
 	coop_link.add_theme_font_size_override("font_size", 14)
-	words.add_child(coop_link)
-	var copy := button("Скопировать ссылку", words, copy_link, false, "copy")
+	coop_share.add_child(coop_link)
+	var copy := button("Скопировать ссылку", coop_share, copy_link, false, "copy")
 	copy.name = "CopyLink"
 	var leave := button("Выйти из комнаты", words, leave_coop_room, false, "exit", true)
 	leave.name = "LeaveRoom"
@@ -1313,10 +1336,16 @@ func _apply_coop_visibility() -> void:
 	var inside := coop != null and coop.in_room()
 	coop_entry.visible = not inside
 	coop_hub.visible = not inside and coop_view == CoopPage.HUB
-	coop_catalog.visible = not inside and coop_view == CoopPage.BROWSE
+	coop_catalog.visible = not inside and coop_view in [CoopPage.BROWSE, CoopPage.LAN]
+	coop_lan_note.visible = _lan_view()
+	coop_lan_create.visible = _lan_view()
+	coop_share.visible = not _lan_view()
+	coop_lan_invite.visible = _lan_view()
 	coop_join_form.visible = not inside and coop_view == CoopPage.JOIN
 	coop_create_form.visible = not inside and coop_view == CoopPage.CREATE
-	coop_heading.text = "КОМНАТА" if inside else ["СЕТЕВАЯ ИГРА", "ПУБЛИЧНЫЕ КОМНАТЫ", "ВХОД ПО КОДУ", "НОВАЯ КОМНАТА"][coop_view]
+	coop_heading.text = "КОМНАТА" if inside else ["СЕТЕВАЯ ИГРА", "ПУБЛИЧНЫЕ КОМНАТЫ", "ВХОД ПО КОДУ", "НОВАЯ КОМНАТА", "ПО ЛОКАЛЬНОЙ СЕТИ"][coop_view]
+	if inside and _lan_view():
+		coop_heading.text = "ЛОКАЛЬНАЯ СЕТЬ"
 	coop_room.visible = inside
 	coop_invite.visible = inside
 	coop_back.visible = not inside          # out of a room only by its own button
@@ -1365,6 +1394,7 @@ func open_coop() -> void:
 	coop_page.show()
 	set_backdrop(0.74, 0.9)
 	coop_browse.visible = not CoopClient.uses_legacy()
+	coop_lan_route.visible = not CoopClient.uses_legacy()
 	refresh_coop()
 
 func back_coop() -> void:
@@ -1387,17 +1417,23 @@ func close_coop() -> void:
 	coop_view = CoopPage.HUB
 	if coop != null:
 		coop.leave()
+		coop.lan_only = false
 	_set_coop_status("")
 	coop_page.hide()
 	show_home()
 
+func _lan_view() -> bool:
+	return coop_view == CoopPage.LAN
+
 func show_coop_view(view: CoopPage) -> void:
 	ensure_coop()
-	if coop.in_room() or (view == CoopPage.BROWSE and CoopClient.uses_legacy()):
+	if coop.in_room() or (view in [CoopPage.BROWSE, CoopPage.LAN] and CoopClient.uses_legacy()):
 		return
-	if coop_pending != "":
+	var lan := view == CoopPage.LAN
+	if not coop_pending.is_empty() or coop.lan_only != lan:
 		coop.leave()
 	coop_pending = ""
+	coop.lan_only = lan
 	coop_view = view
 	_set_coop_status("")
 	if view == CoopPage.CREATE:
@@ -1406,7 +1442,7 @@ func show_coop_view(view: CoopPage) -> void:
 		_style_mode_buttons()
 	refresh_coop()
 	_sync_coop_controls()
-	if view == CoopPage.BROWSE:
+	if view in [CoopPage.BROWSE, CoopPage.LAN]:
 		load_public_rooms()
 	elif not touch and view == CoopPage.JOIN and coop_join_form.is_visible_in_tree():
 		coop_code.grab_focus()
@@ -1420,6 +1456,7 @@ func _sync_coop_controls() -> void:
 	var busy := not coop_pending.is_empty()
 	coop_join_button.disabled = busy
 	coop_create_button.disabled = busy
+	coop_lan_create.disabled = busy
 	coop_public_button.disabled = busy
 	coop_private_button.disabled = busy
 	coop_code.editable = not busy
@@ -1442,7 +1479,7 @@ func _style_mode_buttons() -> void:
 	coop_visibility_note.text = "Войти могут друзья с кодом или ссылкой." if coop_private else "Комнату видно в открытом списке. Друзьям можно отправить ссылку."
 
 func load_public_rooms(after := "") -> void:
-	if coop_view != CoopPage.BROWSE or not coop_pending.is_empty():
+	if coop_view not in [CoopPage.BROWSE, CoopPage.LAN] or not coop_pending.is_empty():
 		return
 	coop_pending = "list"
 	coop_cursor = ""
@@ -1450,7 +1487,7 @@ func load_public_rooms(after := "") -> void:
 	coop_public_ids.clear()
 	coop_list.hide()
 	coop_list_join.hide()
-	coop_rooms_note.text = "Загружаем открытые комнаты…"
+	coop_rooms_note.text = "Ищем локальные комнаты…" if _lan_view() else "Загружаем открытые комнаты…"
 	_set_coop_status("")
 	_sync_coop_controls()
 	coop.list_public(after)
@@ -1474,7 +1511,10 @@ func show_public_rooms(rooms: Array, next_cursor: String) -> void:
 	var has_rooms := not coop_public_ids.is_empty()
 	coop_list.visible = has_rooms
 	coop_list_join.visible = has_rooms
-	coop_rooms_note.text = "Выбери комнату из списка." if has_rooms else "На этой странице нет открытых комнат. Можно создать свою."
+	if has_rooms:
+		coop_rooms_note.text = "Выбери комнату из списка."
+	else:
+		coop_rooms_note.text = "Локальных комнат пока нет. Можно создать свою." if _lan_view() else "На этой странице нет открытых комнат. Можно создать свою."
 	_sync_coop_controls()
 
 func _join_selected_room() -> void:
@@ -1488,10 +1528,10 @@ func _begin_room_request(message: String) -> void:
 	_sync_coop_controls()
 
 func create_room() -> void:
-	if coop_view != CoopPage.CREATE or not coop_pending.is_empty() or coop.in_room():
+	if coop_view not in [CoopPage.CREATE, CoopPage.LAN] or not coop_pending.is_empty() or coop.in_room():
 		return
 	var legacy := CoopClient.uses_legacy()
-	var private_room := legacy or coop_private
+	var private_room := not _lan_view() and (legacy or coop_private)
 	var preferred := coop_create_code.text.strip_edges() if private_room and not legacy else ""
 	if not preferred.is_empty() and not CoopClient.is_numeric_code(preferred):
 		_set_coop_status("Свой код должен состоять из шести цифр.", true)
@@ -1511,7 +1551,7 @@ func join_public_room(id: String) -> void:
 	coop.join_public(id, hero_id(), Profile.display_name())
 
 func join_room(value: String) -> void:
-	if not coop_pending.is_empty() or coop.in_room():
+	if _lan_view() or not coop_pending.is_empty() or coop.in_room():
 		return
 	var target := value.strip_edges()
 	var query_start := target.find("?")
@@ -1551,10 +1591,12 @@ func refresh_coop() -> void:
 		game.prepare_coop_heroes(coop)     # the friends' heroes load behind the menu, not when they appear in the run
 	if inside:
 		var title := "Публичная комната" if coop.code.is_empty() else "Приватная комната"
+		if _lan_view():
+			title = "Локальная комната"
 		if CoopClient.is_numeric_code(coop.code):
 			title += " " + coop.code
 		coop_title.text = "%s  ·  %d / %d" % [title, coop.players.size(), coop.room_size]
-		coop_link.text = coop.invite_link()
+		coop_link.text = "" if _lan_view() else coop.invite_link()
 		coop_code_big.text = coop.code
 		coop_code_big.get_parent().visible = not coop.code.is_empty()
 		_rebuild_coop_players()
@@ -1595,6 +1637,10 @@ func _rebuild_coop_players() -> void:
 			continue
 		var id = ids[slot]
 		var member: Dictionary = coop.players[id]
+		if _lan_view() and id != coop.me and not coop.lan_ready():
+			Style.glyph(line, "person", 20, Style.MUT)
+			Style.text(line, "Проверяем соединение…", 16, Style.MUT, true, 500)
+			continue
 		var known: bool = Rules.heroes().has(member.hero)
 		if known:
 			var face := Style.graphic(line, Style.portrait(member.hero))

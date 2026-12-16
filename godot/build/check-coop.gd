@@ -36,7 +36,7 @@ func verify() -> void:
 	for card in menu.coop_hub.get_children():
 		if card is Button:
 			route_labels.append(card.text)
-	assert(route_labels == ["Создать комнату", "Публичные комнаты", "Войти по коду"])
+	assert(route_labels == ["Создать комнату", "Публичные комнаты", "Войти по коду", "По локальной сети"])
 	assert(menu.start_button.find_child("Title", true, false).text == "НАЧАТЬ ИГРУ")
 	menu.show_coop_view(menu.CoopPage.JOIN)
 	menu.join_room("ab")

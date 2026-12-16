@@ -40,6 +40,10 @@ const ROOM_PAGE_SIZE := 12
 
 var socket := WebSocketPeer.new()
 var hybrid := Hybrid.new(self)
+var lan_only := false           # mode selected by the menu for the next connection
+var lan_active := false         # transport of the currently opened socket
+var lan_start_pending := false
+var lan_join_deadline := 0
 var chat_last_ms := {}
 var hello := {}                # create or join, sent once the socket opens
 var code := ""
@@ -74,7 +78,10 @@ func _exit_tree() -> void:
 	hybrid.reset()
 
 func active_transport() -> String:
-	return hybrid.transport()
+	return "LAN" if lan_active or (not in_room() and lan_only) else hybrid.transport()
+
+func lan_ready() -> bool:
+	return lan_active and hybrid.lan_ready()
 
 func game_latency_ms() -> int:
 	return hybrid.latency() if not legacy else -1
@@ -83,6 +90,8 @@ func game_latency_status() -> String:
 	if not in_room() or legacy:
 		# Keep disconnect/retry UI; never use the Worker-only number for this badge.
 		return relay_quality()
+	if lan_active and room_started and not lan_ready():
+		return "stale"
 	return hybrid.latency_status()
 
 static func server_url() -> String:
@@ -91,6 +100,12 @@ static func server_url() -> String:
 		if typeof(from_page) == TYPE_STRING and str(from_page).begins_with("ws"):
 			return str(from_page)
 	return str(ProjectSettings.get_setting("camp_z/coop/server", DEFAULT_SERVER))
+
+static func lan_server_url() -> String:
+	var base := server_url().trim_suffix("/")
+	if base.ends_with("/lan/ws"):
+		return base
+	return base.trim_suffix("/ws") + "/lan/ws"
 
 ## The room code in the page's address (?room=ABCDE), or "".
 static func code_in_page() -> String:
@@ -139,6 +154,8 @@ static func public_room_in_page() -> String:
 
 ## The link a friend opens to join this room.
 func invite_link() -> String:
+	if lan_active:
+		return ""
 	var page := "https://dreamerview.github.io/camp-z/"
 	if OS.has_feature("web"):
 		var here = JavaScriptBridge.eval("location.origin + location.pathname", true)
@@ -153,8 +170,8 @@ func invite_link() -> String:
 
 func create(name: String, hero: String, private_room := true, preferred_code := "") -> void:
 	var request := {"t": "create", "v": VERSION, "name": name, "hero": hero}
-	if not uses_legacy():
-		request.merge({"private": private_room, "preferred_code": preferred_code})
+	if lan_only or not uses_legacy():
+		request.merge({"private": private_room and not lan_only, "preferred_code": preferred_code if not lan_only else ""})
 	open(request)
 
 func list_public(after := "") -> void:
@@ -172,14 +189,20 @@ func open(message: Dictionary, reset_budget := true) -> void:
 	if reset_budget:
 		rejoin_left = 5
 	hello = message
-	legacy = uses_legacy()
+	lan_active = lan_only
+	legacy = not lan_active and uses_legacy()
+	hybrid.lan = lan_active
 	if not legacy:
 		hybrid.check_browser()
+	if lan_active and not hybrid.supported:
+		reset()
+		failed.emit("Локальная сеть требует браузер с WebRTC.")
+		return
 	ping_in = PING_EVERY
 	socket = WebSocketPeer.new()
 	socket.inbound_buffer_size = 1 << 20
 	socket.outbound_buffer_size = 1 << 20
-	var error := socket.connect_to_url(server_url())
+	var error := socket.connect_to_url(lan_server_url() if lan_active else server_url())
 	if error != OK:
 		reset()
 		failed.emit("Не удалось подключиться к серверу")
@@ -210,6 +233,8 @@ func leave() -> void:
 
 func reset() -> void:
 	hybrid.reset()
+	lan_start_pending = false
+	lan_join_deadline = 0
 	rtt_ms = -1
 	last_pong_ms = -1
 	ping_sent_ms = -1
@@ -228,6 +253,8 @@ func reset() -> void:
 	set_process(socket.get_ready_state() != WebSocketPeer.STATE_CLOSED)
 
 func start_run() -> void:
+	if lan_active and not lan_ready():
+		return
 	control({"t": "start"})
 
 func stop_run() -> void:
@@ -309,6 +336,9 @@ func send_direct(int_id: int, kind: int, data: PackedByteArray) -> void:
 func send_binary(kind: int, data: PackedByteArray, target := "") -> void:
 	if socket.get_ready_state() != WebSocketPeer.STATE_OPEN or not in_room():
 		return
+	if lan_active and kind in [STATE, EVENT, TO_HOST, TO_PLAYER, WORLD]:
+		hybrid.send_lan(kind, data, target)
+		return
 	if not legacy and kind in [STATE, WORLD] and hybrid.send_fast(kind, data, target):
 		return
 	_send_relay(kind, data, target)
@@ -316,6 +346,8 @@ func send_binary(kind: int, data: PackedByteArray, target := "") -> void:
 ## Explicit primary room socket path; used for signaling, reliable actions and fallback.
 func _send_relay(kind: int, data: PackedByteArray, target := "") -> bool:
 	if socket.get_ready_state() != WebSocketPeer.STATE_OPEN or not in_room():
+		return false
+	if lan_active and kind not in [PROFILE, STOP, START_AGAIN, Hybrid.SIGNAL]:
 		return false
 	var frame := PackedByteArray([kind])
 	frame.append_array(data)
@@ -372,6 +404,15 @@ func _process(delta: float) -> void:
 	elif state == WebSocketPeer.STATE_OPEN:
 		if not legacy:
 			hybrid.poll()
+		if lan_active:
+			if lan_ready():
+				lan_join_deadline = 0
+				if lan_start_pending:
+					on_control({"t": "started"})
+			elif lan_join_deadline > 0 and Time.get_ticks_msec() >= lan_join_deadline:
+				leave()
+				failed.emit("Не удалось установить локальное соединение. Проверьте Wi-Fi, VPN и изоляцию устройств.")
+				return
 		ping_in -= delta
 		if ping_in <= 0.0:
 			ping_in = PING_EVERY
@@ -412,6 +453,7 @@ func accept_pong(nonce: PackedByteArray, now := Time.get_ticks_msec()) -> void:
 ## Back into the same room after an unexpected drop (the host recognizes the device token and restores the kit).
 func _rejoin() -> void:
 	var target: Dictionary = resume_target
+	lan_only = bool(target.get("lan", false))
 	if str(target.get("mode", "")) == "public":
 		open({"t": "join_public", "room": str(target.target), "name": str(target.get("name", "")), "hero": str(target.get("hero", ""))}, false)
 	else:
@@ -475,10 +517,15 @@ func on_control(message: Dictionary) -> void:
 				players[int(message.id)].hero = str(message.hero)
 			room_changed.emit()
 		"started":
+			if lan_active and not is_host() and not lan_ready():
+				lan_start_pending = true
+				return
+			lan_start_pending = false
 			if not room_started:
 				room_started = true
 				started.emit()
 		"stopped":
+			lan_start_pending = false
 			room_started = false
 			stopped.emit()
 		"error":
@@ -643,7 +690,9 @@ func enter_relay_room(field: int, body: Dictionary) -> void:
 	on_control({"t": "room", "code": invite, "you": self_id,
 		"host": add_relay_id(Wire.text(info, 5)), "started": false,
 		"max": int(info.get(4, ROOM_CAPACITY)), "players": profiles})
-	resume_target = {"mode": "code" if invite != "" else "public",
+	if lan_active and not is_host():
+		lan_join_deadline = Time.get_ticks_msec() + 21000
+	resume_target = {"mode": "code" if invite != "" else "public", "lan": lan_active,
 		"target": invite if invite != "" else room_id,
 		"name": str(hello.get("name", "")), "hero": str(hello.get("hero", ""))}
 	rejoin_left = 5
@@ -684,6 +733,8 @@ func receive_relay_payload(body: Dictionary) -> void:
 	if not in_room() or not is_room_id(sender) or sender == relay_me or payload.is_empty():
 		return
 	var kind := payload[0]
+	if lan_active and kind not in [PROFILE, STOP, START_AGAIN, Hybrid.SIGNAL]:
+		return
 	var from: int = relay_ids.get(sender, 0)
 	if not players.has(from):
 		# The relay authenticates this sender. Recover a missing roster entry only from a hello/state.
