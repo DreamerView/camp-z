@@ -5,6 +5,7 @@ extends RefCounted
 const Style = preload("res://scripts/interface_style.gd")
 const Rules = preload("res://scripts/rules.gd")
 const Profile = preload("res://scripts/player_profile.gd")
+const MatchRoster = preload("res://scripts/ui/match_roster.gd")
 const PERK_ICONS := {
 	"vitality": "heart", "firepower": "fire", "trigger": "ammo", "hands": "reload", "mags": "crate",
 	"legs": "boot", "medic": "medkit", "looter": "coin",
@@ -45,7 +46,8 @@ static func heading(hud, parent: Control, small: String, big: String) -> void:
 static func pause(hud) -> void:
 	var game = hud.game
 	var day: bool = game.phase == "day"
-	var stack := left_column(hud, 340)
+	var network_menu: bool = game.active and game.coop_peer != null and (game.coop_peer.in_room() or not game.coop_peer.resume_target.is_empty())
+	var stack: VBoxContainer = MatchRoster.mount(hud) if network_menu else left_column(hud, 340)
 	heading(hud, stack, "Обучение" if game.tutorial != null else ("День %d" if day else "Ночь %d") % game.night, "Пауза")
 	Style.gap(stack, 12 if hud.has_touch else 28)
 	var resume := row(hud, stack, "Resume", "Продолжить игру", game.resume_run)
@@ -57,6 +59,9 @@ static func pause(hud) -> void:
 	Style.text(stack, "v" + hud.game_version(), 14, Style.MUT, true, 500)
 	if not hud.has_touch:
 		Style.defer_menu_focus(resume)
+
+	if network_menu:
+		return
 
 	# how the run stands
 	var card := Style.box(hud.overlay, Style.flat(Style.SURFACE, 16 if hud.has_touch else 24))

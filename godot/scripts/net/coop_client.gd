@@ -87,6 +87,11 @@ func lan_ready() -> bool:
 func supports_lan_join_sync(id: int) -> bool:
 	return lan_active and lan_join_sync_peers.has(id)
 
+func peer_network(id: int) -> Vector2i:
+	if not in_room() or not players.has(id) or id == me or (not is_host() and id != host):
+		return Vector2i(Hybrid.Route.UNKNOWN, -1)
+	return Vector2i(Hybrid.Route.RELAY, -1) if legacy else hybrid.peer_network(id)
+
 func game_latency_ms() -> int:
 	return hybrid.latency() if not legacy else -1
 

@@ -32,6 +32,10 @@ class Remote:
 	var dead := false
 	var armor := 0.0               # vest points, from the state tail byte (the host validates purchases against it)
 	var age := 0.0
+	var state_at := -1
+	var hp_percent := -1
+	var armor_known := false
+	var host_network := Vector2i(CoopClient.Hybrid.Route.UNKNOWN, -1)
 
 var game: Node
 var client: CoopClient
@@ -96,6 +100,12 @@ func own_state() -> PackedByteArray:
 	out.put_u8(int(clampf(game.hero_hp / maxf(game.hero_max_hp, 1.0), 0.0, 1.0) * 255.0))
 	out.put_u8(int(clampf(game.armor, 0.0, 255.0)))   # tail byte: the host caps vest purchases against it
 	out.put_u8(maxi(0, HERO_WIRE.find(game.hero_id)))
+	# A guest's current leg to the host, for teammates who cannot measure it
+	# directly in the star. The host uses its own probes instead. No new frames.
+	if client.in_room() and not client.legacy and not client.is_host():
+		var path := client.peer_network(client.host)
+		out.put_u8(path.x)
+		out.put_u16(clampi(path.y, 0, 65534) if path.y >= 0 else 65535)
 	return out.data_array
 
 func fired() -> void:
@@ -122,7 +132,7 @@ func on_state(from: int, data: PackedByteArray) -> void:
 	var vz := reader.get_float()
 	var flags := reader.get_u8()
 	var weapon_index := reader.get_u8()
-	reader.get_u8()   # hp share (drawn nowhere yet; death comes from the flag bit)
+	var hp_share := reader.get_u8()
 	var armor_value := -1.0
 	if data.size() > 27:
 		armor_value = float(reader.get_u8())
@@ -131,6 +141,12 @@ func on_state(from: int, data: PackedByteArray) -> void:
 		var selected := reader.get_u8()
 		if selected < HERO_WIRE.size():
 			sent_hero = HERO_WIRE[selected]
+	var network := Vector2i(CoopClient.Hybrid.Route.UNKNOWN, -1)
+	if data.size() == 32 and from != client.host:
+		var route := reader.get_u8()
+		var ping := reader.get_u16()
+		if (client.lan_active and route == CoopClient.Hybrid.Route.LAN) or (not client.lan_active and route in [CoopClient.Hybrid.Route.WEBRTC, CoopClient.Hybrid.Route.RELAY]):
+			network = Vector2i(route, ping if ping < CoopClient.Hybrid.PROBE_STALE_MS else -1)
 	var values := [x, z, height, yaw, vx, vz]
 	for v in values:
 		if not is_finite(v):
@@ -163,8 +179,12 @@ func on_state(from: int, data: PackedByteArray) -> void:
 			remote.animator.revive()
 	remote.dead = dead
 	remote.age = 0.0
-	if armor_value >= 0.0:
+	remote.state_at = Time.get_ticks_msec()
+	remote.hp_percent = 0 if dead else maxi(1, roundi(hp_share * (100.0 / 255.0)))
+	remote.armor_known = armor_value >= 0.0
+	if remote.armor_known:
 		remote.armor = armor_value
+	remote.host_network = network
 	if remote.at.distance_to(at) > SNAP:
 		remote.at = at
 

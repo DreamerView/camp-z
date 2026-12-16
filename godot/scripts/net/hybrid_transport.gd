@@ -26,6 +26,9 @@ const MAX_ICE := 48
 const MAX_SDP := 16384
 const RX_PER_TICK := 32
 const CAPABILITY := 1
+# Compact STATE tail uses these stable values. RTT is always game peer-to-peer,
+# measured across whichever path is currently selected, never the Worker-only ping.
+enum Route { UNKNOWN, LAN, WEBRTC, RELAY }
 
 class Link:
 	var pc: WebRTCPeerConnection
@@ -123,6 +126,18 @@ func _active(id: int, now: int) -> bool:
 		return false
 	var at: int = _sample(id).p2p.at
 	return at >= 0 and now - at < PROBE_STALE_MS
+
+func peer_network(id: int, now := Time.get_ticks_msec()) -> Vector2i:
+	if not _star(id):
+		return Vector2i(Route.UNKNOWN, -1)
+	var direct := _active(id, now)
+	if lan and not direct:
+		return Vector2i(Route.UNKNOWN, -1)
+	var route := Route.LAN if lan else (Route.WEBRTC if direct else Route.RELAY)
+	var routes: Dictionary = samples.get(id, {})
+	var sample: Dictionary = routes.get("p2p" if direct else "relay", {})
+	var at := int(sample.get("at", -1))
+	return Vector2i(route, int(sample.rtt) if at >= 0 and now - at < PROBE_STALE_MS else -1)
 
 func transport() -> String:
 	var now := Time.get_ticks_msec()
