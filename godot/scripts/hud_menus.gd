@@ -48,7 +48,7 @@ static func pause(hud) -> void:
 	var day: bool = game.phase == "day"
 	var network_menu: bool = game.active and game.coop_peer != null and (game.coop_peer.in_room() or not game.coop_peer.resume_target.is_empty())
 	var stack: VBoxContainer = MatchRoster.mount(hud) if network_menu else left_column(hud, 340)
-	heading(hud, stack, "Обучение" if game.tutorial != null else ("День %d" if day else "Ночь %d") % game.night, "Пауза")
+	heading(hud, stack, "Обучение" if game.tutorial != null else ("День %d" if day else "Ночь %d") % game.night, "Меню матча" if network_menu else "Пауза")
 	Style.gap(stack, 12 if hud.has_touch else 28)
 	var resume := row(hud, stack, "Resume", "Продолжить игру", game.resume_run)
 	row(hud, stack, "Settings", "Настройки", func(): hud.show_menu("settings"))

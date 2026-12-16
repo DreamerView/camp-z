@@ -294,7 +294,7 @@ func _process(delta: float) -> void:
 		if kit_in <= 0.0:
 			kit_in = 0.5
 			_send_kit_if_changed()
-		if not game.active or game.paused or game.world_paused:
+		if not game.active or game.world_paused:
 			return
 		_step_guest(delta)
 
@@ -711,7 +711,8 @@ func _on_event(from: int, event: Dictionary) -> void:
 				var ledger := _ledger_for(from)
 				ledger.medkits = maxi(0, int(ledger.medkits) - 1)
 		"world_pause":
-			if is_guest():
+			# Older clients still emit this when the actual host opens its menu.
+			if is_guest() and from == client.host:
 				game.world_paused = bool(event.get("on", false))
 		"kit_restore":
 			if is_guest() and event.get("kit") is Dictionary:

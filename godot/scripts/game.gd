@@ -429,7 +429,7 @@ var coop_players: RemotePlayers
 var coop_world: CoopWorld
 var coop_peer: CoopClient
 var next_enemy_id := 1            # host enemy ids for replication (assigned at spawn, every mode)
-var world_paused := false         # co-op: the host paused the shared world (ESC menu); freezes tick() here
+var world_paused := false         # a legacy host can pause the world, never this guest's own controls
 var pending_hits := 0.0           # host blows that landed while this client was paused (perk pick, menu)
 var pending_push := Vector2.ZERO
 
@@ -829,6 +829,7 @@ func start_game() -> void:
 	stepping = 0
 	active = true
 	paused = false
+	world_paused = false
 	set_camp_menu(false)
 	firing = false
 	shoulder_aim = false
@@ -2064,17 +2065,21 @@ static func sim_steps(frame: float) -> int:
 	return maxi(1, ceili(minf(frame, MAX_FRAME) / MAX_STEP - 0.0001))
 
 func tick(delta: float) -> void:
-	if not active or paused or world_paused or ui.portrait:
+	var local_menu := paused or ui.portrait
+	if not active or (local_menu and not coop_active()):
 		return
 	step_player(delta)
 	if hero_hp <= 0:
 		finish()
 		return
-	if dawn_perk_delay > 0.0:
+	# A pre-3.14.1 host may still pause its world; this guest can look and move.
+	if world_paused:
+		return
+	if dawn_perk_delay > 0.0 and not local_menu:
 		dawn_perk_delay = maxf(0.0, dawn_perk_delay - delta / frame_time_scale)
 		if dawn_perk_delay <= 0.0:
 			offer_perks()
-			if paused:
+			if paused and not coop_active():
 				return
 	if kill_streak_left > 0.0:
 		kill_streak_left = maxf(0.0, kill_streak_left - delta / frame_time_scale)
@@ -2113,10 +2118,10 @@ func set_pause(value: bool) -> void:
 	shoulder_aim = false
 	look_finger = -1
 	ui.reset_touch()
-	if coop_is_host():
-		world_paused = value
-		coop_world.send_world_pause(value)   # the shared world freezes/unfreezes for every guest too
 	if paused:
+		move_local = Vector2.ZERO
+		move_velocity = Vector2.ZERO
+		world.camera.look_pending = Vector2.ZERO
 		ui.show_menu("pause")
 		if ability.save_due != 0:
 			save_profile()
@@ -2567,8 +2572,11 @@ func finish() -> void:
 
 func step_player(delta: float) -> void:
 	var aim_delta := delta / frame_time_scale
-	var input_blocked := pointer_input_blocked()
-	world.camera.apply_swipe()      # this frame's swipe turns this frame's run
+	var input_blocked := paused or ui.portrait or pointer_input_blocked()
+	if input_blocked:
+		world.camera.look_pending = Vector2.ZERO
+	else:
+		world.camera.apply_swipe()  # this frame's swipe turns this frame's run
 	var input := Vector2(
 		float(Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_RIGHT)) - float(Input.is_physical_key_pressed(KEY_A) or Input.is_physical_key_pressed(KEY_LEFT)),
 		float(Input.is_physical_key_pressed(KEY_S) or Input.is_physical_key_pressed(KEY_DOWN)) - float(Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP))
