@@ -73,3 +73,5 @@
 | [0048](adr/0048-unlimited-sprint.md) | бег и прыжок без выносливости |
 
 - [ADR-0049: поставка припасов с самолёта](adr/0049-airdrop-supplies.md)
+
+- [ADR-0050: Пережить ночь до рассвета](adr/0050-survive-until-dawn.md)

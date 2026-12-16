@@ -204,7 +204,7 @@ func check_game(catalog: NightCatalog) -> void:
 	# mutant: one big glowing boss in the wave, and the night only ends once it is down
 	night_of(game, 8, ["mutant"])
 	assert(game.mutants_left == 1)
-	game.remaining = game.mutant_at
+	game.phase_time *= 0.60
 	game.spawn_delay = 99.0
 	game.step_phase(0.01)
 	var mutant = game.enemies[-1]

@@ -13,6 +13,8 @@ const AbilityPanel = preload("res://scripts/ability_panel.gd")
 const CombatArt = preload("res://scripts/combat_hud_art.gd")
 const HudMenus = preload("res://scripts/hud_menus.gd")
 const Style = preload("res://scripts/interface_style.gd")
+const Supply = preload("res://scripts/supply_drop.gd")
+const WaveDirector = preload("res://scripts/night/wave_director.gd")
 const PAUSE_BACKDROP := preload("res://shaders/pause_backdrop.gdshader")
 const RADAR_MAP_PATH := "res://assets/ui/radar_map.webp"
 
@@ -336,6 +338,11 @@ var compass: CombatArt.Compass
 var map_position_panel: PanelContainer
 var map_position_label: Label
 var map_position := Vector2i(1000, 1000)
+var supply_panel: PanelContainer
+var supply_status: Label
+var supply_detail: Label
+var supply_bar: ProgressBar
+var supply_seen := 0
 var wallet_panel: PanelContainer       # money, kills, pause (desktop)
 var gold_label: Label
 var kills_label: Label
@@ -429,6 +436,7 @@ func bind(source) -> void:
 	make_vitals()
 	make_quest()
 	make_clock()
+	make_supply_panel()
 	make_wallet()
 	make_bag()
 	make_prompts()
@@ -527,6 +535,71 @@ func make_clock() -> void:
 	status.add_child(radar)
 	radar.set_anchors_preset(Control.PRESET_TOP_LEFT)
 	radar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+func make_supply_panel() -> void:
+	supply_panel = cluster(Control.PRESET_TOP_LEFT, Style.flat(Color(Style.DARK, 0.78), 9, 5))
+	supply_panel.name = "SupplyStatus"
+	var stack := Style.column(supply_panel, 3)
+	supply_status = Style.text(stack, "", 13 if has_touch else 15, Style.LIGHT, true, 600)
+	supply_detail = Style.text(stack, "", 12 if has_touch else 14, Style.ORANGE, true, 600)
+	supply_bar = Style.bar(stack, Style.ORANGE, 4)
+	supply_detail.hide()
+	supply_panel.hide()
+	quest_panel.resized.connect(place_supply_status)
+	quest_panel.visibility_changed.connect(place_supply_status)
+	supply_panel.visibility_changed.connect(place_supply_status)
+
+## Follow the actual height of the quest, including two-line titles. On wide phones keep the radar clear of the stick.
+func place_supply_status() -> void:
+	var quest_bottom := quest_panel.position.y + (quest_panel.size.y if quest_panel.visible else 0.0)
+	var left := 14.0 if has_touch else 26.0
+	var top := quest_bottom + 6.0
+	var panel_size := supply_panel.get_combined_minimum_size()
+	var width := maxf(panel_size.x, 190.0 if has_touch else 216.0)
+	set_offsets(supply_panel, Vector4(left, top, left + width, top + panel_size.y))
+	if has_touch:
+		var radar_top := maxf(166.0, quest_bottom + 8.0)
+		var radar_left := left + width + 10.0 if supply_panel.visible else 16.0
+		set_offsets(radar, Vector4(radar_left, radar_top, radar_left + 120.0, radar_top + 80.0))
+
+static func map_coordinates(at: Vector2) -> Vector2i:
+	var offset := at - Rules.CAMP_AT
+	return Vector2i(roundi(offset.x), roundi(-offset.y))
+
+static func coordinates_text(at: Vector2) -> String:
+	var coords := map_coordinates(at)
+	return "X %d   Y %d" % [coords.x, coords.y]
+
+func reset_supply_hud() -> void:
+	supply_seen = 0
+	supply_panel.hide()
+
+func refresh_supply(clear: bool) -> void:
+	var drop: Supply = game.supply_drop
+	var preview := drop.remote_wait if game.coop_is_guest() else drop.wait_progress()
+	var airborne := drop.running and drop.age < Supply.LAND
+	var seconds := ceili(drop.loot_left())
+	var show_wait := not airborne and seconds <= 0 and (preview >= 0.0 or drop.opened)
+	var show_status: bool = clear and game.active
+	supply_panel.visible = show_status and not ability_covers_quest() and (airborne or seconds > 0 or show_wait)
+	if supply_panel.visible:
+		var relayout := supply_bar.visible != show_wait or supply_detail.visible != (seconds > 0)
+		supply_bar.visible = show_wait
+		supply_detail.visible = seconds > 0
+		if airborne:
+			supply_status.text = "Груз в пути"
+		elif show_wait:
+			supply_status.text = "Следующая помощь с неба"
+			supply_bar.value = maxf(preview, 0.07) * 100.0
+		else:
+			supply_status.text = coordinates_text(drop.at)
+			supply_detail.text = "До исчезновения  %02d:%02d" % [floori(seconds / 60.0), seconds % 60]
+		if relayout:
+			place_supply_status()
+	if show_status and seconds > 0 and drop.serial != supply_seen and signal_time <= 0.0 and not night_view.banner.visible:
+		var coords := coordinates_text(drop.at)
+		supply_seen = drop.serial
+		announce("ПОМОЩЬ С НЕБА ПРИШЛА", "%s   ·   Поспешите!" % coords, true)
 
 func make_wallet() -> void:
 	wallet_panel = cluster(Control.PRESET_TOP_RIGHT, Style.fade("top_right", Vector4(70, 20, 26, 16)))
@@ -935,7 +1008,7 @@ func refresh() -> void:
 	if not status.visible:
 		return
 	var from_camp: Vector2 = game.hero_at - Rules.CAMP_AT     # metres from the camp, Y to the north
-	var position_on_map := Vector2i(roundi(from_camp.x), roundi(-from_camp.y))
+	var position_on_map := map_coordinates(game.hero_at)
 	if position_on_map != map_position:
 		map_position = position_on_map
 		map_position_label.text = "X %d   Y %d" % [map_position.x, map_position.y]
@@ -944,8 +1017,9 @@ func refresh() -> void:
 	phase_label.text = "ДЕНЬ %d, ДО НОЧИ" % game.night if is_day else "НОЧЬ %d, ДО РАССВЕТА" % game.night
 	var seconds := ceili(game.phase_time)
 	time_label.text = "%02d:%02d" % [floori(seconds / 60.0), seconds % 60]
-	var left: int = game.remaining + game.enemies.size()
-	wave_label.text = "" if is_day else "Осталось врагов: %d" % left
+	var beat := WaveDirector.stage(game.night, game.phase_time)
+	var beats := ["Первая атака", "Натиск", "Последний натиск"]
+	wave_label.text = "" if is_day else "Волна %d · %s" % [game.night, beats[beat]]
 	refresh_quest()
 	if shown_hero != game.hero_id:
 		shown_hero = game.hero_id
@@ -972,7 +1046,7 @@ func refresh() -> void:
 	wallet_panel.visible = clear and not has_touch
 	bag_panel.visible = clear and not has_touch
 	action_panel.visible = clear and not has_touch
-	night_button.visible = is_day
+	night_button.visible = is_day and game.dawn_perk_delay <= 0.0 and not game.coop_is_guest()
 	combat_streak.show_progress(game.kill_streak, game.kill_streak_left / game.KILL_STREAK_WINDOW if clear else 0.0)
 	if camp_menu.visible != (journal_open and game.active):
 		camp_menu.visible = not camp_menu.visible
@@ -986,6 +1060,7 @@ func refresh() -> void:
 		refresh_prompt()
 	reticle.queue_redraw()
 	night_view.refresh(game)
+	refresh_supply(clear)
 	compass.visible = clear and not has_touch and not night_view.boss_panel.visible
 	if compass.visible and game.world != null and game.world.camera != null:
 		var ahead: Vector3 = -game.world.camera.global_transform.basis.z
@@ -1062,7 +1137,7 @@ func refresh_touch(is_day: bool, clear: bool) -> void:
 	touch_weapon.texture = Style.weapon(game.weapon)
 	var spare: int = game.reserve(game.weapon)
 	touch_spare.text = "/ ∞" if spare < 0 else "/%d" % spare
-	night_pill.visible = is_day and clear
+	night_pill.visible = is_day and clear and game.dawn_perk_delay <= 0.0 and not game.coop_is_guest()
 	scope_button.active = game.shoulder_aim
 	scope_button.queue_redraw()
 	if game.reload_time > 0:
@@ -1092,6 +1167,7 @@ func adapt_layout() -> void:
 		layout_desktop()
 	signal_panel.grow_vertical = Control.GROW_DIRECTION_END
 	night_view.layout(has_touch)
+	place_supply_status()
 	if overlay.visible and overlay.get_child_count() > 0 and menu_mode != "start":
 		show_menu(menu_mode)
 	camp_menu.layout(root.size, has_touch)
@@ -1119,7 +1195,6 @@ func layout_touch() -> void:
 	building_info.hide()
 	set_offsets(vital_panel, Vector4(0, 0, 240, 0))
 	set_offsets(quest_panel, Vector4(0, 86, 236, 86))
-	set_offsets(radar, Vector4(16, 166, 136, 246))
 	set_offsets(clock_panel, Vector4(-100, 6, 100, 6))
 	set_offsets(map_position_panel, Vector4(-60, 74, 60, 90))
 	place_round(menu_toggle, 43, 38, true)
@@ -1154,7 +1229,14 @@ func place_notice() -> void:
 		notice_panel.offset_left -= camp_menu.size.x * 0.5
 		notice_panel.offset_right -= camp_menu.size.x * 0.5
 
-func announce(title: String, subtitle: String) -> void:
+func announce(title: String, subtitle: String, avoid_supply := false) -> void:
+	var half := 300.0 if has_touch else 420.0
+	var top := 138.0 if has_touch else 172.0
+	if avoid_supply and supply_panel.visible:
+		var panel := supply_panel.get_rect()
+		if panel.end.x + 6.0 > root.size.x * 0.5 - half and panel.end.y + 8.0 > top:
+			top = panel.end.y + 8.0
+	set_offsets(signal_panel, Vector4(-half, top, half, top))
 	signal_title.text = title
 	signal_subtitle.text = subtitle
 	signal_time = 2.5

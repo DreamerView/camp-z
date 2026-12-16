@@ -10,6 +10,7 @@ const Squad = preload("res://scripts/squad.gd")
 const Survivors = preload("res://scripts/survivor_config.gd")
 const HeroAbility = preload("res://scripts/hero_ability.gd")
 const SupplyDrop = preload("res://scripts/supply_drop.gd")
+const WaveDirector = preload("res://scripts/night/wave_director.gd")
 const PLAYER_RADIUS := 0.425
 const STEP_HEIGHT := 0.26
 const BASE_REACH := 3.8
@@ -60,6 +61,9 @@ class Enemy:
 	var net_vel := Vector2.ZERO
 	var net_age := 0.0
 	var net_yaw := 0.0
+	var retreating := false
+	var exit_goal := Vector2.ZERO
+	var exit_time := 0.0
 	var strike_player := 0          # co-op int id of the remote hero this strike is aimed at (0: local hero)
 	## Setting the kind also keeps its moves and hunting reach at hand: looked up in Rules for every enemy every
 	## tick, they cost more than the moving itself.
@@ -87,6 +91,7 @@ class Enemy:
 	var strike_time := -1.0
 	var strike_kind := ""
 	var strike_structure := ""          # "camp" strikes: the camp structure it hits (the fence while it stands)
+	var assault_segment := ""          # the director's group objective, not the damage recipient until contact
 	var strike_segment := ""            # fence strikes: the one segment the blow lands on ("" elsewhere)
 	var strike_fighter
 	var strike_duration := STRIKE_DURATION
@@ -287,6 +292,9 @@ const SEARCH_AGAIN := 0.1
 var fire_delay := 0.0
 var enemies: Array[Enemy] = []
 var corpses: Array[Corpse] = []
+var retreats: Array[Enemy] = []
+var dawn_perk_delay := 0.0
+var remote_dawn_seen := 1
 var projectiles: Array[Projectile] = []
 var coins_paid := 0                     # loot rolls paid out this run: kills pay gold straight to the hero
 var gold_sound := 0.0                   # the coin sound plays at most this often in a crowd of kills
@@ -316,6 +324,9 @@ var mutant_at := 0
 var pack_left := 0                      # dogs still to come in the current pack
 var pack_from := Vector2.ZERO
 var spawn_sides: Array[int] = [0, 1, 2, 3]
+var group_assault := ""
+var group_number := -1
+var group_alerted := false
 var group_left := 0                     # zombies still to come in the current group
 var group_edge := 0                     # its side of the siege (0 east, 1 west, 2 south, 3 north)
 var group_along := 0.0                  # and where along that side it comes out
@@ -857,7 +868,11 @@ func clear_run() -> void:
 	separation_grid.clear()
 	reset_first_person_hero()
 	supply_drop.reset(0)
+	ui.reset_supply_hud()
 	last_supply_bonus = 0
+	dawn_perk_delay = 0.0
+	remote_dawn_seen = 1
+	retreats.clear()
 	for child in field.get_children():
 		field.remove_child(child)
 		child.queue_free()
@@ -2016,6 +2031,15 @@ func tick(delta: float) -> void:
 	if not active or paused or world_paused or ui.portrait:
 		return
 	step_player(delta)
+	if hero_hp <= 0:
+		finish()
+		return
+	if dawn_perk_delay > 0.0:
+		dawn_perk_delay = maxf(0.0, dawn_perk_delay - delta / frame_time_scale)
+		if dawn_perk_delay <= 0.0:
+			offer_perks()
+			if paused:
+				return
 	if kill_streak_left > 0.0:
 		kill_streak_left = maxf(0.0, kill_streak_left - delta / frame_time_scale)
 		if kill_streak_left == 0.0:
@@ -2024,6 +2048,7 @@ func tick(delta: float) -> void:
 	supply_drop.step(self, delta, not coop_is_guest())
 	step_camp(delta)
 	step_projectiles(delta)
+	step_retreats(delta)
 	step_enemies(delta)
 	if not coop_is_guest():
 		squad.step(self, delta)                  # a guest's fighters are host mirrors (CoopWorld)
@@ -2081,34 +2106,42 @@ func step_phase(delta: float) -> void:
 			start_night()
 			return
 		return
-	if remaining > 0 and enemies.size() < Rules.MAX_ENEMIES:
-		spawn_delay -= delta
-		if spawn_delay <= 0:
+	if phase_time <= 0.0:
+		start_day(true)
+		return
+	if phase_time <= WaveDirector.SPAWN_STOP:
+		return
+	var beat := WaveDirector.stage(night, phase_time)
+	var limit := WaveDirector.field_limit(night, beat, float(night_mods.spawn_count), Rules.MAX_ENEMIES)
+	var displayed := enemies.size() + retreats.size()
+	spawn_delay = maxf(0.0, spawn_delay - delta)
+	if spawn_delay <= 0.0 and enemies.size() < limit and displayed < Rules.MAX_ENEMIES:
+		if remaining <= 0 and phase_time > WaveDirector.REINFORCE_STOP:
+			# No time debt: a fast clear can get one extra squad, never a queued catch-up burst.
+			remaining = maxi(1, group_left)
+		if remaining > 0:
 			spawn_enemy()
 			remaining -= 1
-			# a dog pack runs in together, a moment apart; the wave comes in groups, each from one side
-			# with a breather between them, so it builds up over the night instead of one crowd at once
 			group_left -= 1
 			if pack_left > 0:
 				spawn_delay = 0.14
-			elif group_left <= 0:
+			elif group_left <= 0 or remaining <= 0:
 				start_group()
-				spawn_delay = GROUP_GAP * randf_range(0.8, 1.25)
+				spawn_delay = GROUP_GAP * WaveDirector.rest_factor(beat) * randf_range(0.8, 1.25)
 			else:
-				spawn_delay = spawn_interval * randf_range(0.4, 0.8)
-	if bosses_left > 0 and remaining <= boss_at and enemies.size() < Rules.MAX_ENEMIES:
-		spawn_enemy("tank")
-		bosses_left -= 1
-		boss_at = remaining / 3
-	if mutants_left > 0 and remaining <= mutant_at and enemies.size() < Rules.MAX_ENEMIES:
+				spawn_delay = spawn_interval * WaveDirector.rest_factor(beat) * randf_range(0.4, 0.8)
+	var progress := WaveDirector.progress(night, phase_time)
+	if enemies.size() + retreats.size() >= Rules.MAX_ENEMIES:
+		return
+	if mutants_left > 0 and WaveDirector.mutant_due(progress):
 		spawn_enemy("mutant")
 		mutants_left -= 1
-		mutant_at = remaining / 3
-	if remaining == 0 and bosses_left == 0 and mutants_left == 0 and enemies.is_empty() and phase_time <= Rules.NIGHT_END_THRESHOLD:
-		start_day()
+	elif WaveDirector.boss_due(progress, Rules.bosses(night), bosses_left):
+		spawn_enemy("tank")
+		bosses_left -= 1
 
 func start_night() -> void:
-	if not active or paused or phase != "day":
+	if not active or paused or dawn_perk_delay > 0.0 or phase != "day" or coop_is_guest():
 		return
 	set_camp_menu(false)
 	phase = "night"
@@ -2116,7 +2149,7 @@ func start_night() -> void:
 	# rolled once here; a second press can not reroll it (the manager keeps tonight until dawn)
 	var tonight := nights.begin(night)
 	night_mods = tonight.values
-	phase_time = maxf(Rules.NIGHT_END_THRESHOLD, 34 + night * 5)
+	phase_time = WaveDirector.duration(night)
 	var wave_size := floori(8 + night * 5 + pow(night, 1.25) * 2.2)
 	remaining = mini(Rules.MAX_WAVE, roundi(mini(Rules.MAX_ENEMIES, wave_size) * float(night_mods.spawn_count)))
 	spawn_delay = 0.65
@@ -2128,6 +2161,7 @@ func start_night() -> void:
 	pack_left = 0
 	spawn_sides = [0, 1, 2, 3]
 	group_left = 0
+	group_number = -1
 	if int(night_mods.spawn_sides) < 4:
 		# siege: the wave comes from fewer sides, the same ones all night (seeded)
 		spawn_sides.clear()
@@ -2135,7 +2169,7 @@ func start_night() -> void:
 		while spawn_sides.size() < maxi(1, int(night_mods.spawn_sides)):
 			spawn_sides.append(sides.pop_at(tonight.rng.randi() % sides.size()))
 	start_group()
-	var wave := "Волна приближается · %d заражённых" % remaining
+	var wave := "Переживи до рассвета"
 	if bosses_left > 0:
 		wave += " · Танк" if bosses_left == 1 else " · Танков: %d" % bosses_left
 	if mutants_left > 0:
@@ -2166,11 +2200,90 @@ func apply_remote_night(data: Dictionary) -> void:
 ## The next group of the wave: its size grows with the night, its side and spot are rolled.
 func start_group() -> void:
 	group_left = mini(18, 5 + night)
-	group_edge = spawn_sides[randi() % spawn_sides.size()]
-	var half := Rules.WAVE_BOUNDS.y if group_edge < 2 else Rules.WAVE_BOUNDS.x
-	group_along = randf_range(-half * 0.8, half * 0.8)
+	var previous := group_edge
+	group_number += 1
+	group_alerted = false
+	group_assault = ""
+	var available := spawn_sides.duplicate()
+	var gate: Dictionary = camp.fence_segments.get("gate", {})
+	var gate_center: Vector2 = gate.get("center", Vector2.INF)
+	var gate_side := perimeter_side(gate_center) if gate_center.is_finite() else -1
+	if night >= 2 and not camp.fence_segments.is_empty():
+		if group_number % 2 == 0 and gate_side >= 0 and available.has(gate_side) and float(gate.hp) > 0.0:
+			available = [gate_side]
+			group_assault = "gate"
+		elif available.size() > 1:
+			available.erase(previous)
+	var best := -INF
+	var camera: Camera3D = world.camera
+	var remotes := coop_remotes()
+	for side in available:
+		var half := Rules.WAVE_BOUNDS.y if side < 2 else Rules.WAVE_BOUNDS.x
+		for slot in 3:
+			var along := (float(slot) - 1.0) * half * 0.64 + (night_roll() - 0.5) * half * 0.24
+			if group_assault == "gate":
+				var offset := gate_center - Rules.CAMP_AT
+				along = (offset.y if side < 2 else offset.x) + (slot - 1) * 5.0 + (night_roll() - 0.5) * 5.0
+			var at := wave_edge_point(side, along)
+			var nearest := at.distance_to(hero_at)
+			for remote in remotes.values():
+				nearest = minf(nearest, at.distance_to(remote.at))
+			var rank := nearest * 0.12 + night_roll() * 4.0
+			if side == previous:
+				rank -= 8.0
+			if nearest < 14.0:
+				rank -= (14.0 - nearest) * 12.0
+			var sample := World.to_3d(at, 1.15)
+			if is_instance_valid(camera) and camera.is_position_in_frustum(sample) \
+				and obstacle_hit(camera.global_position, sample, null, 0.20) > 1.0:
+				rank -= 22.0
+			if rank > best:
+				best = rank
+				group_edge = side
+				group_along = along
+	if night >= 2 and group_assault.is_empty():
+		group_assault = perimeter_panel(group_edge, wave_edge_point(group_edge, group_along))
 
-func start_day() -> void:
+## Sides follow WaveDirector's edge order: east, west, south, north.
+func perimeter_side(at: Vector2) -> int:
+	var plate := camp_plate()
+	var local := (at - plate.get_center()) / (plate.size * 0.5).max(Vector2.ONE)
+	return (0 if local.x >= 0.0 else 1) if absf(local.x) >= absf(local.y) else (2 if local.y >= 0.0 else 3)
+
+## One physical panel for the whole group. Avoid tiny watch posts, broken panels and the gate on flank passes.
+func perimeter_panel(side: int, from: Vector2) -> String:
+	var pick := ""
+	var best := INF
+	for sid in camp.fence_def_order:
+		var seg: Dictionary = camp.fence_segments[sid]
+		var center: Vector2 = seg.center
+		if seg.kind != "panel" or float(seg.hp) <= 0.0 or not center.is_finite() or perimeter_side(center) != side:
+			continue
+		var distance := from.distance_squared_to(center)
+		if distance < best:
+			best = distance
+			pick = sid
+	return pick
+
+func show_perimeter_alert(side: int, gate: bool) -> void:
+	if phase != "night" or night < 2 or side < 0 or side > 3:
+		return
+	var sides := ["восток", "запад", "юг", "север"]
+	ui.notice("Группа идёт к воротам" if gate else "Атака на ограду: %s" % sides[side])
+
+static func wave_edge_point(edge: int, along: float) -> Vector2:
+	var bounds := Rules.WAVE_BOUNDS - Vector2(0.6, 0.6)
+	var point := Vector2(bounds.x * (1 if edge == 0 else -1), clampf(along, -bounds.y, bounds.y)) \
+		if edge < 2 else Vector2(clampf(along, -bounds.x, bounds.x), bounds.y * (1 if edge == 2 else -1))
+	return Rules.CAMP_AT + point
+
+func start_day(from_clock := false) -> void:
+	if phase != "night" or not active or coop_is_guest() or hero_hp <= 0.0:
+		return
+	var retreat_beat := from_clock and not enemies.is_empty()
+	begin_retreat()
+	remaining = 0
+	bosses_left = 0
 	var reward := nights.context.reward if nights.context != null else 1.0
 	var bonus := economy.dawn_bonus(night, float(night_mods.dawn_bonus), reward)
 	reset_nights()
@@ -2187,15 +2300,24 @@ func start_day() -> void:
 	ui.announce("РАССВЕТ", "Награда за ночь   +$%d" % bonus)
 	MusicManager.play_day()
 	play_sound("phase", -8.0)
-	offer_perks()
+	dawn_perk_delay = WaveDirector.PERK_BEAT if retreat_beat else 0.0
+	if not retreat_beat:
+		offer_perks()
 	if coop_is_host():
 		coop_world.send_day_begin(bonus)
 
 ## A guest's dawn, on the host's word: the same heal and top-up as solo; the dawn money is already in the
 ## shared wallet the host reports (see the snapshot header), so nothing is earned twice.
 func apply_remote_day(data: Dictionary) -> void:
+	var incoming := int(data.get("night", night))
+	if not active or hero_hp <= 0.0 or incoming <= remote_dawn_seen or incoming < night:
+		return
+	remote_dawn_seen = incoming
+	release_pin()
 	reset_nights()
-	night = int(data.get("night", night))
+	remaining = 0
+	bosses_left = 0
+	night = incoming
 	phase = "day"
 	phase_time = float(data.get("phase_time", Rules.DAY_TIME))
 	hero_hp = minf(hero_max_hp, hero_hp + 14)
@@ -2204,7 +2326,9 @@ func apply_remote_day(data: Dictionary) -> void:
 	ui.announce("РАССВЕТ", "Награда за ночь   +$%d" % int(data.get("bonus", 0)))
 	MusicManager.play_day()
 	play_sound("phase", -8.0)
-	offer_perks()
+	dawn_perk_delay = clampf(float(data.get("perk_delay", 0.0)), 0.0, WaveDirector.PERK_BEAT)
+	if dawn_perk_delay <= 0.0:
+		offer_perks()
 
 # ---------------------------------------------------------------- perks
 
@@ -2280,8 +2404,11 @@ func clear_field() -> void:
 		e.node.queue_free()
 	for body in corpses:
 		body.node.queue_free()
+	for e in retreats:
+		e.node.queue_free()
 	enemies.clear()
 	corpses.clear()
+	retreats.clear()
 
 ## Seeded per night when a night is on, so the same seed gives the same packs and golden zombies.
 func night_roll() -> float:
@@ -3133,9 +3260,15 @@ func spawn_enemy(kind := "") -> void:
 	e.golden = kind == "" and float(night_mods.golden_share) > 0.0 and night_roll() < float(night_mods.golden_share)
 	var p: Dictionary = Rules.ENEMIES[e.kind]
 	var edge: int = group_edge if spawn_sides.has(group_edge) else spawn_sides[randi() % spawn_sides.size()]
-	var bounds := Rules.WAVE_BOUNDS - Vector2(0.6, 0.6)
-	var along := group_along + randf_range(-GROUP_SPREAD, GROUP_SPREAD)
-	e.at = Rules.CAMP_AT + (Vector2(bounds.x * (1 if edge == 0 else -1), clampf(along, -bounds.y, bounds.y)) if edge < 2 else Vector2(clampf(along, -bounds.x, bounds.x), bounds.y * (1 if edge == 2 else -1)))
+	e.assault_segment = group_assault if kind == "" and night >= 2 and phase == "night" else ""
+	var spread := GROUP_SPREAD if e.assault_segment.is_empty() else minf(GROUP_SPREAD, 5.0)
+	var along := group_along + randf_range(-spread, spread)
+	e.at = wave_edge_point(edge, along)
+	if not group_alerted and not e.assault_segment.is_empty():
+		group_alerted = true
+		show_perimeter_alert(edge, e.assault_segment == "gate")
+		if coop_is_host():
+			coop_world.send_perimeter_alert(edge, e.assault_segment == "gate")
 	if in_pack:
 		e.at = bound(pack_from + Vector2(randf_range(-1.6, 1.6), randf_range(-1.6, 1.6)), 0.6)
 	elif pack_left > 0:
@@ -3243,6 +3376,96 @@ func refresh_enemy_ai(e: Enemy) -> void:
 		if e.at.distance_squared_to(e.ai_target) <= pow(float(jump.max) + 2.0, 2.0):
 			e.ai_timer = 0.0
 
+## Remove enemies from combat immediately, but keep their actual models until they leave.
+func begin_retreat() -> void:
+	if pinned_by != null:
+		release_pin()
+	for e in enemies.duplicate():
+		begin_enemy_retreat(e)
+
+func begin_enemy_retreat(e: Enemy) -> void:
+	if retreats.has(e):
+		return
+	enemies.erase(e)
+	detection.remove(e.detection_id)
+	e.detection_id = 0
+	e.retreating = true
+	e.strike_time = -1.0
+	e.pinning = false
+	e.windup = false
+	if e.anim != null:
+		e.anim.reuse(maxf(3.2, e.speed * ENEMY_MOVE_SCALE), fposmod(e.step / TAU, 1.0))
+	e.stuck = 0.0
+	e.detour_time = -5.0
+	e.detour = Vector2.ZERO
+	e.detour_path.clear()
+	e.exit_time = WaveDirector.RETREAT_LIFE
+	var offset := e.at - Rules.CAMP_AT
+	var edge := Vector2(offset.x / Rules.ARENA_HALF.x, offset.y / Rules.ARENA_HALF.y)
+	var bounds := Rules.ARENA_HALF - Vector2.ONE * 0.85
+	if absf(edge.x) >= absf(edge.y):
+		e.exit_goal = Rules.CAMP_AT + Vector2(bounds.x * (1.0 if edge.x >= 0.0 else -1.0), clampf(offset.y, -bounds.y, bounds.y))
+	else:
+		e.exit_goal = Rules.CAMP_AT + Vector2(clampf(offset.x, -bounds.x, bounds.x), bounds.y * (1.0 if edge.y >= 0.0 else -1.0))
+	if is_instance_valid(e.bar):
+		e.bar.queue_free()
+	e.bar = null
+	retreats.append(e)
+
+func step_retreats(delta: float) -> void:
+	if retreats.is_empty() or coop_is_guest():
+		return
+	for i in range(retreats.size() - 1, -1, -1):
+		var e := retreats[i]
+		e.exit_time -= delta
+		var heading := e.at.direction_to(e.exit_goal)
+		e.detour_time = maxf(-5.0, e.detour_time - delta)
+		if e.detour_time > 0.0:
+			heading = (heading + e.detour).normalized()
+		var stride := minf(e.at.distance_to(e.exit_goal), maxf(3.2, e.speed * ENEMY_MOVE_SCALE * 1.3) * delta)
+		var previous := e.at
+		var wish := previous + heading * stride
+		world.terrain_near_into(e.nearby_terrain, wish, wish, TERRAIN_PROBE_RADIUS)
+		var floor_limit := e.floor_height + STEP_HEIGHT
+		e.at = clip_ground_actor(wish, e.radius, e.floor_height, floor_limit, e.nearby_terrain, true)
+		e.floor_height = World.walk_height(e.at, floor_limit, e.nearby_terrain)
+		var moved := previous.distance_to(e.at)
+		if moved < stride * 0.2:
+			e.stuck += delta
+			if e.stuck >= 0.45:
+				e.stuck = 0.0
+				var side := heading.orthogonal()
+				if e.detour.dot(side) > 0.0 or (e.detour == Vector2.ZERO and e.net_id % 2 == 0):
+					side = -side
+				e.detour = side * 1.6
+				e.detour_time = 1.3
+		else:
+			e.stuck = 0.0
+		e.step += moved * 4.05
+		e.node.position = World.to_3d(e.at, e.floor_height)
+		e.node.rotation.y = lerp_angle(e.node.rotation.y, facing(heading), minf(1.0, delta * 8.0))
+		if e.anim != null:
+			e.anim.move(moved / maxf(delta, 0.0001), delta)
+		elif e.pose != null:
+			e.pose.step(e.step, minf(0.56, moved / maxf(delta * 3.8, 0.001)), -0.14)
+		var arrived := e.at.distance_squared_to(e.exit_goal) < 1.0
+		if arrived or e.exit_time <= 0.0:
+			retreats.remove_at(i)
+			# An enemy still visible at the edge or stuck at sunrise falls without paying kill loot.
+			var visible: bool = is_instance_valid(world.camera) and world.camera.is_position_in_frustum(e.node.position)
+			if (visible or not arrived) and e.anim != null and e.anim.has_role("dead"):
+				var body := Corpse.new()
+				body.node = e.node
+				body.anim = e.anim
+				body.kind = e.kind
+				body.life = maxf(CORPSE_TIME, e.anim.library.get_animation(e.anim.roles["dead"]).length)
+				e.anim.die("dead")
+				corpses.append(body)
+				if coop_is_host():
+					coop_world.broadcast_enemy_dead(e.net_id, e.kind)
+			else:
+				release_enemy(e.kind, e.node)
+
 func step_enemies(delta: float) -> void:
 	camp_warning = maxf(0, camp_warning - delta)
 	detour_query_delay = maxf(0.0, detour_query_delay - delta)
@@ -3295,7 +3518,8 @@ func step_enemies(delta: float) -> void:
 		e.detour_retry = maxf(0.0, e.detour_retry - delta)
 		if e.detour_time > 0.0 and not following_path:
 			heading = (heading + e.detour).normalized()
-		var speed := e.speed * ENEMY_MOVE_SCALE * e.ai_stalk
+		var assault_pace := 1.0 if e.assault_segment.is_empty() or camp_plate_distance(e.at) < 3.0 else 1.22
+		var speed := e.speed * ENEMY_MOVE_SCALE * e.ai_stalk * assault_pace
 		var previous := e.at
 		var step := minf(speed * delta, previous.distance_to(waypoint))
 		e.terrain_sample = e.at + heading * step
@@ -3575,6 +3799,16 @@ func enemy_target(at: Vector2) -> Vector2:
 func resolve_enemy_hits(e: Enemy) -> void:
 	if not targets_cached:
 		cache_targets()
+	if not e.assault_segment.is_empty() and is_instance_valid(camp_model) and camp.operational(CampState.FENCE):
+		var sid := e.assault_segment
+		if camp.fence_segments.has(sid) and camp.fence_segment_standing(sid) \
+				and camp_model.fence_segment_distance(sid, e.at) <= e.radius + 0.18:
+			if camp_closed_now and camp_plate_distance(e.at) < e.radius:
+				e.at = Camp.push_out_of_rect(e.at, e.radius, camp_plate())
+			elif not camp_closed_now:
+				e.at = camp_model.push_out_of_fence(e.at, e.radius).at
+			start_enemy_strike(e, "camp", CampState.FENCE, sid)
+			return
 	if camp_closed_now:
 		# the camp's plate is solid for enemies while the fence stands whole: touching it is hitting the
 		# one segment under the blow
@@ -3708,6 +3942,8 @@ func advance_enemy_strike(e: Enemy, delta: float) -> void:
 		target = e.strike_fighter.at
 	elif e.strike_kind == "camp":
 		target = camp_structure_point(e.strike_structure)
+		if not e.assault_segment.is_empty() and e.strike_segment == e.assault_segment:
+			target = camp.fence_segments.get(e.strike_segment, {}).get("center", target)
 	var heading := e.at.direction_to(target)
 	var before := e.strike_time
 	e.strike_time += delta
@@ -3805,6 +4041,17 @@ func hit_around(e: Enemy, reach: float, damage: float, push: float, front_only: 
 ## Who a hunter goes after: the nearest living one (hero or fighter) within its "hunts" range, the camp and
 ## structures only when nobody is near. Other enemies take the usual target.
 func hunt_target(e: Enemy) -> Vector2:
+	if not e.assault_segment.is_empty():
+		var seg: Dictionary = camp.fence_segments.get(e.assault_segment, {})
+		var center: Vector2 = seg.get("center", Vector2.INF)
+		if center.is_finite() and not camp_plate().grow(-0.8).has_point(e.at):
+			var inward := center.direction_to(Rules.CAMP_AT)
+			if float(seg.hp) > 0.0:
+				var flanking := float(e.net_id % 3 - 1) * 0.24
+				return center + inward * 0.30 + inward.orthogonal() * flanking
+			# Cross the actual breach before switching to buildings or the hero inside.
+			return center if e.at.distance_squared_to(center) > 1.3 and not camp_plate().has_point(e.at) else center + inward * 3.0
+		e.assault_segment = ""
 	var reach := e.hunts
 	if reach <= 0.0:
 		return enemy_target(e.at)
@@ -3953,16 +4200,22 @@ func land_enemy_strike(e: Enemy, target: Vector2) -> void:
 		return
 	var damage := e.damage * damage_scale * float(p.building)
 	var id := e.strike_structure
-	if e.strike_kind == "camp" and camp.operational(id) and camp_structure_distance(id, e.at) <= e.radius + 0.22:
-		strike_structure(e, id, damage * 0.82)
-	else:
+	if e.strike_kind != "camp" or not camp.operational(id):
 		return
+	var aimed := id == CampState.FENCE and not e.assault_segment.is_empty() and e.strike_segment == e.assault_segment \
+		and is_instance_valid(camp_model) and camp_model.fence_segment_distance(e.strike_segment, e.at) <= e.radius + 0.24
+	if not aimed and camp_structure_distance(id, e.at) > e.radius + 0.22:
+		return
+	# Coordinated blows cost real segment HP, but do not buff general enemy damage or the first night.
+	strike_structure(e, id, damage * (1.18 if aimed else 0.82))
 	spark(e.at.lerp(target, 0.45), 0.68, 0.12)
 	if e.at.distance_squared_to(hero_at) < 144:
 		play_sound("hit", -18.0)
 		detection.hear(e.detection_id, e.at, hero_at)
 
 func damage_enemy(e: Enemy, amount: float, by_player := false) -> void:
+	if e.retreating:
+		return
 	if e.proxy:
 		if coop_is_guest():
 			coop_world.request_damage(e.net_id, amount, e.at)   # the host's copy takes the blow, its death comes back as an event
@@ -4261,7 +4514,7 @@ func step_projectiles(delta: float) -> void:
 		var target := -1
 		for index in enemies.size():
 			var e := enemies[index]
-			if e == p.last_hit:
+			if e == p.last_hit or e.retreating:
 				continue
 			var fraction := cylinder_hit(p.at, end, e.at, e.radius + 0.046, e.height, e.floor_height)
 			if fraction < best:

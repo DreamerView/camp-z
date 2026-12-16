@@ -16,7 +16,7 @@ func verify() -> void:
 	game.night = 3
 	game.start_night()
 	assert(game.bosses_left == 1 and game.boss_at == game.remaining / 2)
-	game.remaining = game.boss_at
+	game.phase_time *= 0.49
 	game.spawn_delay = 99.0
 	game.step_phase(0.01)
 	assert(game.bosses_left == 0 and game.enemies.size() == 1)

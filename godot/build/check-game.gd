@@ -76,15 +76,18 @@ func verify() -> void:
 	var old_hp: float = foe.hp
 	game.step_projectiles(0.14)
 	assert(foe.hp < old_hp)
-	game.remaining = 0
-	game.phase_time = 0.0
-	game.step_phase(0.0)
-	assert(game.phase == "night")
-	game.kill_enemy(0, foe)
 	game.hero_hp = 50
 	game.camp.damage("fence", 40.0)
 	var gold_at_dusk: int = game.gold
+	var kills_at_dusk: int = game.kills
+	game.phase_time = 0.0
 	game.step_phase(0.0)
+	assert(game.enemies.is_empty() and game.retreats.has(foe) and foe.node.visible)
+	assert(game.kills == kills_at_dusk and not game.paused and game.dawn_perk_delay > 0.0)
+	var gold_at_dawn: int = game.gold
+	game.step_phase(0.0)
+	assert(game.gold == gold_at_dawn and game.night == 2, "dawn pays once")
+	game.tick(game.dawn_perk_delay + 0.01)
 	assert(game.phase == "day" and game.night == 2 and game.hero_hp == 64)
 	assert(is_equal_approx(game.camp.of("fence").hp, game.camp.of("fence").max_hp - 40.0), "dawn does not mend the camp")
 	assert(game.gold > gold_at_dusk and int(game.economy.totals.get("dawn", 0)) > 0, "surviving the night pays")
@@ -108,6 +111,7 @@ func verify() -> void:
 	game.tick(0.01)
 	assert(game.active, "only the hero's death ends the run")
 	assert(game.gold == gold_now and game.night == night_now and game.weapons.has("shotgun") and game.perks.vitality == 1)
+	game.start_night()
 	game.start_day()
 	game.pick_perk(game.perk_choices[0])
 	assert(game.camp.all_destroyed(), "dawn does not mend a broken camp")

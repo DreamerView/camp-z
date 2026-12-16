@@ -100,6 +100,7 @@ var seg_applied := {}
 ## segments' ground rectangles (world space), rebuilt with the boxes for enemies to push out of and strike.
 var seg_refs := {}
 var fence_rects: Array[Rect2] = []
+var fence_rect_by_id := {}
 var fence_rect_ids: Array[String] = []
 ## Structure id -> its modules' rectangles grouped by place: first the union of its first camp level's modules
 ## (its home: the tent, the medical post's corner, exactly as before camp levels), then groups of later camp
@@ -384,6 +385,7 @@ func rebuild_fence_segments() -> Array:
 	seg_refs.clear()
 	fence_rects.clear()
 	fence_rect_ids.clear()
+	fence_rect_by_id.clear()
 	var defs: Array = []
 	var fence_level: int = int((shown.get(CampState.FENCE, [1, false]) as Array)[0])
 	for module in modules():
@@ -398,8 +400,10 @@ func rebuild_fence_segments() -> Array:
 				var center := Vector3(box.get_center().x, 0.0, box.get_center().z)
 				defs.append({"id": sid, "kind": kind, "center": Vector2(center.x, center.z)})
 				seg_refs[sid] = [module, i]
+				var rect := Rect2(box.position.x, box.position.z, box.size.x, box.size.z)
+				fence_rect_by_id[sid] = rect
 				if not seg_destroyed(sid):
-					fence_rects.append(Rect2(box.position.x, box.position.z, box.size.x, box.size.z))
+					fence_rects.append(rect)
 					fence_rect_ids.append(sid)
 		else:
 			var sid := seg_id_for(module)
@@ -407,6 +411,7 @@ func rebuild_fence_segments() -> Array:
 			var rect := ground_rect(module)
 			defs.append({"id": sid, "kind": kind, "center": rect.get_center()})
 			seg_refs[sid] = [module, -1]
+			fence_rect_by_id[sid] = rect
 			if not seg_destroyed(sid):
 				fence_rects.append(rect)
 				fence_rect_ids.append(sid)
@@ -417,8 +422,14 @@ func post_standing(slot: int) -> bool:
 	var fence_level: int = int((shown.get(CampState.FENCE, [1, false]) as Array)[0])
 	return not seg_destroyed("w%d:%d" % [fence_level, slot])
 
-## Push a circle out of the standing fence segments' rectangles (enemies at the perimeter); returns
-## {"at": corrected place, "id": a segment it touched ("" when none)}.
+## Constant-time distance to an identified segment rather than the entire camp plate.
+func fence_segment_distance(sid: String, at: Vector2) -> float:
+	if not fence_rect_by_id.has(sid):
+		return INF
+	var rect: Rect2 = fence_rect_by_id[sid]
+	return at.distance_to(at.clamp(rect.position, rect.end))
+
+## Push a circle out of standing fences. Returns the corrected point and a touched segment id.
 func push_out_of_fence(at: Vector2, radius: float) -> Dictionary:
 	var touched := ""
 	var best := INF

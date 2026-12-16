@@ -16,6 +16,8 @@ const OPEN_LIFE := 14.0
 
 var rng := RandomNumberGenerator.new()
 var remaining := 0.0
+var wait_total := 1.0
+var remote_wait := -1.0
 var running := false
 var serial := 0
 var age := 0.0
@@ -37,7 +39,8 @@ func reset(seed_value: int) -> void:
 	age = 0.0
 	opened = false
 	open_left = 0.0
-	remaining = rng.randf_range(48.0, 82.0)
+	_schedule(rng.randf_range(48.0, 82.0))
+	remote_wait = -1.0
 	# Game.clear_run frees the node tree: don't retain stale nodes across a run.
 	plane = null
 	crate = null
@@ -58,12 +61,12 @@ func step(game, delta: float, authority: bool) -> void:
 	age += delta
 	if opened:
 		open_left -= delta
+		if authority:
+			remaining = maxf(0.0, remaining - delta)
 	if authority and ((opened and open_left <= 0.0) or age >= LAND + CLOSED_LIFE + OPEN_LIFE
 		or (not opened and age >= LAND + CLOSED_LIFE)):
 		_end()
 		return
-	if not landed and age >= LAND:
-		game.ui.notice("Ящик с припасами приземлился · " + zone())
 	if not landed:
 		_draw(game)
 
@@ -85,13 +88,13 @@ func _begin(game) -> void:
 		opened = false
 		open_left = 0.0
 		_draw(game)
-		game.ui.notice("Самолёт с припасами · " + zone())
 		return
-	remaining = 6.0 # no safe patch of ground this time; retry without a per-frame search
+	remaining = 6.0 # stay near the end of the bar while finding a safe patch
 
 func _end() -> void:
 	running = false
-	remaining = rng.randf_range(80.0, 145.0)
+	if not opened:
+		_schedule(rng.randf_range(80.0, 145.0))
 	if is_instance_valid(plane):
 		plane.hide()
 		crate.hide()
@@ -106,13 +109,21 @@ func claim(game, point: Vector2) -> int:
 	opened = true
 	open_left = OPEN_LIFE
 	_draw(game)
-	return rng.randi_range(45, 75)
+	var reward := rng.randi_range(45, 75)
+	_schedule(rng.randf_range(80.0, 145.0))
+	return reward
 
-func zone() -> String:
-	var relative := at - Rules.CAMP_AT
-	if absf(relative.x) >= absf(relative.y):
-		return "к востоку от лагеря" if relative.x >= 0.0 else "к западу от лагеря"
-	return "к югу от лагеря" if relative.y >= 0.0 else "к северу от лагеря"
+func _schedule(wait: float) -> void:
+	remaining = wait
+	wait_total = wait
+
+## The ETA stays hidden: this is an eased preview with a deliberate plateau, never a countdown.
+func wait_progress() -> float:
+	var t := clampf(1.0 - remaining / maxf(wait_total, 1.0), 0.0, 1.0)
+	return 0.07 + 0.68 * smoothstep(0.0, 0.66, t) + 0.19 * smoothstep(0.78, 1.0, t)
+
+func loot_left() -> float:
+	return clampf(LAND + CLOSED_LIFE - age, 0.0, CLOSED_LIFE) if running and not opened and age >= LAND else 0.0
 
 func state() -> Dictionary:
 	if not running:
@@ -120,7 +131,7 @@ func state() -> Dictionary:
 	return {"id": serial, "x": at.x, "z": at.y, "heading": heading, "age": age,
 		"opened": opened, "open_left": open_left}
 
-func apply_state(game, data: Dictionary, announce := true) -> void:
+func apply_state(game, data: Dictionary, _announce := true) -> void:
 	if data.is_empty():
 		if running:
 			_end()
@@ -145,8 +156,6 @@ func apply_state(game, data: Dictionary, announce := true) -> void:
 	var was_open := opened
 	opened = bool(data.get("opened", false))
 	open_left = clampf(until, 0.0, OPEN_LIFE)
-	if announce and (fresh or (not previously_landed and age >= LAND)) and not opened:
-		game.ui.notice(("Ящик с припасами приземлился · " if age >= LAND else "Самолёт с припасами · ") + zone())
 	if fresh or was_open != opened or not previously_landed:
 		_draw(game)
 

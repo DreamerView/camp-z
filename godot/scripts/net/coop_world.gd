@@ -15,7 +15,9 @@ const ActorPose = preload("res://scripts/actor_pose.gd")
 # cycle back into it breaks its compilation.)
 const SNAP_INTERVAL := 0.1
 const CAMP_INTERVAL := 0.25
+const ENEMY_RETREAT := 32 # reserved bit beyond the existing strike animation fields
 const SUPPLY_TAIL := 0xDA
+const SUPPLY_PREVIEW_TAIL := 0xDB
 const ANIM_ROLES := ["", "strike", "swipe", "jump_attack", "maul"]
 const ANIM_INDEX := {"strike": 1, "swipe": 2, "jump_attack": 3, "maul": 4}
 
@@ -121,8 +123,12 @@ func send_night_begin(context, wave: String) -> void:
 	client.send_event({"e": "night_begin", "state": game.nights.state(), "wave": wave,
 		"remaining": game.remaining, "phase_time": game.phase_time})
 
+func send_perimeter_alert(side: int, gate: bool) -> void:
+	client.send_event({"e": "perimeter_alert", "night": game.night, "side": side, "gate": gate})
+
 func send_day_begin(bonus: int) -> void:
-	client.send_event({"e": "day_begin", "night": game.night, "bonus": bonus, "phase_time": game.phase_time})
+	client.send_event({"e": "day_begin", "night": game.night, "bonus": bonus, "phase_time": game.phase_time,
+		"perk_delay": game.dawn_perk_delay})
 
 func broadcast_enemy_dead(net_id: int, kind: String) -> void:
 	client.send_event({"e": "enemy_dead", "id": net_id, "kind": kind})
@@ -257,7 +263,7 @@ func build_snapshot() -> PackedByteArray:
 	out.put_u32(game.kills)
 	out.put_u32(game.score)
 	var foes: Array = []
-	for e in game.enemies:
+	for e in game.enemies + game.retreats:
 		if not e.proxy:
 			foes.append(e)
 	out.put_u16(foes.size())
@@ -266,7 +272,9 @@ func build_snapshot() -> PackedByteArray:
 		var flags := 0
 		if e.golden:
 			flags |= 1
-		var striking: bool = e.strike_time >= 0.0 or e.pinning
+		if e.retreating:
+			flags |= ENEMY_RETREAT
+		var striking: bool = not e.retreating and (e.strike_time >= 0.0 or e.pinning)
 		if striking:
 			flags |= 2
 			flags |= int(ANIM_INDEX.get("maul" if e.pinning else e.strike_move, 1)) << 2
@@ -330,7 +338,7 @@ func build_snapshot() -> PackedByteArray:
 		var role_bytes := String(unit.role).to_utf8_buffer()
 		out.put_u8(mini(role_bytes.size(), 255))
 		out.put_data(role_bytes.slice(0, mini(role_bytes.size(), 255)))
-	# Optional tail: old clients stop after fighters and ignore it. Idle runs add no bytes.
+	# Optional tail: old clients ignore it. Waiting and open crates send a coarse preview, never the ETA.
 	var supply: Dictionary = game.supply_drop.state()
 	if not supply.is_empty():
 		out.put_u8(SUPPLY_TAIL)
@@ -341,6 +349,9 @@ func build_snapshot() -> PackedByteArray:
 		out.put_float(float(supply.age))
 		out.put_u8(1 if supply.opened else 0)
 		out.put_float(float(supply.open_left))
+	if supply.is_empty() or supply.opened:
+		out.put_u8(SUPPLY_PREVIEW_TAIL)
+		out.put_u8(roundi(game.supply_drop.wait_progress() * 100.0))
 	return out.data_array
 
 static func enemy_kind(index: int) -> String:
@@ -394,10 +405,18 @@ static func decode_snapshot(data: PackedByteArray) -> Dictionary:
 				var role_bytes: PackedByteArray = r.get_data(role_length)[1]
 				unit.role = role_bytes.get_string_from_utf8()
 		snap.fighters.append(unit)
-	if r.get_available_bytes() >= 26 and r.get_u8() == SUPPLY_TAIL:
-		snap["supply"] = {"id": int(r.get_u32()), "x": r.get_float(), "z": r.get_float(),
-			"heading": r.get_float(), "age": r.get_float(), "opened": r.get_u8() != 0,
-			"open_left": r.get_float()}
+	if r.get_available_bytes() >= 2:
+		var tail := r.get_u8()
+		if tail == SUPPLY_TAIL and r.get_available_bytes() >= 25:
+			snap["supply"] = {"id": int(r.get_u32()), "x": r.get_float(), "z": r.get_float(),
+				"heading": r.get_float(), "age": r.get_float(), "opened": r.get_u8() != 0,
+				"open_left": r.get_float()}
+			if r.get_available_bytes() >= 2:
+				tail = r.get_u8()
+			else:
+				tail = 0
+		if tail == SUPPLY_PREVIEW_TAIL:
+			snap["supply_preview"] = minf(r.get_u8(), 94.0) / 100.0
 	return snap
 
 func _on_world(from: int, data: PackedByteArray) -> void:
@@ -613,6 +632,9 @@ func _on_event(from: int, event: Dictionary) -> void:
 		"night_begin":
 			if is_guest():
 				game.apply_remote_night(event)
+		"perimeter_alert":
+			if is_guest() and from == client.host and int(event.get("night", 0)) == game.night:
+				game.show_perimeter_alert(int(event.get("side", -1)), bool(event.get("gate", false)))
 		"day_begin":
 			if is_guest():
 				game.apply_remote_day(event)
@@ -658,7 +680,8 @@ func _guest_enemy_dead(net_id: int) -> void:
 	if e.bar != null and is_instance_valid(e.bar):
 		e.bar.queue_free()
 		e.bar = null
-	game.spark(e.at, 0.9, 0.27)
+	if not e.retreating:
+		game.spark(e.at, 0.9, 0.27)
 	if e.anim != null and e.anim.has_role("dead"):
 		var body = game.get_script().Corpse.new()
 		body.node = e.node
@@ -687,6 +710,7 @@ func apply_snapshot(data: PackedByteArray) -> void:
 	var seq: int = int(snap.get("seq", 0))
 	if seq >= last_seq:
 		game.supply_drop.apply_state(game, snap.get("supply", {}))
+		game.supply_drop.remote_wait = float(snap.get("supply_preview", -1.0))
 	if last_seq >= 0 and seq > last_seq + 1:
 		missed_snapshots += seq - last_seq - 1
 	if seq > last_seq:
@@ -776,7 +800,9 @@ func _spawn_enemy_proxy(rec: Dictionary, proxy := true) -> void:
 	e.detection_id = game.detection.register(e)
 	game.enemies.append(e)
 	enemy_proxies[e.net_id] = e
-	if p.get("boss", false):
+	if proxy:
+		_mark_retreat_proxy(e, int(rec.flags))
+	if p.get("boss", false) and not e.retreating:
 		game.ui.notice("%s вышел на лагерь" % p.get("title", "Босс"))
 
 func _update_enemy_proxy(e, rec: Dictionary) -> void:
@@ -793,11 +819,23 @@ func _update_enemy_proxy(e, rec: Dictionary) -> void:
 	e.armor = e.max_armor * float(rec.armor_share) / 255.0
 	game.show_enemy_bar(e)
 	var flags := int(rec.flags)
+	_mark_retreat_proxy(e, flags)
 	if flags & 2 != 0 and e.anim != null:
 		var role: String = ANIM_ROLES[(flags >> 2) & 7]
 		if role != "" and e.strike_move != role and e.anim.has_role(role):
 			e.anim.play(role)
 		e.strike_move = role
+
+func _mark_retreat_proxy(e, flags: int) -> void:
+	if flags & ENEMY_RETREAT == 0 or e.retreating:
+		return
+	e.retreating = true
+	e.strike_move = ""
+	game.detection.remove(e.detection_id)
+	e.detection_id = 0
+	if is_instance_valid(e.bar):
+		e.bar.queue_free()
+	e.bar = null
 
 func _remove_enemy_proxy(net_id: int) -> void:
 	var e = enemy_proxies.get(net_id, null)
@@ -805,6 +843,7 @@ func _remove_enemy_proxy(net_id: int) -> void:
 		return
 	enemy_proxies.erase(net_id)
 	game.enemies.erase(e)
+	game.retreats.erase(e)
 	game.detection.remove(e.detection_id)
 	if e.bar != null and is_instance_valid(e.bar):
 		e.bar.queue_free()
@@ -822,14 +861,15 @@ func _on_leaving() -> void:
 
 func build_handover_parts() -> Array:
 	var foes: Array = []
-	for e in game.enemies:
+	for e in game.enemies + game.retreats:
 		if e.proxy:
 			continue
 		foes.append([e.net_id, e.kind, e.at.x, e.at.y,
 			e.node.rotation.y if is_instance_valid(e.node) else 0.0, e.floor_height,
 			e.hp, e.max_hp, e.armor, e.max_armor, e.step, e.speed, e.damage,
 			1 if e.golden else 0, e.ai_target.x, e.ai_target.y, e.flank,
-			e.strike_time, e.strike_kind, e.strike_move, e.hold, e.attack])
+			e.strike_time, e.strike_kind, e.strike_move, e.hold, e.attack,
+			e.retreating, e.exit_goal.x, e.exit_goal.y, e.exit_time, e.assault_segment])
 	var units: Array = []
 	for unit in game.squad.fighters:
 		units.append(_handover_fighter(unit, 0, 65535))
@@ -850,12 +890,15 @@ func build_handover_parts() -> Array:
 			"boss_at": game.boss_at, "mutant_at": game.mutant_at, "pack_left": game.pack_left,
 			"spawn_delay": game.spawn_delay, "spawn_interval": game.spawn_interval,
 			"group_left": game.group_left, "group_edge": game.group_edge, "group_along": game.group_along,
-			"spawn_sides": Array(game.spawn_sides), "pack_from": [game.pack_from.x, game.pack_from.y]},
+			"spawn_sides": Array(game.spawn_sides), "pack_from": [game.pack_from.x, game.pack_from.y],
+			"dawn_perk_delay": game.dawn_perk_delay, "group_assault": game.group_assault,
+			"group_number": game.group_number, "group_alerted": game.group_alerted},
 		"night": night_state, "camp": game.camp.snapshot(), "money": game.economy.money,
 		"totals": game.economy.totals.duplicate(), "kills": game.kills, "score": game.score,
 		"next_enemy": game.next_enemy_id,
 		"supply": game.supply_drop.state(), "supply_rng": game.supply_drop.rng.state,
-		"supply_remaining": game.supply_drop.remaining, "supply_serial": game.supply_drop.serial}
+		"supply_remaining": game.supply_drop.remaining, "supply_serial": game.supply_drop.serial,
+		"supply_wait_total": game.supply_drop.wait_total}
 	var parts: Array = []
 	var foe_parts: int = maxi(1, ceili(float(foes.size()) / 20.0))
 	var unit_parts: int = maxi(1, ceili(float(units.size()) / 6.0))
@@ -929,6 +972,12 @@ func apply_dump(data: Dictionary) -> void:
 		e.strike_move = str(arr[19])
 		e.hold = float(arr[20])
 		e.attack = float(arr[21])
+		if arr.size() >= 27:
+			e.assault_segment = str(arr[26])
+		if arr.size() >= 26 and bool(arr[22]):
+			game.begin_enemy_retreat(e)
+			e.exit_goal = Vector2(float(arr[23]), float(arr[24]))
+			e.exit_time = clampf(float(arr[25]), 0.0, 24.0)
 		max_enemy = maxi(max_enemy, int(arr[0]))
 	var max_fighter := 0
 	for fd in data.get("fighters", []):
@@ -957,11 +1006,15 @@ func apply_dump(data: Dictionary) -> void:
 	game.boss_at = int(phase.get("boss_at", 0))
 	game.mutant_at = int(phase.get("mutant_at", 0))
 	game.pack_left = int(phase.get("pack_left", 0))
+	game.dawn_perk_delay = clampf(float(phase.get("dawn_perk_delay", game.dawn_perk_delay)), 0.0, 2.6)
 	game.spawn_delay = float(phase.get("spawn_delay", 0.65))
 	game.spawn_interval = float(phase.get("spawn_interval", 1.0))
 	game.group_left = int(phase.get("group_left", 0))
 	game.group_edge = int(phase.get("group_edge", 0))
 	game.group_along = float(phase.get("group_along", 0.0))
+	game.group_assault = str(phase.get("group_assault", ""))
+	game.group_number = int(phase.get("group_number", -1))
+	game.group_alerted = bool(phase.get("group_alerted", false))
 	if phase.has("spawn_sides"):
 		var sides: Array[int] = []
 		for s in phase.spawn_sides:
@@ -987,6 +1040,7 @@ func apply_dump(data: Dictionary) -> void:
 		game.supply_drop.apply_state(game, data.supply, false)
 		game.supply_drop.rng.state = int(data.get("supply_rng", game.supply_drop.rng.state))
 		game.supply_drop.remaining = clampf(float(data.get("supply_remaining", 70.0)), 0.0, 145.0)
+		game.supply_drop.wait_total = clampf(float(data.get("supply_wait_total", game.supply_drop.remaining)), 1.0, 145.0)
 		game.supply_drop.serial = maxi(game.supply_drop.serial, int(data.get("supply_serial", 0)))
 	game.next_enemy_id = maxi(int(data.get("next_enemy", 1)), max_enemy + 1)
 	next_fighter_id = max_fighter + 1
@@ -1025,6 +1079,8 @@ func reconstruct_takeover() -> void:
 		e.detour = Vector2.ZERO
 		e.detour_time = 0.0
 		e.stuck = 0.0
+		if e.retreating:
+			game.begin_enemy_retreat(e)
 		game.next_enemy_id = maxi(game.next_enemy_id, e.net_id + 1)
 	var converted := fighter_proxies.duplicate()
 	fighter_proxies.clear()
@@ -1064,11 +1120,22 @@ func reconstruct_takeover() -> void:
 	game.mutants_left = last_mutants
 	game.spawn_delay = 0.65
 	game.group_left = 0
+	game.group_number = -1
+	game.group_assault = ""
 	game.pack_left = 0
-	var all_sides: Array[int] = [0, 1, 2, 3]
-	game.spawn_sides = all_sides
-	game.group_edge = 0
+	var permitted: Array[int] = [0, 1, 2, 3]
+	var side_count := clampi(int(game.night_mods.get("spawn_sides", 4)), 1, 4)
+	if side_count < 4:
+		# In an abrupt migration the old group coordinates are unavailable. Rebuild a stable allowed pair.
+		var rng := RandomNumberGenerator.new()
+		rng.seed = game.nights.context.seed_value if game.nights.context != null else game.night
+		while permitted.size() > side_count:
+			permitted.remove_at(rng.randi_range(0, permitted.size() - 1))
+	game.spawn_sides = permitted
+	game.group_edge = permitted[0]
 	game.group_along = 0.0
+	if game.phase == "night":
+		game.start_group()
 	game.world_paused = false
 	send_world_pause(false)
 	takeover_pending = false

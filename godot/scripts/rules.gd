@@ -23,7 +23,6 @@ const MAP_WINDOW := TOWN.size if TOWN_ENABLED else ARENA.size
 ## Long enough to run to town, hire and come back before dark (about 45 s each way at a run). Without the town the
 ## day stays as long: the camp's upgrade timers and the economy are balanced on it; "Начать ночь" ends it early.
 const DAY_TIME := 120.0
-const NIGHT_END_THRESHOLD := 30.0
 ## On the field at once (what the browser has to draw and animate) and in one night's wave in all. A wave larger
 ## than the field waits at the edge: spawning pauses while MAX_ENEMIES are alive.
 const MAX_ENEMIES := 170
