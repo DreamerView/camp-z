@@ -6,6 +6,8 @@ class_name RemotePlayers
 extends Node
 
 const STATE_RATE := 15.0
+## Optional final byte. Explicit series, never dictionary iteration order; old peers ignore it.
+const HERO_WIRE := ["ranger", "doctor", "engineer", "heavy", "woman_ranger", "woman_doctor", "woman_engineer", "woman_heavy"]
 ## A remote hero is drawn towards its newest state at this rate (1/s) and keeps going this long without one.
 const FOLLOW := 12.0
 const EXTRAPOLATE := 0.25
@@ -14,6 +16,7 @@ const SNAP := 6.0              # metres: further than this from the state, the h
 class Remote:
 	var id := 0
 	var hero := ""
+	var hero_from_state := false
 	var model: Node3D
 	var animator: CharacterAnimator
 	var tag: Label3D
@@ -34,6 +37,7 @@ var game: Node
 var client: CoopClient
 var remotes := {}              # player id -> Remote
 var send_in := 0.0
+var pending := {}                  # newest state only for each known member during loading
 
 func bind(owner_game: Node, coop: CoopClient) -> void:
 	game = owner_game
@@ -46,19 +50,32 @@ func bind(owner_game: Node, coop: CoopClient) -> void:
 	client.failed.connect(on_failed)
 
 ## A new run: the field was cleared, the heroes come back with the next state.
-func clear() -> void:
+func clear(keep_pending := false) -> void:
+	if not keep_pending:
+		pending.clear()
 	for remote in remotes.values():
 		if is_instance_valid(remote.model):
 			remote.model.queue_free()
 	remotes.clear()
+
+func on_run_started() -> void:
+	send_now()
+	var early := pending
+	pending = {}
+	for id in early:
+		on_state(int(id), early[id])
+
+func send_now() -> void:
+	if game != null and game.active and client.in_room():
+		send_in = 1.0 / STATE_RATE
+		client.send_state(own_state())
 
 func _process(delta: float) -> void:
 	if game == null or not game.active:
 		return
 	send_in -= delta
 	if send_in <= 0.0:
-		send_in = 1.0 / STATE_RATE
-		client.send_state(own_state())
+		send_now()
 	for remote in remotes.values():
 		step(remote, delta)
 
@@ -78,6 +95,7 @@ func own_state() -> PackedByteArray:
 	out.put_u8(maxi(0, Rules.WEAPONS.keys().find(game.weapon)))
 	out.put_u8(int(clampf(game.hero_hp / maxf(game.hero_max_hp, 1.0), 0.0, 1.0) * 255.0))
 	out.put_u8(int(clampf(game.armor, 0.0, 255.0)))   # tail byte: the host caps vest purchases against it
+	out.put_u8(maxi(0, HERO_WIRE.find(game.hero_id)))
 	return out.data_array
 
 func fired() -> void:
@@ -89,7 +107,10 @@ func reloaded(duration: float) -> void:
 # ---------------------------------------------------------------- the others
 
 func on_state(from: int, data: PackedByteArray) -> void:
-	if game == null or not game.active or data.size() < 27 or from == client.me:
+	if game == null or data.size() < 27 or data.size() > 32 or from == client.me or not client.players.has(from):
+		return
+	if not game.active:
+		pending[from] = data
 		return
 	var reader := StreamPeerBuffer.new()
 	reader.data_array = data
@@ -105,6 +126,11 @@ func on_state(from: int, data: PackedByteArray) -> void:
 	var armor_value := -1.0
 	if data.size() > 27:
 		armor_value = float(reader.get_u8())
+	var sent_hero := ""
+	if data.size() > 28:
+		var selected := reader.get_u8()
+		if selected < HERO_WIRE.size():
+			sent_hero = HERO_WIRE[selected]
 	var values := [x, z, height, yaw, vx, vz]
 	for v in values:
 		if not is_finite(v):
@@ -112,9 +138,13 @@ func on_state(from: int, data: PackedByteArray) -> void:
 	var remote: Remote = remotes.get(from)
 	var at := Rules.clamp_world(Vector2(x, z))
 	if remote == null:
-		remote = spawn(from, at, yaw)
+		remote = spawn(from, at, yaw, sent_hero)
 		if remote == null:
 			return
+	elif not sent_hero.is_empty() and sent_hero != remote.hero:
+		replace_hero(remote, sent_hero)
+	if not sent_hero.is_empty():
+		remote.hero_from_state = true
 	var weapons: Array = Rules.WEAPONS.keys()
 	var weapon: String = weapons[weapon_index] if weapon_index < weapons.size() else "pistol"
 	if weapon != remote.weapon:
@@ -150,24 +180,44 @@ func on_event(from: int, event: Dictionary) -> void:
 		"reload":
 			remote.animator.play("reload", clampf(float(event.get("d", 1.2)), 0.2, 4.0))
 
-func spawn(id: int, at: Vector2, yaw: float) -> Remote:
+func spawn(id: int, at: Vector2, yaw: float, chosen := "") -> Remote:
 	if not client.players.has(id):
 		return null
 	var remote := Remote.new()
 	remote.id = id
-	remote.hero = str(client.players[id].hero)
+	remote.hero = chosen if not chosen.is_empty() else str(client.players[id].hero)
 	if not Rules.heroes().has(remote.hero):
-		remote.hero = str(Rules.heroes().keys()[0])
+		remote.hero = "engineer"
 	remote.at = at
 	remote.target = at
 	remote.yaw = yaw
 	remote.target_yaw = yaw
-	remote.model = game.place_model(remote.hero, at)
-	remote.model.rotation.y = yaw
-	remote.model.set_meta("coop_player", id)
+	build_visual(remote)
+	arm(remote, "pistol")
+	remotes[id] = remote
+	return remote
+
+func replace_hero(remote: Remote, chosen: String) -> void:
+	if not Rules.heroes().has(chosen) or remote.hero == chosen:
+		return
+	if is_instance_valid(remote.animator):
+		remote.animator.detach()
+		remote.animator = null
+	if is_instance_valid(remote.model):
+		remote.model.hide()
+		remote.model.queue_free()
+	remote.hero = chosen
+	build_visual(remote)
+	arm(remote, remote.weapon if not remote.weapon.is_empty() else "pistol")
+
+func build_visual(remote: Remote) -> void:
+	remote.model = game.place_model(remote.hero, remote.at)
+	remote.model.position = World.to_3d(remote.at, remote.height)
+	remote.model.rotation.y = remote.yaw
+	remote.model.set_meta("coop_player", remote.id)
 	game.world.add_shadow(remote.model, Vector2(0.93, 0.78))
 	remote.tag = Label3D.new()
-	remote.tag.text = client.player_name(id)
+	remote.tag.text = client.player_name(remote.id)
 	remote.tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	remote.tag.no_depth_test = true
 	remote.tag.fixed_size = true
@@ -178,9 +228,6 @@ func spawn(id: int, at: Vector2, yaw: float) -> Remote:
 	remote.tag.outline_modulate = Color(0.08, 0.05, 0.02, 0.9)
 	remote.tag.position.y = 2.15
 	remote.model.add_child(remote.tag)
-	arm(remote, "pistol")
-	remotes[id] = remote
-	return remote
 
 ## The weapon in hand and its clip pack (the same packs as this player's hero: game.gd ANIMATION_SETS).
 func arm(remote: Remote, weapon: String) -> void:
@@ -226,6 +273,7 @@ func on_joined(id: int) -> void:
 		game.ui.notice("%s в лагере" % client.player_name(id))
 
 func on_left(id: int) -> void:
+	pending.erase(id)
 	var remote: Remote = remotes.get(id)
 	if remote != null:
 		if is_instance_valid(remote.model):
@@ -235,8 +283,19 @@ func on_left(id: int) -> void:
 		game.ui.notice("%s вышел из комнаты" % client.player_name(id))
 
 func on_room_changed() -> void:
-	for id in remotes:
+	for id in pending.keys():
+		if not client.players.has(id):
+			pending.erase(id)
+	for id in remotes.keys():
 		var remote: Remote = remotes[id]
+		if not client.players.has(id):
+			if is_instance_valid(remote.model):
+				remote.model.queue_free()
+			remotes.erase(id)
+			continue
+		var hero := str(client.players[id].get("hero", ""))
+		if not remote.hero_from_state and Rules.heroes().has(hero) and hero != remote.hero:
+			replace_hero(remote, hero)
 		if is_instance_valid(remote.tag):
 			remote.tag.text = client.player_name(id)
 

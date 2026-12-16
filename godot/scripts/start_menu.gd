@@ -109,6 +109,10 @@ var coop_title: Label
 var coop_link: LineEdit
 var coop_go: Button
 var coop_wait: Label
+var coop_menu_room := ""
+var coop_play_confirmed := false
+var coop_starting := false
+var hero_play: Button
 var coop_back: Button
 var canvas: Control
 var home: Control
@@ -208,9 +212,9 @@ func build_game() -> void:
 	var chosen := hero_id()
 	add_child(game)
 	move_child(game, 0)
-	if DevMode.enabled:             # the hero picked in the dev mode before the game was up lives only here
-		if game.hero_id != chosen:
-			game.choose_hero(chosen, false)
+	if game.hero_id != chosen:
+		game.choose_hero(chosen, false)
+	if DevMode.enabled:
 		settings = game.settings
 	building = false
 	reveal_in = REVEAL_FRAMES
@@ -343,6 +347,9 @@ func enter_run() -> void:
 	set_process(false)
 
 func restore_menu() -> void:
+	coop_starting = false
+	coop_play_confirmed = false
+	coop_menu_room = ""
 	sync_dev_settings()
 	mount_menu(false)
 	MusicManager.play_menu()
@@ -638,7 +645,7 @@ func build_hero_page() -> void:
 	var right_width := 272.0 if touch else 348.0
 
 	# the four classes
-	var left := page_head(hero_page, "Выбор бойца", show_home, left_width)
+	var left := page_head(hero_page, "Выбор бойца", back_from_heroes, left_width)
 	var cards := Style.column(left, 8 if touch else 10)
 	var selection := ButtonGroup.new()
 	for id: String in HERO_CLASSES:
@@ -696,10 +703,10 @@ func build_hero_page() -> void:
 	story_button = button("Вступление героя", right, replay_story, false, "book")
 	story_button.name = "Story"
 	story_button.custom_minimum_size.y = 40 if touch else 44
-	var play := button("Играть", right, start, true, "play")
-	play.name = "Play"
-	play.add_theme_font_size_override("font_size", 21)
-	play.custom_minimum_size.y = 50 if touch else 60
+	hero_play = button("Играть", right, play_selected, true, "play")
+	hero_play.name = "Play"
+	hero_play.add_theme_font_size_override("font_size", 21)
+	hero_play.custom_minimum_size.y = 50 if touch else 60
 
 ## A class: the portrait, the name and what he is for. The chosen one is a lighter plate with the amber edge.
 func hero_card(id: String, selection: ButtonGroup) -> Button:
@@ -763,6 +770,37 @@ func open_heroes() -> void:
 	update_hero_page()
 	if not touch and hero_page.is_visible_in_tree():
 		hero_buttons[Rules.hero_class(hero_id())].grab_focus()
+
+func back_from_heroes() -> void:
+	if coop != null and coop.in_room():
+		coop_play_confirmed = false
+		open_coop(false)
+	else:
+		show_home()
+
+func play_selected() -> void:
+	if waiting or coop_starting or orientation_prompt.visible:
+		return
+	if coop == null or not coop.in_room():
+		start()
+		return
+	coop_play_confirmed = true
+	coop.set_hero(hero_id())
+	if coop.room_started:
+		start_coop()
+	elif coop.is_host():
+		coop.start_run()
+	if is_instance_valid(hero_play):
+		refresh_coop_play()
+
+func refresh_coop_play() -> void:
+	if not is_instance_valid(hero_play):
+		return
+	var joined := coop != null and coop.in_room()
+	var pending := joined and coop_play_confirmed and not coop.room_started
+	hero_play.disabled = pending or coop_starting
+	hero_play.text = ("Запускаем…" if coop.is_host() else "Ждём хоста…") if pending else "Играть"
+	story_button.visible = not joined
 
 ## How dark the camp is behind a page: all over, on the left, on the right.
 func set_backdrop(over: float, left: float, right := 0.0) -> void:
@@ -903,6 +941,7 @@ func update_hero_page() -> void:
 		look_buttons[index].set_pressed_no_signal(woman == (index == 1))
 	story_button.modulate.a = 1.0 if Story.has_story(selected) else 0.0
 	story_button.disabled = not Story.has_story(selected)
+	refresh_coop_play()
 
 func frame_menu_hero(selecting: bool) -> void:
 	if game != null and is_instance_valid(game.menu_hero):
@@ -1018,7 +1057,7 @@ func build_coop_page() -> void:
 	coop_players.add_theme_constant_override("h_separation", 8)
 	coop_players.add_theme_constant_override("v_separation", 8)
 	coop_room.add_child(coop_players)
-	coop_go = button("Начать вместе", coop_room, func(): coop.start_run(), true, "play")
+	coop_go = button("Выбрать бойца", coop_room, open_heroes, true, "play")
 	coop_go.name = "StartTogether"
 	coop_go.custom_minimum_size.y = 50 if touch else 60
 	coop_go.add_theme_font_size_override("font_size", 20)
@@ -1071,8 +1110,8 @@ func _apply_coop_visibility() -> void:
 	coop_invite.visible = inside
 	coop_back.visible = not inside          # out of a room only by its own button
 	if inside:
-		coop_go.visible = coop.is_host()
-		coop_wait.visible = not coop.is_host()
+		coop_go.show()
+		coop_wait.hide()
 
 func ensure_coop() -> void:
 	if coop != null:
@@ -1081,9 +1120,22 @@ func ensure_coop() -> void:
 	coop.name = "CoopClient"
 	add_child(coop)
 	coop.room_changed.connect(refresh_coop)
-	coop.failed.connect(func(text: String):
+	coop.failed.connect(func(message: String):
+		coop_play_confirmed = false
+		coop_starting = false
+		if waiting and not coop.in_room():
+			waiting = false
+			web_loading = false
+			if is_instance_valid(game):
+				game.start_waiting = false
+			if OS.has_feature("web"):
+				JavaScriptBridge.eval("window.campZLoadingDone && window.campZLoadingDone()", true)
+			else:
+				loading.close()
 		if is_instance_valid(coop_status):
-			coop_status.text = text
+			if not coop.in_room() and hero_page.visible:
+				open_coop(false)
+			coop_status.text = message
 		refresh_coop())
 	coop.started.connect(start_coop)
 	coop.rooms_listed.connect(show_public_rooms)
@@ -1107,6 +1159,9 @@ func open_coop(show_list := true) -> void:
 		load_public_rooms()
 
 func close_coop() -> void:
+	coop_menu_room = ""
+	coop_play_confirmed = false
+	coop_starting = false
 	if coop != null:
 		coop.leave()
 	coop_page.hide()
@@ -1227,6 +1282,17 @@ func refresh_coop() -> void:
 		if coop_status.text.get_slice(" ", 0) in ["Создаём", "Входим", "Выбери", "Загружаем"]:
 			coop_status.text = "Ты хозяин комнаты." if coop.is_host() else "Ты в комнате."
 	_apply_coop_visibility()
+	if not inside:
+		coop_menu_room = ""
+		refresh_coop_play()
+		return
+	var joined_room := coop.room_id if not coop.room_id.is_empty() else coop.code
+	if joined_room != coop_menu_room and not waiting and not coop_starting and (game == null or not game.active):
+		coop_menu_room = joined_room
+		coop_play_confirmed = false
+		open_heroes()
+	else:
+		refresh_coop_play()
 
 ## Who is in the room: portrait, name, class; then the free places.
 func _rebuild_coop_players() -> void:
@@ -1260,9 +1326,19 @@ func _rebuild_coop_players() -> void:
 		var role := str(Rules.heroes()[member.hero].title) if known else str(member.hero)
 		Style.text(words, role + (", командир" if id == coop.host else ""), 13, Style.ORANGE if id == coop.host else Style.SOFT)
 
-## The host began the run (or this player joined one already going): the same start as solo.
+## A relay start only permits entry; every member confirms their own hero, even in an active room.
 func start_coop() -> void:
+	if not coop_play_confirmed or coop_starting or waiting or (game != null and game.active):
+		refresh_coop_play()
+		return
+	if orientation_prompt.visible:
+		coop_play_confirmed = false
+		refresh_coop_play()
+		return
+	coop_starting = true
 	if game != null:
+		if game.hero_id != hero_id():
+			game.choose_hero(hero_id(), false)
 		game.join_coop(coop)
 	start()
 
@@ -1297,6 +1373,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	if event.keycode == KEY_ESCAPE and not home.visible:
 		if coop_page.visible:
 			close_coop()
+		elif hero_page.visible:
+			back_from_heroes()
 		else:
 			show_home()
 		get_viewport().set_input_as_handled()

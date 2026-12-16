@@ -769,7 +769,7 @@ func prepare_coop_heroes(client: CoopClient) -> void:
 func start_game() -> void:
 	stream(1 << 30)                 # a quick start does not wait a frame per model: load the rest now
 	if coop_players != null:
-		coop_players.clear()
+		coop_players.clear(true)
 	if coop_world != null:
 		coop_world.clear_all()
 	next_enemy_id = 1
@@ -854,6 +854,8 @@ func start_game() -> void:
 	prime_sounds()
 	_sync_browser_pointer_prompt()
 	capture_mouse()
+	if coop_players != null:
+		coop_players.on_run_started()
 	if coop_world != null:
 		coop_world.on_run_started()   # the host sends the seed and the camp; a guest just resets its mirrors
 

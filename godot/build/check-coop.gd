@@ -73,7 +73,7 @@ func verify() -> void:
 	var remotes: RemotePlayers = game.coop_players
 	assert(remotes != null and remotes.remotes.is_empty())
 	var mine := remotes.own_state()
-	assert(mine.size() == 28, "this player's state is 28 bytes (with the armor tail)")
+	assert(mine.size() == 29 and remotes.HERO_WIRE[mine[28]] == game.hero_id, "legacy-compatible state includes the selected hero")
 
 	remotes.on_state(2, state(2.0, 1.0, 0.5, 0.0, 0.0, 2, 0))
 	var friend: RemotePlayers.Remote = remotes.remotes.get(2)

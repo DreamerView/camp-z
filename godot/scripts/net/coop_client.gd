@@ -206,6 +206,11 @@ func stop_run() -> void:
 	control({"t": "stop"})
 
 func set_hero(hero: String) -> void:
+	if not Rules.heroes().has(hero):
+		return
+	hello["hero"] = hero
+	if not resume_target.is_empty():
+		resume_target["hero"] = hero
 	control({"t": "hero", "hero": hero})
 
 func control(message: Dictionary) -> void:
@@ -501,9 +506,19 @@ func enter_relay_room(field: int, body: Dictionary) -> void:
 	var info := Wire.parse(Wire.bytes(body, 1))
 	var roster: Array = body.get(2, []) if field == Wire.JOINED else [relay_me.to_utf8_buffer()]
 	var profiles := []
+	var enrolled := {}
 	for item: PackedByteArray in roster:
-		profiles.append(empty_profile(add_relay_id(item.get_string_from_utf8())))
+		var wire_id := item.get_string_from_utf8()
+		if is_room_id(wire_id) and not enrolled.has(wire_id):
+			enrolled[wire_id] = true
+			profiles.append(empty_profile(add_relay_id(wire_id)))
+	var host_wire := Wire.text(info, 5)
+	if is_room_id(host_wire) and not enrolled.has(host_wire):
+		enrolled[host_wire] = true
+		profiles.append(empty_profile(add_relay_id(host_wire)))
 	var self_id := add_relay_id(relay_me)
+	if not enrolled.has(relay_me):
+		profiles.append(empty_profile(self_id))
 	for profile: Dictionary in profiles:
 		if profile.id == self_id:
 			profile.merge(profile_data(hello, self_id), true)
@@ -552,11 +567,18 @@ func send_profile(target := "") -> void:
 	send_binary(PROFILE, var_to_bytes({"v": VERSION, "tok": ensure_token(), "name": str(hello.name).left(32), "hero": hello.hero}), target)
 
 func receive_relay_payload(body: Dictionary) -> void:
-	var from: int = relay_ids.get(Wire.text(body, 3), 0)
+	var sender := Wire.text(body, 3)
 	var payload := Wire.bytes(body, 4)
-	if from == 0 or not players.has(from) or payload.is_empty():
+	if not in_room() or not is_room_id(sender) or sender == relay_me or payload.is_empty():
 		return
 	var kind := payload[0]
+	var from: int = relay_ids.get(sender, 0)
+	if not players.has(from):
+		# The relay authenticates this sender. Recover a missing roster entry only from a hello/state.
+		if kind not in [PROFILE, STATE] or players.size() >= room_size:
+			return
+		from = add_relay_id(sender)
+		on_control({"t": "joined", "player": empty_profile(from)})
 	if kind == PROFILE and payload.size() <= 512:
 		var profile = bytes_to_var(payload.slice(1))
 		if profile is Dictionary:

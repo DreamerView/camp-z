@@ -103,6 +103,8 @@ func on_run_started() -> void:
 		send_seed()
 		send_camp()
 		snap_in = 0.0
+	elif is_guest():
+		client.send_direct(client.host, CoopClient.EVENT, var_to_bytes({"e": "join_ready"}))
 
 func send_seed(target := 0) -> void:
 	var data := var_to_bytes({"e": "seed", "seed": game.nights.run_seed})
@@ -611,6 +613,12 @@ func _on_event(from: int, event: Dictionary) -> void:
 	if client.legacy:
 		return
 	match str(event.get("e", "")):
+		"join_ready":
+			if is_host() and game.active and client.players.has(from) and from != client.me and _rate_ok(req_windows, from, 4):
+				_on_player_joined(from)
+				if game.coop_players != null:
+					game.coop_players.send_now()
+				client.send_direct(from, CoopClient.WORLD, build_snapshot())
 		"kit":
 			if is_host() and event.get("kit") is Dictionary:
 				var tok := str(event.get("tok", client.token_of(from)))
