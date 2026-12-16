@@ -31,12 +31,16 @@ func verify() -> void:
 		if OS.get_environment("CAMPZ_RELAY_URL") != "" else "ws://127.0.0.1:8080/ws")
 	var host_menu = load("res://boot.tscn").instantiate()
 	root.add_child(host_menu)
+	if host_menu.profile_page.visible:
+		host_menu.close_profile() # Enter the specific network route this probe exercises.
 	await wait_for(func(): return host_menu.game != null, "host game behind the menu")
 	host_menu.open_coop()
 	host_menu.coop.resume_token = "tok-host"
 	host_menu.show_coop_view(host_menu.CoopPage.CREATE)
 	host_menu.coop_create_code.text = "%06d" % (randi() % 1000000)
 	host_menu.create_room()
+	if host_menu.profile_page.visible:
+		host_menu._save_player_name("Host probe")
 	await wait_for(func(): return host_menu.coop.in_room(), "room created")
 	var code: String = host_menu.coop.code
 	var host_game = host_menu.game

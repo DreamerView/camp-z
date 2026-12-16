@@ -139,8 +139,8 @@ func create(name: String, hero: String, private_room := true, preferred_code := 
 func list_public(after := "") -> void:
 	open({"t": "list", "after": after})
 
-func join_public(public_id: String, hero: String) -> void:
-	open({"t": "join_public", "room": public_id, "name": "", "hero": hero})
+func join_public(public_id: String, hero: String, display_name := "") -> void:
+	open({"t": "join_public", "room": public_id, "name": display_name, "hero": hero})
 
 func join(room: String, name: String, hero: String) -> void:
 	open({"t": "join", "v": VERSION, "room": room, "name": name, "hero": hero})
@@ -212,6 +212,15 @@ func set_hero(hero: String) -> void:
 	if not resume_target.is_empty():
 		resume_target["hero"] = hero
 	control({"t": "hero", "hero": hero})
+
+func set_display_name(display_name: String) -> void:
+	if not resume_target.is_empty():
+		resume_target["name"] = display_name
+	if not in_room() or legacy or hello.is_empty():
+		return
+	hello["name"] = display_name
+	apply_profile(me, hello)
+	send_profile()
 
 func control(message: Dictionary) -> void:
 	if socket.get_ready_state() == WebSocketPeer.STATE_OPEN and in_room():
@@ -338,7 +347,7 @@ func _process(delta: float) -> void:
 func _rejoin() -> void:
 	var target: Dictionary = resume_target
 	if str(target.get("mode", "")) == "public":
-		open({"t": "join_public", "room": str(target.target), "name": "", "hero": str(target.get("hero", ""))}, false)
+		open({"t": "join_public", "room": str(target.target), "name": str(target.get("name", "")), "hero": str(target.get("hero", ""))}, false)
 	else:
 		open({"t": "join", "v": VERSION, "room": str(target.target), "name": str(target.get("name", "")), "hero": str(target.get("hero", ""))}, false)
 

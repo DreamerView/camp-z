@@ -95,7 +95,7 @@ func verify() -> void:
 	assert(path[-1].distance_to(Rules.CAMP_AT + Vector2(0, 9.2)) < 2.0)
 
 	# ---- the radar: a town-sized window round the hero; the camp off the window sits on its rim towards it
-	var radar = game.ui.radar
+	var radar = game.ui.mount_debug_radar()
 	radar.size = Vector2(160, 110)
 	game.place_hero(Vector2(0, 0))
 	var mark: Vector2 = radar.project(Rules.CAMP_AT)
@@ -205,7 +205,7 @@ func verify_arena(game) -> void:
 	var path: PackedVector2Array = game.squad.path_between(corner, Rules.CAMP_AT + Vector2(0, 11.2), false)
 	assert(path.size() > 20 and path[-1].distance_to(Rules.CAMP_AT + Vector2(0, 11.2)) < 2.0, "a grid path from the arena's corner to the camp")
 	# the radar: the whole arena round the hero
-	var radar = game.ui.radar
+	var radar = game.ui.mount_debug_radar()
 	radar.size = Vector2(160, 110)
 	game.place_hero(Rules.CAMP_AT + Vector2(0, 6))
 	assert(radar.project(game.hero_at).distance_to(radar.size * 0.5) < 0.01, "the hero is the radar's middle")

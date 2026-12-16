@@ -18,6 +18,7 @@ const STRIKE_DURATION := 0.58
 const STRIKE_IMPACT := 0.27
 const NO_HIT := 2.0
 const SAVE_PATH := "user://camp_z.cfg"
+const Profile = preload("res://scripts/player_profile.gd")
 # Shared clips for every Mixamo character (tools/build_animations.py). Without it heroes use ActorPose.
 const ANIMATION_LIBRARY := "res://assets/animations/mixamo_library.res"
 const ZOMBIE_LIBRARY := "res://assets/animations/zombie_library.res"
@@ -606,6 +607,16 @@ func play_sound(id: String, volume := 0.0, pitch := 1.0) -> void:
 	voice.volume_db = volume + ability_duck_db
 	voice.pitch_scale = pitch
 	voice.play()
+
+func player_display_name() -> String:
+	return Profile.display_name()
+
+func set_player_display_name(value: String) -> bool:
+	if not Profile.save(value):
+		return false
+	if coop_players != null and coop_players.client.in_room():
+		coop_players.client.set_display_name(Profile.display_name())
+	return true
 
 func save_options() -> void:
 	settings.set_value("options", "hero", hero_id)
@@ -1799,6 +1810,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		if event.physical_keycode in [KEY_ESCAPE, KEY_P]:
 			if camp_menu_open and event.physical_keycode == KEY_ESCAPE:
 				set_camp_menu(false)
+			elif paused and ui.menu_mode == "player_name":
+				if event.physical_keycode == KEY_ESCAPE:
+					ui.show_menu("settings")
 			elif paused:
 				resume_run()
 			elif event.physical_keycode == KEY_P or not manages_browser_pointer():

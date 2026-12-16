@@ -10,6 +10,8 @@ func _initialize() -> void:
 func boot() -> Node:
 	var menu = load("res://boot.tscn").instantiate()
 	root.add_child(menu)
+	if menu.profile_page.visible:
+		menu.profile_skip.pressed.emit()
 	return menu
 
 func menu_hero(game) -> bool:
@@ -171,6 +173,8 @@ func verify() -> void:
 				story_marks[key] = copy.get_value("story", key)
 			copy.erase_section("story")
 	second.hero_page.find_child("Play", true, false).pressed.emit()
+	if second.profile_page.visible:
+		second.profile_skip.pressed.emit() # First-time players pick a name before the intro.
 	assert(second.story_player != null and not second.game.active, "an unseen story comes before the run")
 	assert(second.hero_page.find_child("Story", true, false).modulate.a > 0.5, "the hero page offers the story again")
 	var story_node: Node = second.story_player

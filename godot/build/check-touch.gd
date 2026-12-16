@@ -33,7 +33,7 @@ func verify() -> void:
 	game.camp.repair("hq")
 	# no button overlaps another
 	var boxes := []
-	assert(ui.map_position_panel.visible and not ui.radar.visible, "position stays visible on a compact touch screen")
+	assert(ui.map_position_panel.visible and ui.radar == null, "coordinates stay visible without a map")
 	for widget in [ui.fire_button, ui.jump_button, ui.reload_button, ui.scope_button, ui.menu_toggle, ui.view_toggle, ui.gold_chip, ui.weapon_chip, ui.night_pill, ui.context_button, ui.vital_panel, ui.clock_panel, ui.map_position_panel]:
 		var box: Rect2 = widget.get_global_rect()
 		for other in boxes:
@@ -165,19 +165,14 @@ func verify() -> void:
 	ui.root.size = Vector2(905, 420)
 	ui.adapt_layout()
 	ui.refresh()
-	assert(ui.wide_touch and ui.map_toggle.visible and not ui.bag_panel.visible and not ui.action_panel.visible)
-	assert(ui.radar.visible and ui.weapon_chip.visible, "a longer phone adds the radar to the same controls")
-	for widget in [ui.vital_panel, ui.map_toggle, ui.weapon_chip, ui.night_pill, ui.gold_chip]:
-		assert(not ui.radar.get_global_rect().grow(-2).intersects(widget.get_global_rect()), "%s lies on the radar" % widget)
-	assert(not ui.fire_button.get_global_rect().intersects(ui.radar.get_global_rect()))
-	ui.map_toggle.press()
-	assert(not ui.radar.visible, "the map button hides the radar")
-	ui.map_toggle.press()
-	assert(ui.radar.visible, "the map can be shown again in the wide layout")
+	assert(ui.radar == null and not ui.bag_panel.visible and not ui.action_panel.visible)
+	assert(ui.weapon_chip.visible and ui.gold_chip.visible and ui.fire_button.visible and ui.map_position_panel.visible,
+		"wide phones keep the other HUD controls without the map")
+	assert(not ui.gold_chip.get_global_rect().grow(-2).intersects(ui.view_toggle.get_global_rect()))
 	ui.root.size = Vector2(863, 420)
 	ui.adapt_layout()
 	ui.refresh()
-	assert(not ui.wide_touch and not ui.map_toggle.visible and ui.weapon_chip.visible)
+	assert(ui.radar == null and ui.weapon_chip.visible)
 	# hunter pin notice names the touch button
 	# portrait: turn-the-phone screen, the game pauses
 	ui.root.size = Vector2(420, 863)

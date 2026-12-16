@@ -4,6 +4,7 @@ extends RefCounted
 
 const Style = preload("res://scripts/interface_style.gd")
 const Rules = preload("res://scripts/rules.gd")
+const Profile = preload("res://scripts/player_profile.gd")
 const PERK_ICONS := {
 	"vitality": "heart", "firepower": "fire", "trigger": "ammo", "hands": "reload", "mags": "crate",
 	"legs": "boot", "medic": "medkit", "looter": "coin",
@@ -13,6 +14,7 @@ static func build(hud, mode: String) -> void:
 	match mode:
 		"pause": pause(hud)
 		"settings": settings(hud)
+		"player_name": player_name(hud)
 		"perk": perk(hud)
 		"result": result(hud)
 		_: start(hud)
@@ -68,6 +70,7 @@ static func pause(hud) -> void:
 	var name_column := Style.column(who, 0)
 	name_column.alignment = BoxContainer.ALIGNMENT_CENTER
 	Style.text(name_column, Rules.heroes()[game.hero_id].title, 22 if hud.has_touch else 26, Style.LIGHT, true)
+	Style.paragraph(name_column, game.player_display_name(), 16, Style.LIGHT)
 	Style.text(name_column, "%d из %d здоровья" % [ceili(game.hero_hp), int(game.hero_max_hp)], 14, Style.SOFT)
 	Style.hairline(facts)
 	var camp_state := "разрушен" if game.camp.all_destroyed() else "%d%%" % roundi(game.camp_hp / maxf(1.0, game.camp_max_hp) * 100.0)
@@ -93,8 +96,39 @@ static func settings(hud) -> void:
 	heading(hud, stack, "Пауза", "Настройки")
 	Style.gap(stack, 10 if hud.has_touch else 24)
 	options(hud, stack)
+	var name_option: Button = hud.TapButton.new()
+	name_option.name = "PlayerNameOption"
+	Style.option(name_option, "Имя игрока", "person", false, 46 if hud.has_touch else 50)
+	Style.set_option(name_option, "Имя игрока", Profile.display_name())
+	name_option.pressed.connect(func(): hud.show_menu("player_name"))
+	stack.add_child(name_option)
 	Style.gap(stack, 8 if hud.has_touch else 18)
 	row(hud, stack, "SettingsBack", "Назад", func(): hud.show_menu("pause"))
+
+static func player_name(hud) -> void:
+	var stack := left_column(hud, 460.0 if hud.has_touch else 560.0)
+	heading(hud, stack, "Настройки", "Имя игрока")
+	Style.gap(stack, 10)
+	var field := Profile.field(stack, hud.has_touch)
+	field.text = Profile.saved_name()
+	hud.profile_text_field = field
+	var error := Style.paragraph(stack, "", 15, Style.SALMON)
+	error.hide()
+	var commit := func():
+		var value := Profile.clean(field.text)
+		if not hud.game.set_player_display_name(value):
+			error.text = "Введи имя или никнейм." if value.is_empty() else "Не удалось сохранить имя."
+			error.show()
+			return
+		hud.show_menu("settings")
+	field.text_submitted.connect(func(_text): commit.call())
+	var save: Button = hud.button("Сохранить", stack, commit, true)
+	save.name = "SavePlayerName"
+	save.custom_minimum_size.y = 54 if hud.has_touch else 48
+	Style.gap(stack, 8)
+	row(hud, stack, "NameBack", "Назад", func(): hud.show_menu("settings"))
+	if not hud.has_touch:
+		field.grab_focus.call_deferred()
 
 static func options(hud, parent: Control) -> void:
 	var game = hud.game
@@ -188,6 +222,7 @@ static func result(hud) -> void:
 	var best_score := int(game.settings.get_value("records", "score", 0))
 	var stack := centre_column(hud, 700.0 if slim else 780.0, 4 if slim else 8)
 	centred(Style.caption(stack, "Герой погиб", Style.SALMON, 15 if slim else 18))
+	centred(Style.text(stack, game.player_display_name(), 16 if slim else 19, Style.LIGHT))
 	centred(Style.text(stack, "Пережито: %s" % Style.nights(survived) if survived > 0 else "Первая ночь взяла своё", 40 if slim else 62, Style.LIGHT, true, 700))
 	var record: bool = game.score > 0 and survived == best and game.score == best_score
 	var line := "Новый рекорд" if record else "Рекорд: %s, %s %s" % [Style.nights(best), Style.number(best_score), Style.plural(best_score, "очко", "очка", "очков")]

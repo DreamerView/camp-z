@@ -25,6 +25,7 @@ const Rules = preload("res://scripts/rules.gd")
 const Story = preload("res://scripts/story/story_library.gd")
 const GAME_SCENE := "res://main.tscn"
 const SAVE_PATH := "user://camp_z.cfg"
+const Profile = preload("res://scripts/player_profile.gd")
 const BACKGROUND := "res://assets/ui/menu_background.jpg"
 ## Loading shares: the downloads (both packs, by bytes), building the game scene, then loading the run's models.
 const DOWNLOAD_SHARE := 0.75
@@ -91,6 +92,16 @@ var waiting := false           # "Начать игру" pressed, loading screen
 var web_loading := OS.has_feature("web")
 var web_loading_tick := 0.0
 var touch := false
+var profile_page: Control
+var profile_origin: Control
+var profile_next: Callable
+var profile_field: LineEdit
+var profile_heading: Label
+var profile_back: Button
+var profile_error: Label
+var profile_save: Button
+var profile_skip: Button
+var profile_option: Button
 var coop_public_button: Button
 var coop_private_button: Button
 var coop_private := true
@@ -205,6 +216,9 @@ func _ready() -> void:
 		open_coop()
 		show_coop_view(CoopPage.JOIN)
 		join_room(invited)
+	elif Profile.saved_name().is_empty():
+		# Prepare the first screen while the web loader still covers the Godot canvas.
+		open_profile(home, show_home)
 
 # ---------------------------------------------------------------- loading behind the menu
 
@@ -548,6 +562,11 @@ func mount_menu(with_picture: bool) -> void:
 	hero_page = page()
 	utility = page()
 	coop_page = page()
+	profile_page = page()
+	profile_page.hide()
+	profile_origin = null
+	profile_next = Callable()
+	build_profile_page()
 	build_home()
 	build_hero_page()
 	build_utility()
@@ -800,6 +819,8 @@ func play_selected() -> void:
 	if waiting or coop_starting or orientation_prompt.visible:
 		return
 	if coop == null or not coop.in_room():
+		if _needs_player_name(hero_page, play_selected):
+			return
 		start()
 		return
 	coop_play_confirmed = true
@@ -966,6 +987,8 @@ func frame_menu_hero(selecting: bool) -> void:
 		game.world.camera.frame_menu_hero(game.menu_hero, selecting, hero_framing)
 
 func make_options(parent: Control) -> void:
+	profile_option = option(parent, "Имя игрока", "person", false, func(): open_profile(utility))
+	profile_option.name = "PlayerNameOption"
 	aim_option = option(parent, "Автоогонь", "aim", true, toggle_aim)
 	sound_option = option(parent, "Звук", "sound", true, toggle_sound)
 	graphics_option = option(parent, "Графика", "screen", false, cycle_quality)
@@ -982,6 +1005,7 @@ func option(parent: Control, title: String, kind: String, with_switch: bool, act
 	return widget
 
 func refresh_options() -> void:
+	Style.set_option(profile_option, "Имя игрока", Profile.display_name())
 	Style.set_option(aim_option, "Автоогонь", "вкл" if auto_aim() else "выкл", auto_aim())
 	Style.set_option(sound_option, "Звук", "вкл" if sound_on() else "выкл", sound_on())
 	Style.set_option(graphics_option, "Графика", quality_title())
@@ -1005,6 +1029,76 @@ func button(title: String, parent: Control, action: Callable, primary := false, 
 	widget.alignment = HORIZONTAL_ALIGNMENT_CENTER
 	parent.add_child(widget)
 	return widget
+
+# ---------------------------------------------------------------- player profile
+
+func build_profile_page() -> void:
+	var stack := page_head(profile_page, "Имя игрока", close_profile, 560.0 if touch else 620.0)
+	profile_heading = stack.get_node("PageTitle")
+	profile_back = stack.get_node("PageBack")
+	Style.paragraph(stack, "Это имя будет видно в одиночной и сетевой игре. Его можно изменить в настройках.", 17)
+	profile_field = Profile.field(stack, touch)
+	profile_field.text_submitted.connect(func(_text): _save_player_name(profile_field.text))
+	profile_error = Style.paragraph(stack, "", 15, Style.SALMON)
+	profile_save = button("Сохранить", stack, func(): _save_player_name(profile_field.text), true)
+	profile_save.name = "SavePlayerName"
+	profile_save.custom_minimum_size.y = 54 if touch else 48
+	profile_skip = button("Продолжить как «Игрок»", stack, func(): _save_player_name(Profile.DEFAULT_NAME), false, "", true)
+	profile_skip.name = "SkipPlayerName"
+	profile_skip.custom_minimum_size.y = 48
+
+func _needs_player_name(origin: Control, next: Callable) -> bool:
+	if not Profile.saved_name().is_empty():
+		return false
+	open_profile(origin, next)
+	return true
+
+func open_profile(origin: Control, next := Callable()) -> void:
+	if profile_page.visible:
+		return
+	profile_origin = origin
+	profile_next = next
+	profile_heading.text = "КАК ТЕБЯ ЗОВУТ?" if next.is_valid() else "ИМЯ ИГРОКА"
+	profile_save.text = "Сохранить и продолжить" if next.is_valid() else "Сохранить"
+	profile_skip.visible = next.is_valid()
+	profile_back.visible = not (origin == home and next.is_valid())
+	profile_field.text = Profile.saved_name()
+	profile_error.hide()
+	if origin == hero_page:
+		frame_menu_hero(false)
+	origin.hide()
+	profile_page.show()
+	set_backdrop(0.74, 0.9)
+	if not touch:
+		profile_field.grab_focus()
+		profile_field.select_all()
+
+func close_profile() -> void:
+	if not profile_page.visible:
+		return
+	profile_page.hide()
+	profile_field.release_focus()
+	var origin := profile_origin
+	profile_origin = null
+	profile_next = Callable()
+	if not is_instance_valid(origin):
+		show_home()
+	elif origin == hero_page:
+		open_heroes()
+	else:
+		origin.show()
+
+func _save_player_name(value: String) -> void:
+	var name := Profile.clean(value)
+	if name.is_empty() or not Profile.save(name):
+		profile_error.text = "Введи имя или никнейм." if name.is_empty() else "Не удалось сохранить имя. Попробуй ещё раз."
+		profile_error.show()
+		return
+	var next := profile_next
+	close_profile()
+	refresh_options()
+	if next.is_valid():
+		next.call()
 
 # ---------------------------------------------------------------- co-op room page
 
@@ -1358,14 +1452,18 @@ func create_room() -> void:
 		_set_coop_status("Свой код должен состоять из шести цифр.", true)
 		coop_create_code.grab_focus()
 		return
+	if _needs_player_name(coop_page, create_room):
+		return
 	_begin_room_request("Создаём комнату…")
-	coop.create("", hero_id(), private_room, preferred)
+	coop.create(Profile.display_name(), hero_id(), private_room, preferred)
 
 func join_public_room(id: String) -> void:
 	if not CoopClient.is_room_id(id) or not coop_pending.is_empty() or coop.in_room():
 		return
+	if _needs_player_name(coop_page, join_public_room.bind(id)):
+		return
 	_begin_room_request("Входим в комнату…")
-	coop.join_public(id, hero_id())
+	coop.join_public(id, hero_id(), Profile.display_name())
 
 func join_room(value: String) -> void:
 	if not coop_pending.is_empty() or coop.in_room():
@@ -1391,8 +1489,10 @@ func join_room(value: String) -> void:
 		_set_coop_status("Введи код комнаты или вставь ссылку приглашения.", true)
 		return
 	coop_code.text = clean
+	if _needs_player_name(coop_page, join_room.bind(clean)):
+		return
 	_begin_room_request("Входим в комнату…")
-	coop.join(clean, "", hero_id())
+	coop.join(clean, Profile.display_name(), hero_id())
 
 func copy_link() -> void:
 	DisplayServer.clipboard_set(coop_link.text)
@@ -1461,7 +1561,7 @@ func _rebuild_coop_players() -> void:
 		var words := Style.column(line, 0)
 		words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		words.alignment = BoxContainer.ALIGNMENT_CENTER
-		var who := Style.text(words, "Вы" if id == coop.me else str(member.name), 17 if slim else 20, Style.LIGHT, true)
+		var who := Style.text(words, "%s (вы)" % Profile.display_name() if id == coop.me else str(member.name), 17 if slim else 20, Style.LIGHT, true)
 		who.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		var role := str(Rules.heroes()[member.hero].title) if known else str(member.hero)
 		Style.text(words, role + (", командир" if id == coop.host else ""), 13, Style.ORANGE if id == coop.host else Style.SOFT)
@@ -1488,8 +1588,11 @@ func _input(event: InputEvent) -> void:
 		focus_text_field_at(event.position)
 
 func focus_text_field_at(at: Vector2) -> void:
+	if is_instance_valid(profile_page) and profile_page.is_visible_in_tree():
+		Profile.focus_at(profile_field, at)
+		return
 	for field in [coop_code, coop_create_code]:
-		if field != null and field.editable and field.is_visible_in_tree() \
+		if is_instance_valid(field) and field.editable and field.is_visible_in_tree() \
 				and field.get_global_rect().has_point(at):
 			field.grab_focus()
 			return
@@ -1502,7 +1605,10 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		return
 	if event.keycode == KEY_ESCAPE and not home.visible:
-		if coop_page.visible:
+		if profile_page.visible:
+			if profile_back.visible:
+				close_profile()
+		elif coop_page.visible:
 			back_coop()
 		elif hero_page.visible:
 			back_from_heroes()

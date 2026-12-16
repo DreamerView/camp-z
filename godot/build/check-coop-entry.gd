@@ -18,6 +18,8 @@ func _initialize() -> void:
 func verify() -> void:
 	var menu = load("res://boot.tscn").instantiate()
 	root.add_child(menu)
+	if menu.profile_page.visible:
+		menu.close_profile() # Enter the specific network route this probe exercises.
 	for i in 12:
 		await process_frame
 	var client := RoomStub.new()
@@ -27,6 +29,17 @@ func verify() -> void:
 	client.started.connect(menu.start_coop)
 	var id := "0123456789abcdef0123456789abcdef"
 	menu.open_coop()
+	menu.show_coop_view(menu.CoopPage.JOIN)
+	menu.join_room("042381")
+	assert(menu.profile_page.visible and client.request.is_empty(), "no network join until the first name prompt is answered")
+	menu.close_profile()
+	assert(menu.coop_join_form.is_visible_in_tree() and client.request.is_empty(), "Back does not start a connection")
+	menu.join_room("042381")
+	menu._save_player_name("  Лесник  ")
+	assert(client.request.name == "Лесник" and not menu.profile_page.visible)
+	menu.close_coop()
+	menu.open_coop()
+	client.request.clear()
 	assert(client.request.is_empty() and menu.coop_hub.visible, "no discovery request until Browse is chosen")
 	menu.coop_page.find_child("BrowseRooms", true, false).pressed.emit()
 	assert(client.request.t == "list" and menu.coop_catalog.visible and not menu.coop_create_form.visible)
@@ -44,7 +57,7 @@ func verify() -> void:
 	menu.coop_page.find_child("OpenCreateRoom", true, false).pressed.emit()
 	assert(menu.coop_create_form.visible and not menu.coop_join_form.visible and menu.coop_private)
 	menu.coop_create_button.pressed.emit()
-	assert(client.request.t == "create" and client.request.private and client.request.preferred_code.is_empty())
+	assert(client.request.t == "create" and client.request.private and client.request.preferred_code.is_empty() and client.request.name == "Лесник")
 	menu.back_coop()
 	menu.coop_page.find_child("OpenCreateRoom", true, false).pressed.emit()
 	menu.coop_create_code.text = "042381"
@@ -75,7 +88,7 @@ func verify() -> void:
 			"public_link": menu.join_room("https://dreamerview.github.io/camp-z/?public_room=" + id)
 		var public_room: bool = route.begins_with("public")
 		assert(client.request.t == ("join_public" if public_room else "join"))
-		assert(client.request.room == (id if public_room else "042381"))
+		assert(client.request.room == (id if public_room else "042381") and client.request.name == "Лесник")
 		client.room_id = id
 		client.on_control({"t":"room","you":2,"host":1,"code":"" if public_room else "042381",
 			"started":true,"players":[{"id":1,"name":"Host","hero":"ranger"},{"id":2,"name":"Guest","hero":"engineer"}]})

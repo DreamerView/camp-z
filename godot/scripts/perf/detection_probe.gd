@@ -69,7 +69,7 @@ func run(menu):
 	game.world.camera.set_view(1)
 	game.quality.choose("low")
 	legacy.game = game
-	legacy.map_view = game.ui.radar
+	legacy.map_view = game.ui.mount_debug_radar()
 	game.ui.radar.add_child(legacy)
 	for i in 170:
 		game.spawn_enemy("zombie")

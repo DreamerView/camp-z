@@ -19,6 +19,8 @@ func state(x: float, z: float, yaw: float, vx: float, vz: float, flags: int, wea
 func verify() -> void:
 	var menu = load("res://boot.tscn").instantiate()
 	root.add_child(menu)
+	if menu.profile_page.visible:
+		menu.close_profile() # Enter the specific network route this probe exercises.
 	for i in 5:
 		await process_frame
 	var coop_button: Button = menu.home.find_child("Coop", true, false)

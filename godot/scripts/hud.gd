@@ -377,7 +377,7 @@ var ability_icon: TextureRect
 var ability_name: Label
 var ability_state: Label
 var camp_menu: CampMenu
-var radar := Radar.new()
+var radar: Radar # created only by the opt-in detection benchmark
 var reticle := Reticle.new()
 var vignette := Vignette.new()
 var rotate_screen := RotateScreen.new()
@@ -393,7 +393,6 @@ var scope_button: RoundButton
 var ability_touch: RoundButton
 var menu_toggle: RoundButton
 var view_toggle: RoundButton
-var map_toggle: RoundButton
 var gold_chip: Label
 var touch_kills_label: Label
 var weapon_chip: TapButton
@@ -407,15 +406,13 @@ var toast_time := 0.0
 var menu_mode := "start"
 var has_touch := false
 var portrait := false
-var wide_touch := false              # a long phone: the radar and its button fit too
-var show_touch_radar := true
+var profile_text_field: LineEdit
 var pause_backdrop := ShaderMaterial.new()
 
 static var force_touch := false
 
 func bind(source) -> void:
 	game = source
-	game.detection.changed.connect(radar.queue_redraw)
 	has_touch = force_touch or DisplayServer.is_touchscreen_available() or OS.has_feature("mobile")
 	layer = 10
 	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -531,10 +528,18 @@ func make_clock() -> void:
 	map_position_label = Style.text(map_position_panel, "X 0   Y 0", 12 if has_touch else 13, Style.SOFT, true, 500)
 	map_position_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	Style.outlined(map_position_label, 5)
-	radar.game = game
-	status.add_child(radar)
-	radar.set_anchors_preset(Control.PRESET_TOP_LEFT)
-	radar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+## Only the explicit detection benchmark uses the old renderer. Normal gameplay has no map node.
+func mount_debug_radar() -> Radar:
+	if radar == null:
+		radar = Radar.new()
+		radar.game = game
+		radar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		radar.position = Vector2(16, 172)
+		radar.size = Vector2(160, 110)
+		status.add_child(radar)
+		game.detection.changed.connect(radar.queue_redraw)
+	return radar
 
 func make_supply_panel() -> void:
 	supply_panel = cluster(Control.PRESET_TOP_LEFT, Style.flat(Color(Style.DARK, 0.78), 9, 5))
@@ -549,7 +554,7 @@ func make_supply_panel() -> void:
 	quest_panel.visibility_changed.connect(place_supply_status)
 	supply_panel.visibility_changed.connect(place_supply_status)
 
-## Follow the actual height of the quest, including two-line titles. On wide phones keep the radar clear of the stick.
+## Follow the actual height of the quest, including two-line titles.
 func place_supply_status() -> void:
 	var quest_bottom := quest_panel.position.y + (quest_panel.size.y if quest_panel.visible else 0.0)
 	var left := 14.0 if has_touch else 26.0
@@ -557,10 +562,6 @@ func place_supply_status() -> void:
 	var panel_size := supply_panel.get_combined_minimum_size()
 	var width := maxf(panel_size.x, 190.0 if has_touch else 216.0)
 	set_offsets(supply_panel, Vector4(left, top, left + width, top + panel_size.y))
-	if has_touch:
-		var radar_top := maxf(166.0, quest_bottom + 8.0)
-		var radar_left := left + width + 10.0 if supply_panel.visible else 16.0
-		set_offsets(radar, Vector4(radar_left, radar_top, radar_left + 120.0, radar_top + 80.0))
 
 static func map_coordinates(at: Vector2) -> Vector2i:
 	var offset := at - Rules.CAMP_AT
@@ -743,11 +744,6 @@ func make_touch() -> void:
 	menu_toggle.pressed.connect(func(): game.set_pause(true))
 	view_toggle = round_button("eye", "", false, 23)
 	view_toggle.pressed.connect(game.cycle_view)
-	map_toggle = round_button("map", "", false, 23)
-	map_toggle.pressed.connect(func():
-		show_touch_radar = not show_touch_radar
-		radar.visible = show_touch_radar
-		radar.queue_redraw())
 	gold_chip = Style.text(touch_layer, "", 21, Style.LIGHT, true, 700)
 	touch_kills_label = Style.text(touch_layer, "", 13, Style.LIGHT, true, 500)
 	for item in [gold_chip, touch_kills_label]:
@@ -980,6 +976,10 @@ func use_context() -> void:
 		game.use_gate()
 	refresh()
 
+func _input(event: InputEvent) -> void:
+	if event is InputEventScreenTouch and event.pressed and overlay.visible and menu_mode == "player_name":
+		HudMenus.Profile.focus_at(profile_text_field, event.position)
+
 # ---------------------------------------------------------------- menus
 
 func make_overlay() -> void:
@@ -990,6 +990,7 @@ func make_overlay() -> void:
 
 ## Pause, settings, the dawn choice and the result lie over the stopped game (scripts/hud_menus.gd builds them).
 func show_menu(mode: String) -> void:
+	profile_text_field = null
 	menu_mode = mode
 	status.hide()
 	if ability_panel.expanded:
@@ -1127,10 +1128,6 @@ func refresh_touch(is_day: bool, clear: bool) -> void:
 	var spec: Dictionary = Rules.WEAPONS[game.weapon]
 	for control in [fire_button, jump_button, reload_button, scope_button, menu_toggle, view_toggle, gold_chip, touch_kills_label, weapon_chip]:
 		control.visible = clear
-	map_toggle.visible = clear and wide_touch
-	radar.visible = clear and wide_touch and show_touch_radar and not ability_panel.expanded
-	if radar.visible:
-		radar.queue_redraw()
 	gold_chip.text = "$" + Style.number(game.gold)
 	touch_kills_label.text = "Убито %d" % game.kills
 	weapon_chip.text = str(game.ammo)
@@ -1168,12 +1165,11 @@ func adapt_layout() -> void:
 	signal_panel.grow_vertical = Control.GROW_DIRECTION_END
 	night_view.layout(has_touch)
 	place_supply_status()
-	if overlay.visible and overlay.get_child_count() > 0 and menu_mode != "start":
+	if overlay.visible and overlay.get_child_count() > 0 and menu_mode not in ["start", "player_name"]:
 		show_menu(menu_mode)
 	camp_menu.layout(root.size, has_touch)
 
 func layout_desktop() -> void:
-	radar.visible = false
 	vital_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	set_offsets(vital_panel, Vector4(0, -1, 380, 0))
 	set_offsets(quest_panel, Vector4(0, 0, 380, 0))
@@ -1189,9 +1185,8 @@ func layout_desktop() -> void:
 	place_notice()
 
 ## Landscape phones, about 420 logical pixels tall. Right thumb: fire in the corner with jump, reload, aim and
-## the ability round it. Top right: pause, view, map, money. A longer phone adds the radar under the quest.
+## the ability round it. Top right: pause, view and money.
 func layout_touch() -> void:
-	wide_touch = root.size.x >= 870 and not portrait
 	building_info.hide()
 	set_offsets(vital_panel, Vector4(0, 0, 240, 0))
 	set_offsets(quest_panel, Vector4(0, 86, 236, 86))
@@ -1199,8 +1194,7 @@ func layout_touch() -> void:
 	set_offsets(map_position_panel, Vector4(-60, 74, 60, 90))
 	place_round(menu_toggle, 43, 38, true)
 	place_round(view_toggle, 104, 38, true)
-	place_round(map_toggle, 158, 38, true)
-	var money_right := -190.0 if wide_touch else -136.0
+	var money_right := -136.0
 	set_offsets(gold_chip, Vector4(money_right - 120, 12, money_right, 38))
 	set_offsets(touch_kills_label, Vector4(money_right - 120, 38, money_right, 56))
 	set_offsets(weapon_chip, Vector4(-192, 78, -16, 128))

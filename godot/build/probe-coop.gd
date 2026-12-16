@@ -21,11 +21,15 @@ func wait_for(check: Callable, what: String, seconds := 15.0) -> void:
 func verify() -> void:
 	var menu = load("res://boot.tscn").instantiate()
 	root.add_child(menu)
+	if menu.profile_page.visible:
+		menu.close_profile() # Enter the specific network route this probe exercises.
 	await wait_for(func(): return menu.game != null, "game behind the menu")
 	menu.open_coop()
 	menu.show_coop_view(menu.CoopPage.CREATE)
 	menu.coop_create_code.text = "%06d" % (randi() % 1000000)
 	menu.create_room()
+	if menu.profile_page.visible:
+		menu._save_player_name("Host probe")
 	await wait_for(func(): return menu.coop.in_room(), "room created")
 	var code: String = menu.coop.code
 	print("PROBE private room created")

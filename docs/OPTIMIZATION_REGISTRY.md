@@ -261,7 +261,7 @@ Godot-физика не используется: столкновения и л
 | UI Layout Optimization | раскладка по размеру окна | IMPLEMENTED | да | P3 | start_menu.gd `place_card`, hud.gd `adapt_layout` | — | ширина пунктов нижней навигации определяется содержимым, а при нехватке места пункты переносятся на следующую строку |
 | UI Resource Sharing | общий атлас и панели | IMPLEMENTED | да | P2 | ui_icons.gd, interface_style.gd | эмблемы используют существующий атлас | карточки героев и HUD используют те же эмблемы, оранжевые кнопки используют общую текстуру |
 | Text Update Optimization | без лишнего форматирования | PLANNED | да | P3 | — | — | — |
-| Minimap Optimization | мини-карта | IMPLEMENTED | да | P3 | hud.gd `Radar` | — | отрисовывается с обновлением HUD. На широком сенсорном экране её можно скрыть |
+| Minimap Optimization | мини-карта | IMPLEMENTED | да | P3 | hud.gd `Radar` | — | с 3.9.0 в обычном HUD карта не создаётся; старый отрисовщик остался в пробнике обнаружения |
 | Pause Backdrop | расфокусировка лагеря во время паузы | VERIFIED | да | P3 | hud.gd, shaders/pause_backdrop.gdshader; прогрев — `World.stage_canvas_item` (2.4.4) | первая пауза в браузере: 0 новых программ, худший кадр 41 мс | выборка mip-уровня экранной текстуры работает при открытом «Привале» и его настройках |
 | UI Animation Optimization | без лишних анимаций | IMPLEMENTED | да | P3 | — | — | — |
 | Independent UI Resolution | чёткий интерфейс | VERIFIED | да | P1 | 3D-масштаб не трогает 2D (quality.gd) | HUD в полном разрешении на всех уровнях | — |

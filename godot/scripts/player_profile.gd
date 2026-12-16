@@ -1,0 +1,57 @@
+extends RefCounted
+## Local nickname shared by the menu and both game modes. Kept apart from the run and relay token.
+const PATH := "user://camp_z_player.cfg"
+const MAX_NAME := 10
+const DEFAULT_NAME := "Игрок"
+static var dev_name := ""
+
+static func clean(value: String) -> String:
+	var out := ""
+	for i in value.length():
+		var code := value.unicode_at(i)
+		if code == 9 or code == 10 or code == 13:
+			out += " "
+		elif code >= 32 and code != 127 and not (code >= 0x202a and code <= 0x202e) and not (code >= 0x2066 and code <= 0x2069):
+			out += value[i]
+	return out.strip_edges().left(MAX_NAME).strip_edges()
+
+static func saved_name() -> String:
+	if DevMode.enabled and not dev_name.is_empty():
+		return dev_name
+	var cfg := ConfigFile.new()
+	if cfg.load(PATH) != OK:
+		return ""
+	return clean(str(cfg.get_value("player", "name", "")))
+
+static func display_name() -> String:
+	var name := saved_name()
+	return DEFAULT_NAME if name.is_empty() else name
+
+static func save(value: String) -> bool:
+	var name := clean(value)
+	if name.is_empty():
+		return false
+	if DevMode.enabled:
+		dev_name = name
+		return true
+	var cfg := ConfigFile.new()
+	cfg.set_value("player", "name", name)
+	if cfg.save(PATH) != OK:
+		return false
+	if OS.has_feature("web"):
+		JavaScriptBridge.force_fs_sync()
+	return true
+
+static func field(parent: Control, touch: bool) -> LineEdit:
+	var entry := LineEdit.new()
+	entry.name = "PlayerNameField"
+	entry.max_length = MAX_NAME
+	entry.placeholder_text = "Имя или никнейм · до %d символов" % MAX_NAME
+	entry.custom_minimum_size.y = 54 if touch else 48
+	entry.add_theme_font_size_override("font_size", 18)
+	parent.add_child(entry)
+	return entry
+
+static func focus_at(field: LineEdit, at: Vector2) -> void:
+	if is_instance_valid(field) and field.editable and field.is_visible_in_tree() and field.get_global_rect().has_point(at):
+		field.grab_focus()
