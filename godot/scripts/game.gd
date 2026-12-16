@@ -173,11 +173,18 @@ var content_ready := true
 var camp_holder := Node3D.new()
 
 var hero_model: Node3D
-## First person: the cached hero rig for the head eye, and the body meshes hidden while it is on (the weapon stays).
+## First person: the cached head socket and a camera-relative copy of the equipped model.
+## The world model and animated hand socket remain authoritative for gameplay.
+# The grip enters from below the screen instead of floating in front of the player.
+const FP_WEAPON_POSITION := Vector3(0.23, -0.31, -0.48)
+const FP_WEAPON_ROTATION := Vector3(-9.0, 191.0, 6.0)
 var hero_rig: Skeleton3D
 var hero_rig_head := -1
 var hero_fp_hidden := false
-var hero_fp_saved := {}
+var hero_fp_was_visible := true
+var fp_weapon: Node3D
+var fp_weapon_id := ""
+var fp_weapon_aspect := 0.0
 var hero_pose: ActorPose
 var hero_animator: CharacterAnimator
 var animation_library: AnimationLibrary
@@ -840,6 +847,7 @@ func clear_run() -> void:
 	hunt_fighters.clear()
 	detection.reset()
 	separation_grid.clear()
+	reset_first_person_hero()
 	for child in field.get_children():
 		field.remove_child(child)
 		child.queue_free()
@@ -2334,6 +2342,7 @@ func night_dev_key(key: int) -> void:
 func finish() -> void:
 	stop_ability()
 	active = false
+	sync_first_person_hero()
 	MusicManager.stop_music()
 	camp_status.hide()
 	nights.end()
@@ -2484,7 +2493,7 @@ func jump() -> void:
 func update_camera(delta: float, immediate := false) -> void:
 	var at := World.to_3d(hero_at, hero_altitude())
 	var shoulder_limit := 0.20 if hero_tower.has("watch_slot") else 0.65
-	world.camera.head_eye = _hero_head_eye()
+	world.camera.head_eye = _hero_head_eye() if active and world.camera.is_first_person() else Vector3.INF
 	world.camera.track(at, shoulder_aim, delta, clip_camera, immediate, shoulder_limit)
 	sync_first_person_hero()
 	world.aim_headlamp(at)
@@ -2502,32 +2511,53 @@ func _hero_head_eye() -> Vector3:
 		return Vector3.INF
 	return hero_rig.global_transform * hero_rig.get_bone_global_pose(hero_rig_head).origin + Vector3.UP * 0.04
 
-## First person: the eye sits on the hero's Head bone and his own body fills the view around it — arms, hands,
-## weapon, torso and legs when he looks down. His own head would block the eye (the ranger's cap is fused into
-## the one body mesh, so it cannot be hidden alone), so the Head bone is scaled away for the view and restored
-## on leaving; the blob shadow under his feet hides too.
+## The fused hero skin cannot hide just the torso and legs. Hide the local world model without changing
+## its bones, and display only the existing weapon model in the lower right of the camera.
 func sync_first_person_hero() -> void:
 	var want := active and world.camera.is_first_person() and world.camera.head_eye.is_finite() and is_instance_valid(hero_model)
-	if want and hero_rig != null and is_instance_valid(hero_rig) and hero_rig_head >= 0:
-		hero_rig.set_bone_pose_scale(hero_rig_head, Vector3.ONE * 0.001)
-	if want == hero_fp_hidden:
-		return
-	hero_fp_hidden = want
-	for node in hero_model.find_children("*", "MeshInstance3D", true, false):
-		var mesh := node as MeshInstance3D
-		if want:
-			if mesh.skin != null:
-				continue   # the skinned body mesh stays: the hands and body around the eye are the point of the view
-			if is_instance_valid(weapon_model) and weapon_model.is_ancestor_of(mesh):
-				continue
-			hero_fp_saved[mesh.get_instance_id()] = mesh.visible
-			mesh.visible = false
-		elif hero_fp_saved.has(mesh.get_instance_id()):
-			mesh.visible = bool(hero_fp_saved[mesh.get_instance_id()])
+	if want != hero_fp_hidden:
+		hero_fp_hidden = want
+		if is_instance_valid(hero_model):
+			if want:
+				hero_fp_was_visible = hero_model.visible
+				hero_model.hide()
+			else:
+				hero_model.visible = hero_fp_was_visible
+		if not want and is_instance_valid(fp_weapon):
+			fp_weapon.hide()
 	if not want:
-		hero_fp_saved.clear()
-		if hero_rig != null and is_instance_valid(hero_rig) and hero_rig_head >= 0:
-			hero_rig.set_bone_pose_scale(hero_rig_head, Vector3.ONE)
+		return
+	if not is_instance_valid(fp_weapon) or fp_weapon_id != weapon:
+		free_first_person_weapon()
+		fp_weapon = world.instance_model(weapon) # shares the mesh and materials already in World.model_cache
+		fp_weapon_id = weapon
+		world.camera.add_child(fp_weapon)
+		fp_weapon.rotation_degrees = FP_WEAPON_ROTATION
+		if fp_weapon is GeometryInstance3D:
+			fp_weapon.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		for node in fp_weapon.find_children("*", "GeometryInstance3D", true, false):
+			(node as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		fp_weapon_aspect = 0.0
+	var aspect := get_viewport().get_visible_rect().size.aspect()
+	if not is_equal_approx(aspect, fp_weapon_aspect):
+		fp_weapon_aspect = aspect
+		fp_weapon.position = Vector3(minf(FP_WEAPON_POSITION.x, aspect * 0.17), FP_WEAPON_POSITION.y, FP_WEAPON_POSITION.z)
+	if not fp_weapon.visible:
+		fp_weapon.show()
+
+func free_first_person_weapon() -> void:
+	if is_instance_valid(fp_weapon):
+		fp_weapon.hide()
+		fp_weapon.queue_free()
+	fp_weapon = null
+	fp_weapon_id = ""
+
+func reset_first_person_hero() -> void:
+	free_first_person_weapon()
+	hero_rig = null
+	hero_rig_head = -1
+	hero_fp_hidden = false
+	hero_fp_was_visible = true
 
 ## The hero faces the camera and moves in any direction under it (backs up, steps aside), as in mobile
 ## shooters: always on touch screens, and with the mouse while aiming or building. Otherwise
@@ -2582,6 +2612,8 @@ func update_weapon_model() -> void:
 	animate_hero(String(spec.get("animation", "pistol")))
 	weapon_model = world.instance_model(weapon)
 	world.hold_weapon(hero_model, weapon_model, bool(spec.get("two_handed", false)), hero_animator, Rules.weapon_grip(spec))
+	if hero_fp_hidden:
+		sync_first_person_hero()
 
 ## Gives the hero the clip pack of his weapon (pistol pack, rifle pack ...); keeps the animator when it already
 ## plays that pack. Without the library the procedural pose stays.
@@ -2788,7 +2820,9 @@ func shoot(elevation := 0.0, aim := Vector3.INF) -> void:
 		ammo -= 1
 		fire_delay = float(spec.cooldown) / (1.0 + perk_value("trigger"))
 		play_sound(weapon, -7.0)
-		flash(muzzle, ray, 1.0 if int(spec.pellets) == 1 else 1.4)
+		var local_view := is_instance_valid(fp_weapon) and fp_weapon.visible and muzzle_tips.has(weapon)
+		var flash_origin: Vector3 = fp_weapon.global_transform * (muzzle_tips[weapon] as Vector3) if local_view else muzzle
+		flash(flash_origin, fp_weapon.global_basis.z if local_view else ray, 1.0 if int(spec.pellets) == 1 else 1.4)
 		world.camera.kick(float(spec.get("kick", 0.012)))
 		if hero_animator != null:
 			hero_animator.play("fire")
@@ -4292,10 +4326,6 @@ func place_model(id: String, at: Vector2) -> Node3D:
 	var node := world.instance_model(id)
 	field.add_child(node)
 	node.position = World.to_3d(at)
-	hero_rig = null
-	hero_rig_head = -1
-	hero_fp_hidden = false
-	hero_fp_saved.clear()
 	return node
 
 func spark(at: Vector2, height: float, size: float, mesh: Mesh = null) -> void:

@@ -19,6 +19,8 @@ const VIEWS: Array[float] = [3.0, NORMAL_ARM, 7.0, 0.0]
 const VIEW_NAMES: Array[String] = ["Камера: близко", "Камера: обычная", "Камера: далеко", "Камера: от первого лица"]
 const FIRST_PERSON := 3
 const FP_FOV := 72.0
+const FP_EYE_FORWARD := 0.14
+const FP_EYE_LIFT := 0.08
 const PITCH_RANGE := Vector2(-22, 62)        # positive looks down
 const FP_PITCH_RANGE := Vector2(-75, 82)     # first person looks up at towers and down at the ground
 const LOOK_SENSITIVITY := 0.004
@@ -158,16 +160,17 @@ func track(at: Vector3, aiming: bool, delta: float, clip: Callable, immediate :=
 	if recoil > 0.0001:
 		rotate_object_local(Vector3.RIGHT, recoil)
 
-## On the hero's head: yaw turns the view, pitch looks up and down; the hero's own head is scaled away by
-## Game (his body and hands stay around the eye), so nothing blocks it. No boom to clip through walls behind.
+## Keep the eye just above and ahead of the head, along yaw only. Pitch moves the look direction, not
+## the eye; there is no shoulder boom and looking down does not sweep the camera through the body.
 func track_first_person() -> void:
 	fov = FP_FOV
 	near = 0.05
 	var forward := forward_on_ground()
 	var dir := Vector3(forward.x * cos(pitch), -sin(pitch), forward.y * cos(pitch))
-	focus = head_eye
+	var eye := head_eye + Vector3(forward.x * FP_EYE_FORWARD, FP_EYE_LIFT, forward.y * FP_EYE_FORWARD)
+	focus = eye
 	arm = 0.0
-	look_at_from_position(head_eye, head_eye + dir)
+	look_at_from_position(eye, eye + dir)
 
 func track_behind(at: Vector3, aiming: bool, delta: float, clip: Callable, immediate: bool, shoulder_limit := 0.65) -> void:
 	var blend := 1.0 if immediate else 1.0 - exp(-13.0 * delta)

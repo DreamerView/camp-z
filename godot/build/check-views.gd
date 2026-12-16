@@ -20,41 +20,51 @@ func verify() -> void:
 		game.update_camera(0, true)
 		arms.append(cam.global_position.distance_to(game.hero_model.global_position + Vector3(0, 1.34, 0)))
 	assert(arms[0] < arms[1] and arms[1] < arms[2], "close, normal, far: %s" % [arms])
-	# first person: the eye sits on the Head bone, the body (arms, hands) stays in view around it, the weapon
-	# stays, only the hero's own head (scaled away, cap and all) and the blob shadow go
+	# First person: the camera is ahead and above the head, the world rig doesn't render,
+	# and the same equipped asset is framed separately in the lower right.
 	for i in 10:
 		await process_frame
 	cam.set_view(3)
 	cam.reset()
 	game.update_camera(0, true)
 	var head: Vector3 = cam.head_eye
-	assert(head.is_finite(), "first person has a head eye")
-	assert(cam.global_position.distance_to(head) < 0.01, "the eye is on the head: %s vs %s" % [cam.global_position, head])
-	assert(not cam.is_first_person() == false, "view 3 is first person")
-	var body_visible := 0
-	var weapon_visible := 0
-	var extra_visible := 0
-	for node in game.hero_model.find_children("*", "MeshInstance3D", true, false):
-		if not node.visible:
-			continue
-		if game.weapon_model != null and game.weapon_model.is_ancestor_of(node):
-			weapon_visible += 1
-		elif (node as MeshInstance3D).skin != null:
-			body_visible += 1
-		else:
-			extra_visible += 1
-	assert(body_visible > 0 and weapon_visible > 0 and extra_visible == 0, "body and weapon show in first person, props hide: %d/%d/%d" % [body_visible, weapon_visible, extra_visible])
-	assert(game.hero_rig.get_bone_pose_scale(game.hero_rig_head).x < 0.01, "the hero's own head is scaled away in first person")
+	assert(head.is_finite() and cam.is_first_person(), "first person has a head anchor")
+	var forward: Vector2 = cam.forward_on_ground()
+	var expected_offset := Vector3(forward.x * cam.FP_EYE_FORWARD, cam.FP_EYE_LIFT, forward.y * cam.FP_EYE_FORWARD)
+	assert((cam.global_position - head).distance_to(expected_offset) < 0.001, "eye delta: %s expected %s" % [cam.global_position - head, expected_offset])
+	assert(not game.hero_model.is_visible_in_tree() and not game.weapon_model.is_visible_in_tree(),
+		"the world body and hand-held copy are hidden")
+	var view_weapon: Node3D = game.fp_weapon
+	assert(view_weapon.get_parent() == cam and view_weapon.is_visible_in_tree(), "the camera copy renders")
+	var view_meshes := view_weapon.find_children("*", "MeshInstance3D", true, false)
+	assert(not view_meshes.is_empty(), "the camera copy has the model, not an empty root")
+	for mesh in view_meshes:
+		assert(mesh.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, "view model adds no shadow pass")
+	assert(is_equal_approx(game.hero_rig.get_bone_pose_scale(game.hero_rig_head).x, 1.0), "the world rig isn't altered")
+	var viewport: Rect2 = cam.get_viewport().get_visible_rect()
+	var grip: Vector2 = cam.unproject_position(view_weapon.global_position)
+	assert(viewport.has_point(grip) and grip.x > viewport.get_center().x and grip.y > viewport.get_center().y,
+		"the pistol sits in the lower right of the screen")
+	var original_rig: Skeleton3D = game.hero_rig
+	var other: Node3D = game.place_model("engineer", game.hero_at + Vector2(3, 0))
+	assert(other.is_visible_in_tree(), "other models are not hidden")
+	cam.orbit(Vector2(0, 4000))
+	game.update_camera(0, true)
+	assert(cam.pitch > deg_to_rad(80) and not game.hero_model.is_visible_in_tree(), "the body stays hidden looking straight down")
+	assert((cam.unproject_position(view_weapon.global_position) as Vector2).distance_to(grip) < 0.1, "the pistol stays framed with pitch")
+	assert(game.hero_rig == original_rig, "spawning a world model cannot reset the local rig")
+	assert(game.fp_weapon == view_weapon, "camera ticks do not recreate the weapon")
 	cam.orbit(Vector2(0, -4000))
+	game.update_camera(0, true)
 	assert(cam.pitch < deg_to_rad(-60), "first person looks up past the third-person limit: %s" % cam.pitch)
+	game.set_weapon("shotgun")
+	assert(game.fp_weapon != view_weapon and game.fp_weapon_id == "shotgun" and game.fp_weapon.is_visible_in_tree(),
+		"switching weapons immediately updates the view")
+	assert(not view_weapon.is_visible_in_tree(), "switching doesn't draw the old gun for a frame")
 	cam.set_view(1)
 	game.update_camera(0, true)
-	var restored := 0
-	for node in game.hero_model.find_children("*", "MeshInstance3D", true, false):
-		if node.visible:
-			restored += 1
-	assert(restored > weapon_visible, "leaving first person restores the body: %d" % restored)
-	assert(is_equal_approx(game.hero_rig.get_bone_pose_scale(game.hero_rig_head).x, 1.0), "the head comes back outside first person")
+	assert(game.hero_model.is_visible_in_tree() and game.weapon_model.is_visible_in_tree()
+		and not game.fp_weapon.is_visible_in_tree(), "third person restores only the world model")
 	game.cycle_view()
 	assert(cam.view == 2, "normal -> far")
 	game.cycle_view()
@@ -73,5 +83,5 @@ func verify() -> void:
 	game.shoulder_aim = false
 	cam.set_view(1)
 	game.save_options()
-	print("PASS views: close / normal / far / first person on the head (weapon kept, body restored), cycled and saved")
+	print("PASS views: close / normal / far / first person (offset eye, camera weapon, hidden body and restored third person), cycled and saved")
 	quit()
