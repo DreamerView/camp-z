@@ -12,6 +12,13 @@ const Style = preload("res://scripts/interface_style.gd")
 const TAB_TITLES := {"camp": "Лагерь", "shop": "Оружейная", "medpost": "Медпункт", "supply": "Снабжение", "staff": "Персонал"}
 const TAB_ICONS := {"camp": "camp", "shop": "weapon", "medpost": "cross", "supply": "crate", "staff": "squad"}
 const STRUCTURE_ICONS := {"hq": "camp", "medpost": "cross", "armory": "weapon", "supply": "crate", "fence": "fence"}
+# Fixed screen positions on the keyboard: shop bindings do not move when ammo rows appear.
+const GEAR_KEYS := {
+	"weapon:shotgun": KEY_T, "weapon:m4": KEY_Y, "weapon:ak47": KEY_U, "weapon:m14": KEY_I,
+	"ammo:shotgun": KEY_G, "ammo:m4": KEY_H, "ammo:ak47": KEY_K, "ammo:m14": KEY_L,
+	"vest": KEY_V, "medkit": KEY_M,
+}
+const STAFF_KEYS := [KEY_G, KEY_H, KEY_J, KEY_K, KEY_L, KEY_T, KEY_Y, KEY_U, KEY_I, KEY_O, KEY_N, KEY_M, KEY_C, KEY_V]
 const STAFF_ICONS := {"medic": "cross", "gunsmith": "weapon", "engineer": "wrench", "guard": "shield", "sentry": "eye"}
 
 ## The level of a structure: a bar per level, the reached ones lit.
@@ -50,6 +57,9 @@ var gear := {}                    # item id -> {card, line, act, picture}
 var staff_rows := {}              # staff key ("medic" / "guard:0" / "sentry:2") -> {card, line, act}
 
 var built := false
+var shortcuts := {}               # tab -> physical key -> the same Button the mouse/touch clicks
+var last_purchases := {}          # tab -> only a confirmed gear purchase, never a rejected attempt
+var repeat_hint: Label
 
 ## The widgets are made on the first opening (about 150 controls that a run without a visit never needs).
 func setup(owner_hud) -> void:
@@ -76,7 +86,9 @@ func build() -> void:
 	var close: Button = hud.TapButton.new()
 	close.name = "CloseJournal"
 	close.focus_mode = Control.FOCUS_NONE
-	close.tooltip_text = "Закрыть (Esc)"
+	close.tooltip_text = "Закрыть (B или Esc)"
+	if not slim:
+		Style.text(head, "B  закрыть", 15, Style.SOFT, true, 600)
 	close.pressed.connect(func(): game.set_camp_menu(false))
 	Style.icon_button(close, "close", 40 if slim else 46, 18)
 	head.add_child(close)
@@ -95,10 +107,14 @@ func build() -> void:
 		tabs.add_child(tab_button)
 		tab_buttons[id] = tab_button
 
+	if not slim:
+		repeat_hint = Style.text(content, "", 15, Style.SOFT, true, 500)
+
 	scroll = ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	content.add_child(scroll)
+	preload("res://scripts/menu_touch_scroll.gd").attach(scroll)
 	var aside := MarginContainer.new()          # room for the scroll bar
 	aside.add_theme_constant_override("margin_right", 12)
 	aside.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -151,6 +167,9 @@ func make_structure_row(id: String, page: String) -> void:
 	var actions := Style.row(box, 8)
 	var upgrade := action_button(actions, game.upgrade_structure.bind(id), 200.0, true)
 	var repair := action_button(actions, game.repair_structure.bind(id), 200.0)
+	bind_shortcut(page, KEY_C if id == CampState.FENCE else KEY_Z, upgrade)
+	if id != CampState.FENCE:
+		bind_shortcut(page, KEY_X, repair)
 	rows[id] = {"page": page, "level": level, "hp": hp, "pips": pips, "line": line, "upgrade": upgrade, "repair": repair}
 
 ## Something sold: its picture, its name with the numbers or the reason it is not sold, the price.
@@ -174,10 +193,11 @@ func make_row(page: String, title: String, icon: String, action: Callable) -> Di
 	Style.text(copy, title, 18 if slim else 20, Style.LIGHT, true)
 	var line := Style.paragraph(copy, "", 13 if slim else 14)
 	var act := action_button(top, action, 112.0 if slim else 128.0)
-	return {"page": page, "card": panel, "line": line, "act": act, "picture": picture}
+	return {"page": page, "card": panel, "line": line, "act": act, "picture": picture, "title": title}
 
 func make_gear_row(id: String, title: String, icon: String, action: Callable) -> void:
 	gear[id] = make_row({"vest": "supply", "medkit": "medpost"}.get(id, "shop"), title, icon, action)
+	bind_shortcut(gear[id].page, GEAR_KEYS.get(id, KEY_NONE), gear[id].act)
 	if id.begins_with("weapon:"):
 		gear[id].picture.texture = Style.weapon(id.get_slice(":", 1))
 
@@ -186,8 +206,62 @@ func make_staff_row(key: String, role: String, slot: int) -> void:
 	var title := String(def.get("title", role))
 	if slot >= 0:
 		title += ", пост %d" % (slot + 1)
+	var index := staff_rows.size()
 	staff_rows[key] = make_row("staff", title, STAFF_ICONS.get(role, "person"), game.hire_staff.bind(role, slot))
+	if index < STAFF_KEYS.size():
+		bind_shortcut("staff", STAFF_KEYS[index], staff_rows[key].act)
 	staff_rows[key].merge({"role": role, "slot": slot})
+
+func bind_shortcut(page: String, key: int, button: Button) -> void:
+	if key == KEY_NONE:
+		return
+	if not shortcuts.has(page):
+		shortcuts[page] = {}
+	shortcuts[page][key] = button
+	button.set_meta("shop_key", OS.get_keycode_string(key))
+
+func caption_action(button: Button) -> void:
+	if not slim and button.has_meta("shop_key"):
+		button.text = "[%s]  %s" % [button.get_meta("shop_key"), button.text]
+
+## Same visibility, disabled state and signal as a tap. Keys on another tab cannot buy anything.
+func press_shortcut(key: int) -> bool:
+	if not is_visible_in_tree() or not built:
+		return false
+	var button: Button
+	if key == KEY_R:
+		if gear.has(last_purchases.get(tab, "")):
+			button = repeat_button()
+	else:
+		button = shortcuts.get(tab, {}).get(key)
+	if key != KEY_R and button == null:
+		return false
+	if button != null and button.is_visible_in_tree() and not button.disabled:
+		button.pressed.emit()
+	return true
+
+func remember_purchase(id: String) -> void:
+	if gear.has(id):
+		last_purchases[gear[id].page] = id
+		update_repeat_hint()
+
+func repeat_button() -> Button:
+	var id := str(last_purchases.get(tab, ""))
+	if not gear.has(id) or (id.begins_with("weapon:") and game.weapons.has(id.get_slice(":", 1))):
+		return null
+	return gear[id].act
+
+func update_repeat_hint() -> void:
+	if repeat_hint == null:
+		return
+	repeat_hint.visible = tab in ["shop", "medpost", "supply"]
+	var id := str(last_purchases.get(tab, ""))
+	if not gear.has(id):
+		repeat_hint.text = "R  повтор последней покупки"
+	elif repeat_button() == null:
+		repeat_hint.text = "R  %s уже куплено" % gear[id].title
+	else:
+		repeat_hint.text = "R  повторить: %s" % gear[id].title
 
 func press(action: Callable) -> void:
 	action.call()
@@ -208,6 +282,7 @@ func show_tab(id: String) -> void:
 	for key in tab_buttons:
 		tab_buttons[key].set_pressed_no_signal(key == id)
 	title_label.text = TAB_TITLES[id]
+	update_repeat_hint()
 	scroll.scroll_vertical = 0
 	if visible:
 		refresh()
@@ -268,6 +343,7 @@ func refresh_camp() -> void:
 		if blocked == "" and not game.economy.can_afford(price):
 			blocked = "Нужно $%d" % price
 		upgrade.text = "Высший уровень" if item.maxed() else ("Строится" if item.upgrading() else "Улучшить, $%d" % price)
+		caption_action(upgrade)
 		upgrade.disabled = blocked != ""
 		upgrade.tooltip_text = blocked
 		var repair: Button = row.repair
@@ -277,6 +353,7 @@ func refresh_camp() -> void:
 			fix_block = "Нужно $%d" % fix_price
 		repair.visible = id != CampState.FENCE and item.hp < item.max_hp   # the fence is repaired in place, with E
 		repair.text = "Восстановить, $%d" % fix_price
+		caption_action(repair)
 		repair.disabled = fix_block != ""
 		repair.tooltip_text = fix_block
 
@@ -315,6 +392,7 @@ func refresh_shop() -> void:
 				entry.line.text = note("С собой %d из %d. Вернёт %d здоровья сама, когда останется меньше %d%%" % [game.medkits, game.economy.config.medkit_max, int(game.economy.config.medkit_heal), roundi(game.economy.config.medkit_trigger * 100.0)], blocked)
 				act.text = "$%d" % game.economy.config.medkit_price
 				act.disabled = blocked != ""
+		caption_action(act)
 		act.tooltip_text = blocked
 
 static func note(line: String, blocked: String) -> String:
@@ -349,5 +427,6 @@ func refresh_staff() -> void:
 		entry.line.text = effect if state == "alive" else note(effect, "Погиб, можно нанять заново" if state == "dead" and blocked == "" else blocked)
 		entry.picture.modulate = Style.ORANGE if state == "alive" else Style.LIGHT
 		act.text = "На посту" if state == "alive" else "Нанять, $%d" % price
+		caption_action(act)
 		act.disabled = state == "alive" or blocked != "" or not game.economy.can_afford(price)
 		act.tooltip_text = blocked if blocked != "" else ("Нужно $%d" % price if not game.economy.can_afford(price) else "")

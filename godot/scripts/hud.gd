@@ -354,10 +354,6 @@ var journal_button: TapButton
 var building_info: PanelContainer      # "[E] ..." for what is next to the hero
 var building_key: Label
 var building_label: Label
-var stamina_panel: PanelContainer
-var stamina: ProgressBar
-var stamina_caption: Label
-var stamina_value: Label
 var signal_panel: PanelContainer       # the line across the picture: a day comes, a wave ends
 var signal_title: Label
 var signal_subtitle: Label
@@ -544,7 +540,7 @@ func make_wallet() -> void:
 	kills_label = Style.text(kills, "", 16, Style.SOFT, true, 500)
 	var pause := TapButton.new()
 	pause.name = "PauseButton"
-	pause.tooltip_text = "Пауза (Esc)"
+	pause.tooltip_text = "Пауза (P)"
 	pause.focus_mode = Control.FOCUS_NONE
 	pause.pressed.connect(func(): game.set_pause(true))
 	Style.icon_button(pause, "pause", 44, 20)
@@ -589,23 +585,13 @@ func make_bag() -> void:
 	aim_state = Style.text(aim, "Автоогонь", 15, Style.SOFT, true, 500)
 	Style.key_cap(aim, "Q", 20)
 
-## What the keys do here: the prompt for the thing next to the hero, the stamina while it is not full, the hints.
+## What the keys do here: the nearby interaction prompt and the action hints.
 func make_prompts() -> void:
 	action_panel = cluster(Control.PRESET_CENTER_BOTTOM, StyleBoxEmpty.new())
 	var hints := Style.row(action_panel, 26)
 	hints.alignment = BoxContainer.ALIGNMENT_CENTER
 	night_button = key_hint(hints, "N", "Начать ночь", game.start_night)
 	journal_button = key_hint(hints, "B", "Журнал лагеря", game.toggle_camp_menu)
-
-	stamina_panel = cluster(Control.PRESET_CENTER_BOTTOM, Style.flat(Style.DARK, 10, 5))
-	var line := Style.row(stamina_panel, 8)
-	stamina_caption = Style.text(line, "Выносливость", 14 if not has_touch else 12, Style.LIGHT, true, 500)
-	stamina = Style.bar(line, Style.MOSS, 5)
-	stamina.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	stamina_value = Style.text(line, "100", 14 if not has_touch else 12, Style.LIGHT, true)
-	stamina_value.custom_minimum_size.x = 22
-	stamina_value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	stamina_panel.hide()
 
 	building_info = cluster(Control.PRESET_CENTER_BOTTOM, Style.flat(Style.DARK, 14, 9))
 	building_info.grow_horizontal = Control.GROW_DIRECTION_BOTH
@@ -993,7 +979,6 @@ func refresh() -> void:
 	else:
 		refresh_bag()
 		refresh_prompt()
-	refresh_stamina()
 	reticle.queue_redraw()
 	night_view.refresh(game)
 	compass.visible = clear and not has_touch and not night_view.boss_panel.visible
@@ -1089,7 +1074,10 @@ func refresh_touch(is_day: bool, clear: bool) -> void:
 		context_button.text = action.text
 
 func adapt_layout() -> void:
+	var was_portrait := portrait
 	portrait = root.size.x < root.size.y
+	if was_portrait != portrait:
+		game._sync_browser_pointer_prompt()
 	rotate_screen.visible = portrait and not game.behind_menu
 	if portrait and game.active and not game.paused:
 		game.set_pause(true)
@@ -1102,7 +1090,6 @@ func adapt_layout() -> void:
 	if overlay.visible and overlay.get_child_count() > 0 and menu_mode != "start":
 		show_menu(menu_mode)
 	camp_menu.layout(root.size, has_touch)
-	place_stamina()
 
 func layout_desktop() -> void:
 	radar.visible = false
@@ -1161,23 +1148,6 @@ func place_notice() -> void:
 	elif game.camp_menu_open:
 		notice_panel.offset_left -= camp_menu.size.x * 0.5
 		notice_panel.offset_right -= camp_menu.size.x * 0.5
-
-func place_stamina() -> void:
-	var bottom := -80.0 if has_touch else -58.0
-	var half := 118.0
-	if stamina_panel.offset_bottom != bottom:
-		set_offsets(stamina_panel, Vector4(-half, bottom - 27.0, half, bottom))
-
-func refresh_stamina() -> void:
-	stamina_panel.visible = game.active and not game.camp_menu_open and game.hero_hp > 0 and game.stamina < game.STAMINA_MAX
-	if not stamina_panel.visible:
-		return
-	stamina.value = game.stamina / game.STAMINA_MAX * 100
-	stamina_value.text = str(floori(game.stamina))
-	var caption := "Выдохся" if game.winded else "Выносливость"
-	if stamina_caption.text != caption:
-		stamina_caption.text = caption
-		Style.tint_bar(stamina, Style.SALMON if game.winded else Style.MOSS)
 
 func announce(title: String, subtitle: String) -> void:
 	signal_title.text = title

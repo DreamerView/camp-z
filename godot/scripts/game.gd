@@ -249,23 +249,8 @@ var jump_speed := 0.0
 var hero_hp := 100.0
 var hero_speed := 6.625
 var hero_max_hp := 100.0
-## Stamina: running (Shift, the stick pushed to the edge, the left stick click) spends it, walking and standing
-## refill it after a short breath. Run it dry and the hero is winded: a slow trudge (dogs catch him, the brute
-## closes in) and no running or jumping until it is back to STAMINA_RECOVER. Kiting the horde round the map at
-## full speed is no longer free.
-const STAMINA_MAX := 100.0
-const STAMINA_RUN := 17.0             # per second of running: about 6 s from full
-const STAMINA_WALK := 10.0            # refill per second while walking
-const STAMINA_REST := 22.0            # refill per second standing still
-const STAMINA_BREATH := 0.9           # seconds after running or jumping before it refills
 ## How far ahead of the hero the aim point lies on the ground.
 const AIM_REACH := 7.0
-const STAMINA_JUMP := 14.0
-const STAMINA_RECOVER := 35.0
-const WINDED_SPEED := 0.45            # of hero_speed (walking is 0.62, running 1.03)
-var stamina := STAMINA_MAX
-var winded := false
-var stamina_breath := 0.0
 var armor := 0.0
 var invincible := 0.0
 var pinned_by: Enemy                  # the hunter holding the hero down, or null
@@ -323,6 +308,13 @@ var group_edge := 0                     # its side of the siege (0 east, 1 west,
 var group_along := 0.0                  # and where along that side it comes out
 const GROUP_GAP := 3.6                  # seconds between two groups of a wave
 const GROUP_SPREAD := 11.0              # metres along the edge a group comes out over
+const LockedCursor = preload("res://scripts/locked_cursor.gd")
+var locked_cursor := LockedCursor.new()
+var browser_pointer_bridge: JavaScriptObject
+var browser_pointer_callback: JavaScriptObject
+var browser_pointer_managed := false
+var browser_pointer_locked := false
+
 static var glow_materials := {}
 
 func _ready() -> void:
@@ -360,6 +352,8 @@ func _ready() -> void:
 	set_up_audio()
 	add_child(ui)
 	ui.bind(self)
+	add_child(locked_cursor)
+	_bind_browser_pointer_lock()
 	camp_status.hide()
 	world.add_child(camp_status)
 	make_starting_camp()
@@ -760,9 +754,6 @@ func start_game() -> void:
 	ability.select(Rules.hero_class(hero_id), settings)
 	var hero: Dictionary = Rules.heroes()[hero_id]
 	hero_hp = hero.hp
-	stamina = STAMINA_MAX
-	winded = false
-	stamina_breath = 0.0
 	hero_max_hp = hero.hp
 	hero_speed = hero.speed
 	economy.reset(int(hero.gold))
@@ -835,6 +826,7 @@ func start_game() -> void:
 	ui.announce("ДЕНЬ 1", "Убивай зомби, зарабатывай, улучшай лагерь")
 	MusicManager.play_day()
 	prime_sounds()
+	_sync_browser_pointer_prompt()
 	capture_mouse()
 	if coop_world != null:
 		coop_world.on_run_started()   # the host sends the seed and the camp; a guest just resets its mirrors
@@ -890,7 +882,8 @@ func exit_to_menu() -> void:
 	hero_tower = {}
 	world.frame_menu()
 	ui.reset_touch()
-	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	_sync_browser_pointer_prompt()
+	release_mouse()
 	show_menu_hero()
 	MusicManager.play_menu()
 	if behind_menu:
@@ -1343,9 +1336,8 @@ func set_camp_menu(open: bool) -> void:
 	shoulder_aim = false
 	if open:
 		ui.reset_touch()
-		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	elif active and not paused:
-		capture_mouse()
+	_sync_locked_cursor()
+	_sync_browser_pointer_prompt()
 	ui.refresh()
 
 func toggle_camp_menu() -> void:
@@ -1725,7 +1717,8 @@ func place_hero(at: Vector2) -> void:
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
-		if active and not paused:
+		# On web, a lost lock can accompany blur. Don't convert it into a room-wide pause.
+		if active and not paused and not manages_browser_pointer():
 			set_pause(true)
 		if ability.save_due != 0:
 			save_profile()
@@ -1733,9 +1726,16 @@ func _notification(what: int) -> void:
 		save_profile()
 
 func _exit_tree() -> void:
+	if browser_pointer_bridge != null:
+		browser_pointer_bridge.setGameplay(false)
+		browser_pointer_bridge.unobserve(browser_pointer_callback)
+		browser_pointer_callback = null
+		browser_pointer_bridge = null
 	stop_ability()
 
 func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventMouse and event.device == LockedCursor.DEVICE:
+		return
 	if ui.portrait:
 		return
 	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_F3:
@@ -1751,13 +1751,26 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
 		if not active:
 			return
+		if camp_menu_open and not paused:
+			if event.ctrl_pressed or event.alt_pressed or event.meta_pressed:
+				return
+			if event.physical_keycode == KEY_B:
+				set_camp_menu(false)
+				get_viewport().set_input_as_handled()
+				return
+			if ui.camp_menu.press_shortcut(event.physical_keycode):
+				get_viewport().set_input_as_handled()
+				return
 		if event.physical_keycode in [KEY_ESCAPE, KEY_P]:
 			if camp_menu_open and event.physical_keycode == KEY_ESCAPE:
 				set_camp_menu(false)
-			else:
-				set_pause(not paused)
+			elif paused:
+				resume_run()
+			elif event.physical_keycode == KEY_P or not manages_browser_pointer():
+				set_pause(true)
+			# In web gameplay Escape is reserved for the browser release gesture; P opens the pause menu.
 			get_viewport().set_input_as_handled()
-		elif not paused:
+		elif not paused and (not pointer_input_blocked() or event.physical_keycode == KEY_TAB):
 			match event.physical_keycode:
 				KEY_E: interact_nearby()
 				KEY_F: struggle()
@@ -1767,8 +1780,8 @@ func _unhandled_input(event: InputEvent) -> void:
 				KEY_B: toggle_camp_menu()
 				KEY_SPACE: jump()
 				KEY_TAB:
-					if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-						Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+					if mouse_has_capture():
+						release_mouse()
 					else:
 						capture_mouse()
 					get_viewport().set_input_as_handled()
@@ -1787,7 +1800,7 @@ func _unhandled_input(event: InputEvent) -> void:
 						night_dev_key(event.physical_keycode)
 				KEY_1, KEY_2, KEY_3, KEY_4, KEY_5:
 					switch_weapon(event.physical_keycode - KEY_1)
-	elif event is InputEventJoypadButton and event.pressed and active:
+	elif event is InputEventJoypadButton and event.pressed and active and not pointer_input_blocked():
 		match event.button_index:
 			JOY_BUTTON_START: set_pause(not paused)
 			JOY_BUTTON_X:
@@ -1803,10 +1816,11 @@ func _unhandled_input(event: InputEvent) -> void:
 				if not paused: jump()
 			JOY_BUTTON_B:
 				if not paused and camp_menu_open: set_camp_menu(false)
-	elif active and not paused:
+	elif active and not paused and not pointer_input_blocked():
 		if event is InputEventMouseMotion:
-			if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED or shoulder_aim:
-				world.camera.orbit(event.screen_relative)
+			if mouse_has_capture() or shoulder_aim:
+				if not camp_menu_open:
+					world.camera.orbit(event.screen_relative)
 		elif event is InputEventMouseButton and event.pressed:
 			if event.button_index == MOUSE_BUTTON_LEFT:
 				if camp_menu_open:
@@ -1815,15 +1829,23 @@ func _unhandled_input(event: InputEvent) -> void:
 					capture_mouse()
 				else:
 					firing = true
-			elif event.button_index == MOUSE_BUTTON_RIGHT:
+			elif event.button_index == MOUSE_BUTTON_RIGHT and not camp_menu_open:
 				shoulder_aim = true
-		elif event is InputEventScreenTouch and event.pressed:
+		elif event is InputEventScreenTouch and event.pressed and not camp_menu_open:
 			if look_finger < 0:
 				look_finger = event.index
-		elif event is InputEventScreenDrag and event.index == look_finger:
+		elif event is InputEventScreenDrag and event.index == look_finger and not camp_menu_open:
 			world.camera.swipe(event.relative)       # viewport pixels: same feel on any screen density
 
 func _input(event: InputEvent) -> void:
+	if event is InputEventMouse:
+		if event.device == LockedCursor.DEVICE:
+			return # viewport GUI handles the virtual pointer event
+		_sync_locked_cursor()
+		if locked_cursor.enabled:
+			get_viewport().set_input_as_handled()
+			locked_cursor.translate(event)
+			return
 	if event is InputEventScreenTouch or event is InputEventScreenDrag:
 		fix_touch_motion(event)
 	if event is InputEventMouseButton and not event.pressed:
@@ -1855,9 +1877,77 @@ func fix_touch_motion(event: InputEvent) -> void:
 	drag.relative = drag.position - last
 	drag.screen_relative = drag.relative
 
+func _bind_browser_pointer_lock() -> void:
+	if not OS.has_feature("web") or ui.has_touch:
+		return
+	var host := JavaScriptBridge.get_interface("window")
+	if host == null:
+		return
+	var bridge = host.campZPointerLock
+	if bridge == null or not bridge.available():
+		return
+	browser_pointer_bridge = bridge
+	browser_pointer_managed = true
+	browser_pointer_callback = JavaScriptBridge.create_callback(_on_browser_pointer_lock)
+	browser_pointer_bridge.observe(browser_pointer_callback)
+
+func _on_browser_pointer_lock(args: Array) -> void:
+	if args.size() < 2:
+		return
+	browser_pointer_managed = bool(args[1])
+	apply_browser_pointer_state(bool(args[0]))
+	_sync_browser_pointer_prompt()
+
+func apply_browser_pointer_state(locked: bool) -> void:
+	browser_pointer_locked = locked
+	if not locked and active:
+		firing = false
+		shoulder_aim = false
+		look_finger = -1
+		move_local = Vector2.ZERO
+		move_velocity = Vector2.ZERO
+		world.camera.look_pending = Vector2.ZERO
+	_sync_locked_cursor()
+
+func manages_browser_pointer() -> bool:
+	return browser_pointer_managed and not ui.has_touch
+
+func pointer_input_blocked() -> bool:
+	return active and manages_browser_pointer() and not browser_pointer_locked
+
+func mouse_has_capture() -> bool:
+	return browser_pointer_locked if manages_browser_pointer() else Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
+
+func _sync_browser_pointer_prompt() -> void:
+	if browser_pointer_bridge != null:
+		browser_pointer_bridge.setGameplay(manages_browser_pointer() and active and not paused and not camp_menu_open and not ui.portrait)
+
+func _sync_locked_cursor() -> void:
+	locked_cursor.show_cursor(active and not ui.has_touch and not ui.portrait \
+		and (paused or camp_menu_open) and mouse_has_capture())
+
 func capture_mouse() -> void:
-	if not ui.has_touch and DisplayServer.get_name() != "headless":
+	if ui.has_touch:
+		return
+	if manages_browser_pointer():
+		if browser_pointer_bridge != null:
+			browser_pointer_bridge.request()
+	elif DisplayServer.get_name() != "headless":
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+func release_mouse() -> void:
+	if browser_pointer_bridge != null:
+		browser_pointer_bridge.release()
+	else:
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+func resume_run() -> void:
+	if not active or not paused or not perk_choices.is_empty():
+		return
+	set_pause(false)
+	# The browser may consume Escape or deny capture. The real change event is the only unlock for input.
+	if not camp_menu_open and not mouse_has_capture():
+		capture_mouse()
 
 ## Longest frame the game catches up on (longer ones slow the game down instead of freezing it) and the
 ## longest single step it is cut into. A frame is cut into equal steps (sim_steps): from 20 FPS up one step a
@@ -1874,6 +1964,8 @@ const MAX_STEP := 0.05
 ## own rate (60, 90 or 120 Hz on phones) instead of a fixed 60 Hz tick that judders against it. A long frame
 ## is cut into short steps. set_physics_process(false) still freezes the game: captures and checks rely on it.
 func _process(delta: float) -> void:
+	if paused or camp_menu_open or locked_cursor.enabled:
+		_sync_locked_cursor()
 	frame_time_scale = Engine.time_scale
 	var real_delta := delta / frame_time_scale
 	quality.observe(real_delta, active and not paused and is_physics_processing())
@@ -1940,14 +2032,14 @@ func set_pause(value: bool) -> void:
 		world_paused = value
 		coop_world.send_world_pause(value)   # the shared world freezes/unfreezes for every guest too
 	if paused:
-		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 		ui.show_menu("pause")
 		if ability.save_due != 0:
 			save_profile()
 	else:
 		ui.hide_menu()
-		capture_mouse()
 		flush_pending_hits()
+	_sync_locked_cursor()
+	_sync_browser_pointer_prompt()
 
 ## Host blows that landed while this client was paused (perk pick or menu) apply now, as one hit.
 func flush_pending_hits() -> void:
@@ -2116,8 +2208,9 @@ func offer_perks() -> void:
 	firing = false
 	shoulder_aim = false
 	ui.reset_touch()
-	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	ui.show_menu("perk")
+	_sync_locked_cursor()
+	_sync_browser_pointer_prompt()
 
 func pick_perk(id: String) -> void:
 	if not perk_choices.has(id):
@@ -2138,7 +2231,8 @@ func pick_perk(id: String) -> void:
 	play_sound("build", -6.0)
 	paused = false
 	ui.hide_menu()
-	capture_mouse()
+	_sync_locked_cursor()
+	_sync_browser_pointer_prompt()
 	flush_pending_hits()   # blows that landed during the pick apply now
 
 ## Rounds in a full magazine of this weapon, with the hero's perks.
@@ -2244,7 +2338,8 @@ func finish() -> void:
 	camp_status.hide()
 	nights.end()
 	firing = false
-	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	_sync_browser_pointer_prompt()
+	release_mouse()
 	ui.reset_touch()
 	var survived := night - 1
 	var best := int(settings.get_value("records", "nights", 0))
@@ -2257,6 +2352,7 @@ func finish() -> void:
 
 func step_player(delta: float) -> void:
 	var aim_delta := delta / frame_time_scale
+	var input_blocked := pointer_input_blocked()
 	world.camera.apply_swipe()      # this frame's swipe turns this frame's run
 	var input := Vector2(
 		float(Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_RIGHT)) - float(Input.is_physical_key_pressed(KEY_A) or Input.is_physical_key_pressed(KEY_LEFT)),
@@ -2265,7 +2361,7 @@ func step_player(delta: float) -> void:
 	var joy_fire := false
 	var running := Input.is_physical_key_pressed(KEY_SHIFT) or ui.touch_move.length_squared() > 0.98
 	var pads := Input.get_connected_joypads()
-	if not pads.is_empty():
+	if not input_blocked and not pads.is_empty():
 		var pad := pads[0]
 		var stick := Vector2(Input.get_joy_axis(pad, JOY_AXIS_LEFT_X), Input.get_joy_axis(pad, JOY_AXIS_LEFT_Y))
 		var look := Vector2(Input.get_joy_axis(pad, JOY_AXIS_RIGHT_X), Input.get_joy_axis(pad, JOY_AXIS_RIGHT_Y))
@@ -2276,14 +2372,15 @@ func step_player(delta: float) -> void:
 		if look.length() > 0.20:
 			world.camera.orbit(look * aim_delta * 510)
 	input = (input + ui.touch_move).limit_length()
-	if pinned_by != null:
+	if input_blocked or pinned_by != null:
 		input = Vector2.ZERO
 		joy_fire = false
+		if input_blocked:
+			running = false
 	var move := world.camera.right_on_ground() * input.x - world.camera.forward_on_ground() * input.y
 	var moving := input.length_squared() > 0.04
-	var sprinting := running and moving and not winded
-	step_stamina(delta, sprinting, moving)
-	var speed := hero_speed * (WINDED_SPEED if winded else (1.03 if sprinting else 0.62))
+	var sprinting := running and moving
+	var speed := hero_speed * (1.03 if sprinting else 0.62)
 	if shoulder_aim:
 		speed *= 0.67
 	if strafing() and input.y > 0.0:
@@ -2339,7 +2436,7 @@ func step_player(delta: float) -> void:
 			top_up(weapon)
 	if perks.has("medic") and hero_hp > 0:
 		hero_hp = minf(hero_max_hp, hero_hp + perk_value("medic") * delta)
-	if pinned_by == null:
+	if pinned_by == null and not input_blocked:
 		aim_search = maxf(0.0, aim_search - delta)
 		if firing_by_itself() and fire_delay <= 0 and reload_time <= 0 and aim_search <= 0:
 			var target := nearest_target(hero_at, float(Rules.WEAPONS[weapon].range), null, 0.15)
@@ -2376,28 +2473,13 @@ func step_player(delta: float) -> void:
 	hero_model.rotation.x = stride * (0.15 if sprinting else 0.046)
 	hero_pose.step(stepping, 0.55 * stride if hero_height == 0 else 0.13)
 
-func step_stamina(delta: float, sprinting: bool, moving: bool) -> void:
-	if sprinting:
-		stamina = maxf(0.0, stamina - STAMINA_RUN * (1.0 - perk_value("lungs")) * delta)
-		stamina_breath = STAMINA_BREATH
-		if stamina == 0.0:
-			winded = true
-	else:
-		stamina_breath = maxf(0.0, stamina_breath - delta)
-		if stamina_breath == 0.0:
-			stamina = minf(STAMINA_MAX, stamina + (STAMINA_WALK if moving else STAMINA_REST) * delta)
-	if winded and stamina >= STAMINA_RECOVER:
-		winded = false
-
 func jump() -> void:
 	if struggle():
 		return
 	if hero_tower.has("watch_slot"):
 		return
-	if active and not paused and hero_height == 0 and jump_speed <= 0 			and not winded and stamina >= STAMINA_JUMP:
+	if active and not paused and hero_height == 0 and jump_speed <= 0:
 		jump_speed = 4.7
-		stamina -= STAMINA_JUMP
-		stamina_breath = STAMINA_BREATH
 
 func update_camera(delta: float, immediate := false) -> void:
 	var at := World.to_3d(hero_at, hero_altitude())
@@ -2557,6 +2639,7 @@ func equip(id: String) -> void:
 		reserves[id] = magazine(id) * economy.config.reserve_start
 		magazines[weapon] = ammo
 		set_weapon(id)
+		ui.camp_menu.remember_purchase("weapon:" + id)
 	ui.notice("Выбрано оружие · %s" % spec.title)
 
 ## Weapons and rounds are bought at the armory's counter, where its seller stands — not at the tent (ADR-0031).
@@ -2737,6 +2820,7 @@ func buy_armor() -> void:
 		return
 	economy.spend(economy.vest_price(float(camp_effect("supply", "discount", 0.0))))
 	armor = minf(economy.config.armor_cap, armor + economy.config.vest_armor)
+	ui.camp_menu.remember_purchase("vest")
 	play_sound("build", -9.0)
 	ui.refresh()
 
@@ -2772,6 +2856,7 @@ func buy_ammo(id: String) -> void:
 		return
 	economy.spend(ammo_price(id))
 	reserves[id] = mini(reserve_cap(id), reserve(id) + magazine(id) * economy.config.pack_magazines)
+	ui.camp_menu.remember_purchase("ammo:" + id)
 	if id == weapon and ammo == 0 and reload_time <= 0:
 		start_reload()
 	play_sound("build", -10.0)
@@ -2799,6 +2884,7 @@ func buy_medkit() -> void:
 		return
 	economy.spend(economy.config.medkit_price)
 	medkits += 1
+	ui.camp_menu.remember_purchase("medkit")
 	play_sound("build", -10.0)
 	ui.refresh()
 
@@ -2873,6 +2959,9 @@ func apply_coop_purchase(action: String, id: String) -> void:
 			armor = minf(economy.config.armor_cap, armor + economy.config.vest_armor)
 		"medkit":
 			medkits += 1
+	var purchase_id: String = {"armor": "vest", "medkit": "medkit", "ammo": "ammo:" + id, "weapon": "weapon:" + id}.get(action, "")
+	if purchase_id != "":
+		ui.camp_menu.remember_purchase(purchase_id)
 	play_sound("build", -9.0)
 	ui.refresh()
 
@@ -2880,6 +2969,7 @@ func apply_coop_purchase(action: String, id: String) -> void:
 ## perks first so the derived maxima are right when the health lands.
 func apply_kit_restore(kit: Dictionary) -> void:
 	perks = (kit.get("perks", {}) as Dictionary).duplicate()
+	perks.erase("lungs")   # retired perk from older co-op reconnect kits; wire format is unchanged
 	hero_max_hp = float(Rules.heroes()[hero_id].hp) + perk_value("vitality")
 	hero_speed = float(Rules.heroes()[hero_id].speed) * (1.0 + perk_value("legs"))
 	weapons = {"pistol": true}

@@ -96,13 +96,10 @@ func run() -> void:
 			game.jump()
 			await hold(0.75), 0.5)
 	key(KEY_W, false)
-	game.stamina = game.STAMINA_MAX
-	await scenario("jump spam to winded", func():
+	await scenario("repeated jump input", func():
 		for i in 40:
 			game.jump()
 			await hold(0.12), 2.0)
-	game.stamina = game.STAMINA_MAX
-	game.winded = false
 	await scenario("jump x10 standing", func():
 		for i in 10:
 			game.jump()

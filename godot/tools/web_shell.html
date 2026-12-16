@@ -56,6 +56,12 @@
 			background: #161b1ff5; z-index: 10; white-space: nowrap;
 		}
 		#update button { padding: 8px 14px; }
+		#pointer-recovery {
+			position: fixed; inset: 0; z-index: 12; display: grid; place-content: center;
+			gap: 12px; padding: 20px; background: #0c1013ad; text-align: center; pointer-events: none;
+		}
+		#pointer-resume { pointer-events: auto; }
+		#pointer-recovery-status { margin: 0; font-size: 15px; color: #f2ede0; }
 		button { background: #f2ede0; color: #14181b; border: 0; border-radius: 3px; padding: 13px 22px; font: inherit; cursor: pointer; }
 		button:hover { background: #fff; }
 		button:active { background: #e9a03f; }
@@ -64,6 +70,61 @@
 </head>
 <body>
 	<canvas id="canvas" aria-label="Camp Z"></canvas>
+	<div id="pointer-recovery" hidden>
+		<button id="pointer-resume" type="button">Нажмите, чтобы продолжить игру</button>
+		<p id="pointer-recovery-status" role="status" hidden>Не удалось захватить мышь. Нажмите ещё раз.</p>
+	</div>
+	<script id="campz-pointer-lock">
+		(() => {
+			const canvas = document.getElementById('canvas');
+			const prompt = document.getElementById('pointer-recovery');
+			const error = document.getElementById('pointer-recovery-status');
+			const coarse = matchMedia('(pointer: coarse)');
+			const observers = new Set();
+			let gameplay = false;
+			const available = () => !coarse.matches && !(navigator.maxTouchPoints > 0)
+				&& typeof canvas.requestPointerLock === 'function' && 'pointerLockElement' in document;
+			const locked = () => document.pointerLockElement === canvas;
+			const render = () => {
+				prompt.hidden = !(available() && gameplay && !locked());
+				if (prompt.hidden) error.hidden = true;
+			};
+			const sync = () => {
+				const refocus = !prompt.hidden && locked();
+				render();
+				if (refocus) canvas.focus();
+				const hasLock = locked();
+				for (const observe of observers) observe(hasLock, available());
+			};
+			const failure = () => {
+				render();
+				if (!prompt.hidden) error.hidden = false;
+			};
+			const request = () => {
+				// Only the game's explicit actions call this. Losing lock never calls it.
+				if (!available() || !gameplay || locked()) return;
+				error.hidden = true;
+				try {
+					const pending = canvas.requestPointerLock();
+					if (pending && typeof pending.catch === 'function') pending.catch(failure);
+				} catch (_) {
+					failure();
+				}
+			};
+			document.addEventListener('pointerlockchange', sync);
+			document.addEventListener('pointerlockerror', failure);
+			coarse.addEventListener?.('change', sync);
+			document.getElementById('pointer-resume').addEventListener('click', request);
+			window.campZPointerLock = {
+				available,
+				observe(callback) { observers.add(callback); callback(locked(), available()); },
+				unobserve(callback) { observers.delete(callback); },
+				setGameplay(value) { gameplay = value; render(); },
+				request,
+				release() { if (locked()) document.exitPointerLock(); },
+			};
+		})();
+	</script>
 	<div id="status">
 		<img class="loading-frame" alt="" decoding="async">
 		<img class="loading-frame" alt="" decoding="async">

@@ -982,6 +982,7 @@ func build_coop_page() -> void:
 		coop_list.add_theme_color_override(state, Color.WHITE)
 	coop_list.item_selected.connect(func(index: int): join_public_room(coop_public_ids[index]))
 	coop_catalog.add_child(coop_list)
+	preload("res://scripts/menu_touch_scroll.gd").attach(coop_list)
 	var navigation := Style.row(coop_catalog, 8)
 	var refresh := button("Обновить список", navigation, func(): load_public_rooms(), false, "reload")
 	refresh.name = "RefreshRooms"

@@ -138,35 +138,19 @@ func verify() -> void:
 		game.repair_structure(id)
 	assert(game.camp_hp == game.camp_max_hp)
 	game.hero_at = Rules.CAMP_AT + Vector2(9, 9)
-	# stamina: running drains it, empty means winded (slow, no run or jump) until it refills to the threshold
-	assert(game.stamina == game.STAMINA_MAX and not game.winded)
-	game.ui.refresh()
-	assert(not game.ui.stamina_panel.visible)
-	for i in 30:
-		game.step_stamina(0.25, true, true)
-	assert(game.stamina == 0.0 and game.winded, "about 6 s of running empties it")
-	var before_jump: float = game.jump_speed
+	# Sustained full-stick running lasts past twice the old exhaustion limit.
+	game.ui.touch_move = Vector2(0, -1)
+	for i in 260:
+		game.step_player(0.05)
+	assert(is_equal_approx(game.move_local.length(), game.hero_speed * 1.03), "13 seconds of sprinting still retain full speed")
+	game.ui.touch_move = Vector2.ZERO
+	game.place_hero(Rules.CAMP_AT + Vector2(0, 2))
+	game.hero_height = 0
+	game.jump_speed = 0
 	game.jump()
-	assert(game.jump_speed == before_jump, "no jump while winded")
-	game.step_stamina(0.5, false, true)
-	assert(game.stamina == 0.0, "a breath before it refills")
-	for i in 8:
-		game.step_stamina(0.5, false, false)
-	assert(not game.winded and game.stamina >= game.STAMINA_RECOVER, "standing refills it")
-	game.ui.refresh()
-	assert(game.ui.stamina_panel.visible)
-	assert(game.ui.stamina.value == game.stamina and game.ui.stamina_caption.text == "Выносливость")
-	assert(game.ui.stamina_value.text == str(floori(game.stamina)))
-	await process_frame
-	assert(game.ui.stamina_panel.get_global_rect().end.y <= game.ui.action_panel.get_global_rect().position.y)
-	game.stamina = 0.0
-	game.winded = true
-	game.ui.refresh()
-	assert(game.ui.stamina_caption.text == "Выдохся" and game.ui.stamina_value.text == "0")
-	game.stamina = game.STAMINA_MAX
-	game.winded = false
-	game.ui.refresh()
-	assert(not game.ui.stamina_panel.visible)
+	assert(game.jump_speed > 0.0, "a long sprint never prevents jumping")
+	assert(not Rules.PERKS.has("lungs"), "no obsolete endurance perk at dawn")
+	assert(not "stamina_panel" in game.ui, "no stamina UI is created")
 	game.set_pause(true)
 	assert(game.paused and game.ui.overlay.visible)
 	game.set_pause(false)
@@ -189,6 +173,6 @@ func verify() -> void:
 	assert(game.active and game.night == 1 and game.camp.order.size() == 5 and game.gold == 95 and game.medkits == 0 and game.reserve("shotgun") == 0)
 	game.finish()
 	assert(not game.active and game.ui.menu_mode == "result")
-	print("PASS: start, camp structures, shelter, weapon, reserve, armor gate, wave, damage, dawn pay, camp ruin without game over, tent restore, tent menu, stamina, pause, exit to menu, result")
+	print("PASS: start, camp structures, shelter, weapon, reserve, armor gate, wave, damage, dawn pay, camp ruin without game over, tent restore, tent menu, unlimited sprint, pause, exit to menu, result")
 	quit()
 

@@ -1,6 +1,5 @@
 extends SceneTree
-# The HUD's health, armour and stamina icons at 1x and 3x pixel density (a 3x window: the UI stretches with it, as on
-# a DPR 3 phone): build/qa/hud-icons-<tag>-<scale>x.png, cropped to the hero panel and the stamina bar.
+# The HUD's health and armour icons at 1x and 3x pixel density, cropped to the hero panel.
 #   godot --path . -s build/capture-hud-icons.gd -- <tag>
 func _initialize() -> void:
 	capture.call_deferred()
@@ -20,7 +19,6 @@ func capture() -> void:
 		game.sound_on = false
 		game.start_game()
 		game.set_physics_process(false)
-		game.stamina = 64.0
 		game.armor = 30.0
 		game.ui.refresh()
 		for i in 12:
@@ -28,11 +26,9 @@ func capture() -> void:
 		await RenderingServer.frame_post_draw
 		var shot := root.get_texture().get_image()
 		var hero: Control = game.ui.health
-		var bolt: Control = game.ui.stamina_panel
-		for item in [["hero", hero.get_parent()], ["stamina", bolt]]:
-			var rect := Rect2i(item[1].get_global_rect().grow(6.0)) 
-			rect = Rect2i(rect.position * scale, rect.size * scale).intersection(Rect2i(Vector2i.ZERO, shot.get_size()))
-			shot.get_region(rect).save_png("res://build/qa/hud-icons-%s-%s-%dx.png" % [tag, item[0], scale])
+		var rect := Rect2i(hero.get_parent().get_global_rect().grow(6.0))
+		rect = Rect2i(rect.position * scale, rect.size * scale).intersection(Rect2i(Vector2i.ZERO, shot.get_size()))
+		shot.get_region(rect).save_png("res://build/qa/hud-icons-%s-hero-%dx.png" % [tag, scale])
 		print("saved %dx %s" % [scale, shot.get_size()])
 		game.queue_free()
 		await process_frame

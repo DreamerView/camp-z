@@ -68,3 +68,6 @@
 | [0043](adr/0043-host-authoritative-coop.md) | кооператив на авторитетном хозяине: общий мир от хозяина, миграция при уходе |
 | [0044](adr/0044-tlou-interface-design-system.md) | интерфейс по макетам Penpot (заменено ADR-0045) |
 | [0045](adr/0045-finished-interface.md) | законченный интерфейс: одна система для меню, боя, журнала лагеря и загрузки |
+| [0046](adr/0046-menu-pointer-and-touch-scroll.md) | виртуальный курсор в Pointer Lock и свайпы в меню |
+| [0047](adr/0047-browser-pointer-lock-recovery.md) | восстановление захвата браузером без паузы мира |
+| [0048](adr/0048-unlimited-sprint.md) | бег и прыжок без выносливости |

@@ -6,7 +6,7 @@ const Style = preload("res://scripts/interface_style.gd")
 const Rules = preload("res://scripts/rules.gd")
 const PERK_ICONS := {
 	"vitality": "heart", "firepower": "fire", "trigger": "ammo", "hands": "reload", "mags": "crate",
-	"legs": "boot", "lungs": "stamina", "medic": "medkit", "looter": "coin",
+	"legs": "boot", "medic": "medkit", "looter": "coin",
 }
 
 static func build(hud, mode: String) -> void:
@@ -45,7 +45,7 @@ static func pause(hud) -> void:
 	var stack := left_column(hud, 340)
 	heading(hud, stack, ("День %d" if day else "Ночь %d") % game.night, "Пауза")
 	Style.gap(stack, 12 if hud.has_touch else 28)
-	var resume := row(hud, stack, "Resume", "Продолжить", func(): game.set_pause(false))
+	var resume := row(hud, stack, "Resume", "Продолжить игру", game.resume_run)
 	row(hud, stack, "Settings", "Настройки", func(): hud.show_menu("settings"))
 	row(hud, stack, "NewRun", "Новый забег", game.request_start)
 	var leave := row(hud, stack, "ExitToMenu", "В главное меню", game.exit_to_menu)
