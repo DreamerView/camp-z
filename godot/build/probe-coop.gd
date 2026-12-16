@@ -22,16 +22,16 @@ func verify() -> void:
 	var menu = load("res://boot.tscn").instantiate()
 	root.add_child(menu)
 	await wait_for(func(): return menu.game != null, "game behind the menu")
-	menu.open_coop(false)
-	menu.set_coop_mode(1)
-	menu.coop_code.text = "%06d" % (randi() % 1000000)
+	menu.open_coop()
+	menu.show_coop_view(menu.CoopPage.CREATE)
+	menu.coop_create_code.text = "%06d" % (randi() % 1000000)
 	menu.create_room()
 	await wait_for(func(): return menu.coop.in_room(), "room created")
 	var code: String = menu.coop.code
 	print("PROBE private room created")
 	var late_join := OS.get_cmdline_user_args().has("--late-join")
 	if late_join:
-		menu.coop_go.pressed.emit()
+		menu.play_selected()
 		await wait_for(func(): return menu.game.active, "host started before guest arrival")
 
 	var friend := CoopClient.new()
@@ -49,7 +49,7 @@ func verify() -> void:
 	assert(menu.coop.players[friend.me].hero == "doctor")
 
 	if not late_join:
-		menu.coop_go.pressed.emit()
+		menu.play_selected()
 	await wait_for(func(): return menu.game.active and friend_started[0], "run started for both")
 	var game = menu.game
 	print("PROBE run started, host %d, friend %d" % [menu.coop.host, friend.me])

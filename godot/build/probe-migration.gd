@@ -32,22 +32,22 @@ func verify() -> void:
 	var host_menu = load("res://boot.tscn").instantiate()
 	root.add_child(host_menu)
 	await wait_for(func(): return host_menu.game != null, "host game behind the menu")
-	host_menu.open_coop(false)
+	host_menu.open_coop()
 	host_menu.coop.resume_token = "tok-host"
-	host_menu.set_coop_mode(1)
-	host_menu.coop_code.text = "%06d" % (randi() % 1000000)
+	host_menu.show_coop_view(host_menu.CoopPage.CREATE)
+	host_menu.coop_create_code.text = "%06d" % (randi() % 1000000)
 	host_menu.create_room()
 	await wait_for(func(): return host_menu.coop.in_room(), "room created")
 	var code: String = host_menu.coop.code
 	var host_game = host_menu.game
-	host_menu.coop_go.pressed.emit()
+	host_menu.play_selected()
 	await wait_for(func(): return host_game.active, "host run started")
 	print("PROBE host started, code %s" % code)
 
 	var guest_menu = load("res://boot.tscn").instantiate()
 	root.add_child(guest_menu)
 	await wait_for(func(): return guest_menu.game != null, "guest game built")
-	guest_menu.open_coop(false)
+	guest_menu.open_coop()
 	guest_menu.coop.resume_token = "tok-guest"
 	guest_menu.coop.join(code, "Наследник", "doctor")
 	await wait_for(func(): return guest_menu.coop.in_room() and guest_menu.game.active, "guest joined late and started")

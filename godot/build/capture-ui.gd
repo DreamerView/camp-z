@@ -51,7 +51,7 @@ func menu_pages() -> void:
 		page[1].call()
 		await wait(20)
 		await save(page[0])
-	boot.open_coop(false)
+	boot.open_coop()
 	boot.show_public_rooms([
 		{"id": "1234567890abcdef1234567890abcdef", "players": 2, "limit": 4, "active": true},
 		{"id": "2234567890abcdef1234567890abcd11", "players": 8, "limit": 8, "active": true},

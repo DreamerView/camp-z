@@ -1,5 +1,5 @@
 extends SceneTree
-# Co-op without a server: the menu's "Кооператив" button and room panel, the room link, this player's state
+# Co-op without a server: the menu's "Сетевая игра" button and room panel, the room link, this player's state
 # encoding, and the other players' heroes (RemotePlayers) built from incoming states: spawn with their weapon's
 # clip pack and name, smooth moves, a new weapon, death and revival, a shot, leaving. Solo runs have no RemotePlayers.
 # With a server: build/probe-coop.gd.
@@ -22,31 +22,40 @@ func verify() -> void:
 	for i in 5:
 		await process_frame
 	var coop_button: Button = menu.home.find_child("Coop", true, false)
-	assert(coop_button != null and (coop_button.find_children("*", "Label", true, false)[0] as Label).text.to_lower() == "кооператив", "the co-op button is on the menu")
+	assert(coop_button != null and (coop_button.find_children("*", "Label", true, false)[0] as Label).text.to_lower() == "сетевая игра", "the co-op button is on the menu")
 	assert(not menu.coop_page.visible)
-	menu.open_coop(false)
+	menu.open_coop()
 	assert(menu.coop_page.is_visible_in_tree() and not menu.start_button.is_visible_in_tree() and menu.coop_entry.visible and not menu.coop_room.visible, "the room panel: create or join")
 	assert(CoopClient.clean_code("004281") == "004281", "leading zero is part of the room code")
 	assert(CoopClient.clean_code("12-456").is_empty(), "only six digits")
-	menu.show_public_rooms([{"id": "1234567890abcdef1234567890abcdef", "players": 8, "limit": 8, "active": true}], "")
-	assert(menu.coop_list.item_count == 1 and menu.coop_list.is_item_disabled(0), "public rooms show full occupancy")
+	assert(menu.coop_hub.visible and not menu.coop_catalog.visible and not menu.coop_create_form.visible)
+	assert(menu.coop_heading.text == "СЕТЕВАЯ ИГРА")
+	var route_labels: Array[String] = []
+	for card in menu.coop_hub.get_children():
+		if card is Button:
+			route_labels.append(card.text)
+	assert(route_labels == ["Создать комнату", "Публичные комнаты", "Войти по коду"])
+	assert(menu.start_button.find_child("Title", true, false).text == "НАЧАТЬ ИГРУ")
+	menu.show_coop_view(menu.CoopPage.JOIN)
 	menu.join_room("ab")
 	assert(menu.coop_status.text.begins_with("Введи код"), "a short code is refused before connecting")
-	# a phone tap on the code field focuses it (LineEdit alone ignores touch with emulation off),
-	# and the room mode is two toggle buttons (an OptionButton popup does not open on phones)
+	await process_frame
 	var tap := InputEventScreenTouch.new()
 	tap.pressed = true
 	tap.position = menu.coop_code.get_global_rect().get_center()
 	menu._input(tap)
 	assert(menu.coop_code.has_focus(), "a touch tap focuses the room-code field")
-	menu.set_coop_mode(1)
-	assert(menu.coop_private and not menu.coop_catalog.visible, "the private-mode toggle switches the panel")
-	await process_frame   # let the layout settle after the catalog hid
-	var mode_tap := InputEventScreenTouch.new()
-	mode_tap.pressed = true
-	mode_tap.position = menu.coop_public_button.get_global_rect().get_center()
-	menu._input(mode_tap)
-	assert(not menu.coop_private, "a touch tap switches the mode back")
+	menu.show_coop_view(menu.CoopPage.CREATE)
+	assert(menu.coop_private and not menu.coop_catalog.visible and not menu.coop_code.is_visible_in_tree())
+	# Real touch press and release on the visibility control, with mouse emulation off.
+	await process_frame
+	await process_frame
+	tap.position = menu.coop_public_button.get_global_rect().get_center()
+	root.push_input(tap, true)
+	var release := tap.duplicate() as InputEventScreenTouch
+	release.pressed = false
+	root.push_input(release, true)
+	assert(not menu.coop_private and not menu.coop_create_code.is_visible_in_tree(), "touch changes the creation setting only")
 	menu.close_coop()
 	assert(not menu.coop_page.visible and menu.start_button.visible)
 
@@ -54,7 +63,7 @@ func verify() -> void:
 	var client: CoopClient = menu.coop
 	client.on_text(JSON.stringify({"t": "room", "v": 1, "code": "AB2CD", "you": 1, "host": 1, "started": false, "max": 4,
 		"players": [{"id": 1, "name": "Игрок 1", "hero": "engineer"}]}))
-	menu.open_coop(false)
+	menu.open_coop()
 	assert(menu.coop_room.visible and menu.coop_go.visible and not menu.coop_wait.visible, "the host sees the room and «Начать вместе»")
 	assert(menu.coop_link.text.ends_with("?room=AB2CD"), menu.coop_link.text)
 	client.on_text(JSON.stringify({"t": "joined", "player": {"id": 2, "name": "Боря", "hero": "ranger"}}))

@@ -69,6 +69,7 @@ const TRAINING_TOUCH := [
 	["jump", "Прыжок", "через низкие препятствия"], ["reload", "Перезарядка", "патроны — у оружейника"],
 	["camp", "Кнопка снизу", "ремонт, наём, вход: что рядом"], ["moon", "Ночь", "касание начинает её раньше"],
 ]
+enum CoopPage { HUB, BROWSE, JOIN, CREATE }
 const TITLE_SIZE := 42
 const HERO_FRAME := Vector2(0.085, 0.655)          # top and height of the hero in the window; the width is between the arrows
 const HERO_FRAME_TOUCH := Vector2(0.06, 0.74)
@@ -92,7 +93,22 @@ var web_loading_tick := 0.0
 var touch := false
 var coop_public_button: Button
 var coop_private_button: Button
-var coop_private := false        # room mode toggle (two buttons, not an OptionButton: its popup window does not open on phones)
+var coop_private := true
+var coop_view := CoopPage.HUB
+var coop_pending := ""
+var coop_heading: Label
+var coop_hub: Control
+var coop_browse: Button
+var coop_join_form: Control
+var coop_create_form: Control
+var coop_join_button: Button
+var coop_create_button: Button
+var coop_list_join: Button
+var coop_refresh: Button
+var coop_rooms_note: Label
+var coop_create_code: LineEdit
+var coop_visibility_note: Label
+var coop_invite_code: Control
 var coop_catalog: VBoxContainer
 var coop_list: ItemList
 var coop_next: Button
@@ -182,10 +198,12 @@ func _ready() -> void:
 	var invited := CoopClient.code_in_page()
 	var public_room := CoopClient.public_room_in_page()
 	if not public_room.is_empty():
-		open_coop(false)
+		open_coop()
+		show_coop_view(CoopPage.JOIN)
 		join_public_room(public_room)
 	elif not invited.is_empty():
-		open_coop(false)
+		open_coop()
+		show_coop_view(CoopPage.JOIN)
 		join_room(invited)
 
 # ---------------------------------------------------------------- loading behind the menu
@@ -580,7 +598,7 @@ func build_home() -> void:
 	var row_size := 23 if touch else 28
 	start_button = menu_row(list, "Начать игру", open_heroes, row_size + (3 if touch else 6))
 	start_button.name = "Start"
-	menu_row(list, "Кооператив", open_coop, row_size).name = "Coop"
+	menu_row(list, "Сетевая игра", open_coop, row_size).name = "Coop"
 	menu_row(list, "Снаряжение", show_equipment, row_size)
 	menu_row(list, "Обучение", show_controls, row_size)
 	menu_row(list, "Настройки", show_settings, row_size)
@@ -774,7 +792,7 @@ func open_heroes() -> void:
 func back_from_heroes() -> void:
 	if coop != null and coop.in_room():
 		coop_play_confirmed = false
-		open_coop(false)
+		open_coop()
 	else:
 		show_home()
 
@@ -990,63 +1008,83 @@ func button(title: String, parent: Control, action: Callable, primary := false, 
 
 # ---------------------------------------------------------------- co-op room page
 
-## Two states on one page: choose (create a room, join by code or from the list) and the room itself (the code,
-## the link, who is in, start).
+## Three ways in, then a shared lobby and hero selection. Only creation has a visibility setting.
 func build_coop_page() -> void:
-	var stack := page_head(coop_page, "Кооператив", close_coop, 560.0 if touch else 640.0)
+	var stack := page_head(coop_page, "Сетевая игра", back_coop, 560.0 if touch else 640.0)
 	coop_back = stack.get_node("PageBack")
-	coop_status = Style.paragraph(stack, "", 15 if touch else 16)
+	coop_back.custom_minimum_size.y = 54 if touch else 40
+	coop_heading = stack.get_node("PageTitle")
+	coop_status = Style.paragraph(stack, "", 16)
+	coop_status.hide()
 
-	coop_entry = Style.column(stack, 10 if touch else 14)
+	coop_entry = Style.column(stack, 12)
 	coop_entry.name = "CoopEntry"
-	var modes := Style.row(coop_entry, 0)
-	coop_public_button = mode_tab(modes, "Публичная комната", 0)
-	coop_public_button.name = "RoomModePublic"
-	coop_private_button = mode_tab(modes, "Приватная по коду", 1)
-	coop_private_button.name = "RoomModePrivate"
-	_style_mode_buttons()
+	coop_hub = Style.column(coop_entry, 8 if touch else 12)
+	coop_hub.name = "CoopHub"
+	Style.paragraph(coop_hub, "Объединяйтесь с друзьями и защищайте один лагерь.", 17)
+	coop_route_card(coop_hub, "OpenCreateRoom", "Создать комнату", "Начать свою игру и позвать друзей", "squad", CoopPage.CREATE)
+	coop_browse = coop_route_card(coop_hub, "BrowseRooms", "Публичные комнаты", "Открытый список игр", "eye", CoopPage.BROWSE)
+	coop_route_card(coop_hub, "OpenJoinRoom", "Войти по коду", "Есть код или ссылка от друга", "next", CoopPage.JOIN)
 
 	coop_catalog = Style.column(coop_entry, 8)
 	coop_catalog.name = "CoopCatalog"
+	coop_rooms_note = Style.paragraph(coop_catalog, "", 16)
 	coop_list = ItemList.new()
 	coop_list.name = "PublicRooms"
-	coop_list.custom_minimum_size.y = 92 if touch else 190
+	coop_list.custom_minimum_size.y = 110 if touch else 180
 	coop_list.add_theme_stylebox_override("panel", Style.flat(Style.TILE, 8))
-	coop_list.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	coop_list.add_theme_stylebox_override("focus", Style.focus_ring())
 	coop_list.add_theme_font_override("font", Style.display(500))
 	coop_list.add_theme_font_size_override("font_size", 17)
 	coop_list.add_theme_constant_override("v_separation", 12)
 	coop_list.add_theme_color_override("font_color", Style.LIGHT)
 	for state in ["font_selected_color", "font_hovered_color", "font_hovered_selected_color"]:
 		coop_list.add_theme_color_override(state, Color.WHITE)
-	coop_list.item_selected.connect(func(index: int): join_public_room(coop_public_ids[index]))
+	coop_list.item_selected.connect(func(_index: int): _sync_coop_controls())
+	coop_list.item_activated.connect(func(_index: int): _join_selected_room())
 	coop_catalog.add_child(coop_list)
 	preload("res://scripts/menu_touch_scroll.gd").attach(coop_list)
+	coop_list_join = button("Войти в выбранную комнату", coop_catalog, _join_selected_room, true, "play")
+	coop_list_join.name = "JoinSelectedRoom"
+	coop_list_join.custom_minimum_size.y = 54 if touch else 48
 	var navigation := Style.row(coop_catalog, 8)
-	var refresh := button("Обновить список", navigation, func(): load_public_rooms(), false, "reload")
-	refresh.name = "RefreshRooms"
-	refresh.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	coop_next = button("Следующие", navigation, func(): load_public_rooms(coop_cursor), false, "next")
+	coop_refresh = button("Обновить список", navigation, func(): load_public_rooms(), false, "reload")
+	coop_refresh.name = "RefreshRooms"
+	coop_refresh.custom_minimum_size.y = 54 if touch else 48
+	coop_refresh.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	coop_next = button("Следующие комнаты", navigation, func(): load_public_rooms(coop_cursor), false, "next")
 	coop_next.name = "NextRooms"
-	coop_next.disabled = true
 	coop_next.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
-	var entry := Style.row(coop_entry, 8)
-	coop_code = LineEdit.new()
-	coop_code.name = "RoomCode"
-	coop_code.placeholder_text = "Код из шести цифр или ссылка"
-	coop_code.max_length = 512
-	coop_code.custom_minimum_size.y = 48
-	coop_code.add_theme_font_size_override("font_size", 17)
-	coop_code.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	coop_join_form = Style.column(coop_entry, 10)
+	coop_join_form.name = "CoopJoinForm"
+	Style.paragraph(coop_join_form, "Введи код комнаты или вставь ссылку, которую прислал друг.", 17)
+	coop_code = coop_text_field(coop_join_form, "RoomCode",
+		"Код из 5 символов или ссылка" if CoopClient.uses_legacy() else "Код из 6 цифр или ссылка", 512)
 	coop_code.text_submitted.connect(func(_text): join_room(coop_code.text))
-	entry.add_child(coop_code)
-	var join := button("Войти", entry, func(): join_room(coop_code.text))
-	join.name = "JoinRoom"
-	join.custom_minimum_size = Vector2(124, 48)
-	var create := button("Создать комнату", coop_entry, create_room, true, "squad")
-	create.name = "CreateRoom"
-	create.custom_minimum_size.y = 48 if touch else 56
+	coop_join_button = button("Войти в комнату", coop_join_form, func(): join_room(coop_code.text), true, "play")
+	coop_join_button.name = "JoinRoom"
+	coop_join_button.custom_minimum_size.y = 54 if touch else 48
+
+	coop_create_form = Style.column(coop_entry, 10)
+	coop_create_form.name = "CoopCreateForm"
+	var visibility := Style.column(coop_create_form, 6)
+	visibility.visible = not CoopClient.uses_legacy()
+	Style.caption(visibility, "Кто может войти")
+	var modes := Style.row(visibility, 8)
+	coop_private_button = mode_tab(modes, "По приглашению", 1)
+	coop_private_button.name = "RoomModePrivate"
+	coop_public_button = mode_tab(modes, "Все игроки", 0)
+	coop_public_button.name = "RoomModePublic"
+	coop_visibility_note = Style.paragraph(visibility, "", 16)
+	coop_invite_code = Style.column(visibility, 4)
+	Style.caption(coop_invite_code, "Свой код · необязательно")
+	coop_create_code = coop_text_field(coop_invite_code, "PreferredRoomCode", "6 цифр или оставь пустым для случайного кода", 6)
+	coop_create_code.text_submitted.connect(func(_text): create_room())
+	coop_create_button = button("Создать комнату", coop_create_form, create_room, true, "squad")
+	coop_create_button.name = "CreateRoom"
+	coop_create_button.custom_minimum_size.y = 54 if touch else 52
+	_style_mode_buttons()
 
 	coop_room = Style.column(stack, 10 if touch else 16)
 	coop_room.name = "CoopRoom"
@@ -1072,12 +1110,13 @@ func build_coop_page() -> void:
 	coop_invite.grow_vertical = Control.GROW_DIRECTION_BOTH
 	HudScript.set_offsets(coop_invite, Vector4(-310 if touch else -400, 0, 0, 0))
 	var words := Style.column(coop_invite, 10 if touch else 14)
-	Style.caption(words, "Код комнаты")
-	coop_code_big = Style.text(words, "", 40 if touch else 52, Style.LIGHT, true, 700)
+	var private_code := Style.column(words, 6)
+	private_code.name = "InviteCode"
+	Style.caption(private_code, "Код комнаты")
+	coop_code_big = Style.text(private_code, "", 40 if touch else 52, Style.LIGHT, true, 700)
 	coop_code_big.add_theme_font_override("font", Style.display(700, 4))
-	var copy_code := button("Скопировать код", words, copy_code_text, false, "copy")
+	var copy_code := button("Скопировать код", private_code, copy_code_text, false, "copy")
 	copy_code.name = "CopyCode"
-	Style.gap(words, 2)
 	Style.caption(words, "Ссылка для друзей")
 	coop_link = LineEdit.new()
 	coop_link.name = "RoomLink"
@@ -1086,26 +1125,59 @@ func build_coop_page() -> void:
 	words.add_child(coop_link)
 	var copy := button("Скопировать ссылку", words, copy_link, false, "copy")
 	copy.name = "CopyLink"
-	var leave := button("Выйти из комнаты", words, close_coop, false, "exit", true)
+	var leave := button("Выйти из комнаты", words, leave_coop_room, false, "exit", true)
 	leave.name = "LeaveRoom"
 	leave.add_theme_color_override("font_color", Style.SALMON)
+
+func coop_route_card(parent: Control, node_name: String, title: String, hint: String, icon: String, route: CoopPage) -> Button:
+	var card := button(title, parent, show_coop_view.bind(route))
+	card.name = node_name
+	card.custom_minimum_size.y = 64 if touch else 74
+	Style.hide_button_text(card)
+	var line := Style.row(card, 12)
+	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	line.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 12)
+	Style.glyph(line, icon, 24, Style.ORANGE)
+	var words := Style.column(line, 3)
+	words.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	words.alignment = BoxContainer.ALIGNMENT_CENTER
+	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	Style.text(words, title, 22, Style.LIGHT, true, 700)
+	Style.text(words, hint, 15, Style.SOFT)
+	Style.glyph(line, "next", 16, Style.SOFT)
+	return card
+
+func coop_text_field(parent: Control, node_name: String, hint: String, limit: int) -> LineEdit:
+	var field := LineEdit.new()
+	field.name = node_name
+	field.placeholder_text = hint
+	field.max_length = limit
+	field.custom_minimum_size.y = 54 if touch else 48
+	field.add_theme_font_size_override("font_size", 17)
+	parent.add_child(field)
+	return field
 
 func mode_tab(parent: Control, title: String, mode: int) -> Button:
 	var widget := HudScript.TapButton.new()
 	Style.tab(widget, title, 17)
 	widget.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	widget.custom_minimum_size.y = 44
+	widget.custom_minimum_size.y = 54 if touch else 44
 	widget.pressed.connect(set_coop_mode.bind(mode))
 	parent.add_child(widget)
 	return widget
 
 func copy_code_text() -> void:
 	DisplayServer.clipboard_set(coop_code_big.text)
-	coop_status.text = "Код скопирован."
+	_set_coop_status("Код скопирован.")
 
 func _apply_coop_visibility() -> void:
 	var inside := coop != null and coop.in_room()
 	coop_entry.visible = not inside
+	coop_hub.visible = not inside and coop_view == CoopPage.HUB
+	coop_catalog.visible = not inside and coop_view == CoopPage.BROWSE
+	coop_join_form.visible = not inside and coop_view == CoopPage.JOIN
+	coop_create_form.visible = not inside and coop_view == CoopPage.CREATE
+	coop_heading.text = "КОМНАТА" if inside else ["СЕТЕВАЯ ИГРА", "ПУБЛИЧНЫЕ КОМНАТЫ", "ВХОД ПО КОДУ", "НОВАЯ КОМНАТА"][coop_view]
 	coop_room.visible = inside
 	coop_invite.visible = inside
 	coop_back.visible = not inside          # out of a room only by its own button
@@ -1121,6 +1193,9 @@ func ensure_coop() -> void:
 	add_child(coop)
 	coop.room_changed.connect(refresh_coop)
 	coop.failed.connect(func(message: String):
+		if coop_pending == "list":
+			coop_rooms_note.text = "Не удалось загрузить список. Попробуй обновить его."
+		coop_pending = ""
 		coop_play_confirmed = false
 		coop_starting = false
 		if waiting and not coop.in_room():
@@ -1134,13 +1209,14 @@ func ensure_coop() -> void:
 				loading.close()
 		if is_instance_valid(coop_status):
 			if not coop.in_room() and hero_page.visible:
-				open_coop(false)
-			coop_status.text = message
+				open_coop()
+			_set_coop_status(message, true)
+			_sync_coop_controls()
 		refresh_coop())
 	coop.started.connect(start_coop)
 	coop.rooms_listed.connect(show_public_rooms)
 
-func open_coop(show_list := true) -> void:
+func open_coop() -> void:
 	ensure_coop()
 	home.hide()
 	utility.hide()
@@ -1149,57 +1225,101 @@ func open_coop(show_list := true) -> void:
 	hero_page.hide()
 	coop_page.show()
 	set_backdrop(0.74, 0.9)
-	var modes_visible := not CoopClient.uses_legacy()
-	coop_public_button.visible = modes_visible
-	coop_private_button.visible = modes_visible
-	coop_catalog.visible = modes_visible and not coop_private
-	coop_status.text = "Защищайте один лагерь вместе, до восьми бойцов. Создай комнату или войди по коду."
+	coop_browse.visible = not CoopClient.uses_legacy()
 	refresh_coop()
-	if show_list and coop_catalog.visible and not coop.in_room():
-		load_public_rooms()
+
+func back_coop() -> void:
+	if coop.in_room():
+		return # leaving is deliberate, via the lobby's own button
+	if coop_view != CoopPage.HUB:
+		show_coop_view(CoopPage.HUB)
+	else:
+		close_coop()
+
+func leave_coop_room() -> void:
+	coop.leave()
+	show_coop_view(CoopPage.HUB)
 
 func close_coop() -> void:
 	coop_menu_room = ""
 	coop_play_confirmed = false
 	coop_starting = false
+	coop_pending = ""
+	coop_view = CoopPage.HUB
 	if coop != null:
 		coop.leave()
+	_set_coop_status("")
 	coop_page.hide()
 	show_home()
 
-## Public (0) or private (1) room: the toggle buttons call this; a real change leaves/loads as before.
-func set_coop_mode(mode: int) -> void:
-	if (mode == 1) == coop_private:
-		_style_mode_buttons()          # a press on the active tab would switch its mark off
+func show_coop_view(view: CoopPage) -> void:
+	ensure_coop()
+	if coop.in_room() or (view == CoopPage.BROWSE and CoopClient.uses_legacy()):
 		return
-	coop_private = mode == 1
+	if coop_pending != "":
+		coop.leave()
+	coop_pending = ""
+	coop_view = view
+	_set_coop_status("")
+	if view == CoopPage.CREATE:
+		coop_private = true
+		coop_create_code.clear()
+		_style_mode_buttons()
+	refresh_coop()
+	_sync_coop_controls()
+	if view == CoopPage.BROWSE:
+		load_public_rooms()
+	elif not touch and view == CoopPage.JOIN and coop_join_form.is_visible_in_tree():
+		coop_code.grab_focus()
+
+func _set_coop_status(message: String, error := false) -> void:
+	coop_status.text = message
+	coop_status.visible = not message.is_empty()
+	coop_status.add_theme_color_override("font_color", Style.SALMON if error else Style.SOFT)
+
+func _sync_coop_controls() -> void:
+	var busy := not coop_pending.is_empty()
+	coop_join_button.disabled = busy
+	coop_create_button.disabled = busy
+	coop_public_button.disabled = busy
+	coop_private_button.disabled = busy
+	coop_code.editable = not busy
+	coop_create_code.editable = not busy
+	coop_refresh.disabled = busy
+	coop_next.visible = not coop_cursor.is_empty()
+	coop_next.disabled = busy
+	coop_list_join.disabled = busy or coop_list.get_selected_items().is_empty()
+
+func set_coop_mode(mode: int) -> void:
+	if coop_view == CoopPage.CREATE and coop_pending.is_empty():
+		coop_private = mode == 1
+		_set_coop_status("")
 	_style_mode_buttons()
-	_on_coop_mode_changed(mode)
 
 func _style_mode_buttons() -> void:
-	if coop_public_button == null or coop_private_button == null:
-		return
 	coop_public_button.set_pressed_no_signal(not coop_private)
 	coop_private_button.set_pressed_no_signal(coop_private)
-
-func _on_coop_mode_changed(mode: int) -> void:
-	coop_catalog.visible = mode == 0
-	if mode == 0:
-		load_public_rooms()
-	else:
-		coop.leave()
-		coop_status.text = "Выбери код из шести цифр и создай комнату. Для входа введи код или вставь ссылку."
+	coop_invite_code.visible = coop_private
+	coop_visibility_note.text = "Войти могут друзья с кодом или ссылкой." if coop_private else "Комнату видно в открытом списке. Друзьям можно отправить ссылку."
 
 func load_public_rooms(after := "") -> void:
+	if coop_view != CoopPage.BROWSE or not coop_pending.is_empty():
+		return
+	coop_pending = "list"
+	coop_cursor = ""
 	coop_list.clear()
 	coop_public_ids.clear()
-	coop_next.disabled = true
-	coop_status.text = "Загружаем публичные комнаты…"
+	coop_list.hide()
+	coop_list_join.hide()
+	coop_rooms_note.text = "Загружаем открытые комнаты…"
+	_set_coop_status("")
+	_sync_coop_controls()
 	coop.list_public(after)
 
 func show_public_rooms(rooms: Array, next_cursor: String) -> void:
-	if not is_instance_valid(coop_catalog) or not coop_catalog.visible:
+	if not coop_catalog.is_visible_in_tree():
 		return
+	coop_pending = ""
 	coop_list.clear()
 	coop_public_ids.clear()
 	for room: Dictionary in rooms:
@@ -1212,27 +1332,44 @@ func show_public_rooms(rooms: Array, next_cursor: String) -> void:
 		coop_list.set_item_disabled(index, room.players >= room.limit)
 		coop_public_ids.append(room.id)
 	coop_cursor = next_cursor
-	coop_next.disabled = coop_cursor.is_empty()
-	coop_status.text = "Выбери комнату из списка или введи код." if not coop_public_ids.is_empty() else "На этой странице пока нет публичных комнат."
+	var has_rooms := not coop_public_ids.is_empty()
+	coop_list.visible = has_rooms
+	coop_list_join.visible = has_rooms
+	coop_rooms_note.text = "Выбери комнату из списка." if has_rooms else "На этой странице нет открытых комнат. Можно создать свою."
+	_sync_coop_controls()
+
+func _join_selected_room() -> void:
+	var selected := coop_list.get_selected_items()
+	if not selected.is_empty() and selected[0] < coop_public_ids.size() and not coop_list.is_item_disabled(selected[0]):
+		join_public_room(coop_public_ids[selected[0]])
+
+func _begin_room_request(message: String) -> void:
+	coop_pending = "room"
+	_set_coop_status(message)
+	_sync_coop_controls()
 
 func create_room() -> void:
+	if coop_view != CoopPage.CREATE or not coop_pending.is_empty() or coop.in_room():
+		return
 	var legacy := CoopClient.uses_legacy()
 	var private_room := legacy or coop_private
-	var preferred := coop_code.text.strip_edges() if private_room and not legacy else ""
-	if private_room and not legacy and not CoopClient.is_numeric_code(preferred):
-		coop_status.text = "Для приватной комнаты введи код из шести цифр."
-		coop_code.grab_focus()
+	var preferred := coop_create_code.text.strip_edges() if private_room and not legacy else ""
+	if not preferred.is_empty() and not CoopClient.is_numeric_code(preferred):
+		_set_coop_status("Свой код должен состоять из шести цифр.", true)
+		coop_create_code.grab_focus()
 		return
-	coop_status.text = "Создаём комнату…"
+	_begin_room_request("Создаём комнату…")
 	coop.create("", hero_id(), private_room, preferred)
 
 func join_public_room(id: String) -> void:
-	if not CoopClient.is_room_id(id):
+	if not CoopClient.is_room_id(id) or not coop_pending.is_empty() or coop.in_room():
 		return
-	coop_status.text = "Входим в комнату…"
+	_begin_room_request("Входим в комнату…")
 	coop.join_public(id, hero_id())
 
 func join_room(value: String) -> void:
+	if not coop_pending.is_empty() or coop.in_room():
+		return
 	var target := value.strip_edges()
 	var query_start := target.find("?")
 	if query_start >= 0:
@@ -1251,15 +1388,15 @@ func join_room(value: String) -> void:
 				target = pair[1].uri_decode()
 	var clean := CoopClient.clean_code(target)
 	if clean.is_empty():
-		coop_status.text = "Введи код комнаты или вставь ссылку приглашения."
+		_set_coop_status("Введи код комнаты или вставь ссылку приглашения.", true)
 		return
 	coop_code.text = clean
-	coop_status.text = "Входим в комнату…"
+	_begin_room_request("Входим в комнату…")
 	coop.join(clean, "", hero_id())
 
 func copy_link() -> void:
 	DisplayServer.clipboard_set(coop_link.text)
-	coop_status.text = "Ссылка скопирована."
+	_set_coop_status("Ссылка скопирована.")
 
 func refresh_coop() -> void:
 	if not is_instance_valid(coop_page) or coop == null:
@@ -1277,10 +1414,13 @@ func refresh_coop() -> void:
 				title += "  ·  вы ведёте мир"
 		coop_title.text = "%s  ·  %d / %d" % [title, coop.players.size(), coop.room_size]
 		coop_link.text = coop.invite_link()
-		coop_code_big.text = coop.code if CoopClient.is_numeric_code(coop.code) else str(coop.room_id).right(6).to_upper()
+		coop_code_big.text = coop.code
+		coop_code_big.get_parent().visible = not coop.code.is_empty()
 		_rebuild_coop_players()
-		if coop_status.text.get_slice(" ", 0) in ["Создаём", "Входим", "Выбери", "Загружаем"]:
-			coop_status.text = "Ты хозяин комнаты." if coop.is_host() else "Ты в комнате."
+		if coop_pending == "room":
+			coop_pending = ""
+			_set_coop_status("Ты хозяин комнаты." if coop.is_host() else "Ты в комнате.")
+			_sync_coop_controls()
 	_apply_coop_visibility()
 	if not inside:
 		coop_menu_room = ""
@@ -1342,22 +1482,13 @@ func start_coop() -> void:
 		game.join_coop(coop)
 	start()
 
-## Touch taps the GUI would otherwise miss with mouse-from-touch emulation off: a plain Button ignores
-## ScreenTouch (the menu's TapButtons handle it themselves) and LineEdit focuses only on mouse press,
-## so a phone tap on the room-mode buttons or the code field does nothing. Hit-test here, before the GUI.
+## LineEdit cannot focus a screen touch without mouse emulation; TapButtons handle their own taps.
 func _input(event: InputEvent) -> void:
-	if not (event is InputEventScreenTouch and event.pressed):
-		return
-	focus_text_field_at(event.position)
-	if coop_private_button != null and coop_private_button.is_visible_in_tree() \
-			and coop_private_button.get_global_rect().has_point(event.position):
-		set_coop_mode(1)
-	elif coop_public_button != null and coop_public_button.is_visible_in_tree() \
-			and coop_public_button.get_global_rect().has_point(event.position):
-		set_coop_mode(0)
+	if event is InputEventScreenTouch and event.pressed:
+		focus_text_field_at(event.position)
 
 func focus_text_field_at(at: Vector2) -> void:
-	for field in [coop_code, coop_link]:
+	for field in [coop_code, coop_create_code]:
 		if field != null and field.editable and field.is_visible_in_tree() \
 				and field.get_global_rect().has_point(at):
 			field.grab_focus()
@@ -1372,7 +1503,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		return
 	if event.keycode == KEY_ESCAPE and not home.visible:
 		if coop_page.visible:
-			close_coop()
+			back_coop()
 		elif hero_page.visible:
 			back_from_heroes()
 		else:
