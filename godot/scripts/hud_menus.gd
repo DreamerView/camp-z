@@ -17,6 +17,7 @@ static func build(hud, mode: String) -> void:
 		"player_name": player_name(hud)
 		"perk": perk(hud)
 		"result": result(hud)
+		"tutorial_result": tutorial_result(hud)
 		_: start(hud)
 
 ## A column at the left edge over the dark side of the screen, as in the main menu.
@@ -45,12 +46,12 @@ static func pause(hud) -> void:
 	var game = hud.game
 	var day: bool = game.phase == "day"
 	var stack := left_column(hud, 340)
-	heading(hud, stack, ("День %d" if day else "Ночь %d") % game.night, "Пауза")
+	heading(hud, stack, "Обучение" if game.tutorial != null else ("День %d" if day else "Ночь %d") % game.night, "Пауза")
 	Style.gap(stack, 12 if hud.has_touch else 28)
 	var resume := row(hud, stack, "Resume", "Продолжить игру", game.resume_run)
 	row(hud, stack, "Settings", "Настройки", func(): hud.show_menu("settings"))
-	row(hud, stack, "NewRun", "Новый забег", game.request_start)
-	var leave := row(hud, stack, "ExitToMenu", "В главное меню", game.exit_to_menu)
+	row(hud, stack, "NewRun", "Заново" if game.tutorial != null else "Новый забег", game.request_start)
+	var leave := row(hud, stack, "ExitToMenu", "Выйти из обучения" if game.tutorial != null else "В главное меню", game.exit_to_menu)
 	leave.tooltip_text = "Забег закончится без итогов и записи рекорда"
 	Style.gap(stack, 10 if hud.has_touch else 28)
 	Style.text(stack, "v" + hud.game_version(), 14, Style.MUT, true, 500)
@@ -213,6 +214,23 @@ static func perk(hud) -> void:
 			pips.add_child(pip)
 		if not slim:
 			Style.key_cap(body, str(index), 26).size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+
+static func tutorial_result(hud) -> void:
+	var game = hud.game
+	var stack := centre_column(hud, 680.0, 14)
+	var success: bool = game.tutorial != null and game.tutorial.succeeded
+	centred(Style.caption(stack, "Обучение", Style.ORANGE, 17))
+	centred(Style.text(stack, "Обучение пройдено" if success else "Попробуй ещё раз", 42 if hud.has_touch else 56, Style.LIGHT, true, 700))
+	centred(Style.text(stack, "Ты пережил учебную волну до рассвета." if success else "Двигайся и перезаряжайся, когда зомби на расстоянии.", 17, Style.SOFT))
+	var actions := Style.row(stack, 12)
+	actions.alignment = BoxContainer.ALIGNMENT_CENTER
+	var menu: Button = hud.button("В главное меню", actions, game.exit_to_menu, success, "home")
+	menu.name = "TutorialToMenu"
+	menu.custom_minimum_size = Vector2(210, 54)
+	if not success:
+		var retry: Button = hud.button("Повторить", actions, game.request_start, true, "play")
+		retry.name = "RetryTutorial"
+		retry.custom_minimum_size = Vector2(180, 54)
 
 static func result(hud) -> void:
 	var game = hud.game

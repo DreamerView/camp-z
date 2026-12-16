@@ -175,6 +175,10 @@ func verify() -> void:
 	second.hero_page.find_child("Play", true, false).pressed.emit()
 	if second.profile_page.visible:
 		second.profile_skip.pressed.emit() # First-time players pick a name before the intro.
+	var skip_tutorial: Button = second.utility_body.find_child("SkipTutorial", true, false)
+	if skip_tutorial != null:
+		assert(second.utility.visible and not second.game.active and second.story_player == null)
+		skip_tutorial.pressed.emit()
 	assert(second.story_player != null and not second.game.active, "an unseen story comes before the run")
 	assert(second.hero_page.find_child("Story", true, false).modulate.a > 0.5, "the hero page offers the story again")
 	var story_node: Node = second.story_player

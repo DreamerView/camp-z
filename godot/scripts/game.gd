@@ -19,6 +19,9 @@ const STRIKE_IMPACT := 0.27
 const NO_HIT := 2.0
 const SAVE_PATH := "user://camp_z.cfg"
 const Profile = preload("res://scripts/player_profile.gd")
+const Tutorial = preload("res://scripts/tutorial_run.gd")
+var tutorial_requested := false
+var tutorial: Tutorial
 # Shared clips for every Mixamo character (tools/build_animations.py). Without it heroes use ActorPose.
 const ANIMATION_LIBRARY := "res://assets/animations/mixamo_library.res"
 const ZOMBIE_LIBRARY := "res://assets/animations/zombie_library.res"
@@ -640,7 +643,7 @@ func save_profile() -> void:
 		ability.save_due = Time.get_ticks_msec() + 1000
 
 func abilities_enabled() -> bool:
-	return coop_players == null or not coop_players.client.in_room()
+	return tutorial == null and (coop_players == null or not coop_players.client.in_room())
 
 func activate_ability() -> void:
 	if not active or paused or ui.portrait or hero_hp <= 0 or not abilities_enabled():
@@ -726,6 +729,7 @@ func toggle_sound() -> void:
 
 ## The start menu hands over its room connection before a co-op run starts.
 func join_coop(client: CoopClient) -> void:
+	tutorial_requested = false
 	coop_peer = client
 	if coop_players == null:
 		coop_players = RemotePlayers.new()
@@ -778,6 +782,7 @@ func prepare_coop_heroes(client: CoopClient) -> void:
 			stream_queue.append(item)
 
 func start_game() -> void:
+	tutorial = Tutorial.new() if tutorial_requested and (coop_peer == null or not coop_peer.in_room()) else null
 	stream(1 << 30)                 # a quick start does not wait a frame per model: load the rest now
 	if coop_players != null:
 		coop_players.clear(true)
@@ -839,7 +844,7 @@ func start_game() -> void:
 	hero_model = null
 	set_weapon("pistol")
 	make_starting_camp()
-	if dev_run():
+	if tutorial == null and dev_run():
 		apply_dev_mode()
 	var spots := camp_level().spawn_points()
 	hero_at = spots[0] if not spots.is_empty() else Rules.CAMP_AT + Vector2(0, 2.85)
@@ -860,7 +865,11 @@ func start_game() -> void:
 	update_camera(0, true)
 	world.light_for_night(false, 3)
 	ui.hide_menu()
-	ui.announce("ДЕНЬ 1", "Убивай зомби, зарабатывай, улучшай лагерь")
+	if tutorial != null:
+		tutorial.begin(self)
+		ui.refresh()
+	else:
+		ui.announce("ДЕНЬ 1", "Убивай зомби, зарабатывай, улучшай лагерь")
 	MusicManager.play_day()
 	prime_sounds()
 	_sync_browser_pointer_prompt()
@@ -905,6 +914,8 @@ func clear_run() -> void:
 func exit_to_menu() -> void:
 	if not active:
 		return
+	tutorial_requested = false
+	tutorial = null
 	if pinned_by != null:
 		release_pin(false)
 	if coop_players != null:
@@ -1669,7 +1680,7 @@ func quest_text() -> String:
 ## Pays every quest whose requirement is already met (in chain order), then refreshes the chip. Called after
 ## each event that can move a counter or a level; the payout itself is the quest's reward, once per quest id.
 func check_quests() -> void:
-	if quest_config == null:
+	if tutorial != null or quest_config == null:
 		return
 	var guard := 0
 	while guard < quest_config.quests.size():
@@ -1991,7 +2002,7 @@ func release_mouse() -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 func resume_run() -> void:
-	if not active or not paused or not perk_choices.is_empty():
+	if not active or not paused or not perk_choices.is_empty() or (tutorial != null and tutorial.finished):
 		return
 	set_pause(false)
 	# The browser may consume Escape or deny capture. The real change event is the only unlock for input.
@@ -2060,8 +2071,13 @@ func tick(delta: float) -> void:
 		kill_streak_left = maxf(0.0, kill_streak_left - delta / frame_time_scale)
 		if kill_streak_left == 0.0:
 			kill_streak = 0
-	step_phase(delta)
-	supply_drop.step(self, delta, not coop_is_guest())
+	if tutorial != null:
+		tutorial.step(self, delta)
+		if tutorial.finished:
+			return
+	else:
+		step_phase(delta)
+		supply_drop.step(self, delta, not coop_is_guest())
 	step_camp(delta)
 	step_projectiles(delta)
 	step_retreats(delta)
@@ -2157,7 +2173,7 @@ func step_phase(delta: float) -> void:
 		bosses_left -= 1
 
 func start_night() -> void:
-	if not active or paused or dawn_perk_delay > 0.0 or phase != "day" or coop_is_guest():
+	if tutorial != null or not active or paused or dawn_perk_delay > 0.0 or phase != "day" or coop_is_guest():
 		return
 	set_camp_menu(false)
 	phase = "night"
@@ -2493,7 +2509,34 @@ func night_dev_key(key: int) -> void:
 			nights.clear_force()
 			ui.notice("DEV: случайные ночи")
 
+func play_tutorial_night() -> void:
+	MusicManager.play_night()
+
+func end_tutorial(success: bool) -> void:
+	if tutorial == null or tutorial.finished:
+		return
+	tutorial.finished = true
+	tutorial.succeeded = success
+	if success:
+		Profile.mark_tutorial_answered()
+		begin_retreat()
+		phase = "day"
+		world.light_for_night(false, 3.0)
+		MusicManager.play_day()
+	else:
+		MusicManager.stop_music()
+	paused = true
+	firing = false
+	shoulder_aim = false
+	ui.reset_touch()
+	_sync_browser_pointer_prompt()
+	release_mouse()
+	ui.show_menu("tutorial_result")
+
 func finish() -> void:
+	if tutorial != null:
+		end_tutorial(false)
+		return
 	stop_ability()
 	active = false
 	sync_first_person_hero()
@@ -2959,7 +3002,7 @@ static func barrel_tip(model: Node3D) -> Vector3:
 ## Fires the current weapon toward `aim` (a world point; without one, along `direction` tilted by `elevation`).
 ## Auto-aim: the player's setting, or for as long as the tent menu is open (hands on the menu, the hero still fights).
 func firing_by_itself() -> bool:
-	return auto_aim or camp_menu_open
+	return tutorial == null and (auto_aim or camp_menu_open)
 
 func shoot(elevation := 0.0, aim := Vector3.INF) -> void:
 	if fire_delay > 0 or reload_time > 0:
@@ -2987,6 +3030,8 @@ func shoot(elevation := 0.0, aim := Vector3.INF) -> void:
 		fire_bullet(chest, muzzle, ray.rotated(Vector3.UP, angle).rotated(ray.cross(Vector3.UP).normalized(), lift), spec.speed, spec.life, float(spec.damage) * (1.0 + perk_value("firepower")), null, tracer, int(spec.get("pierce", 0)), true)
 		fired = true
 	if fired:
+		if tutorial != null:
+			tutorial.note_shot()
 		ammo -= 1
 		fire_delay = float(spec.cooldown) / (1.0 + perk_value("trigger"))
 		play_sound(weapon, -7.0)
@@ -3267,7 +3312,7 @@ func strike_structure(e: Enemy, id: String, amount: float) -> void:
 	else:
 		detection.stop_target(camp_target(id))
 
-func spawn_enemy(kind := "") -> void:
+func spawn_enemy(kind := "", position := Vector2.INF) -> Enemy:
 	var e := Enemy.new()
 	e.net_id = next_enemy_id
 	next_enemy_id += 1
@@ -3289,6 +3334,8 @@ func spawn_enemy(kind := "") -> void:
 		e.at = bound(pack_from + Vector2(randf_range(-1.6, 1.6), randf_range(-1.6, 1.6)), 0.6)
 	elif pack_left > 0:
 		pack_from = e.at
+	if position.is_finite():
+		e.at = position.clamp(Rules.WORLD.position + Vector2.ONE, Rules.WORLD.end - Vector2.ONE)
 	var index := night - 1
 	e.hp = roundf((float(p.hp) + index * float(p.hp_step)) * (1.0 + index * 0.06 + maxi(0, night - 5) * 0.035))
 	if e.kind == "mutant":
@@ -3349,6 +3396,7 @@ func spawn_enemy(kind := "") -> void:
 			e.anim.play("scream", e.hold)
 		e.jump_cooldown = e.hold + 2.0
 		ui.notice("%s вышел на лагерь" % p.get("title", "Босс"))
+	return e
 
 func show_enemy_bar(e: Enemy) -> void:
 	if e.bar != null:
@@ -4412,7 +4460,7 @@ func workshop_discount() -> float:
 
 func credit_repair(restored: float, enemy_damage: float) -> float:
 	var eligible := minf(restored, enemy_damage)
-	if engineer_in_run():
+	if tutorial == null and engineer_in_run():
 		ability.award(eligible / 10.0)
 	return eligible
 

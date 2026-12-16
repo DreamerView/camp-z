@@ -576,6 +576,9 @@ func reset_supply_hud() -> void:
 	supply_panel.hide()
 
 func refresh_supply(clear: bool) -> void:
+	if game.tutorial != null:
+		supply_panel.hide()
+		return
 	var drop: Supply = game.supply_drop
 	var preview := drop.remote_wait if game.coop_is_guest() else drop.wait_progress()
 	var airborne := drop.running and drop.age < Supply.LAND
@@ -1021,6 +1024,10 @@ func refresh() -> void:
 	var beat := WaveDirector.stage(game.night, game.phase_time)
 	var beats := ["Первая атака", "Натиск", "Последний натиск"]
 	wave_label.text = "" if is_day else "Волна %d · %s" % [game.night, beats[beat]]
+	if game.tutorial != null:
+		clock_panel.visible = not is_day
+		phase_label.text = "УЧЕБНАЯ ВОЛНА · ДО РАССВЕТА"
+		wave_label.text = ""
 	refresh_quest()
 	if shown_hero != game.hero_id:
 		shown_hero = game.hero_id
@@ -1041,13 +1048,13 @@ func refresh() -> void:
 	var journal_open: bool = game.camp_menu_open
 	var clear := not journal_open
 	vital_panel.visible = clear or not has_touch
-	clock_panel.visible = clear
+	clock_panel.visible = clear and (game.tutorial == null or not is_day)
 	map_position_panel.visible = clear and not night_view.boss_panel.visible
 	quest_panel.visible = clear and quest_shown != "" and not ability_covers_quest()
 	wallet_panel.visible = clear and not has_touch
 	bag_panel.visible = clear and not has_touch
 	action_panel.visible = clear and not has_touch
-	night_button.visible = is_day and game.dawn_perk_delay <= 0.0 and not game.coop_is_guest()
+	night_button.visible = game.tutorial == null and is_day and game.dawn_perk_delay <= 0.0 and not game.coop_is_guest()
 	combat_streak.show_progress(game.kill_streak, game.kill_streak_left / game.KILL_STREAK_WINDOW if clear else 0.0)
 	if camp_menu.visible != (journal_open and game.active):
 		camp_menu.visible = not camp_menu.visible
@@ -1091,7 +1098,9 @@ func refresh_bag() -> void:
 	ammo_label.modulate.a = 0.45 if reloading else 1.0
 	medkit_row.visible = game.medkits > 0
 	medkit_label.text = str(game.medkits)
-	aim_state.modulate = Style.ORANGE if game.auto_aim else Color(1, 1, 1, 0.7)
+	if aim_state != null:
+		aim_state.get_parent().visible = game.tutorial == null
+		aim_state.modulate = Style.ORANGE if game.auto_aim else Color(1, 1, 1, 0.7)
 
 func refresh_prompt() -> void:
 	var action := context_action()
@@ -1109,6 +1118,18 @@ func refresh_prompt() -> void:
 ## The active quest: its parts are set when the line changes (kills move it each refresh, so the compare keeps it
 ## to a string build per call and a layout only on change).
 func refresh_quest() -> void:
+	if game.tutorial != null:
+		var tutorial = game.tutorial
+		var title: String = tutorial.instruction(has_touch)
+		if quest_shown != title:
+			quest_shown = title
+			quest_caption.text = "ОБУЧЕНИЕ"
+			quest_reward.text = ""
+			quest_label.text = title
+			quest_count.text = "%d / %d" % [tutorial.lesson + 1, tutorial.LESSONS]
+		quest_bar.value = tutorial.progress() * 100.0
+		return
+	quest_caption.text = "ЗАДАНИЕ"
 	var text: String = game.quest_text()
 	if text == quest_shown:
 		return
@@ -1134,7 +1155,7 @@ func refresh_touch(is_day: bool, clear: bool) -> void:
 	touch_weapon.texture = Style.weapon(game.weapon)
 	var spare: int = game.reserve(game.weapon)
 	touch_spare.text = "/ ∞" if spare < 0 else "/%d" % spare
-	night_pill.visible = is_day and clear and game.dawn_perk_delay <= 0.0 and not game.coop_is_guest()
+	night_pill.visible = game.tutorial == null and is_day and clear and game.dawn_perk_delay <= 0.0 and not game.coop_is_guest()
 	scope_button.active = game.shoulder_aim
 	scope_button.queue_redraw()
 	if game.reload_time > 0:

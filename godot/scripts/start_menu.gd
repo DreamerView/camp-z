@@ -102,6 +102,7 @@ var profile_error: Label
 var profile_save: Button
 var profile_skip: Button
 var profile_option: Button
+var training_requested := false
 var coop_public_button: Button
 var coop_private_button: Button
 var coop_private := true
@@ -239,6 +240,7 @@ func build_game_soon() -> void:
 func build_game() -> void:
 	game = (load(GAME_SCENE) as PackedScene).instantiate()
 	game.behind_menu = true
+	game.tutorial_requested = training_requested
 	game.content_ready = content.has("content")
 	game.returned_to_menu.connect(restore_menu)
 	var chosen := hero_id()
@@ -289,7 +291,7 @@ func loading_text() -> String:
 func start() -> void:
 	if waiting or orientation_prompt.visible or story_player != null:
 		return
-	if not (coop != null and coop.in_room()) and Story.pending(hero_id(), settings):
+	if not training_requested and not (coop != null and coop.in_room()) and Story.pending(hero_id(), settings):
 		play_story(true)
 		return
 	if ready_to_play():
@@ -379,6 +381,7 @@ func enter_run() -> void:
 	set_process(false)
 
 func restore_menu() -> void:
+	training_requested = false
 	coop_starting = false
 	coop_play_confirmed = false
 	coop_menu_room = ""
@@ -821,6 +824,9 @@ func play_selected() -> void:
 	if coop == null or not coop.in_room():
 		if _needs_player_name(hero_page, play_selected):
 			return
+		if not Profile.tutorial_answered() and not settings.has_section("records") and not settings.has_section("story"):
+			show_tutorial_offer()
+			return
 		start()
 		return
 	coop_play_confirmed = true
@@ -862,6 +868,33 @@ func show_home() -> void:
 	record_line.text = "Рекорд: %s, %s %s" % [Style.nights(best), Style.number(score), Style.plural(score, "очко", "очка", "очков")] if best > 0 or score > 0 else "Рекорда пока нет. Переживи первую ночь."
 	refresh_options()
 
+func show_tutorial_offer() -> void:
+	show_utility("Перед первой игрой")
+	Style.paragraph(utility_body, "Освой движение, стрельбу и перезарядку, а потом переживи одну короткую волну. Учебный забег не влияет на рекорд.", 19)
+	add_tutorial_button()
+	var skip := button("Пропустить и играть", utility_body, skip_tutorial)
+	skip.name = "SkipTutorial"
+	skip.custom_minimum_size.y = 54 if touch else 48
+
+func add_tutorial_button() -> void:
+	var train := button("Пройти обучение", utility_body, start_tutorial, true, "play")
+	train.name = "StartTutorial"
+	train.custom_minimum_size.y = 54 if touch else 52
+
+func skip_tutorial() -> void:
+	Profile.mark_tutorial_answered()
+	start()
+
+func start_tutorial() -> void:
+	if waiting or orientation_prompt.visible or (coop != null and coop.in_room()):
+		return
+	if _needs_player_name(utility, start_tutorial):
+		return
+	training_requested = true
+	if game != null:
+		game.tutorial_requested = true
+	start()
+
 func show_controls() -> void:
 	show_utility("Обучение")
 	var grid := GridContainer.new()
@@ -876,14 +909,15 @@ func show_controls() -> void:
 			var words := Style.column(cell, 0)
 			Style.text(words, tip[1], 17, Style.LIGHT, true)
 			Style.text(words, tip[2], 13, Style.SOFT)
-		return
-	for tip: Array in TRAINING_KEYS:
-		var cell := Style.row(tile(grid, 9), 6)
-		Style.text(cell, tip[1], 17, Style.LIGHT, true, 500).size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		for index in tip[0].size():
-			if tip[0][0] == "1" and index == 1:
-				Style.text(cell, "–", 17, Style.MUT, true)
-			Style.key_cap(cell, tip[0][index], 26)
+	else:
+		for tip: Array in TRAINING_KEYS:
+			var cell := Style.row(tile(grid, 9), 6)
+			Style.text(cell, tip[1], 17, Style.LIGHT, true, 500).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			for index in tip[0].size():
+				if tip[0][0] == "1" and index == 1:
+					Style.text(cell, "–", 17, Style.MUT, true)
+				Style.key_cap(cell, tip[0][index], 26)
+	add_tutorial_button()
 
 func show_equipment() -> void:
 	show_utility("Снаряжение")

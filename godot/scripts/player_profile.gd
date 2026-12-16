@@ -4,6 +4,7 @@ const PATH := "user://camp_z_player.cfg"
 const MAX_NAME := 10
 const DEFAULT_NAME := "Игрок"
 static var dev_name := ""
+static var dev_tutorial_answered := false
 
 static func clean(value: String) -> String:
 	var out := ""
@@ -35,7 +36,26 @@ static func save(value: String) -> bool:
 		dev_name = name
 		return true
 	var cfg := ConfigFile.new()
+	cfg.load(PATH)
 	cfg.set_value("player", "name", name)
+	return write_profile(cfg)
+
+static func tutorial_answered() -> bool:
+	if DevMode.enabled and dev_tutorial_answered:
+		return true
+	var cfg := ConfigFile.new()
+	return cfg.load(PATH) == OK and bool(cfg.get_value("tutorial", "answered", false))
+
+static func mark_tutorial_answered() -> void:
+	if DevMode.enabled:
+		dev_tutorial_answered = true
+		return
+	var cfg := ConfigFile.new()
+	cfg.load(PATH)
+	cfg.set_value("tutorial", "answered", true)
+	write_profile(cfg)
+
+static func write_profile(cfg: ConfigFile) -> bool:
 	if cfg.save(PATH) != OK:
 		return false
 	if OS.has_feature("web"):
