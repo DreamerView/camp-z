@@ -4,6 +4,9 @@ class LanStub extends CoopClient:
 	var request := {}
 	var lan_at_request := false
 	var verified := false
+	var starts := 0
+	func start_run() -> void:
+		starts += 1
 	var actions: Array[String] = []
 	func open(message: Dictionary, _reset_budget := true) -> void:
 		request = message.duplicate()
@@ -38,13 +41,23 @@ func verify() -> void:
 	if menu.profile_page.visible:
 		menu._save_player_name("Лесник")
 	assert(client.lan_at_request and client.request.t == "create" and not client.request.private and client.request.preferred_code.is_empty())
-	menu.back_coop()
+	client.room_id = id
+	client.on_control({"t":"room","you":1,"host":1,"code":"","started":false,
+		"players":[{"id":1,"name":"Host","hero":"ranger"}]})
+	assert(menu.hero_page.is_visible_in_tree() and not menu.hero_play.disabled, "LAN host does not need any guests")
+	menu.play_selected()
+	assert(client.starts == 1 and menu.coop_play_confirmed)
+	menu.close_coop()
 	assert(not client.lan_only and client.actions[-1] == "leave:true")
+	menu.open_coop()
 	menu.show_coop_view(menu.CoopPage.BROWSE)
 	assert(not client.lan_at_request and client.request.t == "list" and not menu.coop_lan_create.is_visible_in_tree())
 	menu.back_coop()
 	menu.show_coop_view(menu.CoopPage.LAN)
-	menu.show_public_rooms([{"id":id,"players":1,"limit":8,"active":false}], "")
+	menu.show_public_rooms([{"id":id,"players":1,"limit":8,"active":true},
+		{"id":"1234567890abcdef1234567890abcdef","players":1,"limit":8,"active":false}], "")
+	assert(menu.coop_list.get_item_text(0).contains("Идёт игра") and not menu.coop_list.is_item_disabled(0))
+	assert(menu.coop_list.get_item_text(1).contains("В ожидании"))
 	menu.coop_list.select(0)
 	menu.coop_list.item_selected.emit(0)
 	menu.coop_list_join.pressed.emit()
@@ -69,5 +82,5 @@ func verify() -> void:
 	menu.open_coop()
 	menu.show_coop_view(menu.CoopPage.LAN)
 	assert(menu.coop_status.text.contains("браузер с WebRTC") and menu.coop_pending.is_empty(), "native build shows a clear limitation instead of fetching")
-	print("PASS LAN menu: dedicated discovery/create/join, mode reset, readiness, privacy, no code, native limitation")
+	print("PASS LAN menu: solo host launch, active room selection, guest readiness, privacy, no code, native limitation")
 	quit()

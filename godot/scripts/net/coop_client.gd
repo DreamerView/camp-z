@@ -44,6 +44,7 @@ var lan_only := false           # mode selected by the menu for the next connect
 var lan_active := false         # transport of the currently opened socket
 var lan_start_pending := false
 var lan_join_deadline := 0
+var lan_join_sync_peers := {}
 var chat_last_ms := {}
 var hello := {}                # create or join, sent once the socket opens
 var code := ""
@@ -83,6 +84,9 @@ func active_transport() -> String:
 func lan_ready() -> bool:
 	return lan_active and hybrid.lan_ready()
 
+func supports_lan_join_sync(id: int) -> bool:
+	return lan_active and lan_join_sync_peers.has(id)
+
 func game_latency_ms() -> int:
 	return hybrid.latency() if not legacy else -1
 
@@ -90,7 +94,7 @@ func game_latency_status() -> String:
 	if not in_room() or legacy:
 		# Keep disconnect/retry UI; never use the Worker-only number for this badge.
 		return relay_quality()
-	if lan_active and room_started and not lan_ready():
+	if lan_active and room_started and not is_host() and not lan_ready():
 		return "stale"
 	return hybrid.latency_status()
 
@@ -235,6 +239,7 @@ func reset() -> void:
 	hybrid.reset()
 	lan_start_pending = false
 	lan_join_deadline = 0
+	lan_join_sync_peers.clear()
 	rtt_ms = -1
 	last_pong_ms = -1
 	ping_sent_ms = -1
@@ -253,8 +258,8 @@ func reset() -> void:
 	set_process(socket.get_ready_state() != WebSocketPeer.STATE_CLOSED)
 
 func start_run() -> void:
-	if lan_active and not lan_ready():
-		return
+	# The host owns the simulation and may start before any peer connects.
+	# Guests still confirm their direct channel in the menu and on START.
 	control({"t": "start"})
 
 func stop_run() -> void:
@@ -507,6 +512,7 @@ func on_control(message: Dictionary) -> void:
 			player_left.emit(int(message.id))      # before erasing: listeners still read the name
 			players.erase(int(message.id))
 			chat_last_ms.erase(int(message.id))
+			lan_join_sync_peers.erase(int(message.id))
 			hybrid.forget(int(message.id))
 			room_changed.emit()
 		"host":
@@ -725,7 +731,7 @@ func apply_profile(id: int, profile: Dictionary) -> void:
 
 func send_profile(target := "") -> void:
 	send_binary(PROFILE, var_to_bytes({"v": VERSION, "tok": ensure_token(), "name": str(hello.name).left(32),
-		"hero": hello.hero, "hybrid": Hybrid.CAPABILITY, "rtc": hybrid.supported}), target)
+		"hero": hello.hero, "hybrid": Hybrid.CAPABILITY, "rtc": hybrid.supported, "lan_join_sync": lan_active}), target)
 
 func receive_relay_payload(body: Dictionary) -> void:
 	var sender := Wire.text(body, 3)
@@ -753,6 +759,8 @@ func receive_relay_payload(body: Dictionary) -> void:
 				failed.emit("Несовместимая версия игры у игрока %s" % player_name(from))
 				return
 			player_tokens[from] = str(profile.get("tok", ""))
+			if lan_active and profile.get("lan_join_sync", false) == true:
+				lan_join_sync_peers[from] = true
 			hybrid.enrolled(from, profile)
 			apply_profile(from, profile)
 			profile_received.emit(from)

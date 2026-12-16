@@ -1981,7 +1981,8 @@ func manages_browser_pointer() -> bool:
 	return browser_pointer_managed and not ui.has_touch
 
 func pointer_input_blocked() -> bool:
-	return ui.chat.is_open() or (active and manages_browser_pointer() and not browser_pointer_locked)
+	return ui.chat.is_open() or (coop_world != null and coop_world.lan_sync_pending) \
+		or (active and manages_browser_pointer() and not browser_pointer_locked)
 
 func mouse_has_capture() -> bool:
 	return browser_pointer_locked if manages_browser_pointer() else Input.mouse_mode == Input.MOUSE_MODE_CAPTURED

@@ -329,6 +329,8 @@ func _process(delta: float) -> void:
 			if verified != coop_lan_verified:
 				coop_lan_verified = verified
 				_rebuild_coop_players()
+			if hero_page.visible and coop_play_confirmed and coop.room_started and not _lan_guest_waiting():
+				start_coop()
 	if web_loading:
 		update_web_loading(delta)
 	if story_player != null:
@@ -848,7 +850,7 @@ func play_selected() -> void:
 			return
 		start()
 		return
-	if _lan_view() and not coop.lan_ready():
+	if _lan_guest_waiting():
 		return
 	coop_play_confirmed = true
 	coop.set_hero(hero_id())
@@ -866,7 +868,7 @@ func refresh_coop_play() -> void:
 	var pending := joined and coop_play_confirmed and not coop.room_started
 	hero_play.disabled = pending or coop_starting
 	hero_play.text = ("Запускаем…" if coop.is_host() else "Ждём хоста…") if pending else "Играть"
-	if joined and _lan_view() and not coop.lan_ready():
+	if _lan_guest_waiting():
 		hero_play.disabled = true
 		hero_play.text = "Проверяем локальную сеть…"
 	story_button.visible = not joined
@@ -1425,6 +1427,9 @@ func close_coop() -> void:
 func _lan_view() -> bool:
 	return coop_view == CoopPage.LAN
 
+func _lan_guest_waiting() -> bool:
+	return _lan_view() and coop != null and coop.in_room() and not coop.is_host() and not coop.lan_ready()
+
 func show_coop_view(view: CoopPage) -> void:
 	ensure_coop()
 	if coop.in_room() or (view in [CoopPage.BROWSE, CoopPage.LAN] and CoopClient.uses_legacy()):
@@ -1502,7 +1507,9 @@ func show_public_rooms(rooms: Array, next_cursor: String) -> void:
 		if not CoopClient.is_room_id(str(room.id)):
 			continue
 		var caption := "Комната %s  ·  %d / %d" % [str(room.id).right(6).to_upper(), room.players, room.limit]
-		if room.active:
+		if _lan_view():
+			caption += "  ·  Идёт игра" if room.active else "  ·  В ожидании"
+		elif room.active:
 			caption += "  ·  В игре"
 		var index := coop_list.add_item(caption)
 		coop_list.set_item_disabled(index, room.players >= room.limit)
@@ -1512,7 +1519,7 @@ func show_public_rooms(rooms: Array, next_cursor: String) -> void:
 	coop_list.visible = has_rooms
 	coop_list_join.visible = has_rooms
 	if has_rooms:
-		coop_rooms_note.text = "Выбери комнату из списка."
+		coop_rooms_note.text = "Можно войти и в уже начатую игру, если есть свободное место." if _lan_view() else "Выбери комнату из списка."
 	else:
 		coop_rooms_note.text = "Локальных комнат пока нет. Можно создать свою." if _lan_view() else "На этой странице нет открытых комнат. Можно создать свою."
 	_sync_coop_controls()
@@ -1656,6 +1663,9 @@ func _rebuild_coop_players() -> void:
 
 ## A relay start only permits entry; every member confirms their own hero, even in an active room.
 func start_coop() -> void:
+	if _lan_guest_waiting():
+		refresh_coop_play()
+		return
 	if not coop_play_confirmed or coop_starting or waiting or (game != null and game.active):
 		refresh_coop_play()
 		return

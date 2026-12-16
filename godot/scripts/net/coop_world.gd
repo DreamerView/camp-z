@@ -51,6 +51,14 @@ var kit_in := 0.0
 var snap_seq := 0
 var last_seq := -1
 var missed_snapshots := 0
+var lan_sync_pending := false
+var lan_sync_request := 0
+var lan_sync_next := 0
+var lan_sync_deadline := 0
+var lan_sync_camp_seen := false
+var lan_sync_world_seen := false
+const LAN_JOIN_RETRY_MS := 650
+const LAN_JOIN_TIMEOUT_MS := 12000
 
 func bind(owner_game: Node, peer: CoopClient) -> void:
 	game = owner_game
@@ -91,6 +99,14 @@ func clear_all() -> void:
 	handover_parts.clear()
 	handover_total = 0
 	kit_restored_for.clear()
+	last_seq = -1
+	missed_snapshots = 0
+	lan_sync_pending = false
+	lan_sync_request = 0
+	lan_sync_camp_seen = false
+	lan_sync_world_seen = false
+	if client != null and client.lan_active:
+		last_kit_bytes = PackedByteArray()
 
 func is_host() -> bool:
 	return game != null and game.coop_is_host()
@@ -107,7 +123,19 @@ func on_run_started() -> void:
 		send_camp()
 		snap_in = 0.0
 	elif is_guest():
-		client.send_direct(client.host, CoopClient.EVENT, var_to_bytes({"e": "join_ready"}))
+		if client.supports_lan_join_sync(client.host):
+			lan_sync_pending = true
+			lan_sync_request = maxi(1, Time.get_ticks_usec())
+			var now := Time.get_ticks_msec()
+			lan_sync_deadline = now + LAN_JOIN_TIMEOUT_MS
+			game.ui.notice("Синхронизация с текущей игрой…")
+			_ask_lan_join(now)
+		else:
+			client.send_direct(client.host, CoopClient.EVENT, var_to_bytes({"e": "join_ready"}))
+
+func _ask_lan_join(now: int) -> void:
+	lan_sync_next = now + LAN_JOIN_RETRY_MS
+	client.send_direct(client.host, CoopClient.EVENT, var_to_bytes({"e": "join_ready", "lan_sync": lan_sync_request}))
 
 func send_seed(target := 0) -> void:
 	var data := var_to_bytes({"e": "seed", "seed": game.nights.run_seed})
@@ -252,6 +280,16 @@ func _process(delta: float) -> void:
 			client.send_world(build_snapshot())
 			_record_history()
 	elif is_guest():
+		if lan_sync_pending and game.active:
+			var now := Time.get_ticks_msec()
+			if now >= lan_sync_deadline:
+				lan_sync_pending = false
+				game.exit_to_menu()
+				client.failed.emit("Не удалось синхронизировать матч. Попробуйте войти в комнату ещё раз.")
+				return
+			if now >= lan_sync_next:
+				_ask_lan_join(now)
+			return
 		kit_in -= delta
 		if kit_in <= 0.0:
 			kit_in = 0.5
@@ -261,7 +299,7 @@ func _process(delta: float) -> void:
 		_step_guest(delta)
 
 ## Host -> guests, ten times a second: phase/wallet header, every living enemy, every fighter on the field.
-func build_snapshot() -> PackedByteArray:
+func build_snapshot(advance_seq := true) -> PackedByteArray:
 	var out := StreamPeerBuffer.new()
 	out.put_u8(1)
 	out.put_u8(1 if game.phase == "night" else 0)
@@ -271,8 +309,9 @@ func build_snapshot() -> PackedByteArray:
 	out.put_u8(mini(game.bosses_left, 255))
 	out.put_u8(mini(game.mutants_left, 255))
 	out.put_u64(int(game.nights.context.rng.state) if game.nights.context != null else 0)
-	out.put_u32(snap_seq)
-	snap_seq += 1
+	out.put_u32(snap_seq if advance_seq else maxi(0, snap_seq - 1))
+	if advance_seq:
+		snap_seq += 1
 	out.put_u32(game.economy.money)
 	out.put_u32(game.kills)
 	out.put_u32(game.score)
@@ -435,10 +474,13 @@ static func decode_snapshot(data: PackedByteArray) -> Dictionary:
 
 func _on_world(from: int, data: PackedByteArray) -> void:
 	if is_guest() and game.active and from == client.host:
-		apply_snapshot(data)
+		if lan_sync_pending and not lan_sync_camp_seen:
+			return
+		if apply_snapshot(data) and lan_sync_pending:
+			lan_sync_world_seen = true
 
-func _on_player_joined(id: int) -> void:
-	if not is_host() or not game.active:
+func _on_player_joined(id: int, guest_ready := false) -> void:
+	if not is_host() or not game.active or (client.lan_active and not guest_ready):
 		return
 	# a late joiner catches up at once: the seed, the camp, and tonight if the night is already on
 	send_seed(id)
@@ -448,20 +490,15 @@ func _on_player_joined(id: int) -> void:
 			"wave": "Волна приближается · %d заражённых" % game.remaining,
 			"remaining": game.remaining, "phase_time": game.phase_time}))
 	# a reconnecting player (same device token) gets their kit back, and the purchase ledger reseeds from it
-	var tok := client.token_of(id)
-	if tok != "" and kits_by_token.has(tok):
-		var kit: Dictionary = kits_by_token[tok]
-		client.send_direct(id, CoopClient.EVENT, var_to_bytes({"e": "kit_restore", "kit": kit}))
-		var ledger := _ledger_for(id)
-		for wid in kit.get("weapons", []):
-			(ledger.weapons as Dictionary)[str(wid)] = true
-		ledger.reserves = (kit.get("reserves", {}) as Dictionary).duplicate()
-		ledger.medkits = int(kit.get("medkits", 0))
+	_restore_guest_kit(id)
 
-## The token only arrives with the profile (after PlayerJoined), so the kit restore hooks here instead:
-## once per connection, when this device's last reported kit is known.
+## LAN profiles arrive before WebRTC is established: restore only after join_ready.
 func _on_profile_received(id: int) -> void:
-	if not is_host() or not game.active or kit_restored_for.has(id):
+	if not client.lan_active and is_host() and game.active:
+		_restore_guest_kit(id)
+
+func _restore_guest_kit(id: int) -> void:
+	if kit_restored_for.has(id) and not client.lan_active:
 		return
 	var tok := client.token_of(id)
 	if tok == "" or tok == client.ensure_token() or not kits_by_token.has(tok):
@@ -644,13 +681,26 @@ func _host_recruit(from: int, msg: Dictionary) -> void:
 func _on_event(from: int, event: Dictionary) -> void:
 	if client.legacy:
 		return
-	match str(event.get("e", "")):
+	var kind := str(event.get("e", ""))
+	if client.lan_active and kind in ["seed", "camp", "night_begin", "world_pause", "kit_restore", "lan_join_synced"] and from != client.host:
+		return
+	match kind:
 		"join_ready":
 			if is_host() and game.active and client.players.has(from) and from != client.me and _rate_ok(req_windows, from, 4):
-				_on_player_joined(from)
+				_on_player_joined(from, true)
 				if game.coop_players != null:
 					game.coop_players.send_now()
-				client.send_direct(from, CoopClient.WORLD, build_snapshot())
+				if client.lan_active:
+					client.send_direct(from, CoopClient.EVENT, var_to_bytes({"e": "world_pause", "on": game.world_paused}))
+				client.send_direct(from, CoopClient.WORLD, build_snapshot(not client.lan_active))
+				var request = event.get("lan_sync", 0)
+				if client.supports_lan_join_sync(from) and request is int and request > 0:
+					client.send_direct(from, CoopClient.EVENT, var_to_bytes({"e": "lan_join_synced", "lan_sync": request}))
+		"lan_join_synced":
+			if is_guest() and lan_sync_pending and from == client.host and event.get("lan_sync", 0) == lan_sync_request \
+					and lan_sync_camp_seen and lan_sync_world_seen:
+				lan_sync_pending = false
+				game.ui.notice("Подключились к текущему матчу")
 		"kit":
 			if is_host() and event.get("kit") is Dictionary:
 				var tok := str(event.get("tok", client.token_of(from)))
@@ -686,6 +736,9 @@ func _on_event(from: int, event: Dictionary) -> void:
 			if is_guest() and event.get("snap") is Dictionary:
 				game.camp.restore(event.snap)
 				game.show_camp()
+				if lan_sync_pending:
+					lan_sync_camp_seen = true
+					lan_sync_world_seen = false
 				game.ui.refresh()
 		"enemy_dead":
 			if is_guest():
@@ -740,10 +793,10 @@ func _guest_enemy_dead(net_id: int, hit_effect := true) -> void:
 
 # ---------------------------------------------------------------- guest side: snapshots
 
-func apply_snapshot(data: PackedByteArray) -> void:
+func apply_snapshot(data: PackedByteArray) -> bool:
 	var snap := decode_snapshot(data)
 	if snap.is_empty() or not game.active:
-		return
+		return false
 	game.phase = "night" if snap.night_phase else "day"
 	game.night = int(snap.night)
 	game.phase_time = float(snap.phase_time)
@@ -792,6 +845,8 @@ func apply_snapshot(data: PackedByteArray) -> void:
 			fighter_meta.erase(id)
 			if is_instance_valid(unit) and is_instance_valid(unit.model):
 				unit.model.queue_free()
+
+	return true
 
 func _spawn_enemy_proxy(rec: Dictionary, proxy := true) -> void:
 	var kind := enemy_kind(int(rec.kind_idx))
