@@ -32,14 +32,15 @@ func verify() -> void:
 	await process_frame
 	await process_frame
 	assert(game.ui.ability_panel.expanded and game.ui.ability_close.visible)
-	assert(game.ui.ability_panel.get_global_rect().size.y < 200.0)
-	assert(is_equal_approx(game.ui.ability_panel.get_global_rect().size.x, game.ui.vital_panel.size.x))
+	var card: Rect2 = game.ui.ability_panel.get_global_rect()
+	assert(Rect2(Vector2.ZERO, game.ui.root.size).encloses(card), "the card fits the screen: %s" % card)
+	for control in [game.ui.fire_button, game.ui.ability_touch, game.ui.reload_button]:
+		assert(not card.intersects(control.get_global_rect()), "the card leaves the thumb buttons free")
 	game.ui.ability_close.pressed.emit()
 	await process_frame
 	await process_frame
 	assert(not game.ui.ability_panel.expanded and game.ui.ability_header.visible)
-	assert(game.ui.ability_panel.get_global_rect().size.y < 90.0)
-	assert(is_equal_approx(game.ui.ability_panel.get_global_rect().size.x, game.ui.vital_panel.size.x))
+	assert(not game.ui.ability_panel.visible, "closed, only the button is left")
 	var path: String = game.profile_path
 	game.stop_ability()
 	game.queue_free()

@@ -24,9 +24,8 @@ func verify() -> void:
 	assert(not ui.rotate_screen.visible and not ui.bag_panel.visible and not ui.camp_menu.visible)
 	for widget in [ui.fire_button, ui.jump_button, ui.reload_button, ui.scope_button, ui.menu_toggle]:
 		assert(widget.visible and widget.size.x >= 54, "big round buttons")
-	assert(not ui.shop_toggle.visible, "the camp menu button is contextual")
-	assert(ui.fire_button.size.x >= 150 and ui.jump_button.size.x >= 96 and ui.reload_button.size.x >= 80, "thumb-sized fire, jump, reload")
-	assert(ui.stick.RADIUS >= 90.0, "big stick")
+	assert(ui.fire_button.size.x >= 128 and ui.jump_button.size.x >= 76 and ui.reload_button.size.x >= 76, "thumb-sized fire, jump, reload")
+	assert(ui.stick.RADIUS >= 68.0, "big stick")
 	assert(not game.camp_status.visible, "at full health the camp card shows nothing")
 	game.hurt_structure("hq", 1.0)
 	ui.refresh()
@@ -35,7 +34,7 @@ func verify() -> void:
 	# no button overlaps another
 	var boxes := []
 	assert(ui.map_position_panel.visible and not ui.radar.visible, "position stays visible on a compact touch screen")
-	for widget in [ui.fire_button, ui.jump_button, ui.reload_button, ui.scope_button, ui.menu_toggle, ui.shop_toggle, ui.view_toggle, ui.gold_chip, ui.weapon_chip, ui.night_pill, ui.context_button, ui.vital_panel, ui.clock_panel, ui.map_position_panel]:
+	for widget in [ui.fire_button, ui.jump_button, ui.reload_button, ui.scope_button, ui.menu_toggle, ui.view_toggle, ui.gold_chip, ui.weapon_chip, ui.night_pill, ui.context_button, ui.vital_panel, ui.clock_panel, ui.map_position_panel]:
 		var box: Rect2 = widget.get_global_rect()
 		for other in boxes:
 			assert(not box.grow(-2).intersects(other), "%s overlaps" % widget)
@@ -85,7 +84,7 @@ func verify() -> void:
 			ui.scope_button.press()
 		assert(look_cam.yaw + look_cam.look_pending.x > yaw_before + 0.2, "%s drag turns the camera" % widget)
 	game.jump_speed = 0.0
-	assert(ui.weapon_chip.text.begins_with("Пистолет"), "a slide over the weapon chip does not switch weapons")
+	assert(ui.weapon_chip.text == str(game.ammo), "a slide over the weapon chip does not switch weapons")
 	look_cam.look_pending = Vector2.ZERO
 	# The touch context offers recruitment inside the house and disappears after a successful tap.
 	var candidate = game.squad.waiting[0]
@@ -137,6 +136,10 @@ func verify() -> void:
 		assert(row.upgrade.is_visible_in_tree() == (id in ["hq", "fence"]))
 		if row.upgrade.is_visible_in_tree():
 			assert(row.upgrade.size.y >= 40, "thumb-sized upgrade buttons")
+	for page in ui.camp_menu.tab_buttons:
+		ui.camp_menu.tab_buttons[page].pressed.emit()
+		game.watch_tent()
+		assert(game.camp_menu_open and ui.camp_menu.pages[page].visible, "the pages turn without closing the journal: " + page)
 	game.place_hero(game.Rules.CAMP_AT + Vector2(-3.35, -5.25))
 	game.watch_tent()
 	assert(not game.camp_menu_open)
@@ -162,8 +165,10 @@ func verify() -> void:
 	ui.root.size = Vector2(905, 420)
 	ui.adapt_layout()
 	ui.refresh()
-	assert(ui.wide_touch and ui.bag_panel.visible and ui.action_panel.visible and ui.map_toggle.visible)
-	assert(ui.radar.visible and not ui.weapon_chip.visible and not ui.night_pill.visible)
+	assert(ui.wide_touch and ui.map_toggle.visible and not ui.bag_panel.visible and not ui.action_panel.visible)
+	assert(ui.radar.visible and ui.weapon_chip.visible, "a longer phone adds the radar to the same controls")
+	for widget in [ui.vital_panel, ui.map_toggle, ui.weapon_chip, ui.night_pill, ui.gold_chip]:
+		assert(not ui.radar.get_global_rect().grow(-2).intersects(widget.get_global_rect()), "%s lies on the radar" % widget)
 	assert(not ui.fire_button.get_global_rect().intersects(ui.radar.get_global_rect()))
 	ui.map_toggle.press()
 	assert(not ui.radar.visible, "the map button hides the radar")

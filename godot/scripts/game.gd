@@ -234,6 +234,7 @@ var camp_warning := 0.0
 ## The tent menu (scripts/camp/camp_menu.gd) is open: the game goes on and the hero fires by himself meanwhile
 ## (auto-aim for as long as it is open; his own setting comes back when it closes).
 var camp_menu_open := false
+var camp_menu_spot := ""          # the counter it was opened at: its pages turn freely, walking off closes it
 ## Spare rounds by weapon (the pistol's are endless) and medkits carried.
 var reserves := {}
 var medkits := 0
@@ -831,7 +832,7 @@ func start_game() -> void:
 	update_camera(0, true)
 	world.light_for_night(false, 3)
 	ui.hide_menu()
-	ui.announce("ДЕНЬ  01", "Убивай зомби, зарабатывай, улучшай лагерь")
+	ui.announce("ДЕНЬ 1", "Убивай зомби, зарабатывай, улучшай лагерь")
 	MusicManager.play_day()
 	prime_sounds()
 	capture_mouse()
@@ -1355,11 +1356,12 @@ func toggle_camp_menu() -> void:
 		return
 	var spot := menu_spot()
 	if spot != "":
+		camp_menu_spot = spot
 		ui.camp_menu.show_tab(spot)
 		set_camp_menu(true)
 
 func watch_tent() -> void:
-	if camp_menu_open and menu_spot() != ui.camp_menu.tab:
+	if camp_menu_open and menu_spot() != camp_menu_spot:
 		set_camp_menu(false)
 
 func structure_upgrade_price(id: String) -> int:

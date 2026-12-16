@@ -1,51 +1,16 @@
-## Shared raster glyphs and the timed kill streak plate in the combat HUD.
-const ATLAS := preload("res://assets/ui/hud_combat_icons.png")
-const SLOTS := ["gold", "weapon", "kills", "pause", "settings", "reticle", "claws", "bolt"]
-static var icons: Dictionary = {}
+## The parts of the combat HUD that draw themselves: the kill streak and the compass.
+const Style = preload("res://scripts/interface_style.gd")
 
-static func icon(name: String) -> AtlasTexture:
-	if not icons.has(name):
-		var slot := SLOTS.find(name)
-		var texture := AtlasTexture.new()
-		texture.atlas = ATLAS
-		texture.region = Rect2(slot % 4 * 64 + 3, (slot >> 2) * 64 + 3, 58, 58)
-		texture.filter_clip = true
-		icons[name] = texture
-	return icons[name]
-
+## "Серия ×4" over the time left to continue it.
 class Streak extends Control:
-	const WIDTH := 320.0
-	const HEIGHT := 46.0
-	const GOLD := Color("#ffba15")
-	const INK := Color("#f0dfc5")
-	const TITLE := "Серия убийств"
-	var outline := PackedVector2Array([
-		Vector2(278, 5), Vector2(25, 5), Vector2(19, 8), Vector2(7, 24),
-		Vector2(3, 36), Vector2(6, 41), Vector2(14, 42), Vector2(269, 42),
-	])
-	var face := FontVariation.new()
-	var reticle: Texture2D
-	var bolt: Texture2D
-	var track := StyleBoxFlat.new()
-	var fill := StyleBoxFlat.new()
+	const WIDTH := 150.0
+	const HEIGHT := 34.0
 	var count := 0
 	var ratio := 0.0
-	var title_width := 0.0
 
-	func _init(font: Font, target_art: Texture2D, bolt_art: Texture2D) -> void:
+	func _init() -> void:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
-		face.base_font = font
-		face.variation_transform = Transform2D(Vector2.RIGHT, Vector2(-0.17, 1.0), Vector2.ZERO)
-		face.variation_embolden = 0.65
-		title_width = face.get_string_size(TITLE, HORIZONTAL_ALIGNMENT_LEFT, -1, 21).x
-		reticle = target_art
-		bolt = bolt_art
-		track.bg_color = Color("#311b11")
-		track.border_color = Color("#cf8a44")
-		track.set_border_width_all(1)
-		track.set_corner_radius_all(4)
-		fill.bg_color = GOLD
-		fill.set_corner_radius_all(4)
+		size = Vector2(WIDTH, HEIGHT)
 		hide()
 
 	func show_progress(kills: int, remaining: float) -> void:
@@ -56,18 +21,87 @@ class Streak extends Control:
 			queue_redraw()
 
 	func _draw() -> void:
-		draw_polygon(outline, PackedColorArray([
-			Color("#30170834"), Color("#26180eef"), Color("#2b190dfa"), Color("#302011fa"),
-			Color("#402113ef"), Color("#371a0ce4"), Color("#321807e9"), Color("#38251472"),
-		]))
-		draw_polyline(outline, Color("#fd6b0b21"), 10.0, true)
-		draw_polyline(outline, Color("#fb7f154d"), 5.0, true)
-		var rim := Color("#ffae67ef")
-		var tail := Color("#ffae672b")
-		draw_polyline_colors(outline, PackedColorArray([tail, rim, rim, rim, rim, rim, rim, tail]), 1.5, true)
-		draw_texture_rect(reticle, Rect2(15, 0, 42, 42), false)
-		draw_texture_rect(bolt, Rect2(259, -4, 60, 40), false, Color(1.0, 0.79, 0.42, 0.92))
-		draw_string(face, Vector2(61, 28), TITLE, HORIZONTAL_ALIGNMENT_LEFT, -1, 21, INK)
-		draw_string(face, Vector2(70 + title_width, 29), "×%d" % count, HORIZONTAL_ALIGNMENT_LEFT, 65, 30, GOLD)
-		draw_style_box(track, Rect2(51, 35, 219, 7))
-		draw_style_box(fill, Rect2(52, 36, 217 * ratio, 6))
+		var font := Style.display(700)
+		var line := "Серия ×%d" % count
+		draw_string_outline(font, Vector2(0, 22), line, HORIZONTAL_ALIGNMENT_RIGHT, size.x, 20, 6, Color(Style.BG, 0.62))
+		draw_string(font, Vector2(0, 22), line, HORIZONTAL_ALIGNMENT_RIGHT, size.x, 20, Style.ORANGE)
+		draw_rect(Rect2(size.x - 110, 28, 110, 4), Color(Style.BG, 0.5))
+		draw_rect(Rect2(size.x - 110 * ratio, 28, 110 * ratio, 4), Style.ORANGE)
+
+## A strip of the horizon: С В Ю З, ticks between them and the mark of the camp, under a fixed pointer.
+class Compass extends Control:
+	const SPAN := PI * 0.9           # how much of the horizon fits the strip
+	const LETTERS := {0: "С", 2: "В", 4: "Ю", 6: "З"}
+	var heading := 0.0               # radians, clockwise from north
+	var camp := 0.0                  # the direction of the camp, the same way
+	var near := true                 # in the camp: no mark
+
+	func _init() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func point(to: float, home: float, at_home: bool) -> void:
+		if absf(angle_difference(to, heading)) < 0.008 and absf(angle_difference(home, camp)) < 0.02 and near == at_home:
+			return
+		heading = to
+		camp = home
+		near = at_home
+		queue_redraw()
+
+	func along(angle: float) -> float:
+		return size.x * 0.5 + angle_difference(heading, angle) / SPAN * size.x
+
+	func _draw() -> void:
+		var font := Style.display(600)
+		for index in 24:
+			var angle := TAU * index / 24.0
+			var x := along(angle)
+			if x < 6.0 or x > size.x - 6.0:
+				continue
+			var fade := 1.0 - pow(absf(x / size.x * 2.0 - 1.0), 3.0)
+			if index % 3 == 0 and LETTERS.has(index / 3):
+				var letter: String = LETTERS[index / 3]
+				draw_string_outline(font, Vector2(x - 12, 18), letter, HORIZONTAL_ALIGNMENT_CENTER, 24, 17, 5, Color(Style.BG, 0.55 * fade))
+				draw_string(font, Vector2(x - 12, 18), letter, HORIZONTAL_ALIGNMENT_CENTER, 24, 17, Color(Style.LIGHT, fade))
+			else:
+				draw_rect(Rect2(x - 2, 6, 4, 11), Color(Style.BG, 0.35 * fade))
+				draw_rect(Rect2(x - 1, 7, 2, 9), Color(Style.LIGHT, 0.6 * fade))
+		draw_colored_polygon(PackedVector2Array([Vector2(size.x * 0.5 - 5, 0), Vector2(size.x * 0.5 + 5, 0), Vector2(size.x * 0.5, 5)]), Style.ORANGE)
+		if not near:
+			var at := Vector2(clampf(along(camp), 10.0, size.x - 10.0), 29)
+			draw_circle(at, 9, Color(Style.BG, 0.6))
+			Style.Icons.draw(self, "camp", at, 6, Style.ORANGE)
+
+## The weapons the hero carries with their keys; the one in hand is amber. One weapon: nothing to choose, no strip.
+class Slots extends Control:
+	const Rules = preload("res://scripts/rules.gd")
+	const STEP := 66.0
+	var owned := []
+	var current := ""
+
+	func _init() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		custom_minimum_size.y = 26
+
+	func show_weapons(carried, held: String) -> void:
+		var now := []
+		for id in Rules.WEAPONS:
+			if carried.has(id):
+				now.append(id)
+		if now != owned or held != current:
+			owned = now
+			current = held
+			queue_redraw()
+
+	func _draw() -> void:
+		if owned.size() < 2:
+			return
+		var keys := Rules.WEAPONS.keys()
+		var x := size.x - STEP * owned.size()
+		for id: String in owned:
+			var tint := Style.ORANGE if id == current else Color(Style.LIGHT, 0.7)
+			draw_string(Style.display(700), Vector2(x + 8, 18), str(keys.find(id) + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 14, tint)
+			var art := Style.weapon(id)
+			draw_texture_rect(art, Rect2(x + 18, 4, 46, 17), false, tint)
+			if id == current:
+				draw_rect(Rect2(x + 8, 24, STEP - 10, 2), Style.ORANGE)
+			x += STEP

@@ -1,20 +1,12 @@
 ## What the player sees of the night system: the banner when night falls (icon, colour, title, short line,
-## the wave and the reward), small chips under the clock while the night is on, the boss's health across the
+## the wave and the reward), small marks under the clock while the night is on, the boss's health across the
 ## top, and the developer overlay (F9, debug builds only). Reads a NightContext; decides nothing.
 class_name NightPresentation
 extends Control
 
-const Icons = preload("res://scripts/ui_icons.gd")
+const Style = preload("res://scripts/interface_style.gd")
 const Rules = preload("res://scripts/rules.gd")
 const BANNER_TIME := 4.2
-
-## One night kind's icon, drawn with lines (no textures in the web build).
-class NightIcon extends Control:
-	var kind := "moon"
-	var tint := Color.WHITE
-
-	func _draw() -> void:
-		Icons.draw(self, kind, size * 0.5, minf(size.x, size.y) * 0.4, tint)
 
 var hud
 var catalog: NightCatalog
@@ -24,11 +16,13 @@ var banner_title: Label
 var banner_subtitle: Label
 var banner_wave: Label
 var banner_reward: Label
+var banner_foot: Control
 var banner_time := 0.0
 var banner_tween: Tween
 var chips: HBoxContainer
-var boss_panel: PanelContainer
+var boss_panel: Control
 var boss_title: Label
+var boss_status: Label
 var boss_bar: ProgressBar
 var debug_label: Label
 var compact := false                 # touch layout: smaller banner, chips where the night pill was
@@ -40,12 +34,9 @@ func _init(owner_hud, source: NightCatalog = null) -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	make_banner()
-	chips = HBoxContainer.new()
+	chips = Style.row(self, 16)
 	chips.alignment = BoxContainer.ALIGNMENT_CENTER
-	chips.add_theme_constant_override("separation", 5)
-	chips.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(chips)
-	chips.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	chips.set_anchors_preset(Control.PRESET_CENTER_TOP)
 	make_boss_bar()
 	debug_label = Label.new()
 	debug_label.add_theme_font_size_override("font_size", 11)
@@ -60,97 +51,76 @@ func _init(owner_hud, source: NightCatalog = null) -> void:
 	layout(false)
 
 func make_banner() -> void:
-	banner = PanelContainer.new()
-	banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(banner)
-	banner.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 12)
-	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	banner.add_child(row)
-	banner_icons = HBoxContainer.new()
-	banner_icons.add_theme_constant_override("separation", 2)
-	banner_icons.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	row.add_child(banner_icons)
-	var lines := VBoxContainer.new()
-	lines.add_theme_constant_override("separation", 2)
-	lines.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	lines.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	row.add_child(lines)
-	banner_title = hud.label("", 25, hud.EMBER, lines, false, true)
-	banner_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	banner_subtitle = hud.label("", 14, hud.PAPER, lines)
-	banner_subtitle.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	banner_wave = hud.label("", 12, hud.KHAKI, lines)
-	banner_wave.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	banner_reward = hud.label("", 12, hud.CAMP, lines, false, true)
+	banner = Style.box(self, Style.band(10))
+	banner.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	var stack := Style.column(banner, 2)
+	banner_icons = Style.row(stack, 10)
+	banner_icons.alignment = BoxContainer.ALIGNMENT_CENTER
+	banner_title = Style.text(stack, "", 46, Style.LIGHT, true, 700)
+	banner_subtitle = Style.text(stack, "", 18, Style.LIGHT)
+	var foot := Style.row(stack, 18)
+	foot.alignment = BoxContainer.ALIGNMENT_CENTER
+	banner_foot = foot
+	banner_wave = Style.text(foot, "", 18, Style.SOFT, true, 500)
+	banner_reward = Style.text(foot, "", 18, Style.ORANGE, true, 600)
+	for line in [banner_title, banner_subtitle]:
+		line.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	banner.hide()
 
+## The boss: the name and the rest of his health over one bar, where the compass is.
 func make_boss_bar() -> void:
-	boss_panel = PanelContainer.new()
-	boss_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	boss_panel.add_theme_stylebox_override("panel", hud.plate(hud.CHAR, hud.LINE, 8, 6))
-	add_child(boss_panel)
-	boss_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
-	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 2)
-	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	boss_panel.add_child(box)
-	boss_title = hud.label("", 12, hud.ENEMY, box, true, true)
-	boss_bar = ProgressBar.new()
-	boss_bar.show_percentage = false
-	boss_bar.custom_minimum_size = Vector2(0, 8)
-	boss_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var back := StyleBoxFlat.new()
-	back.bg_color = Color(0.2, 0.06, 0.05, 0.9)
-	back.set_corner_radius_all(3)
-	var fill := StyleBoxFlat.new()
-	fill.bg_color = hud.HEALTH
-	fill.set_corner_radius_all(3)
-	boss_bar.add_theme_stylebox_override("background", back)
-	boss_bar.add_theme_stylebox_override("fill", fill)
-	box.add_child(boss_bar)
+	boss_panel = Style.column(self, 5)
+	boss_panel.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	var line := Style.row(boss_panel, 10)
+	Style.glyph(line, "skull", 22, Style.SALMON)
+	boss_title = Style.text(line, "", 23, Style.LIGHT, true, 700)
+	boss_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	boss_status = Style.text(line, "", 17, Style.LIGHT, true, 600)
+	for item in [boss_title, boss_status]:
+		Style.outlined(item, 6)
+	boss_bar = Style.bar(boss_panel, Style.BLOOD, 9, Color(Style.BG, 0.65))
 	boss_panel.hide()
 
-## Desktop: the banner where the dawn/night signal sits, chips under the clock. Touch: the same, a little
-## narrower, chips where the "start night" pill is by day; the boss bar sits above the controls' row.
+## The banner takes the place of the day's signal; the marks of the night and the boss hang under the clock.
 func layout(touch: bool) -> void:
 	compact = touch
-	hud.set_offsets(banner, Vector4(-215, 150, 215, 0) if touch else Vector4(-230, 129, 230, 0))
-	hud.set_offsets(chips, Vector4(-200, 96, 200, 122) if touch else Vector4(-220, 92, 220, 118))
-	hud.set_offsets(boss_panel, Vector4(-150, -132, 150, -96) if touch else Vector4(-170, -116, 170, -78))
+	banner_title.add_theme_font_size_override("font_size", 30 if touch else 46)
+	for line in [banner_subtitle, banner_wave, banner_reward]:
+		line.add_theme_font_size_override("font_size", 14 if touch else 18)
+	var reach := 300.0 if touch else 460.0
+	hud.set_offsets(banner, Vector4(-reach, 124 if touch else 156, reach, 124 if touch else 156))
+	hud.set_offsets(chips, Vector4(-200, 92, 200, 112) if touch else Vector4(-260, 146, 260, 170))
+	var half := 150.0 if touch else 230.0
+	hud.set_offsets(boss_panel, Vector4(-half, 70, half, 110) if touch else Vector4(-half, 92, half, 134))
 
 ## Night falls: the banner pops in with the kinds' icons and colour, the chips appear.
 func show_night(context: NightContext, wave: String) -> void:
 	var defs := definitions(context)
 	var main: NightDefinition = defs[0] if not defs.is_empty() else null
-	var tint: Color = main.color if main != null else hud.EMBER
-	banner.add_theme_stylebox_override("panel", hud.plate(hud.MENU_CHAR, tint.darkened(0.25), 12, 8, 4))
+	var tint: Color = main.color if main != null else Style.ORANGE
 	for child in banner_icons.get_children():
 		child.queue_free()
 	var titles := PackedStringArray()
 	var lines := PackedStringArray()
 	for d in defs:
-		banner_icons.add_child(icon(d, 40.0 if defs.size() == 1 else 30.0))
+		banner_icons.add_child(icon(d, 30 if compact else 44))
 		titles.append(d.title)
 		lines.append(d.subtitle)
 	var plain := defs.size() == 1 and defs[0].id == catalog.first_night
-	banner_title.text = "НОЧЬ  %02d" % context.night if plain or defs.is_empty() else " + ".join(titles)
-	banner_title.add_theme_color_override("font_color", tint.lightened(0.15))
-	banner_subtitle.text = "  ".join(lines) if not plain else ""
+	banner_title.text = "НОЧЬ %d" % context.night if plain or defs.is_empty() else " + ".join(titles)
+	banner_title.add_theme_color_override("font_color", Style.LIGHT if plain else tint.lightened(0.25))
+	banner_subtitle.text = " ".join(lines) if not plain else ""
 	banner_subtitle.visible = not plain
-	banner_wave.text = ("Ночь %02d · " % context.night if not plain else "") + wave
-	banner_reward.text = "Награда ×%.1f" % context.reward if context.reward > 1.01 else ""
+	banner_wave.text = ("Ночь %d. " % context.night if not plain else "") + wave
+	banner_reward.text = ("Награда ×%.1f" % context.reward).replace(".", ",") if context.reward > 1.01 else ""
 	banner_reward.visible = context.reward > 1.01
-	banner.pivot_offset = Vector2(banner.size.x * 0.5, 0)
 	banner.show()
-	banner.modulate = Color(1, 1, 1, 0)
-	banner.scale = Vector2(0.86, 0.86)
+	banner.modulate.a = 0.0
 	if banner_tween != null:
 		banner_tween.kill()
-	banner_tween = create_tween().set_ignore_time_scale(true).set_parallel(true).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	banner_tween.tween_property(banner, "modulate:a", 1.0, 0.3)
-	banner_tween.tween_property(banner, "scale", Vector2.ONE, 0.42)
+	banner_tween = create_tween().set_ignore_time_scale(true)
+	banner_tween.tween_property(banner, "modulate:a", 1.0, 0.35)
 	banner_time = BANNER_TIME
 	show_chips(defs if not plain else [])
 
@@ -158,23 +128,14 @@ func show_chips(defs: Array) -> void:
 	for child in chips.get_children():
 		child.queue_free()
 	for d in defs:
-		var chip := PanelContainer.new()
-		chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		chip.add_theme_stylebox_override("panel", hud.plate(Color(0.08, 0.06, 0.045, 0.82), d.color.darkened(0.2), 5, 10))
-		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 3)
-		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		chip.add_child(row)
-		row.add_child(icon(d, 16.0))
-		hud.label(d.short, 11, d.color.lightened(0.2), row, false, true)
-		chips.add_child(chip)
+		var mark := Style.row(chips, 6)
+		mark.add_child(icon(d, 16 if compact else 20))
+		Style.outlined(Style.text(mark, d.short, 14 if compact else 16, d.color.lightened(0.35), true, 600), 6)
 
-func icon(d: NightDefinition, side: float) -> NightIcon:
-	var glyph := NightIcon.new()
-	glyph.kind = d.icon
-	glyph.tint = d.color
+func icon(d: NightDefinition, side: int) -> TextureRect:
+	var glyph := Style.graphic(null, Style.Icons.texture(d.icon), d.color.lightened(0.25))
 	glyph.custom_minimum_size = Vector2(side, side)
-	glyph.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	glyph.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	return glyph
 
 func definitions(context: NightContext) -> Array[NightDefinition]:
@@ -200,8 +161,10 @@ func refresh(game) -> void:
 		if Rules.ENEMIES[e.kind].get("boss", false) and (boss == null or e.max_hp > boss.max_hp):
 			boss = e
 	boss_panel.visible = boss != null
+	boss_panel.modulate.a = 0.0 if banner_time > 0.0 else 1.0
 	if boss != null:
-		boss_title.text = "%s   %d" % [Rules.ENEMIES[boss.kind].get("title", "Босс"), ceili(boss.hp + boss.armor)]
+		boss_title.text = str(Rules.ENEMIES[boss.kind].get("title", "Босс"))
+		boss_status.text = "%d / %d" % [ceili(boss.hp + boss.armor), int(boss.max_hp + boss.max_armor)]
 		boss_bar.value = (boss.hp + boss.armor) / maxf(1.0, boss.max_hp + boss.max_armor) * 100.0
 	if debug_label.visible:
 		debug_label.text = debug_text(game)

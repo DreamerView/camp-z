@@ -19,7 +19,7 @@ func verify() -> void:
 	game.sound_on = false
 	assert(game.phase == "day" and game.phase_time == Rules.DAY_TIME)
 	var clock_skin: StyleBox = game.ui.clock_panel.get_theme_stylebox("panel")
-	assert(clock_skin.get_content_margin(SIDE_TOP) == 10 and clock_skin.get_content_margin(SIDE_BOTTOM) == 10)
+	assert(clock_skin is StyleBoxEmpty, "the M3 clock is flat")
 	# one permanent camp of five structures at level 1, each with its own health (CampState, check-structures)
 	assert(game.camp.order.size() == 5 and game.camp_hp == game.camp.total_max_hp() and game.camp_hp > 0 and game.gold == 95)
 	for id in game.camp.order:

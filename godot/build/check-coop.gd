@@ -22,10 +22,10 @@ func verify() -> void:
 	for i in 5:
 		await process_frame
 	var coop_button: Button = menu.home.find_child("Coop", true, false)
-	assert(coop_button != null and coop_button.tooltip_text == "Кооператив", "the co-op button is on the menu")
-	assert(not menu.coop_box.visible)
+	assert(coop_button != null and (coop_button.find_children("*", "Label", true, false)[0] as Label).text.to_lower() == "кооператив", "the co-op button is on the menu")
+	assert(not menu.coop_page.visible)
 	menu.open_coop(false)
-	assert(menu.coop_box.is_visible_in_tree() and not menu.start_button.is_visible_in_tree() and menu.coop_entry.visible and not menu.coop_room.visible, "the room panel: create or join")
+	assert(menu.coop_page.is_visible_in_tree() and not menu.start_button.is_visible_in_tree() and menu.coop_entry.visible and not menu.coop_room.visible, "the room panel: create or join")
 	assert(CoopClient.clean_code("004281") == "004281", "leading zero is part of the room code")
 	assert(CoopClient.clean_code("12-456").is_empty(), "only six digits")
 	menu.show_public_rooms([{"id": "1234567890abcdef1234567890abcdef", "players": 8, "limit": 8, "active": true}], "")
@@ -48,7 +48,7 @@ func verify() -> void:
 	menu._input(mode_tap)
 	assert(not menu.coop_private, "a touch tap switches the mode back")
 	menu.close_coop()
-	assert(not menu.coop_box.visible and menu.start_button.visible)
+	assert(not menu.coop_page.visible and menu.start_button.visible)
 
 	# a room as the server would describe it (no socket): this player is 1 and hosts, player 2 joined
 	var client: CoopClient = menu.coop
@@ -58,7 +58,10 @@ func verify() -> void:
 	assert(menu.coop_room.visible and menu.coop_go.visible and not menu.coop_wait.visible, "the host sees the room and «Начать вместе»")
 	assert(menu.coop_link.text.ends_with("?room=AB2CD"), menu.coop_link.text)
 	client.on_text(JSON.stringify({"t": "joined", "player": {"id": 2, "name": "Боря", "hero": "ranger"}}))
-	assert(menu.coop_title.text.contains("2 / 4") and menu.coop_players.text.contains("Боря — Лесник"), menu.coop_players.text)
+	var row_names: Array = []
+	for row_label in menu.coop_players.find_children("*", "Label", true, false):
+		row_names.append(row_label.text)
+	assert(menu.coop_title.text.contains("2 / 4") and row_names.any(func(t): return t.contains("Боря")), str(row_names))
 	# the friend's hero loads behind the menu, not when the friend first shows up in the run
 	assert(menu.game.world.model_cache.has("ranger") or menu.game.stream_queue.has("hero:ranger"), "the friend's hero is queued behind the menu")
 

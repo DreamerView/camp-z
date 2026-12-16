@@ -20,21 +20,12 @@ extends Node
 
 const HudScript = preload("res://scripts/hud.gd")
 const Style = preload("res://scripts/interface_style.gd")
-const Icons = preload("res://scripts/ui_icons.gd")
+const Abilities = preload("res://scripts/ability_config.gd")
 const Rules = preload("res://scripts/rules.gd")
 const Story = preload("res://scripts/story/story_library.gd")
 const GAME_SCENE := "res://main.tscn"
 const SAVE_PATH := "user://camp_z.cfg"
 const BACKGROUND := "res://assets/ui/menu_background.jpg"
-const MENU_SHADE := preload("res://assets/ui/menu_shade.png")
-const START_TITLE := preload("res://assets/ui/start_title.png")
-const HOME_LEFT := 53.0
-const PREVIEWS := [
-	[preload("res://assets/ui/forest_preview.webp"), "Лесной лагерь", "Выживай, строй, защищай"],
-	[preload("res://assets/ui/camp_preview.webp"), "Оборона лагеря", "Укрепляй периметр"],
-	[preload("res://assets/ui/day_preview.webp"), "Лес днём", "Готовься к нападению"],
-	[preload("res://assets/ui/night_preview.webp"), "Последняя ночь", "Держи оборону до рассвета"],
-]
 ## Loading shares: the downloads (both packs, by bytes), building the game scene, then loading the run's models.
 const DOWNLOAD_SHARE := 0.75
 const BUILD_SHARE := 0.05
@@ -43,16 +34,44 @@ const REVEAL_FRAMES := 8
 const REVEAL_TIME := 0.8
 const HERO_CLASSES := ["ranger", "doctor", "engineer", "heavy"]     # one card each; the look picks the model
 const HERO_ORDER := ["ranger", "woman_ranger", "doctor", "woman_doctor", "engineer", "woman_engineer", "heavy", "woman_heavy"]
-const HERO_VERTICAL_FRAME_WIDE := Vector2(55, 425)
-const HERO_VERTICAL_FRAME_PORTRAIT := Vector2(224, 337)
-const HERO_CARD_SCALE := 0.7
+const HERO_ROLE := {"ranger": "Стрелок-одиночка", "doctor": "Полевой медик", "engineer": "Мастер обороны", "heavy": "Живой щит"}
 const HERO_TEXT := {
-	"ranger": "Самый высокий запас здоровья среди героев.",
-	"doctor": "Быстрее других героев и начинает с большим запасом денег.",
-	"engineer": "Средний запас здоровья и больше стартовых денег, чем у Лесника.",
-	"heavy": "Больше всех здоровья, но медленнее остальных и начинает с меньшим запасом денег.",
+	"ranger": "Выносливый охотник. Держит удар и успевает прицелиться там, где другие бегут.",
+	"doctor": "Самый быстрый в отряде. Хрупкий, зато начинает с лучшим запасом денег.",
+	"engineer": "Знает, как удержать периметр. Чинит и строит быстрее и дешевле остальных.",
+	"heavy": "Больше всех здоровья. Медленнее остальных и начинает с меньшими деньгами.",
 }
-const HERO_SUBTITLE := {"ranger": "Опытный выживший в лесу", "doctor": "Самый быстрый герой", "engineer": "Боец с запасом снаряжения", "heavy": "Живой щит лагеря"}
+const HERO_ABILITY := {
+	"ranger": "Мир вокруг замедляется, герой — нет.",
+	"doctor": "Лечит себя и бойцов рядом.",
+	"engineer": "Ремонт быстрее в 1,5 раза и на 20% дешевле.",
+	"heavy": "Входящий урон на время ниже на 20%.",
+}
+## What the last release brought, on the card of the first screen and on its own page.
+const NEWS := [
+	["Новый интерфейс", "Меню, бой, журнал лагеря и итоги выглядят по-новому и читаются с первого взгляда."],
+	["Кооператив до восьми игроков", "Один мир на всех. Если хозяин вышел, игру ведёт следующий боец."],
+	["Караул и ограждение", "Семь постов по периметру, прочность у каждой секции, ремонт прямо на месте."],
+]
+const TRAINING_KEYS := [
+	[["W", "A", "S", "D"], "Движение"], [["Shift"], "Бег"],
+	[["Пробел"], "Прыжок"], [["ЛКМ"], "Огонь"],
+	[["ПКМ"], "Прицел"], [["R"], "Перезарядка"],
+	[["1", "5"], "Выбор оружия"], [["V"], "Вид от первого лица"],
+	[["E"], "Взаимодействие и ремонт"], [["B"], "Журнал лагеря"],
+	[["J"], "Нанять бойца рядом"], [["N"], "Начать ночь раньше"],
+	[["X"], "Способность героя"], [["C"], "Сведения о способности"],
+	[["Q"], "Автоогонь"], [["Esc"], "Пауза"],
+]
+const TRAINING_TOUCH := [
+	["person", "Левый палец", "ходьба, дальше от центра — бег"], ["eye", "Правый палец", "обзор"],
+	["fire", "Огонь", "держи и веди, чтобы целиться"], ["aim", "Прицел", "точная стрельба"],
+	["jump", "Прыжок", "через низкие препятствия"], ["reload", "Перезарядка", "патроны — у оружейника"],
+	["camp", "Кнопка снизу", "ремонт, наём, вход: что рядом"], ["moon", "Ночь", "касание начинает её раньше"],
+]
+const TITLE_SIZE := 42
+const HERO_FRAME := Vector2(0.085, 0.655)          # top and height of the hero in the window; the width is between the arrows
+const HERO_FRAME_TOUCH := Vector2(0.06, 0.74)
 
 var settings := ConfigFile.new()
 var content := ContentPack.new()
@@ -60,7 +79,8 @@ var loading := LoadingScreen.new()
 var layer: CanvasLayer
 var root: Control
 var picture: TextureRect
-var shade: TextureRect
+var shade: TextureRect            # the dark left side under the text
+var hero_shade: TextureRect       # the same on the right, under the hero's numbers
 var meter: ProgressBar
 var meter_label: Label
 var reveal_in := -1            # frames until the picture starts to fade (-1: not yet)
@@ -70,7 +90,6 @@ var waiting := false           # "Начать игру" pressed, loading screen
 var web_loading := OS.has_feature("web")
 var web_loading_tick := 0.0
 var touch := false
-var bold := FontVariation.new()
 var coop_public_button: Button
 var coop_private_button: Button
 var coop_private := false        # room mode toggle (two buttons, not an OptionButton: its popup window does not open on phones)
@@ -81,49 +100,48 @@ var coop_cursor := ""
 var coop_public_ids: Array[String] = []
 var coop: CoopClient           # the room connection, made when the co-op panel first opens
 var start_button: Button
-var start_glow_panel: PanelContainer
-var start_loading_label: Label
 var orientation_prompt := HudScript.RotateScreen.new()
-var coop_box: VBoxContainer
 var coop_status: Label
 var coop_entry: Control
 var coop_code: LineEdit
-var coop_room: VBoxContainer
+var coop_room: Control
 var coop_title: Label
 var coop_link: LineEdit
-var coop_players: Label
 var coop_go: Button
 var coop_wait: Label
 var coop_back: Button
 var canvas: Control
 var home: Control
-var portrait_coop_link: Button
+var menu_dim: ColorRect           # the night dim over the live camp (M1 dark, M2 bright day)
+var record_line: Label
 var hero_page: Control
+var coop_page: Control
+var coop_code_big: Label
+var coop_players: GridContainer
+var coop_invite: PanelContainer
 var utility: Control
 var utility_title: Label
-var utility_text: Label
-var utility_back: Button
-var settings_options: HFlowContainer
+var utility_body: VBoxContainer
+var settings_options: VBoxContainer
 var hero_framing := Rect2()
 var previous_hero_button: Button
 var next_hero_button: Button
-var hero_emblem: TextureRect
 var hero_title: Label
 var hero_description: Label
-var hero_stats: Array[Label] = []
+var hero_bonus: Label
+var hero_role: Label
+var hero_ability: Label
+var hero_ability_icon: TextureRect
+var hero_stat_values: Array[Label] = []
+var hero_stat_bars: Array[ProgressBar] = []
+var hero_max_hp := 1.0
+var hero_max_speed := 1.0
 var hero_buttons: Dictionary = {}        # class -> card
 var look_buttons: Array[Button] = []     # "Мужчина", "Женщина"
-var layout_slots: Dictionary = {}
 var aim_option: Button
 var sound_option: Button
 var graphics_option: Button
 var fullscreen_option: Button
-var record_value: Label
-var points_value: Label
-var hero_subtitle: Label
-var preview_picture: TextureRect
-var preview_title: Label
-var preview_caption: Label
 var story_player: StoryPlayer   # the intro on screen, null otherwise
 var story_button: Button        # "История" on the hero page
 var dev_mark: CanvasLayer       # "DEV" while the dev mode is on (scripts/dev_mode.gd)
@@ -133,8 +151,7 @@ func _ready() -> void:
 	settings.load(SAVE_PATH)
 	dev_mark = DevMode.make_mark()
 	add_child(dev_mark)
-	touch = DisplayServer.is_touchscreen_available()
-	Style.apply_bold(bold)
+	touch = HudScript.force_touch or DisplayServer.is_touchscreen_available()
 	content.name = "ContentPack"
 	add_child(content)
 	loading.name = "LoadingScreen"
@@ -261,9 +278,6 @@ func _process(delta: float) -> void:
 		get_viewport().disable_3d = ready_to_play()     # loading or warming up: the camp keeps drawing behind
 	show_progress()
 	reveal(delta)
-	if home.visible and not orientation_prompt.visible:
-		var wave := 0.5 + 0.5 * cos(Time.get_ticks_msec() * TAU / 2350.0)
-		start_glow_panel.modulate.a = lerpf(0.42, 1.0, wave)
 	if not waiting:
 		return
 	if not OS.has_feature("web"):
@@ -289,32 +303,23 @@ func update_orientation() -> void:
 	var screen := get_window().size
 	orientation_prompt.visible = screen.x < screen.y
 
-## The loading line under "Начать игру".
+## The loading line at the foot of the first screen: the bar and its share, gone once the game is ready.
 func show_progress() -> void:
 	if not is_instance_valid(start_button):
 		return
 	var ready := ready_to_play()
-	start_button.disabled = not ready
-	start_loading_label.visible = not ready
+	if start_button.disabled == ready:
+		start_button.disabled = not ready
+		Style.light_row(start_button)
 	start_button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if ready else Control.CURSOR_ARROW
-	var title: TextureRect = start_button.find_child("StartTitle", true, false)
-	if title != null:
-		title.visible = ready
-	var icon: TextureRect = start_button.find_child("StartIcon", true, false)
-	if icon != null:
-		icon.visible = ready
-	var arrow: TextureRect = start_button.find_child("StartArrow", true, false)
-	if arrow != null:
-		arrow.visible = ready
-	start_glow_panel.visible = ready
 	meter.visible = not ready
 	meter_label.visible = not ready
+	record_line.visible = ready
 	if ready:
 		meter_label.text = "Игра загружена"
 		return
 	meter.value = maxf(meter.value, loading_progress())
-	start_loading_label.text = "Загрузка игры"
-	meter_label.text = "Загрузка игры  ·  %d%%" % int(meter.value * 100.0)
+	meter_label.text = "ЗАГРУЗКА ИГРЫ  %d%%" % int(meter.value * 100.0)
 
 ## Once the live camp has drawn a few frames, the picture fades out and the camp is the menu's background.
 func reveal(delta: float) -> void:
@@ -330,10 +335,10 @@ func reveal(delta: float) -> void:
 
 ## The run is on: the menu is not needed any more (the game has its own pause and result menus).
 func enter_run() -> void:
-	layout_slots.clear()
 	hero_buttons.clear()
 	look_buttons.clear()
-	hero_stats.clear()
+	hero_stat_values.clear()
+	hero_stat_bars.clear()
 	layer.queue_free()
 	set_process(false)
 
@@ -496,16 +501,20 @@ func mount_menu(with_picture: bool) -> void:
 	add_child(layer)
 	root = Control.new()
 	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	root.theme = make_theme()
+	root.theme = Style.make_theme(16)
 	layer.add_child(root)
 	picture = null
 	if with_picture:
 		picture = Style.graphic(root, load(BACKGROUND))
 		picture.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	shade = Style.graphic(root, MENU_SHADE)
-	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	shade.stretch_mode = TextureRect.STRETCH_SCALE
+	menu_dim = ColorRect.new()
+	menu_dim.color = Style.BG
+	menu_dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(menu_dim)
+	menu_dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	shade = Style.shade(root, "left", 0.0)
+	hero_shade = Style.shade(root, "right", 0.0)
 
 	canvas = Control.new()
 	canvas.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -513,391 +522,332 @@ func mount_menu(with_picture: bool) -> void:
 	home = page()
 	hero_page = page()
 	utility = page()
+	coop_page = page()
 	build_home()
 	build_hero_page()
 	build_utility()
-	var tag := panel_box(canvas, Style.panel(Color("#101214df"), Style.EDGE, 2, 16))
-	label("v" + HudScript.game_version(), 14, Style.ORANGE, tag, true).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	place(tag, Rect2(959, 21, 77, 31), Rect2(433, 20, 106, 32))
-	var divider := ColorRect.new()
-	divider.color = Color("#b0b2b5bc")
-	divider.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	hero_page.add_child(divider)
-	place(divider, Rect2(1047, 27, 1, 19), Rect2())
+	build_coop_page()
 	root.resized.connect(place_card)
 	place_card()
 	show_home()
 
+## One screen of the menu, inside the margins of the design canvas.
 func page() -> Control:
 	var view := Control.new()
 	view.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	canvas.add_child(view)
-	view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 32 if touch else 56)
 	return view
 
-func build_home() -> void:
-	var small_logo := Style.graphic(home, Style.WORDMARK)
-	place(small_logo, Rect2(24, 10, 177, 43), Rect2(20, 17, 174, 42))
-	var navigation := panel_box(home, Style.panel(Color("#15110eeb"), Style.EDGE, 0, 14))
-	navigation.set_meta("content_width", true)
-	var nav_items := HFlowContainer.new()
-	nav_items.add_theme_constant_override("h_separation", 0)
-	nav_items.add_theme_constant_override("v_separation", 0)
-	navigation.add_child(nav_items)
-	var main_link := nav_button(nav_items, "Главное меню", "home", show_home, Style.ORANGE)
-	var selected := Style.panel(Color("#60330ce5"), Style.ORANGE)
-	selected.content_margin_left = 4
-	selected.content_margin_right = 4
-	main_link.add_theme_stylebox_override("normal", selected)
-	nav_button(nav_items, "Снаряжение", "shop", show_equipment)
-	nav_button(nav_items, "Обучение", "book", show_controls)
-	nav_button(nav_items, "Настройки", "settings", show_settings)
-	nav_button(nav_items, "Об игре", "info", show_about)
-	var nav_width := 0.0
-	for item: Button in nav_items.get_children():
-		nav_width += item.get_combined_minimum_size().x
-	portrait_coop_link = nav_button(nav_items, "Кооператив", "squad", open_coop)
-	portrait_coop_link.hide()
-	place(navigation, Rect2(HOME_LEFT, 489, nav_width + 1.0, 44), Rect2(20, 435, 468, 88))
-	var coop_button := round_link(home, "Кооператив", "person", open_coop)
-	coop_button.name = "Coop"
-	place(coop_button, Rect2(1046, 16, 41, 41), Rect2())
-	place(round_link(home, "Настройки", "settings", show_settings), Rect2(1093, 16, 41, 41), Rect2())
-	if not OS.has_feature("web"):
-		place(nav_button(home, "Выход", "exit", func(): get_tree().quit()), Rect2(44, 572, 110, 44), Rect2(20, 700, 150, 46))
-	var subtitle := label("ЛЕСНОЙ ЛАГЕРЬ    ·    ПОСЛЕДНЯЯ НОЧЬ", 13, Style.LIGHT, home)
-	subtitle.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	place(subtitle, Rect2(217, 10, 445, 43), Rect2(20, 102, 372, 28))
-	place(Style.graphic(home, Style.WORDMARK), Rect2(49, 145, 329, 76), Rect2(16, 153, 472, 101))
-	var accent := ColorRect.new()
-	accent.color = Style.ORANGE
-	accent.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	home.add_child(accent)
-	accent.rotation = 0.12
-	place(accent, Rect2(59, 230, 4, 39), Rect2(20, 261, 3, 44))
-	var tagline := label("Ищи бойцов в лесу у лагеря, собирай отряд\nи держи оборону до рассвета.", 17, Style.LIGHT, home)
-	tagline.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	place(tagline, Rect2(74, 222, 377, 55), Rect2(35, 255, 470, 54))
-	start_button = button("Начать игру", home, open_heroes, true, "play")
-	start_button.name = "Start"
-	start_button.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	Style.hide_button_text(start_button)
-	start_button.add_theme_constant_override("icon_max_width", 35)
-	place(start_button, Rect2(HOME_LEFT, 385, 347.4 * 0.85, 68), Rect2(20, 345, 468 * 0.85, 65))
-	var start_glow := Style.panel(Color.TRANSPARENT, Color("#ff961a"), 0, 14)
-	start_glow.shadow_color = Color("#ff7900bb")
-	start_glow.shadow_size = 13
-	start_glow.shadow_offset = Vector2.ZERO
-	start_glow_panel = panel_box(start_button, start_glow)
-	start_glow_panel.show_behind_parent = true
-	start_glow_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var start_title := Style.graphic(start_button, START_TITLE)
-	start_title.name = "StartTitle"
-	start_loading_label = label("Загрузка игры", 14, Style.LIGHT, start_button, true)
-	start_loading_label.name = "StartLoading"
-	start_loading_label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	start_loading_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	start_loading_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	start_title.set_anchors_and_offsets_preset(Control.PRESET_CENTER_LEFT)
-	HudScript.set_offsets(start_title, Vector4(62, -21, 222, 21))
-	var icon_margin := Style.graphic(start_button, Icons.texture("play"))
-	icon_margin.name = "StartIcon"
-	start_button.icon = null
-	icon_margin.set_anchors_and_offsets_preset(Control.PRESET_CENTER_LEFT)
-	HudScript.set_offsets(icon_margin, Vector4(24, -18, 58, 18))
-	var start_arrow := Style.graphic(start_button, Icons.texture("next"), Style.ORANGE)
-	start_arrow.name = "StartArrow"
-	start_arrow.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT)
-	HudScript.set_offsets(start_arrow, Vector4(-67, -23, -12, 23))
-	var progress_row := VBoxContainer.new()
-	progress_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	home.add_child(progress_row)
-	place(progress_row, Rect2(57, 456, 377, 24), Rect2(22, 411, 516, 23))
-	meter_label = label("Загрузка игры  ·  0%", 12, Style.SOFT, progress_row, true)
-	meter = ProgressBar.new()
-	meter.name = "Loading"
-	meter.show_percentage = false
-	meter.max_value = 1.0
-	meter.step = 0.0
-	meter.custom_minimum_size.y = 4
-	meter.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	meter.add_theme_stylebox_override("background", Style.panel(Color("#181715b0"), Color.TRANSPARENT, 0, 3))
-	meter.add_theme_stylebox_override("fill", Style.panel(Style.ORANGE, Color.TRANSPARENT, 0, 3))
-	progress_row.add_child(meter)
-	show_progress()
-	var records := panel_box(home, Style.panel(Color("#171614ee"), Color("#bf852b"), 0, 14))
-	place(records, Rect2(830, 448, 303, 88), Rect2(20, 574, 520, 104))
-	var backdrop := GradientTexture2D.new()
-	backdrop.fill = GradientTexture2D.FILL_RADIAL
-	backdrop.fill_from = Vector2(0.5, 1.0)
-	backdrop.fill_to = Vector2(0.98, 0.52)
-	backdrop.gradient = Gradient.new()
-	backdrop.gradient.colors = PackedColorArray([Color("#da75265c"), Color("#4e2a1700")])
-	var record_glow := Style.graphic(records, backdrop)
-	record_glow.stretch_mode = TextureRect.STRETCH_SCALE
-	var wreaths := Style.RecordDecoration.new()
-	wreaths.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	records.add_child(wreaths)
-	var record_insets := MarginContainer.new()
-	record_insets.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	record_insets.add_theme_constant_override("margin_left", 20)
-	record_insets.add_theme_constant_override("margin_right", 20)
-	records.add_child(record_insets)
-	var record_box := HBoxContainer.new()
-	record_box.add_theme_constant_override("separation", 10)
-	record_insets.add_child(record_box)
-	record_value = record_metric(record_box, "trophy", "Рекорд")
-	points_value = record_metric(record_box, "coin", "Очки")
-	var feature := panel_box(home, Style.panel(Color("#0a0e12ee"), Style.EDGE, 0, 12))
-	place(feature, Rect2(830, 124, 303, 147), Rect2())
-	preview_picture = Style.graphic(home, null)
-	preview_picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	place(preview_picture, Rect2(833, 127, 297, 83), Rect2())
-	var preview_fade := GradientTexture2D.new()
-	preview_fade.height = 32
-	preview_fade.width = 1
-	preview_fade.fill_to = Vector2(0, 1)
-	preview_fade.gradient = Gradient.new()
-	preview_fade.gradient.colors = PackedColorArray([Color("#10121400"), Color("#101214")])
-	var fade := Style.graphic(preview_picture, preview_fade)
-	fade.stretch_mode = TextureRect.STRETCH_SCALE
-	fade.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
-	HudScript.set_offsets(fade, Vector4(0, -32, 0, 0))
-	preview_title = label("", 23, Style.ORANGE, home, true)
-	place(preview_title, Rect2(852, 204, 247, 29), Rect2())
-	preview_caption = label("", 14, Style.LIGHT, home)
-	place(preview_caption, Rect2(852, 233, 218, 21), Rect2())
-	place(round_link(home, "Начать игру", "play", open_heroes), Rect2(1080, 219, 36, 36), Rect2())
-	var preview_group := ButtonGroup.new()
-	for index in PREVIEWS.size():
-		var dot := button("", home, show_preview.bind(index))
-		dot.tooltip_text = PREVIEWS[index][1]
-		dot.toggle_mode = true
-		dot.button_group = preview_group
-		dot.set_pressed_no_signal(index == 0)
-		dot.custom_minimum_size = Vector2.ZERO
-		for state in ["normal", "hover", "pressed", "hover_pressed"]:
-			dot.add_theme_stylebox_override(state, StyleBoxEmpty.new())
-		var dot_mark := panel_box(dot, Style.panel(Style.ORANGE if index == 0 else Color("#85868a"), Color.TRANSPARENT, 0, 4))
-		dot_mark.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-		HudScript.set_offsets(dot_mark, Vector4(-3, -3, 3, 3))
-		dot.toggled.connect(func(active: bool):
-			dot_mark.add_theme_stylebox_override("panel", Style.panel(Style.ORANGE if active else Color("#85868a"), Color.TRANSPARENT, 0, 4)))
-		place(dot, Rect2(956 + index * 12, 274, 12, 18), Rect2())
-	show_preview(0)
-	var updates := panel_box(home, Style.panel(Color("#101110e9"), Style.EDGE, 12))
-	place(updates, Rect2(830, 304, 303, 135), Rect2())
-	var update_box := VBoxContainer.new()
-	updates.add_child(update_box)
-	var news_heading := HBoxContainer.new()
-	update_box.add_child(news_heading)
-	icon_text(news_heading, "news", "Что нового?", 16, Style.LIGHT)
-	var changes := button("Все обновления ›", news_heading, show_updates)
-	changes.flat = true
-	changes.custom_minimum_size = Vector2(93, 20)
-	changes.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	changes.alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	changes.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	changes.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
-	changes.add_theme_font_size_override("font_size", 11)
-	update_box.add_child(HSeparator.new())
-	var notes := HBoxContainer.new()
-	notes.add_theme_constant_override("separation", 10)
-	update_box.add_child(notes)
-	var note_rule := ColorRect.new()
-	note_rule.custom_minimum_size.x = 2
-	note_rule.color = Style.ORANGE
-	note_rule.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	notes.add_child(note_rule)
-	var note := label("v%s  ·  Оборона поселения\n• Восемь обликов охраны\n• Ползуны быстрее, зомби находят входы" % HudScript.game_version(), 14, Style.LIGHT, notes)
-	note.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+## The design canvas: 1280x720 on a desktop, 960x480 on a phone, zoomed to the window; the spare side grows.
+func place_card() -> void:
+	if root.size.x <= 0.0 or root.size.y <= 0.0:
+		return
+	var design := Vector2(960, 480) if touch else Vector2(1280, 720)
+	var zoom := maxf(minf(root.size.x / design.x, root.size.y / design.y), 0.01)
+	canvas.size = root.size / zoom
+	canvas.scale = Vector2.ONE * zoom
+	canvas.position = Vector2.ZERO
+	shade.offset_right = (620.0 if touch else 860.0) * zoom
+	hero_shade.offset_left = -(600.0 if touch else 820.0) * zoom
+	# the hero stands between the arrows, the camera frames him into this rectangle
+	var band := HERO_FRAME_TOUCH if touch else HERO_FRAME
+	var left := previous_hero_button.get_global_rect().get_center().x
+	var right := next_hero_button.get_global_rect().get_center().x
+	hero_framing = Rect2(left / root.size.x, band.x, (right - left) / root.size.x, band.y)
+	if game != null and not game.active:
+		game.world.camera.resize_menu_framing(hero_framing)
 
-func show_preview(index: int) -> void:
-	var view: Array = PREVIEWS[index]
-	preview_picture.texture = view[0]
-	preview_title.text = view[1]
-	preview_caption.text = view[2]
+func build_home() -> void:
+	var list := Style.column(home, 0)
+	list.set_anchors_and_offsets_preset(Control.PRESET_LEFT_WIDE)
+	list.custom_minimum_size.x = 300 if touch else 380
+	var logo := Style.graphic(list, Style.WORDMARK)
+	logo.custom_minimum_size = Vector2(230, 50) if touch else Vector2(364, 78)
+	logo.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	Style.gap(list, 4 if touch else 8)
+	var subtitle := Style.caption(list, "Последняя ночь", Style.SOFT, 14 if touch else 18)
+	subtitle.add_theme_font_override("font", Style.display(500, 4))
+	Style.gap(list, 10 if touch else 52)
+
+	var row_size := 23 if touch else 28
+	start_button = menu_row(list, "Начать игру", open_heroes, row_size + (3 if touch else 6))
+	start_button.name = "Start"
+	menu_row(list, "Кооператив", open_coop, row_size).name = "Coop"
+	menu_row(list, "Снаряжение", show_equipment, row_size)
+	menu_row(list, "Обучение", show_controls, row_size)
+	menu_row(list, "Настройки", show_settings, row_size)
+	menu_row(list, "Об игре", show_about, row_size)
+	if not OS.has_feature("web"):
+		menu_row(list, "Выход", func(): get_tree().quit(), row_size)
+
+	# the foot: the record, or the loading line while the game is coming in
+	var foot := Style.column(home, 8)
+	foot.alignment = BoxContainer.ALIGNMENT_END
+	foot.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	HudScript.set_offsets(foot, Vector4(0, -60, 300 if touch else 380, 0))
+	meter_label = Style.caption(foot, "", Style.SOFT)
+	meter = Style.bar(foot, Style.ORANGE, 4)
+	meter.name = "Loading"
+	meter.max_value = 1.0
+	record_line = Style.text(foot, "", 15 if touch else 16, Style.SOFT, true, 500)
+	Style.text(foot, "v" + HudScript.game_version(), 14, Style.MUT, true, 500)
+
+	var news := HudScript.TapButton.new()
+	news.name = "MoreNews"
+	news.pressed.connect(show_updates)
+	news.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	for pair in [["normal", Style.DARK], ["hover", Color("#1d2327f0")], ["pressed", Color("#2a3136f0")], ["hover_pressed", Color("#2a3136f0")]]:
+		news.add_theme_stylebox_override(pair[0], Style.flat(pair[1]))
+	home.add_child(news)
+	news.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	HudScript.set_offsets(news, Vector4(-300, -118, 0, 0) if touch else Vector4(-372, -136, 0, 0))
+	var words := Style.column(news, 4)
+	words.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 14 if touch else 18)
+	var head := Style.row(words, 8)
+	Style.caption(head, "Что нового", Style.ORANGE).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	Style.glyph(head, "next", 14, Style.SOFT)
+	Style.text(words, NEWS[0][0], 18 if touch else 20, Style.LIGHT, true)
+	Style.paragraph(words, NEWS[0][1], 13 if touch else 14).max_lines_visible = 3
+	show_progress()
+
+func menu_row(parent: Control, title: String, action: Callable, size: int) -> Button:
+	var widget := HudScript.TapButton.new()
+	Style.menu_row(widget, title, size)
+	widget.pressed.connect(action)
+	parent.add_child(widget)
+	return widget
+
+## "Назад" and the title of a page; returns the column under them.
+func page_head(view: Control, title: String, action: Callable, width: float) -> VBoxContainer:
+	var stack := Style.column(view, 10 if touch else 18)
+	stack.set_anchors_preset(Control.PRESET_LEFT_WIDE)
+	stack.offset_right = width
+	var back := button("Назад", stack, action, false, "back", true)
+	back.name = "PageBack"
+	back.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	var heading := Style.text(stack, title.to_upper(), 32 if touch else TITLE_SIZE, Style.LIGHT, true, 700)
+	heading.name = "PageTitle"
+	return stack
 
 func build_hero_page() -> void:
-	place(Style.graphic(hero_page, Style.WORDMARK), Rect2(25, 21, 196, 46), Rect2(20, 17, 174, 42))
-	var subtitle := label("ЛЕСНОЙ ЛАГЕРЬ   ·   ПОСЛЕДНЯЯ НОЧЬ", 13, Style.LIGHT, hero_page)
-	subtitle.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	place(subtitle, Rect2(242, 21, 395, 46), Rect2())
-	place(round_link(hero_page, "Кооператив", "person", open_coop), Rect2(1060, 19, 42, 37), Rect2())
-	place(round_link(hero_page, "Настройки", "settings", show_settings), Rect2(1101, 19, 42, 37), Rect2())
-	place(button("Назад", hero_page, show_home, false, "back"), Rect2(28, 91, 86, 35), Rect2(20, 89, 117, 46))
-	var edge := ColorRect.new()
-	edge.color = Style.ORANGE
-	edge.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	edge.rotation = 0.14
-	hero_page.add_child(edge)
-	place(edge, Rect2(31, 148, 4, 38), Rect2())
-	place(label("Выбор персонажа", 23, Style.LIGHT, hero_page, true), Rect2(45, 143, 350, 32), Rect2(20, 154, 512, 39))
-	place(label("Выберите своего героя для выживания в мире CAMP Z", 12, Style.LIGHT, hero_page), Rect2(45, 181, 415, 21), Rect2(21, 198, 510, 24))
-	previous_hero_button = hero_arrow(-1, Rect2(221, 267, 46, 46), Rect2(20, 324, 54, 52))
-	next_hero_button = hero_arrow(1, Rect2(725, 267, 46, 46), Rect2(204, 324, 50, 52))
-	var details := Panel.new()
-	details.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	details.clip_contents = true
-	details.add_theme_stylebox_override("panel", Style.panel(Color("#17130ee9"), Color("#8c7e6a"), 0, 15))
-	hero_page.add_child(details)
-	place(details, Rect2(831, 133, 298, 290), Rect2(269, 284, 271, 262))
-	var detail_box := VBoxContainer.new()
-	detail_box.add_theme_constant_override("separation", 7)
-	details.add_child(detail_box)
-	detail_box.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	HudScript.set_offsets(detail_box, Vector4(17, 17, -17, -17))
-	var hero_heading := HBoxContainer.new()
-	hero_heading.add_theme_constant_override("separation", 13)
-	detail_box.add_child(hero_heading)
-	hero_emblem = Style.graphic(hero_heading, null, Style.ORANGE)
-	hero_emblem.custom_minimum_size = Vector2(43, 46)
-	var title_box := VBoxContainer.new()
-	hero_heading.add_child(title_box)
-	hero_title = label("", 27, Style.ORANGE, title_box, true)
-	hero_subtitle = label("", 12, Style.SOFT, title_box)
-	detail_box.add_child(HSeparator.new())
-	hero_description = label("", 14, Style.SOFT, detail_box)
-	hero_description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	detail_box.add_child(HSeparator.new())
-	label("Особенности", 16, Style.ORANGE, detail_box, true)
-	for glyph in ["heart", "boot", "coin"]:
-		hero_stats.append(icon_text(detail_box, glyph, "", 14, Style.LIGHT))
+	for spec in Rules.heroes().values():
+		hero_max_hp = maxf(hero_max_hp, float(spec.hp))
+		hero_max_speed = maxf(hero_max_speed, float(spec.speed))
+	var left_width := 244.0 if touch else 312.0
+	var right_width := 272.0 if touch else 348.0
+
+	# the four classes
+	var left := page_head(hero_page, "Выбор бойца", show_home, left_width)
+	var cards := Style.column(left, 8 if touch else 10)
 	var selection := ButtonGroup.new()
-	var wide_x := 33.0
-	for index in HERO_CLASSES.size():
-		var id: String = HERO_CLASSES[index]
-		var hero := button("", hero_page, choose_class.bind(id))
-		hero.name = "Hero_" + id
-		hero.toggle_mode = true
-		hero.button_group = selection
-		hero_buttons[id] = hero
-		var selected_box := Style.panel(Color("#573016e7"), Color("#ff950e"), 8, 11)
-		selected_box.set_border_width_all(2)
-		selected_box.shadow_color = Color("#ff7900b5")
-		selected_box.shadow_size = 8
-		hero.add_theme_stylebox_override("pressed", selected_box)
-		hero.add_theme_stylebox_override("hover_pressed", selected_box)
-		var wide_size := Vector2(160 if index == 0 else 143, 125) * HERO_CARD_SCALE
-		var portrait_size := Vector2(168, 94) * HERO_CARD_SCALE
-		var portrait_x := 20.0 + index * (portrait_size.x + 8.0)
-		place(hero, Rect2(Vector2(wide_x, 592.0 - wide_size.y), wide_size),
-			Rect2(Vector2(portrait_x, 671.0 - portrait_size.y), portrait_size))
-		wide_x += wide_size.x + 11.0
-		var emblem := Style.graphic(hero, Style.hero_emblem(id), Style.ORANGE)
-		emblem.name = "Emblem"
-		emblem.anchor_left = 0.5
-		emblem.anchor_right = 0.5
-		emblem.anchor_top = 0.39
-		emblem.anchor_bottom = 0.39
-		HudScript.set_offsets(emblem, Vector4(-26, -26, 26, 26) * HERO_CARD_SCALE)
-		var hero_name := label(Rules.heroes()[id].title, 15, Style.LIGHT, hero, true)
-		hero_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		hero_name.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
-		HudScript.set_offsets(hero_name, Vector4(4, -23, -4, -4))
-		hero_name.add_theme_stylebox_override("normal", Style.panel(Color("#0c0b0ac0"), Color.TRANSPARENT, 0, 5))
-		var check := panel_box(hero, Style.panel(Style.ORANGE, Color.TRANSPARENT, 2, 10))
-		check.name = "Selected"
-		check.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-		HudScript.set_offsets(check, Vector4(-27, 5, -7, 25))
-		Style.graphic(check, Icons.texture("check"), Color("#201509"))
-	var looks := ButtonGroup.new()
+	for id: String in HERO_CLASSES:
+		cards.add_child(hero_card(id, selection))
+
+	# the hero himself between the arrows, the look under him
+	var stage := Control.new()
+	stage.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hero_page.add_child(stage)
+	stage.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	stage.offset_left = left_width
+	stage.offset_right = -right_width
+	previous_hero_button = hero_arrow(stage, -1)
+	next_hero_button = hero_arrow(stage, 1)
+	var looks := Style.row(stage, 0)
+	looks.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	HudScript.set_offsets(looks, Vector4(-120, -46, 120, 0))
+	var look_group := ButtonGroup.new()
 	for index in 2:
-		var look := button(["Мужчина", "Женщина"][index], hero_page, choose_look.bind(index == 1), false, "person")
+		var look := button(["Мужчина", "Женщина"][index], looks, choose_look.bind(index == 1))
 		look.name = ["LookMan", "LookWoman"][index]
 		look.toggle_mode = true
-		look.button_group = looks
+		look.button_group = look_group
+		look.custom_minimum_size = Vector2(120, 44)
+		look.add_theme_stylebox_override("normal", Style.flat(Color("#0d1012b3"), 8, 4, 0))
+		for state in ["pressed", "hover_pressed"]:
+			look.add_theme_stylebox_override(state, Style.flat(Style.LIGHT, 8, 4, 0))
 		look_buttons.append(look)
-		place(look, Rect2(842 + index * 144, 444, 138, 48), Rect2(269 + index * 138, 556, 133, 42))
-	story_button = button("История", hero_page, replay_story, false, "book")
-	story_button.name = "Story"
-	story_button.tooltip_text = "Посмотреть вступление героя"
-	place(story_button, Rect2(990, 91, 134, 35), Rect2(380, 89, 160, 46))
-	var play := button("Играть", hero_page, start, true, "play")
-	play.name = "Play"
-	play.add_theme_font_size_override("font_size", 28)
-	play.add_theme_constant_override("icon_max_width", 36)
-	place(play, Rect2(842, 512, 282, 77), Rect2(20, 688, 520, 62))
 
-func hero_arrow(direction: int, wide: Rect2, portrait: Rect2) -> Button:
-	var arrow := button("", hero_page, cycle_hero.bind(direction))
+	# what the chosen one is worth
+	var right := Style.column(hero_page, 8 if touch else 12)
+	right.set_anchors_preset(Control.PRESET_RIGHT_WIDE)
+	right.offset_left = -right_width
+	if not touch:
+		Style.gap(right, 44)
+	hero_role = Style.caption(right, "", Style.ORANGE, 14)
+	hero_title = Style.text(right, "", 32 if touch else TITLE_SIZE, Style.LIGHT, true, 700)
+	hero_description = Style.paragraph(right, "", 14 if touch else 16)
+	hero_description.custom_minimum_size.y = 40 if touch else 66
+	for index in 3:
+		var stat := Style.column(right, 4)
+		var line := Style.row(stat)
+		Style.text(line, ["Здоровье", "Скорость", "Деньги на старте"][index], 15 if touch else 17, Style.SOFT, true, 500).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		hero_stat_values.append(Style.text(line, "", 17 if touch else 20, Style.LIGHT, true, 700))
+		if index < 2:
+			hero_stat_bars.append(Style.bar(stat, Style.LIGHT, 5))
+	var ability := Style.box(right, Style.flat(Style.TILE, 14, 8 if touch else 14))
+	var ability_row := Style.row(ability, 12)
+	hero_ability_icon = Style.glyph(ability_row, "aim", 26 if touch else 32, Style.ORANGE)
+	var ability_words := Style.column(ability_row, 2)
+	ability_words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hero_ability = Style.text(ability_words, "", 16 if touch else 18, Style.LIGHT, true)
+	hero_bonus = Style.paragraph(ability_words, "", 13 if touch else 14)
+	Style.gap(right)
+	story_button = button("Вступление героя", right, replay_story, false, "book")
+	story_button.name = "Story"
+	story_button.custom_minimum_size.y = 40 if touch else 44
+	var play := button("Играть", right, start, true, "play")
+	play.name = "Play"
+	play.add_theme_font_size_override("font_size", 21)
+	play.custom_minimum_size.y = 50 if touch else 60
+
+## A class: the portrait, the name and what he is for. The chosen one is a lighter plate with the amber edge.
+func hero_card(id: String, selection: ButtonGroup) -> Button:
+	var card := HudScript.TapButton.new()
+	card.name = "Hero_" + id
+	card.toggle_mode = true
+	card.button_group = selection
+	card.pressed.connect(choose_class.bind(id))
+	card.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	card.custom_minimum_size.y = 72 if touch else 100
+	card.clip_contents = true
+	var chosen := Style.flat(Color("#ffffff2e"))
+	chosen.border_color = Style.ORANGE
+	chosen.border_width_left = 4
+	for pair in [["normal", Style.flat(Color("#0d101299"))], ["hover", Style.flat(Color("#ffffff24"))], ["pressed", chosen], ["hover_pressed", chosen], ["focus", StyleBoxEmpty.new()]]:
+		card.add_theme_stylebox_override(pair[0], pair[1])
+	var line := Style.row(card, 12)
+	line.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	line.offset_left = 8
+	line.offset_right = -12
+	var face := Style.graphic(line, Style.portrait(id))
+	face.name = "Portrait"
+	face.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	face.custom_minimum_size.x = 62 if touch else 84
+	var words := Style.column(line, 0)
+	words.alignment = BoxContainer.ALIGNMENT_CENTER
+	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	Style.text(words, Rules.heroes()[id].title, 19 if touch else 23, Style.LIGHT, true)
+	Style.text(words, HERO_ROLE[id], 13 if touch else 14, Style.SOFT)
+	var emblem := Style.glyph(line, Style.HERO_EMBLEMS[id], 20 if touch else 24, Style.MUT)
+	emblem.name = "Emblem"
+	hero_buttons[id] = card
+	return card
+
+func hero_arrow(stage: Control, direction: int) -> Button:
+	var arrow := HudScript.TapButton.new()
 	arrow.tooltip_text = "Предыдущий герой" if direction < 0 else "Следующий герой"
-	var glyph := Style.graphic(arrow, Icons.texture("back"), Style.LIGHT)
-	glyph.flip_h = direction > 0
-	glyph.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	HudScript.set_offsets(glyph, Vector4(-17, -17, 17, 17))
-	place(arrow, wide.grow(9.2), portrait.grow_individual(
-		portrait.size.x * 0.2, portrait.size.y * 0.2, portrait.size.x * 0.2, portrait.size.y * 0.2))
+	arrow.pressed.connect(cycle_hero.bind(direction))
+	stage.add_child(arrow)
+	Style.icon_button(arrow, "back" if direction < 0 else "next", 48, 20)
+	arrow.set_anchors_preset(Control.PRESET_CENTER)
+	var reach := 156.0 if touch else 212.0
+	HudScript.set_offsets(arrow, Vector4(direction * reach - 24, -24, direction * reach + 24, 24))
 	return arrow
 
+## One page for the settings and the reading pages; show_utility fills the column anew.
 func build_utility() -> void:
-	var panel := panel_box(utility, Style.panel(Style.SURFACE, Style.ORANGE, 21, 14))
-	place(panel, Rect2(299, 108, 554, 0), Rect2(20, 170, 520, 0))
-	var body := VBoxContainer.new()
-	body.add_theme_constant_override("separation", 13)
-	panel.add_child(body)
-	utility_title = label("", 29, Style.LIGHT, body, true)
-	utility_text = label("", 16, Style.SOFT, body)
-	utility_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	settings_options = HFlowContainer.new()
-	settings_options.add_theme_constant_override("h_separation", 8)
-	settings_options.add_theme_constant_override("v_separation", 8)
-	body.add_child(settings_options)
+	var stack := page_head(utility, "", show_home, 680.0 if touch else 760.0)
+	utility_title = stack.get_node("PageTitle")
+	utility_body = Style.column(stack, 10)
+	settings_options = Style.column(stack, 8)
 	make_options(settings_options)
-	build_coop_panel(body)
-	utility_back = button("Назад", body, show_home, false, "back")
-	utility_back.name = "PageBack"
 
 func open_heroes() -> void:
 	home.hide()
 	utility.hide()
+	coop_page.hide()
 	hero_page.show()
-	shade.modulate.a = 0.62
+	set_backdrop(0.0, 0.92, 0.95)
 	frame_menu_hero(true)
 	update_hero_page()
-	hero_buttons[Rules.hero_class(hero_id())].grab_focus()
+	if not touch and hero_page.is_visible_in_tree():
+		hero_buttons[Rules.hero_class(hero_id())].grab_focus()
+
+## How dark the camp is behind a page: all over, on the left, on the right.
+func set_backdrop(over: float, left: float, right := 0.0) -> void:
+	menu_dim.modulate.a = over
+	shade.modulate.a = left
+	hero_shade.modulate.a = right
 
 func show_home() -> void:
 	utility.hide()
+	coop_page.hide()
 	if hero_page.visible:
 		frame_menu_hero(false)
 	hero_page.hide()
 	home.show()
-	shade.modulate.a = 1.0
-	var nights := int(settings.get_value("records", "nights", 0))
-	var suffix := "ночей"
-	if nights % 100 not in range(11, 15):
-		if nights % 10 == 1:
-			suffix = "ночь"
-		elif nights % 10 in [2, 3, 4]:
-			suffix = "ночи"
-	record_value.text = "%d %s" % [nights, suffix]
-	points_value.text = str(settings.get_value("records", "score", 0))
+	set_backdrop(0.12, 0.95)
+	if not touch and start_button.is_visible_in_tree():
+		start_button.grab_focus()
+	var best := int(settings.get_value("records", "nights", 0))
+	var score := int(settings.get_value("records", "score", 0))
+	record_line.text = "Рекорд: %s, %s %s" % [Style.nights(best), Style.number(score), Style.plural(score, "очко", "очка", "очков")] if best > 0 or score > 0 else "Рекорда пока нет. Переживи первую ночь."
 	refresh_options()
 
 func show_controls() -> void:
 	show_utility("Обучение")
-	utility_text.show()
-	utility_text.text = "Левый палец — ходьба и бег. Правый — обзор. Рядом с бойцом нажми «Нанять»." if touch else "WASD — движение    Shift — бег    Пробел — прыжок\nМышь — обзор    ЛКМ — огонь    ПКМ — прицел\nR — перезарядка    V — камера    Esc — пауза\nE — ремонт    J — нанять бойца    B — стройка    N — ночь\nX — способность    C — её характеристики"
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 12)
+	grid.add_theme_constant_override("v_separation", 8)
+	utility_body.add_child(grid)
+	if touch:
+		for tip: Array in TRAINING_TOUCH:
+			var cell := Style.row(tile(grid, 8), 12)
+			Style.glyph(cell, tip[0], 24, Style.ORANGE)
+			var words := Style.column(cell, 0)
+			Style.text(words, tip[1], 17, Style.LIGHT, true)
+			Style.text(words, tip[2], 13, Style.SOFT)
+		return
+	for tip: Array in TRAINING_KEYS:
+		var cell := Style.row(tile(grid, 9), 6)
+		Style.text(cell, tip[1], 17, Style.LIGHT, true, 500).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		for index in tip[0].size():
+			if tip[0][0] == "1" and index == 1:
+				Style.text(cell, "–", 17, Style.MUT, true)
+			Style.key_cap(cell, tip[0][index], 26)
 
 func show_equipment() -> void:
 	show_utility("Снаряжение")
-	var rows := PackedStringArray()
-	for weapon in Rules.WEAPONS.values():
-		rows.append("%s  ·  %s" % [weapon.title, "$%d" % weapon.cost if weapon.cost > 0 else "стартовое оружие"])
-	utility_text.text = "\n".join(rows)
-	utility_text.show()
+	for id: String in Rules.WEAPONS:
+		var spec: Dictionary = Rules.WEAPONS[id]
+		var line := Style.row(tile(utility_body, 6 if touch else 10), 20)
+		var shape := Style.graphic(line, Style.weapon(id), Style.LIGHT)
+		shape.custom_minimum_size = Vector2(116, 44) if touch else Vector2(150, 56)
+		Style.text(line, spec.title, 18 if touch else 20, Style.LIGHT, true).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var damage := "%d×%d" % [spec.damage, spec.pellets] if int(spec.pellets) > 1 else str(spec.damage)
+		for fact in [["Урон", damage], ["Выстр./с", ("%.1f" % (1.0 / float(spec.cooldown))).replace(".", ",")], ["Магазин", str(spec.size)]]:
+			var cell := Style.column(line, 0)
+			cell.alignment = BoxContainer.ALIGNMENT_CENTER
+			cell.custom_minimum_size.x = 74
+			Style.text(cell, fact[0], 13, Style.MUT)
+			Style.text(cell, fact[1], 18, Style.LIGHT, true)
+		var price := Style.text(line, "$%d" % spec.cost if spec.cost > 0 else "Есть сразу", 18, Style.ORANGE if spec.cost > 0 else Style.SOFT, true)
+		price.custom_minimum_size.x = 90
+		price.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	if not touch:
+		Style.paragraph(utility_body, "Оружие и патроны покупают в забеге, у прилавка оружейного павильона.")
 
 func show_about() -> void:
 	show_utility("Об игре")
-	utility_text.text = "CAMP Z · Последняя ночь\nУкрепляй лесной лагерь, собирай отряд и переживи ночные атаки.\nВерсия %s" % HudScript.game_version()
-	utility_text.show()
+	Style.paragraph(utility_body, "Днём чини ограждение, нанимай людей и покупай оружие. Ночью держи ворота лесного лагеря.", 17 if touch else 20, Style.LIGHT)
+	Style.paragraph(utility_body, "Каждая следующая ночь тяжелее прошлой. Лучший результат остаётся в рекорде, а журнал лагеря и уровни героев сохраняются между забегами.", 15 if touch else 17)
+	Style.gap(utility_body, 8)
+	Style.text(utility_body, "Camp Z: Последняя ночь, версия %s" % HudScript.game_version(), 15, Style.MUT)
 
 func show_updates() -> void:
-	show_utility("Что нового?")
-	utility_text.text = "v%s\nОбновлены восемь обликов охраны, хват оружия и коллизия бойцов. Зомби лучше обходят здания, а оба вида ползунов быстрее преследуют цели." % HudScript.game_version()
-	utility_text.show()
+	show_utility("Что нового")
+	for item: Array in NEWS:
+		var words := Style.column(tile(utility_body, 12), 4)
+		Style.text(words, item[0], 20, Style.LIGHT, true)
+		Style.paragraph(words, item[1], 14 if touch else 16)
+	Style.text(utility_body, "Версия %s" % HudScript.game_version(), 15, Style.MUT)
+
+func tile(parent: Control, tall: int) -> PanelContainer:
+	var panel := Style.box(parent, Style.flat(Style.TILE, 16, tall))
+	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	return panel
 
 func show_settings() -> void:
 	show_utility("Настройки")
@@ -909,11 +859,13 @@ func show_utility(title: String) -> void:
 	if hero_page.visible:
 		frame_menu_hero(false)
 	hero_page.hide()
-	utility_title.text = title
-	utility_text.hide()
+	coop_page.hide()
+	set_backdrop(0.74, 0.9)
+	utility_title.text = title.to_upper()
+	for child in utility_body.get_children():
+		utility_body.remove_child(child)
+		child.queue_free()
 	settings_options.hide()
-	coop_box.hide()
-	utility_back.show()
 	utility.show()
 
 ## A class card keeps the look (man or woman) of the hero picked now.
@@ -929,49 +881,48 @@ func cycle_hero(step: int) -> void:
 func update_hero_page() -> void:
 	var selected := hero_id()
 	var spec: Dictionary = Rules.heroes()[selected]
-	hero_emblem.texture = Style.hero_emblem(selected)
-	hero_title.text = spec.title
 	var hero_class := Rules.hero_class(selected)
 	var woman: bool = spec.get("woman", false)
-	hero_subtitle.text = HERO_SUBTITLE[hero_class]
+	hero_role.text = HERO_ROLE[hero_class].to_upper()
+	hero_title.text = spec.title
 	hero_description.text = HERO_TEXT[hero_class]
-	hero_stats[0].text = "Здоровье   %d HP" % spec.hp
-	hero_stats[1].text = "Скорость   %.2f м/с" % spec.speed
-	hero_stats[2].text = "Стартовые деньги   $%d" % spec.gold
-	for id in hero_buttons:
-		var hero: Button = hero_buttons[id]
-		hero.set_pressed_no_signal(id == hero_class)
-		hero.get_node("Selected").visible = id == hero_class
+	hero_ability.text = Abilities.TITLES[hero_class]
+	hero_ability_icon.texture = Style.Icons.texture(Abilities.ICONS[hero_class])
+	hero_bonus.text = HERO_ABILITY[hero_class]
+	hero_stat_values[0].text = "%d" % int(spec.hp)
+	hero_stat_values[1].text = ("%.1f м/с" % float(spec.speed)).replace(".", ",")
+	hero_stat_values[2].text = "$%d" % int(spec.gold)
+	hero_stat_bars[0].value = float(spec.hp) / hero_max_hp * 100.0
+	hero_stat_bars[1].value = float(spec.speed) / hero_max_speed * 100.0
+	for id: String in hero_buttons:
+		var card: Button = hero_buttons[id]
+		card.set_pressed_no_signal(id == hero_class)
+		(card.find_child("Portrait", true, false) as TextureRect).texture = Style.portrait(("woman_" if woman else "") + id)
+		(card.find_child("Emblem", true, false) as CanvasItem).modulate = Style.ORANGE if id == hero_class else Style.MUT
 	for index in look_buttons.size():
 		look_buttons[index].set_pressed_no_signal(woman == (index == 1))
-	if is_instance_valid(story_button):
-		story_button.modulate.a = 1.0 if Story.has_story(selected) else 0.0
-		story_button.disabled = not Story.has_story(selected)
+	story_button.modulate.a = 1.0 if Story.has_story(selected) else 0.0
+	story_button.disabled = not Story.has_story(selected)
 
 func frame_menu_hero(selecting: bool) -> void:
 	if game != null and is_instance_valid(game.menu_hero):
 		game.world.camera.frame_menu_hero(game.menu_hero, selecting, hero_framing)
 
-func make_options(parent: HFlowContainer) -> void:
-	var aim := button("", parent, func():
-		toggle_aim()
+func make_options(parent: Control) -> void:
+	aim_option = option(parent, "Автоогонь", "aim", true, toggle_aim)
+	sound_option = option(parent, "Звук", "sound", true, toggle_sound)
+	graphics_option = option(parent, "Графика", "screen", false, cycle_quality)
+	graphics_option.tooltip_text = "Нажми, чтобы выбрать следующий уровень"
+	fullscreen_option = option(parent, "Полный экран", "fullscreen", true, toggle_fullscreen)
+
+func option(parent: Control, title: String, kind: String, with_switch: bool, action: Callable) -> Button:
+	var widget := HudScript.TapButton.new()
+	widget.pressed.connect(func():
+		action.call()
 		refresh_options())
-	var audio := button("", parent, func():
-		toggle_sound()
-		refresh_options())
-	var graphics := button("", parent, func():
-		cycle_quality()
-		refresh_options())
-	var fullscreen := button("", parent, toggle_fullscreen)
-	Style.option(aim, "Автоогонь", "aim", 126, true)
-	Style.option(audio, "Звук", "sound", 106, true)
-	Style.option(graphics, "Графика", "screen", 131, false)
-	Style.option(fullscreen, "Полный экран", "fullscreen", 151, true)
-	graphics.tooltip_text = "Выбрать качество графики"
-	aim_option = aim
-	sound_option = audio
-	graphics_option = graphics
-	fullscreen_option = fullscreen
+	Style.option(widget, title, kind, with_switch, 52)
+	parent.add_child(widget)
+	return widget
 
 func refresh_options() -> void:
 	Style.set_option(aim_option, "Автоогонь", "вкл" if auto_aim() else "выкл", auto_aim())
@@ -988,172 +939,139 @@ func sync_fullscreen() -> void:
 	if is_instance_valid(fullscreen_option):
 		Style.set_option(fullscreen_option, "Полный экран", "", get_window().mode == Window.MODE_FULLSCREEN)
 
-func nav_button(parent: Control, title: String, kind: String, action: Callable, icon_tint := Style.LIGHT) -> Button:
-	var widget := button(title, parent, action)
+func button(title: String, parent: Control, action: Callable, primary := false, icon := "", quiet := false) -> Button:
+	var widget := HudScript.TapButton.new()
+	widget.text = title
+	widget.custom_minimum_size.y = 40
+	widget.pressed.connect(action)
+	Style.button(widget, icon, primary, quiet)
 	widget.alignment = HORIZONTAL_ALIGNMENT_CENTER
-	widget.add_theme_font_size_override("font_size", 14)
-	widget.add_theme_stylebox_override("normal", Style.panel(Color.TRANSPARENT, Color.TRANSPARENT, 7))
-	for state in ["normal", "hover", "pressed", "hover_pressed"]:
-		var shape := widget.get_theme_stylebox(state)
-		shape.content_margin_left = 4
-		shape.content_margin_right = 4
-	Style.hide_button_text(widget)
-	var centre := CenterContainer.new()
-	centre.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	widget.add_child(centre)
-	centre.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var content_row := HBoxContainer.new()
-	content_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	content_row.add_theme_constant_override("separation", 7)
-	centre.add_child(content_row)
-	Style.graphic(content_row, Icons.texture(kind), icon_tint).custom_minimum_size = Vector2(22, 22)
-	label(title, 14, Style.LIGHT, content_row).vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	widget.custom_minimum_size = content_row.get_combined_minimum_size() + Vector2(20, 0)
-	widget.custom_minimum_size.y = 44
+	parent.add_child(widget)
 	return widget
 
-func round_link(parent: Control, title: String, kind: String, action: Callable) -> Button:
-	var widget := button("", parent, action)
-	widget.tooltip_text = title
-	widget.set_meta("fixed_size", true)
-	widget.custom_minimum_size.y = 0
-	var normal := Style.panel(Color("#050709dd"), Color("#818085"), 6, 19)
-	widget.add_theme_stylebox_override("normal", normal)
-	for state in ["hover", "pressed", "hover_pressed"]:
-		var highlighted := normal.duplicate() as StyleBoxFlat
-		highlighted.bg_color = widget.get_theme_stylebox(state).bg_color
-		highlighted.border_color = Style.ORANGE
-		widget.add_theme_stylebox_override(state, highlighted)
-	var focus := Style.panel(Color.TRANSPARENT, Style.LIGHT, 6, 19)
-	focus.shadow_size = 0
-	widget.add_theme_stylebox_override("focus", focus)
-	# Compensate for the different distribution of opaque pixels in the atlas cells.
-	var optical_offset: Vector2 = {
-		"person": Vector2(0.25, -1.8), "settings": Vector2(0, 0.2), "play": Vector2(1.75, 0.2)
-	}[kind]
-	var icon_scale := 0.9 * (0.95 if kind == "play" else 1.0)
-	optical_offset *= 0.9
-	var half_size := 23.0 * icon_scale * 0.5
-	var glyph := Style.graphic(widget, Icons.texture(kind), Style.LIGHT)
-	glyph.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	HudScript.set_offsets(glyph, Vector4(optical_offset.x - half_size, optical_offset.y - half_size,
-		optical_offset.x + half_size, optical_offset.y + half_size))
-	return widget
+# ---------------------------------------------------------------- co-op room page
 
-func record_metric(parent: Control, glyph: String, title: String) -> Label:
-	var metric := VBoxContainer.new()
-	metric.alignment = BoxContainer.ALIGNMENT_CENTER
-	metric.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	parent.add_child(metric)
-	var heading := HBoxContainer.new()
-	heading.alignment = BoxContainer.ALIGNMENT_CENTER
-	heading.add_theme_constant_override("separation", 6)
-	metric.add_child(heading)
-	Style.graphic(heading, Icons.texture(glyph), Style.ORANGE).custom_minimum_size = Vector2(26, 26)
-	label(title, 13, Style.LIGHT, heading)
-	var number := label("", 23, Style.ORANGE, metric, true)
-	number.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	return number
+## Two states on one page: choose (create a room, join by code or from the list) and the room itself (the code,
+## the link, who is in, start).
+func build_coop_page() -> void:
+	var stack := page_head(coop_page, "Кооператив", close_coop, 560.0 if touch else 640.0)
+	coop_back = stack.get_node("PageBack")
+	coop_status = Style.paragraph(stack, "", 15 if touch else 16)
 
-func icon_text(parent: Control, kind: String, title: String, font_size: int, color: Color) -> Label:
-	var row := HBoxContainer.new()
-	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	parent.add_child(row)
-	Style.graphic(row, Icons.texture(kind), Style.ORANGE).custom_minimum_size = Vector2(23, 22)
-	return label(title, font_size, color, row, true)
-
-func panel_box(parent: Control, style: StyleBox) -> PanelContainer:
-	var panel := PanelContainer.new()
-	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	panel.add_theme_stylebox_override("panel", style)
-	parent.add_child(panel)
-	return panel
-
-func place(control: Control, wide: Rect2, portrait: Rect2) -> void:
-	layout_slots[control] = [wide, portrait]
-
-
-# ---------------------------------------------------------------- co-op room panel
-
-func build_coop_panel(parent: Control) -> void:
-	coop_box = VBoxContainer.new()
-	coop_box.name = "CoopPanel"
-	coop_box.add_theme_constant_override("separation", 8)
-	coop_box.hide()
-	parent.add_child(coop_box)
-	coop_status = label("", 14, HudScript.KHAKI, coop_box)
-	coop_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	coop_entry = VBoxContainer.new()
-	coop_entry.add_theme_constant_override("separation", 6)
-	coop_box.add_child(coop_entry)
-
-	var modes := HBoxContainer.new()
-	modes.add_theme_constant_override("separation", 6)
-	coop_entry.add_child(modes)
-	coop_public_button = button("Публичная", modes, func(): set_coop_mode(0))
+	coop_entry = Style.column(stack, 10 if touch else 14)
+	coop_entry.name = "CoopEntry"
+	var modes := Style.row(coop_entry, 0)
+	coop_public_button = mode_tab(modes, "Публичная комната", 0)
 	coop_public_button.name = "RoomModePublic"
-	coop_public_button.custom_minimum_size.y = 50 if touch else 42
-	coop_private_button = button("Приватная", modes, func(): set_coop_mode(1))
+	coop_private_button = mode_tab(modes, "Приватная по коду", 1)
 	coop_private_button.name = "RoomModePrivate"
-	coop_private_button.custom_minimum_size.y = 50 if touch else 42
 	_style_mode_buttons()
-	var create := button("Создать комнату", modes, create_room, true)
-	create.name = "CreateRoom"
-	create.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
-	coop_catalog = VBoxContainer.new()
-	coop_catalog.add_theme_constant_override("separation", 6)
-	coop_entry.add_child(coop_catalog)
+	coop_catalog = Style.column(coop_entry, 8)
+	coop_catalog.name = "CoopCatalog"
 	coop_list = ItemList.new()
 	coop_list.name = "PublicRooms"
-	coop_list.custom_minimum_size.y = 116
+	coop_list.custom_minimum_size.y = 92 if touch else 190
+	coop_list.add_theme_stylebox_override("panel", Style.flat(Style.TILE, 8))
+	coop_list.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	coop_list.add_theme_font_override("font", Style.display(500))
+	coop_list.add_theme_font_size_override("font_size", 17)
+	coop_list.add_theme_constant_override("v_separation", 12)
+	coop_list.add_theme_color_override("font_color", Style.LIGHT)
+	for state in ["font_selected_color", "font_hovered_color", "font_hovered_selected_color"]:
+		coop_list.add_theme_color_override(state, Color.WHITE)
 	coop_list.item_selected.connect(func(index: int): join_public_room(coop_public_ids[index]))
 	coop_catalog.add_child(coop_list)
-	var navigation := HBoxContainer.new()
-	navigation.add_theme_constant_override("separation", 6)
-	coop_catalog.add_child(navigation)
-	var refresh := button("Обновить список", navigation, func(): load_public_rooms())
+	var navigation := Style.row(coop_catalog, 8)
+	var refresh := button("Обновить список", navigation, func(): load_public_rooms(), false, "reload")
+	refresh.name = "RefreshRooms"
 	refresh.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	coop_next = button("Следующие", navigation, func(): load_public_rooms(coop_cursor))
+	coop_next = button("Следующие", navigation, func(): load_public_rooms(coop_cursor), false, "next")
+	coop_next.name = "NextRooms"
 	coop_next.disabled = true
+	coop_next.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
-	var entry := HBoxContainer.new()
-	entry.add_theme_constant_override("separation", 6)
-	coop_entry.add_child(entry)
+	var entry := Style.row(coop_entry, 8)
 	coop_code = LineEdit.new()
 	coop_code.name = "RoomCode"
-	coop_code.placeholder_text = "Код или ссылка"
+	coop_code.placeholder_text = "Код из шести цифр или ссылка"
 	coop_code.max_length = 512
+	coop_code.custom_minimum_size.y = 48
+	coop_code.add_theme_font_size_override("font_size", 17)
 	coop_code.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	coop_code.text_submitted.connect(func(_text): join_room(coop_code.text))
 	entry.add_child(coop_code)
-	button("Войти", entry, func(): join_room(coop_code.text)).name = "JoinRoom"
-	for child in entry.get_children():
-		child.custom_minimum_size.y = 50 if touch else 42
+	var join := button("Войти", entry, func(): join_room(coop_code.text))
+	join.name = "JoinRoom"
+	join.custom_minimum_size = Vector2(124, 48)
+	var create := button("Создать комнату", coop_entry, create_room, true, "squad")
+	create.name = "CreateRoom"
+	create.custom_minimum_size.y = 48 if touch else 56
 
-	coop_room = VBoxContainer.new()
-	coop_room.add_theme_constant_override("separation", 6)
-	coop_box.add_child(coop_room)
-	coop_title = label("", 20, HudScript.PAPER, coop_room, true)
-	label("Отправь ссылку другу — он зайдёт в эту комнату:", 12, HudScript.MUTED, coop_room)
-	var link_row := HBoxContainer.new()
-	link_row.add_theme_constant_override("separation", 6)
-	coop_room.add_child(link_row)
+	coop_room = Style.column(stack, 10 if touch else 16)
+	coop_room.name = "CoopRoom"
+	coop_title = Style.text(coop_room, "", 16, Style.SOFT, true, 500)
+	coop_players = GridContainer.new()
+	coop_players.name = "CoopPlayers"
+	coop_players.columns = 2
+	coop_players.add_theme_constant_override("h_separation", 8)
+	coop_players.add_theme_constant_override("v_separation", 8)
+	coop_room.add_child(coop_players)
+	coop_go = button("Начать вместе", coop_room, func(): coop.start_run(), true, "play")
+	coop_go.name = "StartTogether"
+	coop_go.custom_minimum_size.y = 50 if touch else 60
+	coop_go.add_theme_font_size_override("font_size", 20)
+	coop_wait = Style.text(coop_room, "Ждём, пока командир начнёт игру…", 17, Style.SOFT, true, 500)
+	coop_wait.custom_minimum_size.y = coop_go.custom_minimum_size.y
+	coop_wait.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+
+	# how the others get in
+	coop_invite = Style.box(coop_page, Style.flat(Style.SURFACE, 16 if touch else 24))
+	coop_invite.name = "CoopInvite"
+	coop_invite.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
+	coop_invite.grow_vertical = Control.GROW_DIRECTION_BOTH
+	HudScript.set_offsets(coop_invite, Vector4(-310 if touch else -400, 0, 0, 0))
+	var words := Style.column(coop_invite, 10 if touch else 14)
+	Style.caption(words, "Код комнаты")
+	coop_code_big = Style.text(words, "", 40 if touch else 52, Style.LIGHT, true, 700)
+	coop_code_big.add_theme_font_override("font", Style.display(700, 4))
+	var copy_code := button("Скопировать код", words, copy_code_text, false, "copy")
+	copy_code.name = "CopyCode"
+	Style.gap(words, 2)
+	Style.caption(words, "Ссылка для друзей")
 	coop_link = LineEdit.new()
 	coop_link.name = "RoomLink"
 	coop_link.editable = false
-	coop_link.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	link_row.add_child(coop_link)
-	var copy := button("Копировать", link_row, copy_link)
+	coop_link.add_theme_font_size_override("font_size", 14)
+	words.add_child(coop_link)
+	var copy := button("Скопировать ссылку", words, copy_link, false, "copy")
 	copy.name = "CopyLink"
-	coop_players = label("", 14, HudScript.KHAKI, coop_room)
-	coop_go = button("Начать вместе", coop_room, func(): coop.start_run(), true)
-	coop_go.name = "StartTogether"
-	coop_go.custom_minimum_size.y = 58 if touch else 48
-	coop_wait = label("Ждём, пока хозяин комнаты начнёт игру…", 13, HudScript.MUTED, coop_room)
-	coop_back = button("Назад", coop_box, close_coop)
-	coop_back.name = "CoopBack"
-	coop_back.custom_minimum_size.y = 46 if touch else 36
+	var leave := button("Выйти из комнаты", words, close_coop, false, "exit", true)
+	leave.name = "LeaveRoom"
+	leave.add_theme_color_override("font_color", Style.SALMON)
+
+func mode_tab(parent: Control, title: String, mode: int) -> Button:
+	var widget := HudScript.TapButton.new()
+	Style.tab(widget, title, 17)
+	widget.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	widget.custom_minimum_size.y = 44
+	widget.pressed.connect(set_coop_mode.bind(mode))
+	parent.add_child(widget)
+	return widget
+
+func copy_code_text() -> void:
+	DisplayServer.clipboard_set(coop_code_big.text)
+	coop_status.text = "Код скопирован."
+
+func _apply_coop_visibility() -> void:
+	var inside := coop != null and coop.in_room()
+	coop_entry.visible = not inside
+	coop_room.visible = inside
+	coop_invite.visible = inside
+	coop_back.visible = not inside          # out of a room only by its own button
+	if inside:
+		coop_go.visible = coop.is_host()
+		coop_wait.visible = not coop.is_host()
 
 func ensure_coop() -> void:
 	if coop != null:
@@ -1171,14 +1089,18 @@ func ensure_coop() -> void:
 
 func open_coop(show_list := true) -> void:
 	ensure_coop()
-	show_utility("Кооператив")
-	utility_back.hide()
-	coop_box.show()
+	home.hide()
+	utility.hide()
+	if hero_page.visible:
+		frame_menu_hero(false)
+	hero_page.hide()
+	coop_page.show()
+	set_backdrop(0.74, 0.9)
 	var modes_visible := not CoopClient.uses_legacy()
 	coop_public_button.visible = modes_visible
 	coop_private_button.visible = modes_visible
 	coop_catalog.visible = modes_visible and not coop_private
-	coop_status.text = "Введи код или вставь ссылку."
+	coop_status.text = "Защищайте один лагерь вместе, до восьми бойцов. Создай комнату или войди по коду."
 	refresh_coop()
 	if show_list and coop_catalog.visible and not coop.in_room():
 		load_public_rooms()
@@ -1186,25 +1108,23 @@ func open_coop(show_list := true) -> void:
 func close_coop() -> void:
 	if coop != null:
 		coop.leave()
-	coop_box.hide()
+	coop_page.hide()
 	show_home()
 
 ## Public (0) or private (1) room: the toggle buttons call this; a real change leaves/loads as before.
 func set_coop_mode(mode: int) -> void:
 	if (mode == 1) == coop_private:
+		_style_mode_buttons()          # a press on the active tab would switch its mark off
 		return
 	coop_private = mode == 1
 	_style_mode_buttons()
 	_on_coop_mode_changed(mode)
 
-## The chosen mode wears the pressed plate (Style.button's pressed colours), the other the normal plate.
 func _style_mode_buttons() -> void:
 	if coop_public_button == null or coop_private_button == null:
 		return
-	coop_public_button.add_theme_stylebox_override("normal",
-		Style.panel(Color("#5c310be8") if not coop_private else Color("#171614d9"), Style.ORANGE if not coop_private else Style.EDGE))
-	coop_private_button.add_theme_stylebox_override("normal",
-		Style.panel(Color("#5c310be8") if coop_private else Color("#171614d9"), Style.ORANGE if coop_private else Style.EDGE))
+	coop_public_button.set_pressed_no_signal(not coop_private)
+	coop_private_button.set_pressed_no_signal(coop_private)
 
 func _on_coop_mode_changed(mode: int) -> void:
 	coop_catalog.visible = mode == 0
@@ -1286,14 +1206,11 @@ func copy_link() -> void:
 	coop_status.text = "Ссылка скопирована."
 
 func refresh_coop() -> void:
-	if not is_instance_valid(coop_box) or coop == null:
+	if not is_instance_valid(coop_page) or coop == null:
 		return
 	var inside := coop.in_room()
 	if inside and game != null:
 		game.prepare_coop_heroes(coop)     # the friends' heroes load behind the menu, not when they appear in the run
-	coop_entry.visible = not inside
-	coop_room.visible = inside
-	coop_back.text = "Выйти из комнаты" if inside else "Назад"
 	if inside:
 		var title := "Публичная комната" if coop.code.is_empty() else "Приватная комната"
 		if CoopClient.is_numeric_code(coop.code):
@@ -1304,59 +1221,49 @@ func refresh_coop() -> void:
 				title += "  ·  вы ведёте мир"
 		coop_title.text = "%s  ·  %d / %d" % [title, coop.players.size(), coop.room_size]
 		coop_link.text = coop.invite_link()
-		var lines := []
-		var ids := coop.players.keys()
-		ids.sort()
-		for id in ids:
-			var p: Dictionary = coop.players[id]
-			var hero: String = str(Rules.heroes()[p.hero].title) if Rules.heroes().has(p.hero) else str(p.hero)
-			var marks := ("  ·  хозяин" if id == coop.host else "") + ("  (ты)" if id == coop.me else "")
-			lines.append("•  %s — %s%s" % [p.name, hero, marks])
-		coop_players.text = "\n".join(lines)
-		coop_go.visible = coop.is_host()
-		coop_wait.visible = not coop.is_host()
-		if coop_status.text.begins_with("Создаём") or coop_status.text.begins_with("Входим"):
+		coop_code_big.text = coop.code if CoopClient.is_numeric_code(coop.code) else str(coop.room_id).right(6).to_upper()
+		_rebuild_coop_players()
+		if coop_status.text.get_slice(" ", 0) in ["Создаём", "Входим", "Выбери", "Загружаем"]:
 			coop_status.text = "Ты хозяин комнаты." if coop.is_host() else "Ты в комнате."
-	place_card()
+	_apply_coop_visibility()
+
+## Who is in the room: portrait, name, class; then the free places.
+func _rebuild_coop_players() -> void:
+	for child in coop_players.get_children():
+		coop_players.remove_child(child)
+		child.queue_free()
+	var ids := coop.players.keys()
+	ids.sort()
+	var slim: bool = coop.room_size > 4 or touch
+	for slot in coop.room_size:
+		var taken: bool = slot < ids.size()
+		var panel := tile(coop_players, 4)
+		panel.custom_minimum_size.y = 46 if slim else 68
+		var line := Style.row(panel, 12)
+		if not taken:
+			Style.glyph(line, "person", 20, Color(Style.LIGHT, 0.3))
+			Style.text(line, "Свободно", 16, Style.MUT, true, 500)
+			continue
+		var id = ids[slot]
+		var member: Dictionary = coop.players[id]
+		var known: bool = Rules.heroes().has(member.hero)
+		if known:
+			var face := Style.graphic(line, Style.portrait(member.hero))
+			face.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+			face.custom_minimum_size.x = 34 if slim else 48
+		var words := Style.column(line, 0)
+		words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		words.alignment = BoxContainer.ALIGNMENT_CENTER
+		var who := Style.text(words, "Вы" if id == coop.me else str(member.name), 17 if slim else 20, Style.LIGHT, true)
+		who.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		var role := str(Rules.heroes()[member.hero].title) if known else str(member.hero)
+		Style.text(words, role + (", командир" if id == coop.host else ""), 13, Style.ORANGE if id == coop.host else Style.SOFT)
 
 ## The host began the run (or this player joined one already going): the same start as solo.
 func start_coop() -> void:
 	if game != null:
 		game.join_coop(coop)
 	start()
-
-func place_card() -> void:
-	if root.size.x <= 0.0 or root.size.y <= 0.0:
-		return
-	var portrait := root.size.x < root.size.y * 1.18
-	portrait_coop_link.visible = portrait
-	var resolution := Vector2(560, 768) if portrait else Vector2(1152, 648)
-	var zoom := maxf(minf(root.size.x / resolution.x, root.size.y / resolution.y), 0.01)
-	var document_size := resolution if portrait else root.size / zoom
-	var stretch := document_size / resolution
-	canvas.size = document_size
-	canvas.scale = Vector2.ONE * zoom
-	canvas.position = (root.size - document_size * zoom) * 0.5
-	for item: Control in layout_slots:
-		var placement: Rect2 = layout_slots[item][int(portrait)]
-		item.visible = placement.size.x > 0.0
-		placement.position *= stretch
-		if item.has_meta("fixed_size"):
-			placement.size = Vector2.ONE * minf(placement.size.x, placement.size.y)
-		else:
-			placement.size *= stretch
-			if item.has_meta("content_width") and not portrait:
-				placement.size.x /= stretch.x
-		item.position = placement.position
-		item.size = placement.size
-	var vertical_frame := HERO_VERTICAL_FRAME_PORTRAIT if portrait else HERO_VERTICAL_FRAME_WIDE
-	var left := previous_hero_button.get_global_rect().get_center().x
-	var right := next_hero_button.get_global_rect().get_center().x
-	var top := canvas.position.y + vertical_frame.x * stretch.y * zoom
-	var height := vertical_frame.y * stretch.y * zoom
-	hero_framing = Rect2(Vector2(left, top) / root.size, Vector2(right - left, height) / root.size)
-	if game != null and not game.active:
-		game.world.camera.resize_menu_framing(hero_framing)
 
 ## Touch taps the GUI would otherwise miss with mouse-from-touch emulation off: a plain Button ignores
 ## ScreenTouch (the menu's TapButtons handle it themselves) and LineEdit focuses only on mouse press,
@@ -1387,7 +1294,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		return
 	if event.keycode == KEY_ESCAPE and not home.visible:
-		if coop_box.visible:
+		if coop_page.visible:
 			close_coop()
 		else:
 			show_home()
@@ -1395,52 +1302,3 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	elif hero_page.visible and event.keycode in [KEY_LEFT, KEY_RIGHT]:
 		cycle_hero(-1 if event.keycode == KEY_LEFT else 1)
 		get_viewport().set_input_as_handled()
-
-func button(title: String, parent: Control, action: Callable, primary := false, icon := "") -> Button:
-	var widget := HudScript.TapButton.new()
-	widget.text = title
-	widget.custom_minimum_size.y = 36
-	widget.pressed.connect(action)
-	Style.button(widget, icon, primary)
-	if primary:
-		widget.add_theme_font_override("font", bold)
-		widget.add_theme_font_size_override("font_size", 18)
-	parent.add_child(widget)
-	return widget
-
-func label(title: String, size: int, tint: Color, parent: Control, strong := false) -> Label:
-	var widget := Label.new()
-	widget.text = title
-	widget.add_theme_font_size_override("font_size", size)
-	widget.add_theme_color_override("font_color", tint)
-	widget.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.45))
-	widget.add_theme_constant_override("shadow_offset_y", 1)
-	if strong:
-		widget.add_theme_font_override("font", bold)
-	widget.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	parent.add_child(widget)
-	return widget
-
-## The game's own button look (Hud.make_theme).
-func make_theme() -> Theme:
-	var theme := Theme.new()
-	theme.default_font = Style.INTERFACE_FONT
-	theme.default_font_size = 14 if touch else 13
-	theme.set_color("font_color", "Button", HudScript.PAPER)
-	theme.set_color("font_hover_color", "Button", Color.WHITE)
-	theme.set_color("font_pressed_color", "Button", HudScript.INK)
-	theme.set_color("font_hover_pressed_color", "Button", HudScript.INK)
-	theme.set_stylebox("normal", "Button", HudScript.plate(HudScript.WOOD, HudScript.LINE, 9, 6, 4))
-	theme.set_stylebox("hover", "Button", HudScript.plate(HudScript.WOOD_LIGHT, HudScript.EMBER_DEEP, 9, 6, 4))
-	theme.set_stylebox("pressed", "Button", HudScript.plate(HudScript.CANVAS, HudScript.EMBER_DEEP, 9, 6, 2))
-	theme.set_stylebox("hover_pressed", "Button", HudScript.plate(HudScript.CANVAS, HudScript.EMBER, 9, 6, 2))
-	theme.set_stylebox("focus", "Button", StyleBoxEmpty.new())
-	# the room code and link fields of the co-op panel
-	theme.set_stylebox("normal", "LineEdit", HudScript.plate(Color(0.03, 0.02, 0.01, 0.8), HudScript.LINE, 8, 6))
-	theme.set_stylebox("focus", "LineEdit", HudScript.plate(Color(0.03, 0.02, 0.01, 0.8), HudScript.EMBER, 8, 6))
-	theme.set_stylebox("read_only", "LineEdit", HudScript.plate(Color(0.03, 0.02, 0.01, 0.55), HudScript.LINE, 8, 6))
-	theme.set_color("font_color", "LineEdit", HudScript.PAPER)
-	theme.set_color("font_uneditable_color", "LineEdit", HudScript.KHAKI)
-	theme.set_color("font_placeholder_color", "LineEdit", HudScript.MUTED)
-	theme.set_color("caret_color", "LineEdit", HudScript.EMBER)
-	return theme

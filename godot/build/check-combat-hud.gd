@@ -18,7 +18,7 @@ func verify() -> void:
 	ui.root.set_anchors_preset(Control.PRESET_TOP_LEFT)
 	ui.root.size = Vector2(925, 420)
 	ui.adapt_layout()
-	assert(ui.bag_panel.visible and not ui.combat_streak.visible)
+	assert(ui.weapon_chip.visible and not ui.combat_streak.visible)
 
 	game.spawn_enemy("zombie")
 	game.damage_enemy(game.enemies[-1], 10000.0)
@@ -32,13 +32,13 @@ func verify() -> void:
 	game.damage_enemy(victim, 10000.0, true)
 	game.damage_enemy(victim, 10000.0, true)
 	ui.refresh()
-	assert(game.kills == 3 and game.kill_streak == 2 and ui.kills_label.text == "3")
+	assert(game.kills == 3 and game.kill_streak == 2 and ui.touch_kills_label.text.ends_with("3"))
 	assert(ui.combat_streak.visible and ui.combat_streak.ratio == 1.0)
 
 	ui.root.size = Vector2(812, 420)
 	ui.adapt_layout()
 	ui.refresh()
-	assert(not ui.bag_panel.visible and ui.touch_kills_label.visible and ui.touch_kills_label.text == "3")
+	assert(not ui.bag_panel.visible and ui.touch_kills_label.visible and ui.touch_kills_label.text.ends_with("3"))
 	assert(ui.ability_touch.visible and not ui.combat_streak.get_global_rect().intersects(ui.ability_touch.get_global_rect()))
 	game.set_pause(true)
 	game.tick(0.05)
@@ -51,11 +51,11 @@ func verify() -> void:
 	ui.refresh()
 	assert(game.kill_streak == 0 and not ui.combat_streak.visible)
 	game.start_game()
-	assert(game.kills == 0 and ui.kills_label.text == "0" and not ui.combat_streak.visible)
+	assert(game.kills == 0 and ui.touch_kills_label.text.ends_with("0") and not ui.combat_streak.visible)
 	game.queue_free()
 	await process_frame
 	await check_desktop_layout()
-	print("PASS combat HUD: personal kill streak, touch layout and matching desktop status widths")
+	print("PASS combat HUD: personal kill streak, touch layout and desktop clusters apart on every width")
 	quit()
 
 func check_desktop_layout() -> void:
@@ -66,14 +66,16 @@ func check_desktop_layout() -> void:
 	game.set_physics_process(false)
 	var ui = game.ui
 	ui.root.set_anchors_preset(Control.PRESET_TOP_LEFT)
-	for viewport_size in [Vector2(1152, 648), Vector2(710, 450)]:
+	for viewport_size in [Vector2(1152, 648), Vector2(1280, 720), Vector2(1514, 648)]:
 		ui.root.size = viewport_size
 		ui.adapt_layout()
 		await process_frame
-		var vital_width: float = ui.vital_panel.size.x
-		var combat_width: float = ui.bag_panel.size.x * ui.bag_panel.scale.x
-		var streak_width: float = ui.combat_streak.size.x * ui.combat_streak.scale.x
-		assert(is_equal_approx(vital_width, combat_width))
-		assert(streak_width < vital_width)
+		# every cluster is inside the screen and none lies on another
+		var clusters := [ui.vital_panel, ui.quest_panel, ui.clock_panel, ui.wallet_panel, ui.bag_panel, ui.action_panel, ui.combat_streak]
+		for i in clusters.size():
+			var box: Rect2 = clusters[i].get_global_rect()
+			assert(Rect2(Vector2.ZERO, viewport_size).grow(1).encloses(box), "%s off the screen: %s" % [clusters[i], box])
+			for j in i:
+				assert(not box.grow(-2).intersects(clusters[j].get_global_rect()), "%s lies on %s" % [clusters[i], clusters[j]])
 	game.queue_free()
 	await process_frame

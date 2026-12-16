@@ -18,7 +18,7 @@ func setup(width: float) -> void:
 	bar.visibility_range_end = 34.0
 	label = Label3D.new()
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	label.font = Style.INTERFACE_FONT
+	label.font = Style.display(600)
 	label.font_size = 56
 	label.pixel_size = 0.0038
 	label.outline_size = 14
