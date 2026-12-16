@@ -741,7 +741,7 @@ func hold_weapon(model: Node3D, weapon: Node3D, two_handed: bool, animator: Node
 	socket.add_child(weapon)
 	var support := skeleton.find_bone("LeftHand")
 	var aim_clip := _role_clip(animator, "aim")
-	weapon.transform = _fit_grip(skeleton, hand, support, aim_clip, two_handed, correction)
+	weapon.transform = _fit_grip(skeleton, hand, support, aim_clip, two_handed, correction, weapon)
 	if two_handed and animator != null:
 		var idle_clip := _role_clip(animator, "idle")
 		if idle_clip != null and idle_clip != aim_clip:
@@ -767,7 +767,7 @@ func _role_clip(animator: Node, role: String) -> Animation:
 ## trigger palm is pushed furthest forward and up (one-handed; a close support palm then centres the grip
 ## between both hands). t=0 alone is a transition frame in
 ## several packs (the rifle pack's aiming idle still lowers the gun there), which canted every weapon.
-func _fit_grip(skeleton: Skeleton3D, hand: int, support: int, clip: Animation, two_handed: bool, correction: Dictionary) -> Transform3D:
+func _fit_grip(skeleton: Skeleton3D, hand: int, support: int, clip: Animation, two_handed: bool, correction: Dictionary, view_socket: Node3D = null) -> Transform3D:
 	var times: Array[float] = [0.0]
 	if clip != null and clip.length > 0.01:
 		times = [0.0, 0.25, 0.5, 0.75]
@@ -795,6 +795,8 @@ func _fit_grip(skeleton: Skeleton3D, hand: int, support: int, clip: Animation, t
 				sample_forward = Vector3(span.x, clampf(span.y - 0.04, -0.18 * span.z, 0.18 * span.z), span.z).normalized()
 		if score > best:
 			best = score
+			if view_socket != null:
+				view_socket.set_meta("aim_sample_time", at)
 			grip = sample_grip
 			palm = sample_palm
 			best_span = span

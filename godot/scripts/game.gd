@@ -175,8 +175,9 @@ var camp_holder := Node3D.new()
 var hero_model: Node3D
 ## First person: the cached head socket and a camera-relative copy of the equipped model.
 ## The world model and animated hand socket remain authoritative for gameplay.
-# The grip enters from below the screen instead of floating in front of the player.
-const FP_WEAPON_POSITION := Vector3(0.23, -0.31, -0.48)
+const FirstPersonArms = preload("res://scripts/first_person_arms.gd")
+const FP_WEAPON_POSITION := Vector3(0.21, -0.21, -0.48)
+const FP_LONG_WEAPON_POSITION := Vector3(0.24, -0.24, -0.37)
 const FP_WEAPON_ROTATION := Vector3(-9.0, 191.0, 6.0)
 var hero_rig: Skeleton3D
 var hero_rig_head := -1
@@ -185,6 +186,8 @@ var hero_fp_was_visible := true
 var fp_weapon: Node3D
 var fp_weapon_id := ""
 var fp_weapon_aspect := 0.0
+var fp_arm_source: Array = []
+var fp_arms: MeshInstance3D
 var hero_pose: ActorPose
 var hero_animator: CharacterAnimator
 var animation_library: AnimationLibrary
@@ -2512,7 +2515,7 @@ func _hero_head_eye() -> Vector3:
 	return hero_rig.global_transform * hero_rig.get_bone_global_pose(hero_rig_head).origin + Vector3.UP * 0.04
 
 ## The fused hero skin cannot hide just the torso and legs. Hide the local world model without changing
-## its bones, and display only the existing weapon model in the lower right of the camera.
+## its bones. Display a separate, camera-relative view of the same weapon and the hero's arms.
 func sync_first_person_hero() -> void:
 	var want := active and world.camera.is_first_person() and world.camera.head_eye.is_finite() and is_instance_valid(hero_model)
 	if want != hero_fp_hidden:
@@ -2537,23 +2540,39 @@ func sync_first_person_hero() -> void:
 			fp_weapon.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		for node in fp_weapon.find_children("*", "GeometryInstance3D", true, false):
 			(node as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_mount_view_arms()
 		fp_weapon_aspect = 0.0
 	var aspect := get_viewport().get_visible_rect().size.aspect()
 	if not is_equal_approx(aspect, fp_weapon_aspect):
 		fp_weapon_aspect = aspect
-		fp_weapon.position = Vector3(minf(FP_WEAPON_POSITION.x, aspect * 0.17), FP_WEAPON_POSITION.y, FP_WEAPON_POSITION.z)
+		var frame := FP_LONG_WEAPON_POSITION if bool(Rules.WEAPONS[weapon].two_handed) else FP_WEAPON_POSITION
+		fp_weapon.position = Vector3(minf(frame.x, aspect * 0.17), frame.y, frame.z)
 	if not fp_weapon.visible:
 		fp_weapon.show()
+
+func _mount_view_arms() -> void:
+	if not is_instance_valid(hero_rig) or not is_instance_valid(weapon_model):
+		return
+	if fp_arm_source.is_empty():
+		fp_arm_source = FirstPersonArms.extract(hero_model, hero_rig)
+	var clip := world._role_clip(hero_animator, "aim")
+	var at := float(weapon_model.get_meta("aim_sample_time", 0.0))
+	var poses: Dictionary[int, Transform3D] = {}
+	var pose := world.grip_pose.bind(hero_rig, clip, at, poses)
+	var grip: Transform3D = weapon_model.get_meta("grip_aim", weapon_model.transform)
+	fp_arms = FirstPersonArms.mount(fp_arm_source, hero_rig, pose, grip, fp_weapon)
 
 func free_first_person_weapon() -> void:
 	if is_instance_valid(fp_weapon):
 		fp_weapon.hide()
 		fp_weapon.queue_free()
 	fp_weapon = null
+	fp_arms = null
 	fp_weapon_id = ""
 
 func reset_first_person_hero() -> void:
 	free_first_person_weapon()
+	fp_arm_source.clear()
 	hero_rig = null
 	hero_rig_head = -1
 	hero_fp_hidden = false

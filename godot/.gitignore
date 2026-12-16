@@ -6,6 +6,7 @@
 # build/: exports, toolchains, npm cache, QA screenshots and logs stay local.
 # Only its scripts (checks, captures, probes) and the import guard are kept.
 /build/*
+!/build/check-web-updates.cjs
 !/build/.gdignore
 !/build/*.gd
 !/build/glb-manifest.txt

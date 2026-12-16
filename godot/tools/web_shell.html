@@ -143,6 +143,92 @@
 		<span id="update-text">Вышла новая версия игры</span>
 		<button id="update-now" type="button">Обновить</button>
 	</div>
+	<script id="campz-updates">
+		// A worker may be waiting even when the page already loaded the latest game.
+		// Only a numerically newer published game version is an update for the player.
+		window.campZUpdates = (currentVersion, currentRevision) => {
+			const parse = (version) => typeof version === 'string' && /^\d+\.\d+\.\d+$/.test(version)
+				? version.split('.').map(Number) : null;
+			const current = parse(currentVersion);
+			const enabled = current?.every(Number.isSafeInteger) && !!currentRevision;
+			const newerVersion = (version) => {
+				const next = parse(version);
+				if (!next?.every(Number.isSafeInteger)) return false;
+				const part = next.findIndex((value, i) => value !== current[i]);
+				return part >= 0 && next[part] > current[part];
+			};
+			const latestUpdate = async () => {
+				try {
+					const reply = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' });
+					if (!reply.ok) return null;
+					const info = await reply.json();
+					return typeof info.revision === 'string' && info.revision && info.revision !== currentRevision
+						&& newerVersion(info.version) ? info : null;
+				} catch (error) {
+					return null; // network failures and offline boots don't block startup
+				}
+			};
+			const refreshBeforeStart = async () => {
+				if (!enabled) return false;
+				const next = await latestUpdate();
+				if (!next) return false;
+				const key = 'camp-z-reloaded-for';
+				try {
+					if (sessionStorage.getItem(key) === next.revision) return false;
+					sessionStorage.setItem(key, next.revision);
+				} catch (error) {
+					return false; // can't safely auto-reload without a loop guard
+				}
+				location.reload();
+				return true;
+			};
+			const watch = () => {
+				if (!enabled) return;
+				const banner = document.getElementById('update');
+				const label = document.getElementById('update-text');
+				const button = document.getElementById('update-now');
+				let waiting = null;
+				let pending = null;
+				let applying = false;
+				button.addEventListener('click', () => {
+					if (banner.hidden || applying) return;
+					applying = true;
+					button.disabled = true;
+					let reloaded = false;
+					const reload = () => { if (!reloaded) { reloaded = true; location.reload(); } };
+					if (!waiting) { reload(); return; }
+					navigator.serviceWorker.addEventListener('controllerchange', reload, { once: true });
+					try { waiting.postMessage('campz-skip-waiting'); }
+					catch (error) { reload(); return; }
+					setTimeout(reload, 4000);
+				});
+				const check = () => {
+					if (pending || applying) return pending;
+					pending = (async () => {
+						const update = await latestUpdate();
+						waiting = null;
+						banner.hidden = !update;
+						if (!update) return;
+						label.textContent = 'Вышла версия ' + update.version;
+						if (!navigator.serviceWorker) return;
+						try {
+							const registration = await navigator.serviceWorker.getRegistration();
+							if (!registration) return;
+							await registration.update().catch(() => {});
+							waiting = registration.waiting;
+						} catch (error) { /* reloading still works without a waiting worker */ }
+					})().finally(() => { pending = null; });
+					return pending;
+				};
+				setInterval(check, 5 * 60 * 1000);
+				document.addEventListener('visibilitychange', () => {
+					if (document.visibilityState === 'visible') check();
+				});
+				return check();
+			};
+			return { refreshBeforeStart, watch };
+		};
+	</script>
 	<script>
 		// Emscripten shows each frame by blitting its offscreen framebuffer (blitOffscreenFramebuffer, index.js) and
 		// first asks gl.getParameter(SCISSOR_TEST). Chrome does not cache that value in the page, so the call waits
@@ -167,75 +253,11 @@
 		})();
 		(async () => {
 			/* CAMP_Z_PACKED_LOADER */
-			// Files are requested as name?v=<hash> and cached for good; only this page and version.json
-			// are revalidated. If they disagree, the page itself is stale (or a new build went live).
-			let latestVersion = null;
-			const currentRevision = typeof buildRevision === 'string' ? buildRevision : null;
-			const latestRevision = async () => {
-				try {
-					const reply = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' });
-					if (!reply.ok) return null;
-					const info = await reply.json();
-					latestVersion = info.version || null;
-					return info.revision;
-				} catch (error) {
-					return null;
-				}
-			};
-			if (currentRevision) {
-				const latest = await latestRevision();
-				const reloadKey = 'camp-z-reloaded-for';
-				if (latest && latest !== currentRevision && sessionStorage.getItem(reloadKey) !== latest) {
-					sessionStorage.setItem(reloadKey, latest);
-					location.reload();
-					return;
-				}
-			}
-			// A waiting service worker is a fully downloaded, verified new build (its core is precached
-			// atomically at install); it activates only when the player accepts — never mid-session.
-			let waitingSW = null;
-			let updateReloading = false;
-			const applyUpdate = () => {
-				if (!waitingSW || updateReloading) {
-					location.reload();
-					return;
-				}
-				updateReloading = true;
-				navigator.serviceWorker.addEventListener('controllerchange', () => location.reload(), { once: true });
-				waitingSW.postMessage('campz-skip-waiting');
-				setTimeout(() => location.reload(), 4000);
-			};
-			const watchForUpdates = () => {
-				if (!currentRevision) return;
-				const banner = document.getElementById('update');
-				document.getElementById('update-now').addEventListener('click', applyUpdate);
-				const showBanner = (text) => {
-					if (text) document.getElementById('update-text').textContent = text;
-					banner.hidden = false;
-				};
-				const checkSW = async () => {
-					if (!('serviceWorker' in navigator)) return;
-					try {
-						const registration = await navigator.serviceWorker.getRegistration();
-						if (!registration) return;
-						await registration.update().catch(() => {});
-						waitingSW = registration.waiting;
-						if (waitingSW) showBanner(latestVersion ? 'Вышла версия ' + latestVersion : 'Вышла новая версия игры');
-					} catch (error) { /* updates are a courtesy, never a blocker */ }
-				};
-				const check = async () => {
-					const latest = await latestRevision();
-					if (latest && latest !== currentRevision) {
-						showBanner(latestVersion ? 'Вышла версия ' + latestVersion : null);
-					}
-					await checkSW();
-				};
-				setInterval(check, 5 * 60 * 1000);
-				document.addEventListener('visibilitychange', () => {
-					if (document.visibilityState === 'visible') check();
-				});
-				checkSW();
-			};
+			const updates = window.campZUpdates(
+				typeof buildVersion === 'string' ? buildVersion : null,
+				typeof buildRevision === 'string' ? buildRevision : null,
+			);
+			if (await updates.refreshBeforeStart()) return;
 			// Phones: the first touch takes the game full screen and locks landscape where the browser allows it
 			// (Android Chrome); elsewhere the game shows a "turn the phone" screen in portrait.
 			const goNative = () => {
@@ -549,7 +571,7 @@
 				});
 				bootLoaded = bootTotal;
 				window.removeEventListener('unhandledrejection', handleRejection);
-				watchForUpdates();
+				updates.watch();
 				if (typeof campZPruneCache === 'function') campZPruneCache().catch(() => {});
 			} catch (error) {
 				fail(error);

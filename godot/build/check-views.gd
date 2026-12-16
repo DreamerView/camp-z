@@ -57,14 +57,29 @@ func verify() -> void:
 	cam.orbit(Vector2(0, -4000))
 	game.update_camera(0, true)
 	assert(cam.pitch < deg_to_rad(-60), "first person looks up past the third-person limit: %s" % cam.pitch)
-	game.set_weapon("shotgun")
-	assert(game.fp_weapon != view_weapon and game.fp_weapon_id == "shotgun" and game.fp_weapon.is_visible_in_tree(),
-		"switching weapons immediately updates the view")
-	assert(not view_weapon.is_visible_in_tree(), "switching doesn't draw the old gun for a frame")
+	var rules = preload("res://scripts/rules.gd")
+	for id in rules.WEAPONS:
+		var old: Node3D = game.fp_weapon
+		game.set_weapon(id)
+		if id != "pistol":
+			assert(not old.is_visible_in_tree(), "switching doesn't draw the old weapon for a frame")
+		assert(game.fp_weapon_id == id and game.fp_weapon.is_visible_in_tree(), "equipped view model: " + id)
+		var arm: MeshInstance3D = game.fp_arms
+		assert(arm != null and arm.is_visible_in_tree() and arm.get_parent() == game.fp_weapon, "arms attached to " + id)
+		assert(arm.mesh.surface_get_array_len(0) > 100 and arm.mesh.surface_get_array_len(0) < 12000, "forearms only: " + id)
+		assert(arm.get_aabb().size.x > 0.07 and arm.get_aabb().size.y < 0.80, "two forearms, no torso: " + id)
+	# All selectable hero skins contain usable arm geometry, not just the engineer used above.
+	for id in rules.heroes():
+		var model: Node3D = game.world.instance_model(id)
+		game.add_child(model)
+		var rigs := model.find_children("*", "Skeleton3D", true, false)
+		assert(not rigs.is_empty() and not game.FirstPersonArms.extract(model, rigs[0]).is_empty(), "arms for hero " + id)
+		game.remove_child(model)
+		model.free()
 	cam.set_view(1)
 	game.update_camera(0, true)
 	assert(game.hero_model.is_visible_in_tree() and game.weapon_model.is_visible_in_tree()
-		and not game.fp_weapon.is_visible_in_tree(), "third person restores only the world model")
+		and not game.fp_weapon.is_visible_in_tree() and not game.fp_arms.is_visible_in_tree(), "third person restores only the world model")
 	game.cycle_view()
 	assert(cam.view == 2, "normal -> far")
 	game.cycle_view()
@@ -83,5 +98,5 @@ func verify() -> void:
 	game.shoulder_aim = false
 	cam.set_view(1)
 	game.save_options()
-	print("PASS views: close / normal / far / first person (offset eye, camera weapon, hidden body and restored third person), cycled and saved")
+	print("PASS views: close / normal / far / first person (offset eye, all five equipped view models have arms, hidden body and restored third person), cycled and saved")
 	quit()
