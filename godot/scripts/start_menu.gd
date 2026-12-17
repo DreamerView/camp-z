@@ -405,15 +405,20 @@ func _process(delta: float) -> void:
 		enter_run()
 
 func update_web_loading(delta: float) -> void:
-	if (waiting and game != null and game.active) or (not waiting and ready_to_play()):
+	if ready_to_play():
 		web_loading = false
-		JavaScriptBridge.eval("window.campZLoadingDone && window.campZLoadingDone('playable')", true)
+		show_progress() # Enable Play and hide its in-menu meter before revealing the canvas.
+		report_web_playable_frame()
 		return
 	web_loading_tick -= delta
 	if web_loading_tick <= 0.0:
 		web_loading_tick = 0.15
 		JavaScriptBridge.eval("window.campZLoadingReport && window.campZLoadingReport(%s, %s)" %
 				[loading_progress(), JSON.stringify(loading_text())], true)
+
+func report_web_playable_frame() -> void:
+	await RenderingServer.frame_post_draw
+	JavaScriptBridge.eval("window.campZLoadingDone && window.campZLoadingDone('playable')", true)
 
 func update_orientation() -> void:
 	var screen := get_window().size
@@ -1515,7 +1520,7 @@ func ensure_coop() -> void:
 		coop_starting = false
 		if waiting and not coop.in_room():
 			waiting = false
-			web_loading = false
+			web_loading = OS.has_feature("web") and not ready_to_play()
 			if is_instance_valid(game):
 				game.start_waiting = false
 			if OS.has_feature("web"):

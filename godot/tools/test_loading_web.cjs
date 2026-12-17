@@ -45,19 +45,26 @@ const specs = [
 	const ok = rig(specs, async (url) => {reads.push(url); return new Response(new Uint8Array([2,3,5]));});
 	ok.env.startContentLoader({copyToFS: (path, data) => copies.push([path, Array.from(data)])});
 	ok.env.window.campZMenuReady();
-	assert.deepEqual(ok.marks, ['camp-z-menu-ready']);
-	assert.equal(ok.get('status').hidden, true);
+	assert.deepEqual(ok.marks, ['camp-z-first-menu-frame']);
+	assert.equal(ok.get('status').hidden, false);
+	ok.env.window.campZLoadingDone('cancel');
+	assert.equal(ok.get('status').hidden, false);
 	await ok.env.window.campZStartContent();
 	assert.deepEqual(reads, ['camp','models']);
 	assert.deepEqual(copies, [['/tmp/camp-z-camp-camp-v1.pck',[2,3,5]],['/tmp/camp-z-models-models-v1.pck',[2,3,5]]]);
 	await ok.env.window.campZStartContent();
 	assert.equal(reads.length, 2);
-	ok.env.window.campZLoadingShow();
+	ok.env.window.campZLoadingReport(0.99, 'Warming required assets');
+	assert.equal(ok.get('status').hidden, false);
+	assert.equal(ok.get('progress').value, 0.99);
+	assert.deepEqual(ok.marks, ['camp-z-first-menu-frame']);
 	ok.env.window.campZLoadingDone('playable');
+	assert.equal(ok.get('status').hidden, true);
+	ok.env.window.campZLoadingShow();
 	assert.equal(ok.get('status').hidden, false);
 	ok.env.window.campZLoadingDone('match');
 	assert.equal(ok.get('status').hidden, true);
-	assert.deepEqual(ok.marks, ['camp-z-menu-ready','camp-z-ready','camp-z-match-ready']);
+	assert.deepEqual(ok.marks, ['camp-z-first-menu-frame','camp-z-ready','camp-z-match-ready']);
 
 	let attempts = 0;
 	const fault = rig(specs, async (url) => {
@@ -76,6 +83,6 @@ const specs = [
 	assert.doesNotMatch(fault.get('message').textContent, /503|[.]pck/);
 	fault.env.window.campZLoadingDone('playable');
 	assert.equal(fault.get('status').hidden, false);
-	assert.deepEqual(fault.marks, ['camp-z-menu-ready','camp-z-startup-failed']);
+	assert.deepEqual(fault.marks, ['camp-z-first-menu-frame','camp-z-startup-failed']);
 	console.log('PASS loading: menu/play/match gates, stage order, exact archive bytes, retries and non-dismissible error');
 })().catch(err => { console.error(err); process.exit(1); });

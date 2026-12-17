@@ -485,12 +485,16 @@
 			let artworkToken = 0;
 			let bootProgress = 0;
 			let bootBytes = 0;
+			let prepShare = -1;
 			const setCopy = (body) => {
 				if (message.textContent !== body) message.textContent = body;
 			};
 			function renewBootClock() {
 				clearTimeout(bootClock);
-				bootClock = setTimeout(() => fail(new Error('Initial engine made no progress')), 45000);
+				bootClock = setTimeout(() => {
+					if (document.hidden) renewBootClock();
+					else fail(new Error('Startup made no progress'));
+				}, loading === 'prepare' ? 90000 : 45000);
 			}
 			let artworkTimer = 0;
 			let artworkIdle = 0;
@@ -501,7 +505,7 @@
 			let artworkBag = [];
 			const reducedArtwork = matchMedia('(prefers-reduced-motion: reduce)');
 			function artworkVisible() {
-				return !failure && !status.hidden && !document.hidden && (loading === 'boot' || loading === 'match');
+				return !failure && !status.hidden && !document.hidden && loading !== 'menu';
 			}
 			function stopArtworkClock() {
 				clearTimeout(artworkTimer);
@@ -593,7 +597,7 @@
 				if (failure || status.hidden) return;
 				const networkLoaded = (window.campZPackState || []).reduce((sum, pack) =>
 					sum + (pack.stage !== 'story' ? (pack.networkLoaded || 0) : 0), 0);
-				const bytesLabel = networkLoaded > 100000 && loading === 'match' ?
+				const bytesLabel = networkLoaded > 100000 && loading !== 'menu' ?
 					mb.format(networkLoaded / 1000000) + ' МБ получено' : '';
 				if (counter.textContent !== bytesLabel) counter.textContent = bytesLabel;
 				if (loading === 'boot' && bootProgress > 0.01 && bootProgress < 0.995) {
@@ -628,26 +632,37 @@
 			}
 			window.campZMenuReady = () => {
 				if (failure || loading !== 'boot') return;
-				clearTimeout(bootClock);
-				performance.mark('camp-z-menu-ready');
-				loading = 'menu';
-				dismiss();
+				performance.mark('camp-z-first-menu-frame');
+				loading = 'prepare';
+				progress.removeAttribute('value');
+				renewBootClock();
 			};
 			window.campZLoadingReport = (share, title) => {
 				if (failure || status.hidden) return;
-				if (loading === 'match' && Number.isFinite(share)) {
+				if (!Number.isFinite(share)) return;
+				if (loading === 'prepare') {
+					if (share > prepShare || message.textContent !== title) {
+						prepShare = Math.max(prepShare, share);
+						renewBootClock();
+					}
+				}
+				if (loading === 'prepare' || loading === 'match') {
 					progress.max = 1;
 					progress.value = Math.max(progress.value, Math.min(0.99, share));
 					setCopy(title);
 				}
 			};
-			window.campZLoadingShow = () => showLoading('match');
+			window.campZLoadingShow = () => { if (loading === 'menu') showLoading('match'); };
 			window.campZLoadingDone = (mode) => {
 				if (failure) return;
-				if (mode === 'playable' && !performance.getEntriesByName('camp-z-ready').length) performance.mark('camp-z-ready');
-				if (mode === 'playable' && loading === 'match') return;
 				if (mode === 'match') performance.mark('camp-z-match-ready');
-				if (loading === 'match' || loading === 'boot') dismiss();
+				if (mode !== 'playable' && (loading === 'boot' || loading === 'prepare')) return;
+				if (mode === 'playable') {
+					if (!performance.getEntriesByName('camp-z-ready').length) performance.mark('camp-z-ready');
+					if (loading === 'match') return;
+				}
+				clearTimeout(bootClock);
+				if (loading !== 'menu') dismiss();
 				loading = 'menu';
 			};
 			const fail = (error, unsupported = false) => {
