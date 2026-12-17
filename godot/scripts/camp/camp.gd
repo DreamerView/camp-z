@@ -61,6 +61,8 @@ const MARKER_GROUPS := ["NPCs", "InteractionPoints", "SpawnPoints"]
 ## Render layer of the camp's props: the lantern lights only these (not the ground or the characters), so it adds
 ## an extra light pass to a few small meshes instead of to the whole ground plane.
 const PROP_LAYER := 1 << 18
+const WallCatwalk = preload("res://scripts/camp/wall_catwalk.gd")
+const CatwalkLinks = preload("res://scripts/camp/wall_connections.gd")
 ## Props smaller than this (longest side, m) cast no sun shadow: a lantern's shadow costs a draw, shows nothing.
 const SHADOW_MIN_SIZE := 0.5
 ## A destroyed structure: one shared dark overlay on its meshes (no new shader: a standard unshaded material).
@@ -100,6 +102,8 @@ var seg_applied := {}
 ## segments' ground rectangles (world space), rebuilt with the boxes for enemies to push out of and strike.
 var seg_refs := {}
 var fence_rects: Array[Rect2] = []
+var fence_defs_cache: Array = []
+var fence_defs_ready := false
 var fence_rect_by_id := {}
 var fence_rect_ids: Array[String] = []
 ## Structure id -> its modules' rectangles grouped by place: first the union of its first camp level's modules
@@ -115,6 +119,12 @@ var gates: Array[Dictionary] = []
 ## floor (deck height), ceiling (the roof's underside), roof (Rect2: the roof over the deck, for the camera),
 ## arrive (where E puts him on the deck), foot (where E puts him at the stairs' foot), out (unit, deck to foot)}.
 var towers: Array[Dictionary] = []
+var catwalks: Array[Dictionary] = []
+var catwalk_revision := 0
+var catwalk_geometry: MultiMeshInstance3D
+var walkway_paths: Array[Dictionary] = []
+var walkway_bridges: Array[Dictionary] = []
+var walkway_posts: Dictionary = {}
 
 func _ready() -> void:
 	if not watch_models.is_empty():
@@ -308,8 +318,9 @@ func show_levels(levels: Dictionary, camp_level := 1, seg_hp := {}) -> bool:
 		moved = sync_watch_posts(int(fence[0])) or moved
 		for i in WATCH_SLOTS.size():
 			var center := watch_center(WATCH_SLOTS[i])
-			watch_markers[i].position.x = center.x * defense.scale.x
-			watch_markers[i].position.z = center.y * defense.scale.z
+			var offset := Vector2.ZERO
+			watch_markers[i].position.x = center.x * defense.scale.x + offset.x
+			watch_markers[i].position.z = center.y * defense.scale.z + offset.y
 	for module in modules():
 		var id := structure_of(module)
 		var entry: Array = levels.get(id, [1, false])
@@ -331,6 +342,8 @@ func show_levels(levels: Dictionary, camp_level := 1, seg_hp := {}) -> bool:
 		rebuild_boxes()
 		rebuild_gates()
 		rebuild_towers()
+		rebuild_fence_segments()
+		rebuild_catwalks()
 	measure_structures()
 	return rebuilt
 
@@ -371,15 +384,15 @@ func apply_fence_segments() -> bool:
 			if module.visible != want_visible:
 				module.visible = want_visible
 				moved = true
-	if moved:
-		rebuild_fence_segments()
 	return moved
 
 ## The segments of the shown fence level as CampState registers them: [{"id", "kind", "center"}] (world centre).
-## Also refreshes seg_refs and the standing segments' rectangles for enemies.
+## Map is refreshed when the visible perimeter changes, not on each read.
+## Also holds seg_refs and the standing segments' rectangles for enemies.
 func fence_segment_defs() -> Array:
-	var defs := rebuild_fence_segments()
-	return defs
+	if not fence_defs_ready:
+		rebuild_fence_segments()
+	return fence_defs_cache
 
 func rebuild_fence_segments() -> Array:
 	seg_refs.clear()
@@ -415,6 +428,8 @@ func rebuild_fence_segments() -> Array:
 			if not seg_destroyed(sid):
 				fence_rects.append(rect)
 				fence_rect_ids.append(sid)
+	fence_defs_cache = defs
+	fence_defs_ready = true
 	return defs
 
 ## Whether the watch post in `slot` still stands (its segment not destroyed): the sentry there steps away.
@@ -467,6 +482,7 @@ func sync_watch_posts(level: int) -> bool:
 	var template := watch_models[index].instantiate() as Node3D
 	watch_batch.add_child(template)
 	var bounds := watch_bounds(index, template)
+	watch_batch.set_meta(&"visual_half", Vector2(bounds.size.x, bounds.size.z) * 0.5)
 	var deck: float = 0.0 if index == 0 else WATCH_DECK[index] * WATCH_SCALE[index] - bounds.position.y
 	watch_batch.set_meta(&"shot_height", deck + 0.95)
 	watch_batch.set_meta(&"ceiling", WATCH_ROOF[index] * WATCH_SCALE[index] - bounds.position.y)
@@ -506,9 +522,10 @@ func sync_watch_posts(level: int) -> bool:
 		var slot: Vector2 = WATCH_SLOTS[i]
 		var center := watch_center(slot)
 		var marker := watch_markers[i]
-		marker.position = Vector3(center.x * defense.scale.x,
+		var offset := Vector2.ZERO
+		marker.position = Vector3(center.x * defense.scale.x + offset.x,
 			deck,
-			center.y * defense.scale.z)
+			center.y * defense.scale.z + offset.y)
 		marker.rotation.y = atan2(slot.x, slot.y)
 	return true
 
@@ -730,6 +747,7 @@ func rebuild_watch_access() -> void:
 		var bounds: AABB = (part[0] as Transform3D) * (part[1] as AABB)
 		var rect := Rect2(Vector2(bounds.position.x, bounds.position.z), Vector2(bounds.size.x, bounds.size.z))
 		var center := rect.get_center()
+		var visual: Vector2 = watch_batch.get_meta(&"visual_half") * Vector2(defense.scale.x, defense.scale.z)
 		var inward := center.direction_to(origin())
 		var foot := watch_access_point(center, inward, rect.size.length() * 0.5 + 0.65)
 		if not foot.is_finite():
@@ -738,7 +756,7 @@ func rebuild_watch_access() -> void:
 			rect.end.y if inward.y >= 0.0 else rect.position.y)
 		towers.append({"module": watch_batch, "watch_slot": i, "deck": rect, "arrive": arrive,
 			"floor": relative(watch_markers[i]).origin.y, "ceiling": watch_batch.get_meta(&"ceiling"),
-			"roof": rect.grow(0.2), "foot": foot, "out": inward, "reach": 0.85})
+			"roof": rect.grow(0.2), "outline": Rect2(center - visual, visual * 2.0), "foot": foot, "out": inward, "reach": 0.85})
 
 ## Resolve the inside approach while rebuilding the perimeter, including when a pavilion is upgraded.
 func watch_access_point(center: Vector2, inward: Vector2, start: float) -> Vector2:
@@ -762,6 +780,51 @@ func tower_near(at: Vector2, reach: float) -> Dictionary:
 			best = distance
 			closest = tower
 	return closest
+
+## Rebuilt from the same supporting segments that drive the visible perimeter.
+func rebuild_catwalks() -> void:
+	catwalk_revision += 1
+	if is_instance_valid(catwalk_geometry):
+		catwalk_geometry.free()
+		catwalk_geometry = null
+	var level := int((shown.get(CampState.FENCE, [1, false]) as Array)[0])
+	catwalks = WallCatwalk.routes(self, level, catwalk_revision)
+	var connected := CatwalkLinks.topology(self, catwalks, towers, catwalk_revision)
+	walkway_paths = connected.paths
+	walkway_bridges = connected.bridges
+	walkway_posts = connected.posts
+	var draws: Array[Dictionary] = catwalks.duplicate()
+	draws.append_array(walkway_bridges)
+	catwalk_geometry = WallCatwalk.geometry(self, draws, level)
+	if catwalk_geometry != null:
+		add_child(catwalk_geometry)
+
+func catwalk_near(at: Vector2) -> Dictionary:
+	var best: Dictionary = {}
+	var distance := INF
+	for route in catwalks:
+		var foot: Vector2 = route.foot
+		var d := at.distance_squared_to(foot)
+		if d < distance and d <= float(route.reach) * float(route.reach):
+			best = route
+			distance = d
+	return best
+
+func catwalk_at(at: Vector2, floor_y: float, radius: float) -> Dictionary:
+	for route in walkway_paths:
+		if absf(CatwalkLinks.floor_at(route, at) - floor_y) <= 0.34 and (route.deck as Rect2).grow(-radius + 0.003).has_point(at):
+			return route
+	return {}
+
+func connected_post(tower: Dictionary) -> Dictionary:
+	var slot := int(tower.get("watch_slot", -1))
+	return walkway_paths[int(walkway_posts[slot])] if walkway_posts.has(slot) else tower
+
+func next_walkway(current: Dictionary, at: Vector2, radius: float) -> Dictionary:
+	return CatwalkLinks.support(walkway_paths, current, at, radius)
+
+func walkway_floor(path: Dictionary, at: Vector2) -> float:
+	return CatwalkLinks.floor_at(path, at)
 
 ## True while `tower` (an entry of `towers`) still stands visible in the scene.
 func tower_stands(tower: Dictionary) -> bool:
@@ -969,9 +1032,13 @@ func warm_items() -> Array[Node3D]:
 	var seen := {}
 	for index in range(1, watch_models.size()):
 		var sample := Node3D.new()
-		sample.add_child(watch_models[index].instantiate())
+		var post: Node3D = watch_models[index].instantiate()
+		sample.add_child(post)
 		batch(sample)
 		items.append(sample)
+	for level in range(2, 5):
+		if ResourceLoader.exists(WallCatwalk.ATLAS_PATHS[level - 2]):
+			items.append(WallCatwalk.warm_item(level))
 	for module in modules():
 		for mesh: GeometryInstance3D in drawn(module):
 			if mesh is MultiMeshInstance3D:
@@ -1048,7 +1115,9 @@ static func push_out_of_rect(at: Vector2, radius: float, rect: Rect2) -> Vector2
 
 ## Fraction (0..1) along the 3-D segment a -> b where it first enters an obstacle box, or `none`.
 func segment_hit(a: Vector3, b: Vector3, pad: float, none: float) -> float:
-	var best := none
+	var best := WallCatwalk.slab_hit(catwalks, a, b, none) if not catwalks.is_empty() else none
+	if not walkway_bridges.is_empty():
+		best = minf(best, WallCatwalk.slab_hit(walkway_bridges, a, b, none))
 	var length := a.distance_to(b)
 	if length <= 0.0:
 		return best

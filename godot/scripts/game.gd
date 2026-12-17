@@ -17,6 +17,7 @@ const BASE_REACH := 3.8
 const STRIKE_DURATION := 0.58
 const STRIKE_IMPACT := 0.27
 const NO_HIT := 2.0
+const SiegeBalance = preload("res://scripts/night/siege_balance.gd")
 const SAVE_PATH := "user://camp_z.cfg"
 const Profile = preload("res://scripts/player_profile.gd")
 const Tutorial = preload("res://scripts/tutorial_run.gd")
@@ -104,6 +105,7 @@ class Enemy:
 	var jump_from := Vector2.ZERO
 	var jump_to := Vector2.ZERO
 	var jump_cooldown := 0.0
+	var kamikaze_arming := false         # charge warning on the authoritative enemy and its visual proxy
 	var windup := false                 # screamed: the next jump check pounces
 	var pinning := false                # holding the hero down (see start_pin)
 	var height := 1.73
@@ -295,6 +297,7 @@ var aim_search := 0.0                  # auto aim found nobody in sight: seconds
 const SEARCH_AGAIN := 0.1
 var fire_delay := 0.0
 var enemies: Array[Enemy] = []
+var kamikaze_detonations: Array[Enemy] = []   # removal is deferred until the current enemy tick ends
 var corpses: Array[Corpse] = []
 var retreats: Array[Enemy] = []
 var dawn_perk_delay := 0.0
@@ -319,6 +322,8 @@ var perf_overlay: PerfOverlay
 ## Dynamic nights (scripts/night, docs/DYNAMIC_NIGHT_SYSTEM.md): the manager rolls tonight's kinds, the game
 ## reads only the combined modifiers in `night_mods` (neutral by day).
 var nights := NightManager.new()
+const Difficulty = preload("res://scripts/run_difficulty.gd")
+var run_difficulty := Difficulty.DEFAULT
 var night_mods := NightContext.neutral()
 var supply_drop := SupplyDrop.new()
 var last_supply_bonus := 0
@@ -357,6 +362,7 @@ func _ready() -> void:
 	sound_on = settings.get_value("options", "sound", true)
 	MusicManager.set_muted(not sound_on)
 	add_child(world)
+	world.set_season(World.WorldSeason.load_choice(settings))
 	world.camera.set_view(int(settings.get_value("options", "view", 1)))
 	quality.name = "Quality"
 	add_child(quality)
@@ -628,7 +634,13 @@ func save_options() -> void:
 	settings.set_value("options", "music_volume", MusicManager.volume)
 	settings.set_value("options", "view", world.camera.view)
 	settings.set_value("options", "quality", quality.choice)
+	World.WorldSeason.save_choice(settings, world.season)
 	save_profile()
+
+func cycle_season() -> int:
+	world.set_season(World.WorldSeason.next(world.season))
+	save_options()
+	return world.season
 
 func save_profile() -> void:
 	if DevMode.enabled:             # the dev mode's state lives in memory only (scripts/dev_mode.gd)
@@ -784,6 +796,10 @@ func prepare_coop_heroes(client: CoopClient) -> void:
 
 func start_game() -> void:
 	tutorial = Tutorial.new() if tutorial_requested and (coop_peer == null or not coop_peer.in_room()) else null
+	if tutorial != null or (coop_peer != null and coop_peer.in_room() and coop_peer.legacy):
+		run_difficulty = Difficulty.DEFAULT
+	elif not coop_is_guest():
+		run_difficulty = Difficulty.from_settings(settings)
 	stream(1 << 30)                 # a quick start does not wait a frame per model: load the rest now
 	if coop_players != null:
 		coop_players.clear(true)
@@ -923,6 +939,7 @@ func exit_to_menu() -> void:
 	if coop_players != null:
 		coop_players.client.leave()
 		coop_players.clear()
+	run_difficulty = Difficulty.DEFAULT
 	active = false
 	paused = false
 	firing = false
@@ -1007,6 +1024,7 @@ func set_dev_mode(on: bool) -> void:
 	auto_aim = bool(settings.get_value("options", "auto_aim", DisplayServer.is_touchscreen_available()))
 	sound_on = bool(settings.get_value("options", "sound", true))
 	MusicManager.load_settings(profile_path)
+	world.set_season(World.WorldSeason.load_choice(settings))
 	world.camera.set_view(int(settings.get_value("options", "view", 1)))
 	var choice := str(settings.get_value("options", "quality", "auto"))
 	if choice != quality.choice:
@@ -1307,6 +1325,8 @@ func tower_at_hero() -> Dictionary:
 	if hero_altitude() > 0.4:
 		return {}
 	var tower := camp_model.tower_near(hero_at, TOWER_REACH)
+	if tower.is_empty() and inside_gates(hero_at):
+		return camp_model.catwalk_near(hero_at)
 	if tower.has("watch_slot") and not inside_gates(hero_at):
 		return {}
 	return tower
@@ -1319,11 +1339,11 @@ func use_tower() -> bool:
 		return false
 	if hero_tower.is_empty():
 		place_hero(tower.arrive)
-		hero_tower = tower
-		hero_floor = float(tower.floor)
+		hero_tower = camp_model.connected_post(tower) if tower.has("watch_slot") else tower
+		hero_floor = camp_model.walkway_floor(hero_tower, hero_at)
 		hero_at = deck_position(hero_at, hero_at)
 		hero_model.position = World.to_3d(hero_at, hero_floor)
-		if tower.has("watch_slot"):
+		if tower.has("watch_slot") or tower.has("catwalk"):
 			direction = -(tower.out as Vector2)
 			if not is_zero_approx(direction.y):
 				direction = Vector2(0.0, signf(direction.y))
@@ -1342,24 +1362,48 @@ func leave_tower() -> void:
 	var tower := hero_tower
 	if tower.is_empty():
 		return
-	place_hero(resolve_ground_actor(tower.foot, PLAYER_RADIUS, 0.0))
+	var foot: Vector2 = tower.foot
+	if tower.has("catwalk") and (not foot.is_finite() or (is_instance_valid(camp_model) and camp_model.blocked(foot, PLAYER_RADIUS))):
+		foot = camp_plate().get_center()
+	place_hero(resolve_ground_actor(foot, PLAYER_RADIUS, 0.0))
 
 ## A place on the hero's deck for `at`: inside its railing and clear of the sentry standing there.
 func deck_position(at: Vector2, previous: Vector2) -> Vector2:
+	var old := hero_tower
+	if hero_tower.has("route_idx"):
+		hero_tower = camp_model.next_walkway(hero_tower, at, PLAYER_RADIUS)
 	var deck: Rect2 = (hero_tower.deck as Rect2).grow(-PLAYER_RADIUS)
 	at = at.clamp(deck.position, deck.end)
+	if hero_tower.has("catwalk") and not hero_tower.has("bridge"):
+		return at
 	for sentry in camp_guards.sentries:
 		if sentry != null and deck.grow(1.0).has_point(sentry.at):
 			var clearance := PLAYER_RADIUS + Squad.RADIUS
 			at = push_circle(at, sentry.at, clearance).clamp(deck.position, deck.end)
-			if hero_tower.has("watch_slot") and at.distance_squared_to(sentry.at) < clearance * clearance:
+			if (hero_tower.has("watch_slot") or hero_tower.has("bridge")) and at.distance_squared_to(sentry.at) < clearance * clearance:
+				hero_tower = old
+				deck = (old.deck as Rect2).grow(-PLAYER_RADIUS)
 				return previous.clamp(deck.position, deck.end)
 	return at.clamp(deck.position, deck.end)
 
 ## True while the hero's watchtower still stands; a tower that went away (a new run, the camp level gone) drops him
 ## at its foot.
 func keep_on_tower() -> void:
-	if not hero_tower.is_empty() and (not is_instance_valid(camp_model) or not camp_model.tower_stands(hero_tower)):
+	if hero_tower.is_empty():
+		return
+	if hero_tower.has("route_idx") and is_instance_valid(camp_model):
+		if int(hero_tower.generation) == camp_model.catwalk_revision:
+			return
+		var supported := camp_model.catwalk_at(hero_at, hero_floor, PLAYER_RADIUS)
+		if not supported.is_empty():
+			# Losing a different panel does not move a player still on solid footing.
+			if not (supported.foot as Vector2).is_finite():
+				supported = supported.duplicate()
+				supported.foot = hero_tower.foot
+			hero_tower = supported
+			return
+		leave_tower()
+	elif not is_instance_valid(camp_model) or not camp_model.tower_stands(hero_tower):
 		leave_tower()
 
 ## Where the squad gathers: round the hero, or round the stairs' foot while he is up a watchtower (they wait below).
@@ -1855,6 +1899,10 @@ func _unhandled_input(event: InputEvent) -> void:
 						capture_mouse()
 					get_viewport().set_input_as_handled()
 				KEY_Q: toggle_aim()
+				KEY_K:
+					if not camp_menu_open and not event.ctrl_pressed and not event.alt_pressed and not event.meta_pressed:
+						MusicManager.radio.toggle()
+						get_viewport().set_input_as_handled()
 				KEY_V: cycle_view()
 				KEY_R: start_reload()
 				KEY_X:
@@ -2194,7 +2242,7 @@ func start_night() -> void:
 	squad.hide_waiting()
 	# rolled once here; a second press can not reroll it (the manager keeps tonight until dawn)
 	var tonight := nights.begin(night)
-	night_mods = tonight.values
+	night_mods = Difficulty.apply(tonight.values, run_difficulty)
 	phase_time = WaveDirector.duration(night)
 	var wave_size := floori(8 + night * 5 + pow(night, 1.25) * 2.2)
 	remaining = mini(Rules.MAX_WAVE, roundi(mini(Rules.MAX_ENEMIES, wave_size) * float(night_mods.spawn_count)))
@@ -2233,7 +2281,8 @@ func apply_remote_night(data: Dictionary) -> void:
 	nights.apply_state(data.get("state", {}))
 	if nights.context == null:
 		return
-	night_mods = nights.context.values
+	run_difficulty = Difficulty.valid_id(data.get("difficulty", run_difficulty))
+	night_mods = Difficulty.apply(nights.context.values, run_difficulty)
 	night = nights.context.night
 	phase = "night"
 	phase_time = float(data.get("phase_time", phase_time))
@@ -2465,6 +2514,15 @@ func wave_kind() -> String:
 	if pack_left > 0 or (float(night_mods.dog_share) > 0.0 and night_roll() < float(night_mods.dog_share)):
 		pack_left = maxi(0, (pack_left if pack_left > 0 else int(night_mods.pack_size)) - 1)
 		return Rules.DOGS[randi() % Rules.DOGS.size()]
+	if night >= SiegeBalance.FIRST_NIGHT and night_roll() < SiegeBalance.kamikaze_chance(night):
+		var active_count := 0
+		for e in enemies:
+			if e.kind == SiegeBalance.KAMIKAZE:
+				active_count += 1
+				if active_count >= SiegeBalance.kamikaze_limit(night):
+					break
+		if active_count < SiegeBalance.kamikaze_limit(night):
+			return SiegeBalance.KAMIKAZE
 	return Rules.enemy_type(night)
 
 ## The night's sting: the existing horn, pitched by the night kinds (lower = more menacing).
@@ -2634,7 +2692,7 @@ func step_player(delta: float) -> void:
 	if not hero_tower.is_empty():
 		# on a watchtower's deck: its floor holds him, its railing keeps him on it (ADR-0025)
 		hero_at = deck_position(previous + move_velocity * delta, previous)
-		movement = Vector3(hero_at.x, float(hero_tower.floor), hero_at.y)
+		movement = Vector3(hero_at.x, camp_model.walkway_floor(hero_tower, hero_at), hero_at.y)
 	hero_floor = movement.y
 	hero_height = maxf(0.0, feet - hero_floor)
 	if grounded and hero_height <= STEP_HEIGHT:
@@ -2661,7 +2719,10 @@ func step_player(delta: float) -> void:
 		hero_hp = minf(hero_max_hp, hero_hp + perk_value("medic") * delta)
 	if pinned_by == null and not input_blocked:
 		aim_search = maxf(0.0, aim_search - delta)
-		if firing_by_itself() and fire_delay <= 0 and reload_time <= 0 and aim_search <= 0:
+		var manual_trigger := firing or ui.touch_fire or joy_fire
+		# On a raised position, a deliberate shot uses the 3-D reticle even with auto-aim enabled.
+		var automatic := firing_by_itself() and not (hero_floor > 0.40 and manual_trigger and not camp_menu_open)
+		if automatic and fire_delay <= 0 and reload_time <= 0 and aim_search <= 0:
 			var target := nearest_target(hero_at, float(Rules.WEAPONS[weapon].range), null, 0.15)
 			if target == null:
 				aim_search = SEARCH_AGAIN
@@ -2670,11 +2731,12 @@ func step_player(delta: float) -> void:
 				aim_facing = direction
 				aim_hold = 0.5
 				shoot(0.0, World.to_3d(target.at, aim_height(target)))
-		elif not firing_by_itself() and (firing or ui.touch_fire or joy_fire):
+		elif not automatic and manual_trigger:
 			var target := reticle_target(float(Rules.WEAPONS[weapon].range))
 			var horizontal := planar(target) - hero_at
 			if horizontal.length_squared() > 0.01:
 				direction = horizontal.normalized()
+			if horizontal.length_squared() > 0.01 or (hero_floor > 0.40 and target.y < muzzle_height() - 0.2):
 				shoot(0.0, target)
 	var travelled := previous.distance_to(hero_at)
 	stepping += travelled * 4.25
@@ -2699,7 +2761,7 @@ func step_player(delta: float) -> void:
 func jump() -> void:
 	if struggle():
 		return
-	if hero_tower.has("watch_slot"):
+	if hero_tower.has("watch_slot") or hero_tower.has("catwalk"):
 		return
 	if active and not paused and hero_height == 0 and jump_speed <= 0:
 		jump_speed = 4.7
@@ -2707,6 +2769,7 @@ func jump() -> void:
 func update_camera(delta: float, immediate := false) -> void:
 	var at := World.to_3d(hero_at, hero_altitude())
 	var shoulder_limit := 0.20 if hero_tower.has("watch_slot") else 0.65
+	world.camera.elevated = hero_floor > 0.40
 	world.camera.head_eye = _hero_head_eye() if active and world.camera.is_first_person() else Vector3.INF
 	world.camera.track(at, shoulder_aim, delta, clip_camera, immediate, shoulder_limit)
 	sync_first_person_hero()
@@ -2802,7 +2865,7 @@ func cycle_view() -> void:
 
 func clip_camera(start: Vector3, end: Vector3) -> float:
 	var hit := minf(1.0, obstacle_hit(start, end, null, 0.14))
-	if not hero_tower.is_empty():
+	if hero_tower.has("roof"):
 		hit = minf(hit, roof_hit(start, end))
 	return hit
 
@@ -3035,7 +3098,8 @@ func shoot(elevation := 0.0, aim := Vector3.INF) -> void:
 	if not aim.is_finite():
 		aim = chest + World.to_3d(direction, elevation).normalized() * float(spec.range)
 	var ray := (aim - muzzle).normalized()
-	if ray.dot(World.to_3d(direction)) < 0.2:
+	# A near-vertical shot has a small horizontal dot even if it correctly meets the reticle.
+	if ray.dot(World.to_3d(direction)) < 0.2 and not (hero_floor > 0.40 and ray.y < -0.60):
 		ray = (aim - chest).normalized()        # the gun is not pointing there yet (turning): fire from the chest line
 	var fired := false
 	for i in int(spec.pellets):
@@ -3046,7 +3110,8 @@ func shoot(elevation := 0.0, aim := Vector3.INF) -> void:
 		if int(spec.pellets) > 1:
 			angle = lerpf(-spread, spread, float(i) / (int(spec.pellets) - 1)) + angle * 0.25
 		var lift := randf_range(-spread, spread) * 0.35
-		fire_bullet(chest, muzzle, ray.rotated(Vector3.UP, angle).rotated(ray.cross(Vector3.UP).normalized(), lift), spec.speed, spec.life, float(spec.damage) * (1.0 + perk_value("firepower")), null, tracer, int(spec.get("pierce", 0)), true)
+		var spread_axis := ray.cross(Vector3.UP).normalized() if absf(ray.y) < 0.999 else Vector3.RIGHT
+		fire_bullet(chest, muzzle, ray.rotated(Vector3.UP, angle).rotated(spread_axis, lift), spec.speed, spec.life, float(spec.damage) * (1.0 + perk_value("firepower")), null, tracer, int(spec.get("pierce", 0)), true)
 		fired = true
 	if fired:
 		if tutorial != null:
@@ -3316,7 +3381,9 @@ func strike_structure(e: Enemy, id: String, amount: float) -> void:
 		var sid := e.strike_segment if e.strike_segment != "" else camp.fence_segment_at(e.at)
 		if sid == "" or not camp.fence_segments.has(sid):
 			return
-		if camp.damage_fence_segment(sid, amount) <= 0.0:
+		# Perimeter material absorbs part of each enemy blow. Max HP, repair costs and stored segment HP stay the same.
+		var resisted := amount * SiegeBalance.fence_damage_scale(camp.of(CampState.FENCE).level)
+		if camp.damage_fence_segment(sid, resisted) <= 0.0:
 			return
 		camp_shake = 0.18
 		if camp_warning <= 0.0 and camp.operational(id):
@@ -3339,7 +3406,7 @@ func spawn_enemy(kind := "", position := Vector2.INF) -> Enemy:
 	next_enemy_id += 1
 	var in_pack := kind == "" and pack_left > 0
 	e.kind = kind if kind != "" else wave_kind()
-	e.golden = kind == "" and float(night_mods.golden_share) > 0.0 and night_roll() < float(night_mods.golden_share)
+	e.golden = e.kind != SiegeBalance.KAMIKAZE and kind == "" and float(night_mods.golden_share) > 0.0 and night_roll() < float(night_mods.golden_share)
 	var p: Dictionary = Rules.ENEMIES[e.kind]
 	var edge: int = group_edge if spawn_sides.has(group_edge) else spawn_sides[randi() % spawn_sides.size()]
 	e.assault_segment = group_assault if kind == "" and night >= 2 and phase == "night" else ""
@@ -3636,6 +3703,7 @@ func step_enemies(delta: float) -> void:
 		e.node.position = World.to_3d(e.at, e.floor_height + absf(sin(e.step)) * 0.024)
 		e.node.rotation = Vector3(0.086, facing(heading), 0.047 * cos(e.step))
 		e.pose.step(e.step, minf(0.56, stride / maxf(delta * 3.8, 0.001)), -0.67 if e.at.distance_squared_to(target) < 2.7 else -0.14)
+	flush_kamikaze_detonations()
 	targets_cached = false
 	separate_enemies()
 	step_corpses(delta)
@@ -3956,6 +4024,10 @@ func start_enemy_strike(e: Enemy, kind: String, structure := "", segment := "") 
 	e.strike_structure = structure
 	e.strike_segment = segment
 	e.strike_move = "strike"
+	if e.kind == SiegeBalance.KAMIKAZE:
+		e.strike_kind = "kamikaze"
+		set_kamikaze_arming(e, true)
+		return
 	var moves: Dictionary = p.get("moves", {})
 	if moves.has("swipe") and randf() < float(p.get("swipe_chance", 0.0)) and e.anim != null and e.anim.has_role("swipe"):
 		e.strike_move = "swipe"
@@ -4018,7 +4090,70 @@ func try_enemy_jump(e: Enemy, target: Vector2) -> bool:
 	e.anim.play("jump_attack", e.strike_duration)
 	return true
 
+## Use the pooled body's existing overlay; one update at fuse entry, no per-frame material writes.
+func set_kamikaze_arming(e: Enemy, value: bool) -> void:
+	if e.kind != SiegeBalance.KAMIKAZE or e.kamikaze_arming == value:
+		return
+	e.kamikaze_arming = value
+	if is_instance_valid(e.node):
+		glow(e.node, SiegeBalance.FUSE_COLOR if value else SiegeBalance.READY_COLOR)
+	if value:
+		if e.anim != null and e.anim.has_role("strike"):
+			e.anim.play("strike", SiegeBalance.FUSE)
+		if e.at.distance_squared_to(hero_at) <= 64.0:
+			play_sound("phase", -18.0, 1.65)
+			if e.at.distance_squared_to(hero_at) <= 16.0 and not camp_shelters(hero_at):
+				ui.notice("Камикадзе! Отойди!")
+
+## Only the authoritative simulation calls this. A shot that kills the zombie during the fuse cancels it.
+func detonate_kamikaze(e: Enemy) -> void:
+	if e.hp <= 0.0 or coop_is_guest():
+		return
+	e.hp = 0.0
+	hit_around(e, SiegeBalance.REACH, e.damage, SiegeBalance.PUSH, false, true)
+	# Hurt one real segment, not the aggregate or the panels beside it. Check shelter before opening a breach.
+	var sid := e.strike_segment
+	if sid == "" or not camp.fence_segments.has(sid) or not camp.fence_segment_standing(sid):
+		sid = camp.fence_segment_at(e.at)
+	var fence_reach: float = camp_model.fence_segment_distance(sid, e.at) if sid != "" and is_instance_valid(camp_model) else INF
+	var p: Dictionary = Rules.ENEMIES[e.kind]
+	if fence_reach <= SiegeBalance.REACH:
+		e.strike_segment = sid
+		strike_structure(e, CampState.FENCE, e.damage * float(p.building))
+	else:
+		var struck := camp_target_structure(e.at)
+		if struck != "" and struck != CampState.FENCE and camp_structure_distance(struck, e.at) <= SiegeBalance.REACH:
+			strike_structure(e, struck, e.damage * float(p.building) * 0.68)
+	show_kamikaze_burst(e.at, e.floor_height)
+	if coop_is_host():
+		coop_world.broadcast_enemy_dead(e.net_id, e.kind, World.to_3d(e.at, e.floor_height))
+	kamikaze_detonations.append(e)
+
+## Pure presentation, also used by guest clients for the host's confirmed event.
+func show_kamikaze_burst(at: Vector2, height: float) -> void:
+	spark(at, height + 0.62, 1.50)
+	if at.distance_squared_to(hero_at) <= 225.0:
+		play_sound("hit", -5.0, 0.54)
+
+func flush_kamikaze_detonations() -> void:
+	for e in kamikaze_detonations:
+		detection.remove(e.detection_id)
+		enemies.erase(e)
+		if is_instance_valid(e.bar):
+			e.bar.queue_free()
+		e.bar = null
+		if is_instance_valid(e.node):
+			release_enemy(e.kind, e.node)
+	kamikaze_detonations.clear()
+
 func advance_enemy_strike(e: Enemy, delta: float) -> void:
+	if e.strike_kind == "kamikaze":
+		e.strike_time += delta
+		if e.strike_time >= SiegeBalance.FUSE:
+			detonate_kamikaze(e)
+		elif e.anim != null:
+			e.anim.move(0.0, delta)
+		return
 	if e.strike_kind == "jump":
 		advance_enemy_jump(e, delta)
 		return
@@ -4103,7 +4238,7 @@ func land_enemy_jump(e: Enemy, jump: Dictionary) -> void:
 		detection.hear(e.detection_id, e.at, hero_at)
 
 ## Hero and fighters within `reach` of a boss (in front of it only when `front_only`) take the blow.
-func hit_around(e: Enemy, reach: float, damage: float, push: float, front_only: bool) -> void:
+func hit_around(e: Enemy, reach: float, damage: float, push: float, front_only: bool, same_floor := false) -> void:
 	var ahead := Vector2(sin(e.node.rotation.y), cos(e.node.rotation.y))
 	var hero_close := e.at.distance_squared_to(hero_at) <= pow(reach + PLAYER_RADIUS, 2)
 	if hero_close and not camp_shelters(hero_at) and absf(hero_altitude() - e.floor_height) < 0.66 and (not front_only or ahead.dot(e.at.direction_to(hero_at)) > -0.1):
@@ -4122,7 +4257,8 @@ func hit_around(e: Enemy, reach: float, damage: float, push: float, front_only: 
 	for unit in hunt_fighters:
 		if not squad.active(unit) or e.at.distance_squared_to(unit.at) > pow(reach + Squad.RADIUS, 2) or camp_shelters(unit.at):
 			continue
-		if front_only and ahead.dot(e.at.direction_to(unit.at)) <= -0.1:
+		if (front_only and ahead.dot(e.at.direction_to(unit.at)) <= -0.1) \
+				or (same_floor and absf(unit.floor_height - e.floor_height) >= 0.66):
 			continue
 		squad.hurt(self, unit, damage)
 		spark(e.at.lerp(unit.at, 0.5), 1.0, 0.1)
@@ -4415,7 +4551,8 @@ func interact_nearby() -> void:
 		return
 	if not camp_menu_open and claim_supply_nearby():
 		return
-	if tower_at_hero().has("watch_slot") and use_tower():
+	var raised: Dictionary = tower_at_hero()
+	if (raised.has("watch_slot") or raised.has("catwalk")) and use_tower():
 		return
 	if near_tent() and camp.of(CampState.HQ).destroyed() and not camp_menu_open:
 		repair_structure(CampState.HQ)
@@ -4600,8 +4737,9 @@ func flash(at: Vector3, ray: Vector3, size: float) -> void:
 func step_projectiles(delta: float) -> void:
 	for i in range(projectiles.size() - 1, -1, -1):
 		var p := projectiles[i]
+		var flight_step := minf(delta, p.life)
 		p.life -= delta
-		var end := p.at + p.velocity * delta
+		var end := p.at + p.velocity * flight_step
 		var best := obstacle_hit(p.at, end, null, 0.045)
 		var target := -1
 		for index in enemies.size():

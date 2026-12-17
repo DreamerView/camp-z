@@ -7,6 +7,8 @@
 class_name CoopWorld
 extends Node
 
+const Difficulty = preload("res://scripts/run_difficulty.gd")
+
 const Rules = preload("res://scripts/rules.gd")
 const World = preload("res://scripts/world.gd")
 const Survivors = preload("res://scripts/survivor_config.gd")
@@ -19,6 +21,7 @@ const ENEMY_PREDICT_TIME := 0.15
 const ENEMY_MAX_VISUAL_SPEED := 20.0
 const CAMP_INTERVAL := 0.25
 const ENEMY_RETREAT := 32 # reserved bit beyond the existing strike animation fields
+const ENEMY_KAMIKAZE_ARMED := 64  # additive in the existing flags byte; packet size does not change
 const SUPPLY_TAIL := 0xDA
 const SUPPLY_PREVIEW_TAIL := 0xDB
 const ANIM_ROLES := ["", "strike", "swipe", "jump_attack", "maul"]
@@ -138,7 +141,8 @@ func _ask_lan_join(now: int) -> void:
 	client.send_direct(client.host, CoopClient.EVENT, var_to_bytes({"e": "join_ready", "lan_sync": lan_sync_request}))
 
 func send_seed(target := 0) -> void:
-	var data := var_to_bytes({"e": "seed", "seed": game.nights.run_seed})
+	var data := var_to_bytes({"e": "seed", "seed": game.nights.run_seed,
+		"difficulty": game.run_difficulty})
 	if target != 0:
 		client.send_direct(target, CoopClient.EVENT, data)
 	else:
@@ -154,6 +158,7 @@ func send_camp(target := 0) -> void:
 
 func send_night_begin(context, wave: String) -> void:
 	client.send_event({"e": "night_begin", "state": game.nights.state(), "wave": wave,
+		"difficulty": game.run_difficulty,
 		"remaining": game.remaining, "phase_time": game.phase_time})
 
 func send_perimeter_alert(side: int, gate: bool) -> void:
@@ -163,8 +168,11 @@ func send_day_begin(bonus: int) -> void:
 	client.send_event({"e": "day_begin", "night": game.night, "bonus": bonus, "phase_time": game.phase_time,
 		"perk_delay": game.dawn_perk_delay, "collapse": true})
 
-func broadcast_enemy_dead(net_id: int, kind: String) -> void:
-	client.send_event({"e": "enemy_dead", "id": net_id, "kind": kind})
+func broadcast_enemy_dead(net_id: int, kind: String, burst := Vector3.INF) -> void:
+	var event := {"e": "enemy_dead", "id": net_id, "kind": kind}
+	if burst.is_finite():
+		event["burst"] = burst
+	client.send_event(event)
 
 func send_hero_hit(player_id: int, amount: float, push: Vector2) -> void:
 	client.send_direct(player_id, CoopClient.EVENT,
@@ -327,6 +335,8 @@ func build_snapshot(advance_seq := true) -> PackedByteArray:
 			flags |= 1
 		if e.retreating:
 			flags |= ENEMY_RETREAT
+		elif e.kamikaze_arming:
+			flags |= ENEMY_KAMIKAZE_ARMED
 		var striking: bool = not e.retreating and (e.strike_time >= 0.0 or e.pinning)
 		if striking:
 			flags |= 2
@@ -488,6 +498,7 @@ func _on_player_joined(id: int, guest_ready := false) -> void:
 	if game.phase == "night" and game.nights.context != null:
 		client.send_direct(id, CoopClient.EVENT, var_to_bytes({"e": "night_begin", "state": game.nights.state(),
 			"wave": "Волна приближается · %d заражённых" % game.remaining,
+			"difficulty": game.run_difficulty,
 			"remaining": game.remaining, "phase_time": game.phase_time}))
 	# a reconnecting player (same device token) gets their kit back, and the purchase ledger reseeds from it
 	_restore_guest_kit(id)
@@ -718,10 +729,11 @@ func _on_event(from: int, event: Dictionary) -> void:
 			if is_guest() and event.get("kit") is Dictionary:
 				game.apply_kit_restore(event.kit)
 		"seed":
-			if is_guest():
+			if is_guest() and from == client.host:
 				game.nights.new_run(int(event.get("seed", 0)))
+				game.run_difficulty = Difficulty.valid_id(event.get("difficulty", Difficulty.DEFAULT))
 		"night_begin":
-			if is_guest():
+			if is_guest() and from == client.host:
 				game.apply_remote_night(event)
 		"perimeter_alert":
 			if is_guest() and from == client.host and int(event.get("night", 0)) == game.night:
@@ -742,8 +754,16 @@ func _on_event(from: int, event: Dictionary) -> void:
 					lan_sync_world_seen = false
 				game.ui.refresh()
 		"enemy_dead":
-			if is_guest():
-				_guest_enemy_dead(int(event.get("id", 0)))
+			if is_guest() and from == client.host:
+				var raw_burst: Variant = event.get("burst")
+				var burst := Vector3.INF
+				if raw_burst is Vector3 and event.get("kind") == "zombie_kamikaze":
+					burst = raw_burst
+				var at := Vector2(burst.x, burst.z)
+				var detonated := burst.is_finite() and Rules.WORLD.has_point(at) and absf(burst.y) < 20.0
+				if detonated and game.active:
+					game.show_kamikaze_burst(at, burst.y)
+				_guest_enemy_dead(int(event.get("id", 0)), not detonated, detonated)
 		"hero_hit":
 			if is_guest():
 				var push := Vector2.ZERO
@@ -762,13 +782,13 @@ func _on_event(from: int, event: Dictionary) -> void:
 			if is_guest():
 				game.ui.notice(str(event.get("text", "Хозяин отказал")))
 		"handover":
-			if is_guest():
+			if is_guest() and from == client.host:
 				handover_parts[int(event.get("part", 0))] = event.get("data", {})
 				handover_total = int(event.get("parts", 0))
 				if takeover_pending and _handover_complete():
 					apply_dump(_handover_assembled())
 
-func _guest_enemy_dead(net_id: int, hit_effect := true) -> void:
+func _guest_enemy_dead(net_id: int, hit_effect := true, vanished := false) -> void:
 	var e = enemy_proxies.get(net_id, null)
 	if e == null:
 		return
@@ -780,7 +800,7 @@ func _guest_enemy_dead(net_id: int, hit_effect := true) -> void:
 		e.bar = null
 	if hit_effect and not e.retreating:
 		game.spark(e.at, 0.9, 0.27)
-	if e.anim != null and e.anim.has_role("dead"):
+	if not vanished and e.anim != null and e.anim.has_role("dead"):
 		var body = game.get_script().Corpse.new()
 		body.node = e.node
 		body.anim = e.anim
@@ -903,6 +923,8 @@ func _spawn_enemy_proxy(rec: Dictionary, proxy := true) -> void:
 	enemy_proxies[e.net_id] = e
 	if proxy:
 		_mark_retreat_proxy(e, int(rec.flags))
+		if not e.retreating and int(rec.flags) & ENEMY_KAMIKAZE_ARMED != 0:
+			game.set_kamikaze_arming(e, true)
 	if p.get("boss", false) and not e.retreating:
 		game.ui.notice("%s вышел на лагерь" % p.get("title", "Босс"))
 
@@ -924,7 +946,10 @@ func _update_enemy_proxy(e, rec: Dictionary, interval: float) -> void:
 	game.show_enemy_bar(e)
 	var flags := int(rec.flags)
 	_mark_retreat_proxy(e, flags)
-	if flags & 2 != 0 and e.anim != null:
+	var arming: bool = not e.retreating and flags & ENEMY_KAMIKAZE_ARMED != 0
+	if arming != e.kamikaze_arming:
+		game.set_kamikaze_arming(e, arming)
+	if not arming and flags & 2 != 0 and e.anim != null:
 		var role: String = ANIM_ROLES[(flags >> 2) & 7]
 		if role != "" and e.strike_move != role and e.anim.has_role(role):
 			e.anim.play(role)
@@ -997,7 +1022,7 @@ func build_handover_parts() -> Array:
 			"spawn_sides": Array(game.spawn_sides), "pack_from": [game.pack_from.x, game.pack_from.y],
 			"dawn_perk_delay": game.dawn_perk_delay, "group_assault": game.group_assault,
 			"group_number": game.group_number, "group_alerted": game.group_alerted},
-		"night": night_state, "camp": game.camp.snapshot(), "money": game.economy.money,
+		"night": night_state, "difficulty": game.run_difficulty, "camp": game.camp.snapshot(), "money": game.economy.money,
 		"totals": game.economy.totals.duplicate(), "kills": game.kills, "score": game.score,
 		"next_enemy": game.next_enemy_id,
 		"supply": game.supply_drop.state(), "supply_rng": game.supply_drop.rng.state,
@@ -1074,6 +1099,8 @@ func apply_dump(data: Dictionary) -> void:
 		e.strike_time = float(arr[17])
 		e.strike_kind = str(arr[18])
 		e.strike_move = str(arr[19])
+		if e.strike_kind == "kamikaze" and e.strike_time >= 0.0:
+			game.set_kamikaze_arming(e, true)
 		e.hold = float(arr[20])
 		e.attack = float(arr[21])
 		if arr.size() >= 27:
@@ -1128,11 +1155,12 @@ func apply_dump(data: Dictionary) -> void:
 	if (phase.get("pack_from", []) as Array).size() == 2:
 		game.pack_from = Vector2(float(phase.pack_from[0]), float(phase.pack_from[1]))
 	var night_state: Dictionary = (data.get("night", {}) as Dictionary).duplicate()
+	game.run_difficulty = Difficulty.valid_id(data.get("difficulty", game.run_difficulty))
 	game.nights.apply_state(night_state)
 	if game.nights.context != null and int(night_state.get("rng", 0)) != 0:
 		game.nights.context.rng.state = int(night_state.rng)
 	if game.nights.context != null:
-		game.night_mods = game.nights.context.values
+		game.night_mods = Difficulty.apply(game.nights.context.values, game.run_difficulty)
 	game.economy.money = int(data.get("money", game.economy.money))
 	game.economy.totals = (data.get("totals", {}) as Dictionary).duplicate()
 	game.kills = int(data.get("kills", game.kills))
@@ -1165,8 +1193,9 @@ func reconstruct_takeover() -> void:
 		e.damage = float(p.damage) * (1.0 + maxi(0, game.night - 3) * 0.045)
 		e.strike_duration = float(p.get("strike", game.get_script().STRIKE_DURATION))
 		e.strike_impact = float(p.get("impact", game.get_script().STRIKE_IMPACT))
-		e.strike_time = -1.0
-		e.strike_kind = ""
+		# A visible fuse can still finish after an abrupt host loss; without a timer sample restart the fuse fairly.
+		e.strike_time = 0.0 if e.kamikaze_arming else -1.0
+		e.strike_kind = "kamikaze" if e.kamikaze_arming else ""
 		e.strike_structure = ""
 		e.strike_segment = ""
 		e.strike_player = 0

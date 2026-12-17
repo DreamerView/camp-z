@@ -10,6 +10,7 @@ const GROUND_MARKER = preload("res://shaders/ground_marker.gdshader")
 const INFECTED = preload("res://shaders/infected.gdshader")
 const SKY = preload("res://shaders/meadow_sky.gdshader")
 const SCENERY = preload("res://shaders/scenery.gdshader")
+const WorldSeason = preload("res://scripts/world_season.gd")
 const TRAIL_SURFACE = preload("res://assets/textures/forest_floor.jpg")
 const TURF_SURFACE = preload("res://assets/textures/meadow_turf.jpg")
 ## The town's road mask: loaded only with the town (ADR-0019; tools/build_web.py leaves it out of the build
@@ -153,6 +154,7 @@ var lamp_limit := 8
 var lantern_allowed := true
 var fire_particles := 1.0
 var decor_batches: Array[MultiMesh] = []
+var decor_kinds := {}
 var decor_density := 1.0
 var environment := Environment.new()
 var paint := ShaderMaterial.new()
@@ -164,6 +166,10 @@ var board_paint := ShaderMaterial.new()
 var shadow_plane := PlaneMesh.new()
 var horizon := ShaderMaterial.new()
 var night_light := 0.0
+var season := WorldSeason.SUMMER
+var season_ambient := DAY_AMBIENT
+var season_fog := DAY_FOG
+var season_sun := DAY_SUN
 ## The quality level's sun shadow reach (Quality.PRESETS shadow_distance), set by Quality.apply_shadows.
 ## At night light_for_night scales it down (NIGHT_SHADOW_SCALE): moon shadows past ~15 m are invisible in the
 ## dark and fog, but their casters still cost the shadow pass.
@@ -269,6 +275,22 @@ func frame_menu() -> void:
 	light_for_night(false, 3.0)
 	camera.frame_camp()
 
+## Updates existing materials and lights once. Collision, shadows and visible range are unchanged.
+func set_season(index: int) -> void:
+	index = WorldSeason.valid(index)
+	if season == index:
+		return
+	season = index
+	season_ambient = WorldSeason.AMBIENT[season]
+	season_fog = WorldSeason.FOG[season]
+	season_sun = WorldSeason.SUN[season]
+	ground_paint.set_shader_parameter("season", season)
+	horizon.set_shader_parameter("season", season)
+	foliage_paint.set_shader_parameter("season_tint", WorldSeason.FOLIAGE[season])
+	grass_paint.set_shader_parameter("season_tint", WorldSeason.FOLIAGE[season])
+	set_decor_density(decor_density)
+	light_for_night(night_light > 0.5, 0.0)
+
 func set_night_mood(values: Dictionary, immediate := false) -> void:
 	mood_target = mood_of(values)
 	if immediate:
@@ -291,12 +313,12 @@ func light_for_night(is_night: bool, delta: float) -> void:
 	var tint := Color(mood.tint_r, mood.tint_g, mood.tint_b)
 	var tinted := float(mood.tint) * night_light
 	var fogged := float(mood.fog) * night_light
-	environment.ambient_light_color = DAY_AMBIENT.lerp(NIGHT_AMBIENT, night_light).lerp(tint, tinted * 0.7)
+	environment.ambient_light_color = season_ambient.lerp(NIGHT_AMBIENT, night_light).lerp(tint, tinted * 0.7)
 	environment.ambient_light_energy = lerpf(DAY_AMBIENT_ENERGY, 0.52, night_light) * lerpf(1.0, mood.ambient, night_light)
-	sun.light_color = DAY_SUN.lerp(NIGHT_SUN, night_light).lerp(tint, tinted * 0.8)
+	sun.light_color = season_sun.lerp(NIGHT_SUN, night_light).lerp(tint, tinted * 0.8)
 	sun.light_energy = lerpf(DAY_SUN_ENERGY, 0.42, night_light) * lerpf(1.0, mood.sun, night_light)
 	# fog night: a pale, near wall of fog; the camera stops drawing what the fog hides (cheaper on phones)
-	environment.fog_light_color = DAY_FOG.lerp(NIGHT_FOG, night_light).lerp(tint * 0.42, tinted * 0.6).lerp(Color("#5d6670"), fogged * 0.8)
+	environment.fog_light_color = season_fog.lerp(NIGHT_FOG, night_light).lerp(tint * 0.42, tinted * 0.6).lerp(Color("#5d6670"), fogged * 0.8)
 	environment.fog_depth_begin = lerpf(9.0, 2.5, fogged)
 	environment.fog_depth_end = lerpf(lerpf(58.0, 46.0, night_light), mood.fog_end, fogged)
 	environment.fog_density = lerpf(lerpf(DAY_FOG_DENSITY, 0.94, night_light), 1.0, fogged)
@@ -380,7 +402,11 @@ func set_fire_particles(share: float) -> void:
 func set_decor_density(share: float) -> void:
 	decor_density = clampf(share, 0.0, 1.0)
 	for mesh in decor_batches:
-		mesh.visible_instance_count = -1 if decor_density >= 1.0 else ceili(mesh.instance_count * decor_density)
+		update_decor_density(mesh)
+
+func update_decor_density(mesh: MultiMesh) -> void:
+	var share := decor_density * WorldSeason.decor_share(season, str(decor_kinds[mesh]))
+	mesh.visible_instance_count = -1 if share >= 1.0 else ceili(mesh.instance_count * share)
 
 ## Low flames over the camp fire's logs: a dozen soft additive cards, one shared material, no shadow.
 func make_flames() -> void:
@@ -1267,7 +1293,8 @@ func batch_props(id: String, transforms: Array, batch_name := "") -> void:
 	var batch := batch_mesh(label, geometry.mesh, transforms, local, material, id not in DECORATIONS)
 	if id in DECORATIONS:
 		decor_batches.append(batch.multimesh)
-		batch.multimesh.visible_instance_count = -1 if decor_density >= 1.0 else ceili(transforms.size() * decor_density)
+		decor_kinds[batch.multimesh] = id
+		update_decor_density(batch.multimesh)
 	if id not in DECORATIONS and batch_name.is_empty():
 		var size := Vector3(1.78, 1.0, 1.20)
 		for house: Array in SCENERY_BUILDINGS:

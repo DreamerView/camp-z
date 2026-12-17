@@ -85,9 +85,18 @@ func verify() -> void:
 	game.cycle_view()
 	assert(cam.view == 3, "far -> first person")
 	game.cycle_view()
-	assert(cam.view == 0, "first person wraps to close")
-	assert(int(game.settings.get_value("options", "view", -1)) == 0, "saved")
-	cam.set_view(4)
+	assert(cam.view == cam.TIGHT_SHOULDER and not cam.is_first_person(), "first person advances to tight shoulder")
+	assert(int(game.settings.get_value("options", "view", -1)) == cam.TIGHT_SHOULDER, "tight shoulder saved")
+	cam.reset()
+	game.update_camera(0, true)
+	assert(cam.arm < arms[0] and game.hero_model.is_visible_in_tree(), "tight shoulder is closer and keeps the world body")
+	var torso: Vector3 = game.hero_model.global_position + Vector3.UP * 1.10
+	assert(viewport.has_point(cam.unproject_position(torso)), "player silhouette remains framed")
+	cam.track(game.hero_model.global_position, false, 0.0, func(_start, _end): return 0.35, true)
+	assert(cam.arm > 0.0 and cam.arm < cam.VIEWS[cam.TIGHT_SHOULDER] * 0.35, "obstacle shortens tight boom inside wall clearance")
+	game.cycle_view()
+	assert(cam.view == 0, "tight shoulder wraps to close")
+	cam.set_view(5)
 	assert(cam.view == 1, "an index past the list becomes the normal view")
 	# aiming pulls in, but never further out than the chosen view
 	cam.set_view(0)
@@ -98,5 +107,5 @@ func verify() -> void:
 	game.shoulder_aim = false
 	cam.set_view(1)
 	game.save_options()
-	print("PASS views: close / normal / far / first person (offset eye, all five equipped view models have arms, hidden body and restored third person), cycled and saved")
+	print("PASS views: close / normal / far / first person / tight shoulder (offset eye, all five equipped view models have arms, hidden body and restored third person), cycled and saved")
 	quit()

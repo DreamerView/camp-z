@@ -379,6 +379,7 @@ var ability_cap: Control
 var ability_icon: TextureRect
 var ability_name: Label
 var ability_state: Label
+var radio_button: TapButton
 var camp_menu: CampMenu
 var radar: Radar # created only by the opt-in detection benchmark
 var reticle := Reticle.new()
@@ -643,6 +644,8 @@ func make_bag() -> void:
 	bag_panel = cluster(Control.PRESET_BOTTOM_RIGHT, Style.fade("bottom_right", Vector4(70, 12, 26, 22)))
 	bag_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	var stack := Style.column(bag_panel, 5)
+	if not has_touch:
+		make_radio(stack)
 	slots = CombatArt.Slots.new()
 	stack.add_child(slots)
 	var rounds := Style.row(stack, 8)
@@ -752,6 +755,7 @@ func make_touch() -> void:
 	ability_touch = round_button("aim", "", false, 32)
 	ability_touch.pressed.connect(game.activate_ability)
 	ability_touch.hide()
+	make_radio(touch_layer)
 	menu_toggle = round_button("pause", "", false, 27)
 	menu_toggle.pressed.connect(func(): game.set_pause(true))
 	view_toggle = round_button("eye", "", false, 23)
@@ -800,6 +804,32 @@ func plate_button(title: String, icon: String, action: Callable) -> TapButton:
 	widget.add_theme_stylebox_override("disabled", Style.flat(Style.DARK, 12, 4))
 	widget.add_theme_color_override("font_disabled_color", Style.MUT)
 	return widget
+
+func make_radio(parent: Control) -> void:
+	radio_button = button("", parent, MusicManager.radio.toggle)
+	radio_button.custom_minimum_size = Vector2(60, 38) if has_touch else Vector2(132, 28)
+	radio_button.size_flags_horizontal = Control.SIZE_SHRINK_END
+	radio_button.add_theme_font_size_override("font_size", 13)
+	radio_button.add_theme_color_override("font_color", Style.SOFT)
+	if has_touch:
+		radio_button.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	MusicManager.radio.changed.connect(refresh_radio)
+	refresh_radio()
+
+func refresh_radio() -> void:
+	var station = MusicManager.radio
+	radio_button.text = ("Радио ✓" if station.enabled else "Радио") if has_touch else ("K  Радио: вкл" if station.enabled else "K  Радио: выкл")
+	var color := Style.ORANGE if station.enabled else Style.SOFT
+	for font in ["font_color", "font_hover_color", "font_pressed_color"]:
+		radio_button.add_theme_color_override(font, color)
+	if not station.status_text.is_empty():
+		radio_button.tooltip_text = station.status_text
+		if visible and radio_button.is_visible_in_tree():
+			notice(station.status_text)
+	elif station.loading:
+		radio_button.tooltip_text = "Загрузка эфира…"
+	else:
+		radio_button.tooltip_text = station.current_title if station.enabled else "Включить игровое радио"
 
 # ---------------------------------------------------------------- the ability
 
@@ -917,8 +947,8 @@ func context_action() -> Dictionary:
 	if game.supply_in_reach():
 		return {"text": "Открыть ящик с припасами", "do": "supplies"}
 	var tower: Dictionary = game.tower_at_hero()
-	if tower.has("watch_slot"):
-		return {"text": tower_prompt(false), "do": "tower"}
+	if tower.has("watch_slot") or tower.has("catwalk"):
+		return {"text": tower_prompt(false, tower), "do": "tower"}
 	var spot: String = game.menu_spot()
 	if spot != "":
 		return {"text": building_prompt(spot, false), "do": "tent" if spot == "camp" else "building"}
@@ -940,8 +970,9 @@ func context_action() -> Dictionary:
 	return {}
 
 ## A watchtower (ADR-0025): up to its deck from the stairs' foot, down from the deck.
-func tower_prompt(key_hint: bool) -> String:
-	return "%s%s" % ["E  " if key_hint else "", "Спуститься" if not game.hero_tower.is_empty() else "Подняться на вышку"]
+func tower_prompt(key_hint: bool, tower := {}) -> String:
+	var label := "Подняться на стену" if tower.has("catwalk") else "Подняться на вышку"
+	return "%s%s" % ["E  " if key_hint else "", "Спуститься" if not game.hero_tower.is_empty() else label]
 
 ## A shut gate (ADR-0025): out of the camp from inside, into it from outside.
 func gate_prompt(key_hint: bool) -> String:
@@ -1058,6 +1089,7 @@ func refresh() -> void:
 	var journal_open: bool = game.camp_menu_open
 	var clear := not journal_open
 	vital_panel.visible = clear or not has_touch
+	radio_button.visible = clear and game.active
 	clock_panel.visible = clear and (game.tutorial == null or not is_day)
 	map_position_panel.visible = clear and not night_view.boss_panel.visible
 	quest_panel.visible = clear and quest_shown != "" and not ability_covers_quest()
@@ -1229,8 +1261,12 @@ func layout_touch() -> void:
 	var money_right := -136.0
 	set_offsets(gold_chip, Vector4(money_right - 120, 12, money_right, 38))
 	set_offsets(touch_kills_label, Vector4(money_right - 120, 38, money_right, 56))
-	set_offsets(weapon_chip, Vector4(-192, 78, -16, 128))
-	set_offsets(combat_streak, Vector4(-16 - CombatArt.Streak.WIDTH, 130, -16, 130 + CombatArt.Streak.HEIGHT))
+	# Keep the radio below the top controls and directly above the weapon chip.
+	var weapon_top := 116.0
+	set_offsets(radio_button, Vector4(-92, weapon_top - 46, -16, weapon_top - 8))
+	set_offsets(weapon_chip, Vector4(-192, weapon_top, -16, weapon_top + 50))
+	var streak_top := weapon_top + 52
+	set_offsets(combat_streak, Vector4(-16 - CombatArt.Streak.WIDTH, streak_top, -16, streak_top + CombatArt.Streak.HEIGHT))
 	place_round(fire_button, 88, 92)
 	place_round(jump_button, 198, 62)
 	place_round(reload_button, 198, 148)

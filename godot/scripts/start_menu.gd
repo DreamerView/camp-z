@@ -23,8 +23,10 @@ const Style = preload("res://scripts/interface_style.gd")
 const Abilities = preload("res://scripts/ability_config.gd")
 const Rules = preload("res://scripts/rules.gd")
 const Story = preload("res://scripts/story/story_library.gd")
+const WorldSeason = preload("res://scripts/world_season.gd")
 const GAME_SCENE := "res://main.tscn"
 const SAVE_PATH := "user://camp_z.cfg"
+const Difficulty = preload("res://scripts/run_difficulty.gd")
 const Profile = preload("res://scripts/player_profile.gd")
 const BACKGROUND := "res://assets/ui/menu_background.jpg"
 ## Loading shares: the downloads (both packs, by bytes), building the game scene, then loading the run's models.
@@ -149,6 +151,8 @@ var coop_menu_room := ""
 var coop_play_confirmed := false
 var coop_starting := false
 var hero_play: Button
+var difficulty_button: Button
+var utility_back := Callable()
 var coop_back: Button
 var canvas: Control
 var home: Control
@@ -181,6 +185,7 @@ var look_buttons: Array[Button] = []     # "Мужчина", "Женщина"
 var aim_option: Button
 var sound_option: Button
 var graphics_option: Button
+var season_option: Button
 var fullscreen_option: Button
 var story_player: StoryPlayer   # the intro on screen, null otherwise
 var story_button: Button        # "История" on the hero page
@@ -724,6 +729,10 @@ func build_hero_page() -> void:
 	var looks := Style.row(stage, 0)
 	looks.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
 	HudScript.set_offsets(looks, Vector4(-120, -46, 120, 0))
+	difficulty_button = button("", stage, show_difficulty, false, "next")
+	difficulty_button.name = "RunDifficulty"
+	difficulty_button.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	HudScript.set_offsets(difficulty_button, Vector4(-120, -96, 120, -52))
 	var look_group := ButtonGroup.new()
 	for index in 2:
 		var look := button(["Мужчина", "Женщина"][index], looks, choose_look.bind(index == 1))
@@ -815,7 +824,7 @@ func hero_arrow(stage: Control, direction: int) -> Button:
 
 ## One page for the settings and the reading pages; show_utility fills the column anew.
 func build_utility() -> void:
-	var stack := page_head(utility, "", show_home, 680.0 if touch else 760.0)
+	var stack := page_head(utility, "", back_from_utility, 680.0 if touch else 760.0)
 	utility_title = stack.get_node("PageTitle")
 	utility_body = Style.column(stack, 10)
 	settings_options = Style.column(stack, 8)
@@ -872,6 +881,50 @@ func refresh_coop_play() -> void:
 		hero_play.disabled = true
 		hero_play.text = "Проверяем локальную сеть…"
 	story_button.visible = not joined
+	var locked := joined and (coop.legacy or not coop.is_host() or coop.room_started or coop_play_confirmed)
+	difficulty_button.disabled = locked or waiting or coop_starting
+	if joined and coop.legacy:
+		difficulty_button.text = "Сложность: средняя"
+		difficulty_button.tooltip_text = "Для этого режима действует классический баланс"
+	elif joined and not coop.is_host():
+		difficulty_button.text = "Сложность: выбирает хост"
+		difficulty_button.tooltip_text = "Гости играют на уровне сложности хоста"
+	else:
+		difficulty_button.text = "Сложность: " + Difficulty.title(Difficulty.from_settings(settings))
+		difficulty_button.tooltip_text = "Уровень сложности для следующего забега"
+
+func can_choose_difficulty() -> bool:
+	if waiting or coop_starting:
+		return false
+	if coop == null or not coop.in_room():
+		return true
+	return not coop.legacy and coop.is_host() and not coop.room_started and not coop_play_confirmed
+
+func show_difficulty() -> void:
+	if not can_choose_difficulty():
+		return
+	show_utility("Сложность", open_heroes)
+	var selected := Difficulty.from_settings(settings)
+	for id: String in Difficulty.ORDER:
+		var text: String = "%s  ·  %s" % [Difficulty.title(id), Difficulty.DESCRIPTIONS[id]]
+		var choice := button(text, utility_body, choose_difficulty.bind(id), id == selected)
+		choice.name = "Difficulty_" + id
+		choice.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		choice.custom_minimum_size.y = 46 if touch else 54
+		choice.add_theme_font_size_override("font_size", 16 if touch else 19)
+		choice.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+
+func choose_difficulty(id: String) -> void:
+	if not can_choose_difficulty():
+		return
+	var preset := Difficulty.valid_id(id)
+	settings.set_value("options", "difficulty", preset)
+	if game == null:
+		save_settings()
+	else:
+		game.settings.set_value("options", "difficulty", preset)
+		game.save_profile()
+	open_heroes()
 
 ## How dark the camp is behind a page: all over, on the left, on the right.
 func set_backdrop(over: float, left: float, right := 0.0) -> void:
@@ -991,7 +1044,16 @@ func show_settings() -> void:
 	settings_options.show()
 	refresh_options()
 
-func show_utility(title: String) -> void:
+func back_from_utility() -> void:
+	var action := utility_back
+	utility_back = Callable()
+	if action.is_valid():
+		action.call()
+	else:
+		show_home()
+
+func show_utility(title: String, back := Callable()) -> void:
+	utility_back = back
 	home.hide()
 	if hero_page.visible:
 		frame_menu_hero(false)
@@ -1046,6 +1108,20 @@ func frame_menu_hero(selecting: bool) -> void:
 	if game != null and is_instance_valid(game.menu_hero):
 		game.world.camera.frame_menu_hero(game.menu_hero, selecting, hero_framing)
 
+func season_title() -> String:
+	return WorldSeason.title(game.world.season if game != null else WorldSeason.load_choice(settings))
+
+func cycle_season() -> void:
+	var selected: int
+	if game != null:
+		selected = game.cycle_season()
+		# The game saved the fresh profile; do not overwrite its other options with the menu cache.
+		WorldSeason.save_choice(settings, selected)
+		return
+	selected = WorldSeason.next(WorldSeason.load_choice(settings))
+	WorldSeason.save_choice(settings, selected)
+	save_settings()
+
 func make_options(parent: Control) -> void:
 	profile_option = option(parent, "Имя игрока", "person", false, func(): open_profile(utility))
 	profile_option.name = "PlayerNameOption"
@@ -1053,7 +1129,15 @@ func make_options(parent: Control) -> void:
 	sound_option = option(parent, "Звук", "sound", true, toggle_sound)
 	graphics_option = option(parent, "Графика", "screen", false, cycle_quality)
 	graphics_option.tooltip_text = "Нажми, чтобы выбрать следующий уровень"
-	fullscreen_option = option(parent, "Полный экран", "fullscreen", true, toggle_fullscreen)
+	# Pair the two settings on a landscape phone to keep all rows in view.
+	var last: Control = Style.row(parent, 8) if touch else parent
+	season_option = option(last, "Сезон", "moon", false, cycle_season)
+	season_option.name = "SeasonOption"
+	season_option.tooltip_text = "Погода и вид карты. Правила игры не меняются."
+	fullscreen_option = option(last, "Полный экран", "fullscreen", true, toggle_fullscreen)
+	if touch:
+		for widget in [season_option, fullscreen_option]:
+			widget.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
 func option(parent: Control, title: String, kind: String, with_switch: bool, action: Callable) -> Button:
 	var widget := HudScript.TapButton.new()
@@ -1069,6 +1153,7 @@ func refresh_options() -> void:
 	Style.set_option(aim_option, "Автоогонь", "вкл" if auto_aim() else "выкл", auto_aim())
 	Style.set_option(sound_option, "Звук", "вкл" if sound_on() else "выкл", sound_on())
 	Style.set_option(graphics_option, "Графика", quality_title())
+	Style.set_option(season_option, "Сезон", season_title())
 	sync_fullscreen()
 
 func toggle_fullscreen() -> void:
@@ -1710,6 +1795,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			back_coop()
 		elif hero_page.visible:
 			back_from_heroes()
+		elif utility.visible:
+			back_from_utility()
 		else:
 			show_home()
 		get_viewport().set_input_as_handled()

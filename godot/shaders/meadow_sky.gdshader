@@ -1,6 +1,7 @@
 shader_type sky;
 
 uniform float night : hint_range(0.0, 1.0) = 0.0;
+uniform int season = 0;
 
 float hash_cell(vec2 p) {
 	vec3 q = fract(vec3(p.xyx) * 0.1031);
@@ -31,5 +32,12 @@ void sky() {
 		vec3 cloud_lit = mix(vec3(0.92, 0.9, 0.84), vec3(0.26, 0.28, 0.4), night);
 		vec3 cloud_shade = mix(vec3(0.62, 0.66, 0.66), vec3(0.15, 0.18, 0.28), night);
 		COLOR = mix(COLOR, mix(cloud_shade, cloud_lit, smoothstep(0.59, 0.78, bank)), clouds);
+	}
+	// Daylight changes visibly; night keeps the original contrast and silhouette readability.
+	if (season == 1) {
+		COLOR = mix(COLOR, COLOR * vec3(1.0, 0.89, 0.74), (1.0 - night) * 0.55);
+	} else if (season == 2) {
+		float gray = dot(COLOR, vec3(0.299, 0.587, 0.114));
+		COLOR = mix(COLOR, vec3(gray) * vec3(0.98, 1.03, 1.1), (1.0 - night) * 0.5);
 	}
 }

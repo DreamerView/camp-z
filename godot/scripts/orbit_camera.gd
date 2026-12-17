@@ -13,15 +13,17 @@ const MENU_CLOSE_ANGLE := -0.90
 const MENU_CLOSE_EYE_HEIGHT := 1.38
 const MENU_HERO_FOCUS_HEIGHT := 0.94
 const MENU_TRAVEL_TIME := 0.82
-## Views the V key (and the touch eye button) cycles through, as in GTA: close, normal and far behind the
-## shoulder, then first person on the hero's head (boom lengths; 0 unused there). A boom length.
-const VIEWS: Array[float] = [3.0, NORMAL_ARM, 7.0, 0.0]
-const VIEW_NAMES: Array[String] = ["Камера: близко", "Камера: обычная", "Камера: далеко", "Камера: от первого лица"]
+## Saved view indices 0–3 stay stable; the new shoulder view follows first person in the V cycle.
+const VIEWS: Array[float] = [3.0, NORMAL_ARM, 7.0, 0.0, 1.82]
+const VIEW_NAMES: Array[String] = ["Камера: близко", "Камера: обычная", "Камера: далеко", "Камера: от первого лица", "Камера: у плеча"]
 const FIRST_PERSON := 3
+const TIGHT_SHOULDER := 4
+const TIGHT_FOV := 70.0
 const FP_FOV := 72.0
 const FP_EYE_FORWARD := 0.14
 const FP_EYE_LIFT := 0.08
 const PITCH_RANGE := Vector2(-22, 62)        # positive looks down
+const ELEVATED_PITCH_RANGE := Vector2(-22, 80)
 const FP_PITCH_RANGE := Vector2(-75, 82)     # first person looks up at towers and down at the ground
 const LOOK_SENSITIVITY := 0.004
 ## Touch look, per logical pixel of swipe (the UI canvas is ~420 px tall on any phone, so the feel does not
@@ -37,6 +39,7 @@ var arm := NORMAL_ARM
 var look_pending := Vector2.ZERO      # swipe still to be applied, in radians
 var recoil := 0.0                      # radians the view is kicked up by the last shots, settling back
 var view := 1                          # index in VIEWS
+var elevated := false
 var head_eye := Vector3.INF            # first person: where the hero's head is this frame (Game sets it)
 var menu_travel: Tween
 var menu_blend := 0.0
@@ -52,12 +55,13 @@ func cycle_view() -> String:
 ## A saved index past the list falls back to the normal view.
 func set_view(index: int) -> void:
 	view = index if index >= 0 and index < VIEWS.size() else 1
+	pitch = clamp_pitch(pitch)
 
 func is_first_person() -> bool:
 	return view == FIRST_PERSON
 
 func clamp_pitch(value: float) -> float:
-	var range := FP_PITCH_RANGE if is_first_person() else PITCH_RANGE
+	var range := FP_PITCH_RANGE if is_first_person() else (ELEVATED_PITCH_RANGE if elevated else PITCH_RANGE)
 	return clampf(value, deg_to_rad(range.x), deg_to_rad(range.y))
 
 func _ready() -> void:
@@ -148,12 +152,13 @@ func right_on_ground() -> Vector2:
 	return Vector2(-forward.y, forward.x)
 
 func track(at: Vector3, aiming: bool, delta: float, clip: Callable, immediate := false, shoulder_limit := 0.65) -> void:
+	pitch = clamp_pitch(pitch)
 	apply_swipe()
 	if is_first_person() and head_eye.is_finite():
 		track_first_person()
 	else:
-		fov = GAME_FOV
-		near = 0.08
+		fov = TIGHT_FOV if view == TIGHT_SHOULDER else GAME_FOV
+		near = 0.055 if view == TIGHT_SHOULDER else 0.08
 		track_behind(at, aiming, delta, clip, immediate, shoulder_limit)
 	# recoil: the view jumps up with a shot and settles in a fraction of a second; the aim follows the view
 	recoil *= exp(-11.0 * delta) if not immediate else 0.0
@@ -176,15 +181,16 @@ func track_behind(at: Vector3, aiming: bool, delta: float, clip: Callable, immed
 	var blend := 1.0 if immediate else 1.0 - exp(-13.0 * delta)
 	var aspect := get_viewport().get_visible_rect().size.aspect()
 	var right := right_on_ground()
-	var shoulder := minf(shoulder_limit, aspect * 0.48)
-	var target := at + Vector3(right.x * shoulder, 1.34, right.y * shoulder)
+	var tight := view == TIGHT_SHOULDER
+	var shoulder := minf(shoulder_limit, aspect * (0.34 if tight else 0.48))
+	var target := at + Vector3(right.x * shoulder, 1.48 if tight else 1.34, right.y * shoulder)
 	focus = focus.lerp(target, blend)
 	var forward := forward_on_ground()
 	var boom := Vector3(-forward.x * cos(pitch), sin(pitch), -forward.y * cos(pitch))
 	var desired_arm := (minf(AIM_ARM, VIEWS[view]) if aiming else VIEWS[view]) + maxf(0, 0.8 - aspect) * 1.2
 	var end := focus + boom * desired_arm
 	var clearance := float(clip.call(focus, end))
-	var safe_arm := maxf(0.27, desired_arm * clearance - (0.15 if clearance < 1.0 else 0.0))
+	var safe_arm := maxf(0.05 if tight else 0.27, desired_arm * clearance - (0.15 if clearance < 1.0 else 0.0))
 	arm = safe_arm if immediate or (clearance < 1.0 and arm > safe_arm) else lerpf(arm, safe_arm, blend)
 	var eye := focus + boom * arm
 	eye.y = maxf(0.16, eye.y)

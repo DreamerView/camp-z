@@ -37,6 +37,7 @@ const TRACKS := {
 	State.STORY: "res://assets/music/story.ogg",
 }
 
+var radio := preload("res://scripts/audio/camp_radio.gd").new()
 var state: State = State.SILENT
 var volume := DEFAULT_VOLUME
 var level := 1.0                  # the story's scene level, multiplies `volume` on the bus
@@ -64,6 +65,8 @@ func _ready() -> void:
 		player.volume_linear = 0.0
 		add_child(player)
 		players.append(player)
+	add_child(radio)
+	radio.changed.connect(sync_phase_suspension)
 	load_settings(SAVE_PATH)
 	if OS.has_feature("web"):
 		visibility_callback = JavaScriptBridge.create_callback(on_visibility)
@@ -136,7 +139,11 @@ func suspended() -> bool:
 	return muted or hidden or volume <= 0.0
 
 func apply_suspension() -> void:
-	var pause := suspended()
+	radio.set_suspended(suspended())
+	sync_phase_suspension()
+
+func sync_phase_suspension() -> void:
+	var pause := suspended() or radio.on_air
 	for player in players:
 		if player.stream_paused != pause:
 			player.stream_paused = pause
@@ -151,6 +158,7 @@ func switch_to(next: State) -> void:
 	if next == state:
 		return
 	state = next
+	radio.set_allowed(next in [State.DAY, State.NIGHT])
 	waiting = false
 	if next != State.STORY and (level < 1.0 or level_tween != null):
 		set_level(1.0, FADE_TIME)
@@ -206,7 +214,7 @@ func start(player: AudioStreamPlayer, stream: AudioStream) -> void:
 	player.stream = stream
 	player.volume_linear = 0.0
 	player.play()
-	player.stream_paused = suspended()
+	player.stream_paused = suspended() or radio.on_air
 
 ## The fade is over: only `active` keeps playing, the other player lets go of its stream.
 func settle() -> void:

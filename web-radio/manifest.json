@@ -1,0 +1,24 @@
+{
+  "tracks": [
+    {
+      "id": "530d295e460d77cc7f6c846757235251b3e9d8d030467dca29314882510b3e4e",
+      "title": "Трек 01",
+      "file": "530d295e460d77cc7f6c846757235251b3e9d8d030467dca29314882510b3e4e.ogg"
+    },
+    {
+      "id": "38f1b15e01aa2afb1af90433902e511b39189a8d7c0cd37190a7ad8a6628f45e",
+      "title": "Трек 02",
+      "file": "38f1b15e01aa2afb1af90433902e511b39189a8d7c0cd37190a7ad8a6628f45e.ogg"
+    },
+    {
+      "id": "c36c7ddb25de6237f73a142e6308b8c3dd9d47bc5346887194ebe1108d9da0ef",
+      "title": "Трек 03",
+      "file": "c36c7ddb25de6237f73a142e6308b8c3dd9d47bc5346887194ebe1108d9da0ef.ogg"
+    },
+    {
+      "id": "61e3668cc83c45a4785d89487cd012487f325c031645c1b70c4864d99bb28a48",
+      "title": "Трек 04",
+      "file": "61e3668cc83c45a4785d89487cd012487f325c031645c1b70c4864d99bb28a48.ogg"
+    }
+  ]
+}

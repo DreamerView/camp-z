@@ -8,6 +8,7 @@ render_mode diffuse_lambert, specular_schlick_ggx, cull_disabled;
 uniform float saturation : hint_range(0.0, 1.5) = 0.55;
 uniform float value : hint_range(0.0, 1.5) = 0.8;
 uniform vec3 tint : source_color = vec3(0.96, 0.97, 0.88);
+uniform vec3 season_tint = vec3(1.0);
 uniform float mottle : hint_range(0.0, 0.6) = 0.18;
 uniform float ground_shade : hint_range(0.0, 1.0) = 0.35;
 uniform float sway : hint_range(0.0, 0.3) = 0.0;
@@ -52,7 +53,7 @@ void fragment() {
 	// greens drift to olive and moss, reds and blues to faded paint
 	float green = clamp((COLOR.g - max(COLOR.r, COLOR.b)) * 2.5, 0.0, 1.0);
 	c = mix(c, vec3(0.30, 0.34, 0.19) * (0.55 + luma), green * 0.45);
-	c *= value * tint;
+	c *= value * tint * season_tint;
 	float n = value_noise(world_position.xz * 1.6 + world_position.y * 0.9) * 0.65
 		+ value_noise(world_position.xz * 5.3 - world_position.y * 2.1) * 0.35;
 	c *= 1.0 - mottle + mottle * 2.0 * n;

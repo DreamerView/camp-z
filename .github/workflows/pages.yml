@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - 'godot/**'
+      - 'web-radio/**'
       - '.github/workflows/pages.yml'
   workflow_dispatch:
 
@@ -64,7 +65,8 @@ jobs:
           # the same build as locally: only the model set the game loads goes into the pack
           python3 -m unittest discover -s godot/tools -p test_pck_reuse.py
           GODOT="$godot" python3 godot/tools/build_web.py --output "$output/index.html" --ci \
-            --reuse-from https://dreamerview.github.io/camp-z/
+            --reuse-from https://dreamerview.github.io/camp-z/ \
+            --radio-dir "$GITHUB_WORKSPACE/web-radio"
           test -s "$output/index.wasm.gz"
           test -s "$output/index.pck"
           python3 - "$output" <<'PY'

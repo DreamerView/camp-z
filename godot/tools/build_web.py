@@ -12,6 +12,9 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+from zipfile import ZipFile, ZIP_STORED
+
+from import_radio import stage_radio
 
 PROJECT = Path(__file__).resolve().parents[1]
 WEB = PROJECT / "build" / "web"
@@ -86,6 +89,7 @@ parser = argparse.ArgumentParser()
 parser.add_argument("--output", default=str(WEB / "index.html"), help="where index.html goes")
 parser.add_argument("--ci", action="store_true", help="skip the Open Server rules and the zip archive")
 parser.add_argument("--reuse-from", help="Previous web build directory or HTTPS base URL")
+parser.add_argument("--radio-dir", type=Path, help="Explicitly include this prepared radio playlist as a web sidecar")
 options = parser.parse_args()
 html = Path(options.output).resolve()
 
@@ -150,6 +154,12 @@ if options.reuse_from:
 if not options.ci:
     pack_args += ["--open-server", "--archive", "build/Camp-Z-Web.zip"]
 run(*pack_args)
+# Audio is opt-in: it is never included in a normal CI export or startup PCK.
+radio_files = stage_radio(options.radio_dir, html.parent / "radio")
+if radio_files and not options.ci:
+    with ZipFile(PROJECT / "build" / "Camp-Z-Web.zip", "a", compression=ZIP_STORED) as archive:
+        for path in radio_files:
+            archive.write(path, f"radio/{path.name}")
 # These files are intermediate Godot exports. The published page only uses the manifest's shards.
 for name in ("menu", "menu.etc2", "content", "content.etc2", "story"):
     for suffix in (".pck", ".pck.gz"):

@@ -10,6 +10,7 @@ uniform vec2 track_extent = vec2(280.0, 200.0);
 uniform sampler2D forest_tracks : repeat_disable, filter_linear_mipmap;
 uniform vec4 forest_rect = vec4(-120.0, 80.0, 240.0, 336.0);
 uniform float night : hint_range(0.0, 1.0) = 0.0;
+uniform int season = 0;
 
 float field_hash(vec2 p) {
 	vec3 h = fract(vec3(p.xyx) * 0.1031);
@@ -59,6 +60,20 @@ void fragment() {
 	float soil_detail = dot(floor_near, vec3(0.32, 0.52, 0.16));
 	vec3 road = mix(vec3(0.30, 0.23, 0.16), vec3(0.52, 0.42, 0.31), soil_detail * 1.6 + patches * 0.25);
 	road *= 0.97 - tracks.g * 0.20 + grit * 0.08;
+	// Seasonal grades reuse the floor texture and the noise already evaluated above.
+	if (season == 1) {
+		float dry_leaves = smoothstep(0.25, 0.75, patches + (grit - 0.5) * 0.32);
+		vec3 ochre = vec3(0.36, 0.14, 0.037) * (0.75 + soil_detail * 0.75);
+		meadow = mix(meadow * vec3(1.07, 0.88, 0.63), ochre, 0.25 + 0.58 * dry_leaves);
+		road *= vec3(1.05, 0.90, 0.79);
+	} else if (season == 2) {
+		vec3 snow = mix(vec3(0.47, 0.57, 0.65), vec3(0.78, 0.85, 0.90),
+			0.2 + 0.57 * wide + 0.23 * grit);
+		float coverage = 0.78 + 0.22 * smoothstep(0.12, 0.68, patches);
+		meadow = mix(meadow * vec3(0.64, 0.75, 0.87), snow, coverage);
+		// Well-used paths are darker: trampled snow with some exposed wet dirt.
+		road = mix(road * vec3(0.64, 0.70, 0.79), snow * 0.71, 0.43 + 0.26 * wide);
+	}
 	ALBEDO = mix(meadow, road, path) * mix(vec3(1.0), vec3(0.83, 0.84, 0.97), night);
 	ROUGHNESS = 0.97;
 }
