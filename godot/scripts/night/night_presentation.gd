@@ -20,6 +20,7 @@ var banner_foot: Control
 var banner_time := 0.0
 var banner_tween: Tween
 var chips: HBoxContainer
+var siege_hint: Label
 var boss_panel: Control
 var boss_title: Label
 var boss_status: Label
@@ -37,6 +38,11 @@ func _init(owner_hud, source: NightCatalog = null) -> void:
 	chips = Style.row(self, 16)
 	chips.alignment = BoxContainer.ALIGNMENT_CENTER
 	chips.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	siege_hint = Style.text(self, "", 16, Style.ORANGE, true, 700)
+	siege_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	siege_hint.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	Style.outlined(siege_hint, 6)
+	siege_hint.hide()
 	make_boss_bar()
 	debug_label = Label.new()
 	debug_label.add_theme_font_size_override("font_size", 11)
@@ -91,6 +97,8 @@ func layout(touch: bool) -> void:
 	var reach := 300.0 if touch else 460.0
 	hud.set_offsets(banner, Vector4(-reach, 124 if touch else 156, reach, 124 if touch else 156))
 	hud.set_offsets(chips, Vector4(-200, 92, 200, 112) if touch else Vector4(-260, 146, 260, 170))
+	siege_hint.add_theme_font_size_override("font_size", 13 if touch else 16)
+	hud.set_offsets(siege_hint, Vector4(-190, 112, 190, 132) if touch else Vector4(-250, 172, 250, 194))
 	var half := 150.0 if touch else 230.0
 	hud.set_offsets(boss_panel, Vector4(-half, 70, half, 110) if touch else Vector4(-half, 92, half, 134))
 
@@ -115,6 +123,11 @@ func show_night(context: NightContext, wave: String) -> void:
 	banner_wave.text = ("Ночь %d. " % context.night if not plain else "") + wave
 	banner_reward.text = ("Награда ×%.1f" % context.reward).replace(".", ",") if context.reward > 1.01 else ""
 	banner_reward.visible = context.reward > 1.01
+	if context.night == 10 and not hud.game.tactical_siege.is_empty():
+		banner_title.text = "ОСАДА С ДВУХ СТОРОН"
+		banner_subtitle.text = siege_directions(hud.game)
+		banner_subtitle.show()
+		banner_wave.text = "Ночь 10 · Защищай обе стороны"
 	banner.show()
 	banner.modulate.a = 0.0
 	if banner_tween != null:
@@ -151,11 +164,25 @@ func clear() -> void:
 	banner_time = 0.0
 	banner.hide()
 	boss_panel.hide()
+	siege_hint.hide()
 	for child in chips.get_children():
 		child.queue_free()
 
 ## Called with the HUD's refresh (10 times a second): the boss bar and the developer overlay.
+func siege_directions(game) -> String:
+	var sides := ["восток", "запад", "юг", "север"]
+	var side: int = game.tactical_siege[0]
+	return "Камикадзе: %s  ·  Орда: %s" % [sides[side], sides[side ^ 1]]
+
 func refresh(game) -> void:
+	var is_siege: bool = game.active and game.phase == "night" and game.night == 10 and not game.tactical_siege.is_empty()
+	siege_hint.visible = is_siege and banner_time <= 0.0 and not hud.portrait and not game.camp_menu_open and not game.paused
+	if siege_hint.visible:
+		var text := ("План: " if game.siege_countdown() <= 0.0 else "") + siege_directions(game)
+		if game.siege_countdown() > 0.0:
+			text += "  ·  старт через %d с" % ceili(game.siege_countdown())
+		if siege_hint.text != text:
+			siege_hint.text = text
 	var boss = null
 	for e in game.enemies:
 		if Rules.ENEMIES[e.kind].get("boss", false) and (boss == null or e.max_hp > boss.max_hp):

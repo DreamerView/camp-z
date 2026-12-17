@@ -338,6 +338,10 @@ var group_assault := ""
 var group_number := -1
 var group_alerted := false
 var group_left := 0                     # zombies still to come in the current group
+# Night ten's host-owned opening: [kamikaze side, kamikaze panel, opposite panel, issued].
+const TACTICAL_SIEGE_NIGHT := 10
+const SIEGE_ORDERS := [8.0, 10.0, 10.75, 11.50, 12.25]
+var tactical_siege: Array = []
 var group_edge := 0                     # its side of the siege (0 east, 1 west, 2 south, 3 north)
 var group_along := 0.0                  # and where along that side it comes out
 const GROUP_GAP := 3.6                  # seconds between two groups of a wave
@@ -1090,6 +1094,7 @@ func show_camp() -> void:
 	if camp_model.show_structures(camp):
 		squad.navigation_dirty = true
 	camp.register_fence_segments(camp_model.fence_segment_defs())
+	reconcile_siege_panels()
 	camp_plate_rect = camp_model.plate()
 	keep_on_tower()
 	squad.extra_followers = camp_squad_bonus()
@@ -2221,6 +2226,8 @@ func step_phase(delta: float) -> void:
 		return
 	if phase_time <= WaveDirector.SPAWN_STOP:
 		return
+	if step_tactical_siege():
+		return
 	var beat := WaveDirector.stage(night, phase_time)
 	var limit := WaveDirector.field_limit(night, beat, float(night_mods.spawn_count), Rules.MAX_ENEMIES)
 	var displayed := enemies.size() + retreats.size()
@@ -2272,7 +2279,10 @@ func start_night() -> void:
 	spawn_sides = [0, 1, 2, 3]
 	group_left = 0
 	group_number = -1
-	if int(night_mods.spawn_sides) < 4:
+	tactical_siege = plan_tactical_siege(tonight.seed_value) if night == TACTICAL_SIEGE_NIGHT else []
+	if not tactical_siege.is_empty():
+		spawn_sides.assign([int(tactical_siege[0]) ^ 1])
+	elif int(night_mods.spawn_sides) < 4:
 		# siege: the wave comes from fewer sides, the same ones all night (seeded)
 		spawn_sides.clear()
 		var sides := [0, 1, 2, 3]
@@ -2303,10 +2313,125 @@ func apply_remote_night(data: Dictionary) -> void:
 	phase = "night"
 	phase_time = float(data.get("phase_time", phase_time))
 	remaining = int(data.get("remaining", remaining))
+	set_tactical_siege(data.get("siege", []))
 	world.set_night_mood(night_mods)
 	ui.show_night(nights.context, str(data.get("wave", "")))
 	MusicManager.play_night()
 	ui.refresh()
+
+## Choose two actual opposing defenses. A standing pair wins over a breached pair; the seed breaks ties.
+func plan_tactical_siege(seed_value: int) -> Array:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_value
+	var first := rng.randi_range(0, 3)
+	var result: Array = []
+	var best := -1
+	for offset in 4:
+		var side := (first + offset) % 4
+		var a := siege_panel(side)
+		var b := siege_panel(side ^ 1)
+		if a.is_empty() or b.is_empty():
+			continue
+		var intact := int(camp.fence_segment_standing(a)) + int(camp.fence_segment_standing(b))
+		if intact > best:
+			best = intact
+			result = [side, a, b, 0]
+	return result if best == 2 else []
+
+func siege_countdown() -> float:
+	return maxf(0.0, phase_time - (WaveDirector.duration(night) - SIEGE_ORDERS[0]))
+
+func siege_panel(side: int) -> String:
+	var edge := wave_edge_point(side, 0.0)
+	var standing := perimeter_panel(side, edge)
+	if not standing.is_empty():
+		return standing
+	var nearest := INF
+	var fallback := ""
+	for sid in camp.fence_def_order:
+		var part: Dictionary = camp.fence_segments[sid]
+		var center: Vector2 = part.center
+		if center.is_finite() and perimeter_side(center) == side:
+			var distance := edge.distance_squared_to(center)
+			if distance < nearest:
+				nearest = distance
+				fallback = sid
+	return fallback
+
+func set_tactical_siege(data: Variant) -> void:
+	tactical_siege = []
+	if night != TACTICAL_SIEGE_NIGHT or not data is Array or data.size() != 4:
+		return
+	if not data[0] is int or int(data[0]) not in [0, 1, 2, 3] or not data[3] is int:
+		return
+	if not data[1] is String or not data[2] is String or data[1].is_empty() or data[2].is_empty() or data[1] == data[2]:
+		return
+	tactical_siege = [int(data[0]), data[1], data[2], clampi(int(data[3]), 0, SIEGE_ORDERS.size())]
+
+func reconcile_siege_panels() -> void:
+	if tactical_siege.is_empty() or phase != "night" or night != TACTICAL_SIEGE_NIGHT or coop_is_guest():
+		return
+	# Upgrading the perimeter changes its IDs, not the promised fronts. A broken panel with the
+	# same ID stays the intended breach; only a replaced panel gets a new order on its own side.
+	for front in 2:
+		var old := String(tactical_siege[front + 1])
+		if camp.fence_segments.has(old):
+			continue
+		var replacement := siege_panel(int(tactical_siege[0]) ^ front)
+		if replacement.is_empty():
+			continue
+		tactical_siege[front + 1] = replacement
+		for e in enemies:
+			if e.assault_segment == old:
+				e.assault_segment = replacement
+
+func reconcile_siege_takeover() -> void:
+	# Without the departing host's dump, do not send a charge that may already be on the field.
+	if tactical_siege.is_empty() or phase != "night" or night != TACTICAL_SIEGE_NIGHT:
+		return
+	var elapsed := WaveDirector.duration(night) - phase_time
+	for i in SIEGE_ORDERS.size():
+		if elapsed >= SIEGE_ORDERS[i]:
+			tactical_siege[3] = maxi(int(tactical_siege[3]), i + 1)
+	spawn_sides.assign([int(tactical_siege[0]) ^ 1])
+
+func restore_siege_charge(e: Enemy) -> void:
+	# On night ten every live kamikaze belongs to the single scheduled order. The terse mirror
+	# cannot identify ordinary squad members, so leave those to the ordinary reconstructed AI.
+	if phase != "night" or night != TACTICAL_SIEGE_NIGHT or tactical_siege.is_empty() or e.retreating or e.kind != SiegeBalance.KAMIKAZE:
+		return
+	var sid := String(tactical_siege[1])
+	if not camp.fence_segments.has(sid):
+		sid = siege_panel(int(tactical_siege[0]))
+	e.assault_segment = sid
+	if e.kamikaze_arming and is_instance_valid(camp_model) and camp.fence_segment_standing(sid) \
+			and camp_model.fence_segment_distance(sid, e.at) <= SiegeBalance.REACH:
+		e.strike_segment = sid
+
+func step_tactical_siege() -> bool:
+	if tactical_siege.is_empty() or coop_is_guest() or phase != "night" or night != TACTICAL_SIEGE_NIGHT:
+		return false
+	var order := int(tactical_siege[3])
+	if order >= SIEGE_ORDERS.size():
+		return false
+	if WaveDirector.duration(night) - phase_time < SIEGE_ORDERS[order]:
+		return true
+	if enemies.size() + retreats.size() >= Rules.MAX_ENEMIES or remaining <= 0:
+		return true
+	var side := int(tactical_siege[0]) ^ int(order > 0)
+	var sid := String(tactical_siege[1 if order == 0 else 2])
+	var center: Vector2 = camp.fence_segments.get(sid, {}).get("center", Vector2.INF)
+	if not center.is_finite():
+		sid = siege_panel(side)
+		center = camp.fence_segments.get(sid, {}).get("center", Vector2.INF)
+	var outward: Vector2 = [Vector2.RIGHT, Vector2.LEFT, Vector2.DOWN, Vector2.UP][side]
+	var deployment := wave_edge_point(side, 0.0)
+	if center.is_finite():
+		deployment = center + outward * (17.0 if order == 0 else 15.0) + outward.orthogonal() * float(order - 2)
+	spawn_enemy(SiegeBalance.KAMIKAZE if order == 0 else Rules.COMMON_ZOMBIES[(order - 1) % Rules.COMMON_ZOMBIES.size()], deployment, sid)
+	remaining -= 1
+	tactical_siege[3] = order + 1
+	return true
 
 ## The next group of the wave: its size grows with the night, its side and spot are rolled.
 func start_group() -> void:
@@ -2530,7 +2655,8 @@ func wave_kind() -> String:
 	if pack_left > 0 or (float(night_mods.dog_share) > 0.0 and night_roll() < float(night_mods.dog_share)):
 		pack_left = maxi(0, (pack_left if pack_left > 0 else int(night_mods.pack_size)) - 1)
 		return Rules.DOGS[randi() % Rules.DOGS.size()]
-	if night >= SiegeBalance.FIRST_NIGHT and night_roll() < SiegeBalance.kamikaze_chance(night):
+	if not (night == TACTICAL_SIEGE_NIGHT and not tactical_siege.is_empty()) \
+			and night >= SiegeBalance.FIRST_NIGHT and night_roll() < SiegeBalance.kamikaze_chance(night):
 		var active_count := 0
 		for e in enemies:
 			if e.kind == SiegeBalance.KAMIKAZE:
@@ -3416,7 +3542,7 @@ func strike_structure(e: Enemy, id: String, amount: float) -> void:
 	else:
 		detection.stop_target(camp_target(id))
 
-func spawn_enemy(kind := "", position := Vector2.INF) -> Enemy:
+func spawn_enemy(kind := "", position := Vector2.INF, objective := "") -> Enemy:
 	var e := Enemy.new()
 	e.net_id = next_enemy_id
 	next_enemy_id += 1
@@ -3425,11 +3551,11 @@ func spawn_enemy(kind := "", position := Vector2.INF) -> Enemy:
 	e.golden = e.kind != SiegeBalance.KAMIKAZE and kind == "" and float(night_mods.golden_share) > 0.0 and night_roll() < float(night_mods.golden_share)
 	var p: Dictionary = Rules.ENEMIES[e.kind]
 	var edge: int = group_edge if spawn_sides.has(group_edge) else spawn_sides[randi() % spawn_sides.size()]
-	e.assault_segment = group_assault if kind == "" and night >= 2 and phase == "night" else ""
+	e.assault_segment = objective if not objective.is_empty() else (group_assault if kind == "" and night >= 2 and phase == "night" else "")
 	var spread := GROUP_SPREAD if e.assault_segment.is_empty() else minf(GROUP_SPREAD, 5.0)
 	var along := group_along + randf_range(-spread, spread)
 	e.at = wave_edge_point(edge, along)
-	if not group_alerted and not e.assault_segment.is_empty():
+	if objective.is_empty() and not group_alerted and not e.assault_segment.is_empty() and tactical_siege.is_empty():
 		group_alerted = true
 		show_perimeter_alert(edge, e.assault_segment == "gate")
 		if coop_is_host():

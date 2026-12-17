@@ -158,7 +158,7 @@ func send_camp(target := 0) -> void:
 
 func send_night_begin(context, wave: String) -> void:
 	client.send_event({"e": "night_begin", "state": game.nights.state(), "wave": wave,
-		"difficulty": game.run_difficulty,
+		"difficulty": game.run_difficulty, "siege": game.tactical_siege,
 		"remaining": game.remaining, "phase_time": game.phase_time})
 
 func send_perimeter_alert(side: int, gate: bool) -> void:
@@ -498,7 +498,7 @@ func _on_player_joined(id: int, guest_ready := false) -> void:
 	if game.phase == "night" and game.nights.context != null:
 		client.send_direct(id, CoopClient.EVENT, var_to_bytes({"e": "night_begin", "state": game.nights.state(),
 			"wave": "Волна приближается · %d заражённых" % game.remaining,
-			"difficulty": game.run_difficulty,
+			"difficulty": game.run_difficulty, "siege": game.tactical_siege,
 			"remaining": game.remaining, "phase_time": game.phase_time}))
 	# a reconnecting player (same device token) gets their kit back, and the purchase ledger reseeds from it
 	_restore_guest_kit(id)
@@ -1021,7 +1021,7 @@ func build_handover_parts() -> Array:
 			"group_left": game.group_left, "group_edge": game.group_edge, "group_along": game.group_along,
 			"spawn_sides": Array(game.spawn_sides), "pack_from": [game.pack_from.x, game.pack_from.y],
 			"dawn_perk_delay": game.dawn_perk_delay, "group_assault": game.group_assault,
-			"group_number": game.group_number, "group_alerted": game.group_alerted},
+			"group_number": game.group_number, "group_alerted": game.group_alerted, "siege": game.tactical_siege.duplicate()},
 		"night": night_state, "difficulty": game.run_difficulty, "camp": game.camp.snapshot(), "money": game.economy.money,
 		"totals": game.economy.totals.duplicate(), "kills": game.kills, "score": game.score,
 		"next_enemy": game.next_enemy_id,
@@ -1146,6 +1146,7 @@ func apply_dump(data: Dictionary) -> void:
 	game.group_assault = str(phase.get("group_assault", ""))
 	game.group_number = int(phase.get("group_number", -1))
 	game.group_alerted = bool(phase.get("group_alerted", false))
+	game.set_tactical_siege(phase.get("siege", []))
 	if phase.has("spawn_sides"):
 		var sides: Array[int] = []
 		for s in phase.spawn_sides:
@@ -1200,6 +1201,7 @@ func reconstruct_takeover() -> void:
 		e.strike_segment = ""
 		e.strike_player = 0
 		e.strike_fighter = null
+		game.restore_siege_charge(e)
 		e.pinning = false
 		e.hold = 0.0
 		e.windup = false
@@ -1267,6 +1269,7 @@ func reconstruct_takeover() -> void:
 	game.spawn_sides = permitted
 	game.group_edge = permitted[0]
 	game.group_along = 0.0
+	game.reconcile_siege_takeover()
 	if game.phase == "night":
 		game.start_group()
 	game.world_paused = false
