@@ -50,6 +50,9 @@
 			.turn { display: grid; position: fixed; inset: 0; z-index: 20; margin: 0; place-content: center; padding: 24px; background: #0c1013; color: #c9c4b6; text-align: center; gap: 6px; }
 			.turn strong { color: #f2ede0; font-size: 30px; text-transform: uppercase; }
 		}
+		/* Respect the original portrait layout, except a real error must leave Retry available. */
+		#status:has(#retry:not([hidden])) .turn { display: none; }
+		#status:has(#retry:not([hidden])) #message { grid-column: 1 / -1; }
 		#update {
 			position: fixed; left: 50%; bottom: max(16px, env(safe-area-inset-bottom)); transform: translateX(-50%);
 			display: flex; gap: 12px; align-items: center; padding: 10px 10px 10px 18px; border-radius: 3px;
@@ -66,7 +69,32 @@
 		button:hover { background: #fff; }
 		button:active { background: #e9a03f; }
 		button:focus-visible { outline: 2px solid #e9a03f; outline-offset: 2px; }
-	</style>
+
+		/* CAMP-Z art direction: backdrop files and slideshow JS stay unchanged. */
+		#status { align-items:end; justify-items:start; padding:max(14px, env(safe-area-inset-top)) max(24px, 7vw, env(safe-area-inset-right)) max(30px, 9vh, env(safe-area-inset-bottom)) max(24px, 7vw, env(safe-area-inset-left)); }
+		#status .loading-frame { object-fit:cover; object-position:center; transform:none; animation:none; transition:opacity 1000ms ease; }
+		#status .loading-frame.current { animation:none; }
+		#status .loading-shade { background:linear-gradient(0deg,#10120ef0 0%,#10120e98 25%,transparent 63%), linear-gradient(90deg,#10120e86 0%,transparent 60%); }
+		#status .load { width:min(100%,385px); box-sizing:border-box; margin:0; padding:0; border:0; border-radius:0; background:none; gap:8px 14px; grid-template-columns:minmax(0,1fr) auto; }
+		#status .logo { width:min(75%,310px); max-height:none; object-fit:contain; justify-self:start; object-position:left; margin:0 0 clamp(13px,3.5vh,36px); filter:grayscale(.9) sepia(.16) brightness(1.21); }
+		#loading-stage, .load-kicker { grid-column:1 / -1; color:#e4b479; font-size:12px; letter-spacing:.13em; }
+		#status #message { color:#f2ede0; font-size:clamp(16px,2.2vw,20px); line-height:1.26; text-shadow:0 1px 3px #0b0d0a; }
+		#status #loading-bytes { color:#d3d0c3; font-size:13px; text-shadow:0 1px 3px #0b0d0a; font-variant-numeric:tabular-nums; }
+		#status #loading-bytes:empty { display:none; }
+		#status #progress { height:3px; width:100%; margin:3px 0 0; appearance:none; border:0; border-radius:0; background:#f4efe35c; accent-color:#e4b479; }
+		#status #progress::-webkit-progress-bar { background:#f4efe35c; }
+		#status #progress::-webkit-progress-value { background:#e4b479; border-radius:0; }
+		#status #progress::-moz-progress-bar { background:#e4b479; border-radius:0; }
+		#status #retry { justify-self:start; min-height:44px; }
+		#status #retry:focus-visible { outline:2px solid #f2ede0; outline-offset:3px; }
+		@media(max-width:760px),(max-height:490px) {
+			#status { padding:max(10px,env(safe-area-inset-top)) max(17px,5vw,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) max(17px,5vw,env(safe-area-inset-left)); }
+			#status .load { width:min(100%,315px); gap:6px 10px; }
+			#status .logo { width:min(68%,225px); margin-bottom:9px; }
+		}
+		@media(prefers-reduced-motion:reduce) { #status .loading-frame,#status { transition-duration:0ms; } }
+
+</style>
 </head>
 <body>
 	<canvas id="canvas" aria-label="Camp Z"></canvas>
@@ -300,11 +328,8 @@
 					get: () => Math.max(1, Math.min(realRatio(), 1600 / Math.max(innerWidth, innerHeight, 1))),
 				});
 			}
-			// The packs after index.pck (window.campZPacks: menu.pck, content.pck, then story.pck; scripts/content_pack.gd). The page
-			// fetches them one after another, because the browser streams them many times faster than Godot's
-			// HTTPRequest reads them, keeps them in Cache Storage under their hash (a repeat visit reads them from there)
-			// and copies each into the engine's file system as soon as it is in; the game polls campZPackState and
-			// mounts them. Started by the game's start menu.
+			let lastPackWrite = -Infinity;
+			const yieldLoaderTurn = () => new Promise((resolve) => setTimeout(resolve, 16));
 			function startContentLoader(engine) {
 				const packs = window.campZPacks || [];
 				const state = window.campZPackState = packs.map((pack) => ({ name: pack.name, stage: pack.stage, loaded: 0, total: pack.size, path: '' }));
@@ -314,84 +339,102 @@
 					return { packed, url: packed ? pack.gz : pack.url, size: packed ? pack.download : pack.size };
 				});
 				let started = false;
+				let writes = Promise.resolve();
+				function copyPack(path, bytes) {
+					const write = writes.then(async () => {
+						await yieldLoaderTurn();
+						if (failure) throw new Error('Loading stopped');
+						engine.copyToFS(path, bytes);
+						lastPackWrite = performance.now();
+					});
+					writes = write.catch(() => {});
+					return write;
+				}
 				async function fetchPack(pack, into, source) {
 					const store = await storeReady;
 					const { packed, url, size } = source;
-					let reply = store ? await store.match(url).catch(() => null) : null;
-					const fromNetwork = !reply;
-					if (!reply) {
-						into.networkTotal = size;
-						reply = await fetch(url);
-						if (!reply.ok || (reply.headers.get('content-type') || '').includes('text/html')) throw new Error('HTTP ' + reply.status);
-						if (store) store.put(url, reply.clone()).catch(() => {});
-					}
-					// a host that already sent it with Content-Encoding: gzip has the browser inflate it
-					const inflate = packed && reply.headers.get('content-encoding') !== 'gzip';
-					let body = reply.body;
-					if (fromNetwork && inflate) {
-						body = body.pipeThrough(new TransformStream({
-							transform(chunk, controller) {
-								into.networkLoaded = (into.networkLoaded || 0) + chunk.byteLength;
-								controller.enqueue(chunk);
-							}
-						}));
-					}
-					if (inflate) body = body.pipeThrough(new DecompressionStream('gzip'));
-					const reader = body.getReader();
-					let bytes = new Uint8Array(pack.size);
-					let at = 0;
+					const cached = store && await store.match(url).catch(() => null);
+					const fromNetwork = !cached;
+					const abort = new AbortController();
+					let cutoff;
+					let reader;
+					const watch = () => {
+						clearTimeout(cutoff);
+						cutoff = setTimeout(() => { abort.abort(); if (reader) reader.cancel().catch(() => {}); }, 22000);
+					};
+					let saved;
 					try {
+						watch();
+						const reply = cached || await fetch(url, { signal: abort.signal });
+						if (!reply.ok || !reply.body || (reply.headers.get('content-type') || '').includes('text/html')) throw new Error('HTTP ' + reply.status);
+						if (fromNetwork) {
+							into.networkTotal = size;
+							if (store) saved = reply.clone();
+						}
+						const inflate = packed && reply.headers.get('content-encoding') !== 'gzip';
+						let body = reply.body;
+						if (fromNetwork && inflate) {
+							body = body.pipeThrough(new TransformStream({
+								transform(chunk, controller) {
+									into.networkLoaded = (into.networkLoaded || 0) + chunk.byteLength;
+									watch();
+									controller.enqueue(chunk);
+								}
+							}));
+						}
+						if (inflate) body = body.pipeThrough(new DecompressionStream('gzip'));
+						reader = body.getReader();
+						const bytes = new Uint8Array(pack.size);
+						let at = 0;
 						for (;;) {
 							const { done, value } = await reader.read();
 							if (done) break;
+							watch();
 							if (at + value.length > bytes.length) {
-								const grown = new Uint8Array(Math.max(bytes.length * 2, at + value.length));
-								grown.set(bytes.subarray(0, at));
-								bytes = grown;
+								reader.cancel().catch(() => {});
+								throw new Error('Invalid pack size: ' + pack.name);
 							}
 							bytes.set(value, at);
 							at += value.length;
 							into.loaded = at;
 							if (fromNetwork && !inflate) into.networkLoaded = Math.min(size, size * at / pack.size);
 						}
+						if (at !== pack.size) throw new Error('Incomplete pack: ' + pack.name);
+						clearTimeout(cutoff);
+						if (saved) {
+							store.put(url, saved).catch(() => {});
+							saved = null;
+						}
+						const path = '/tmp/camp-z-' + pack.name + '-' + pack.rev + '.pck';
+						await copyPack(path, bytes);
+						into.path = path;
+						if (into.networkTotal) into.networkLoaded = into.networkTotal;
 					} catch (error) {
-						// an interrupted download stored earlier is a truncated cache entry: reading it throws here,
-						// before the size check below can reject it. Drop it, or every retry reads the same broken
-						// bytes forever and the loading bar never moves again.
-						if (store && !fromNetwork) await store.delete(url).catch(() => {});
+						if (saved && saved.body) saved.body.cancel().catch(() => {});
+						if (store && cached) await store.delete(url).catch(() => {});
 						throw error;
+					} finally {
+						clearTimeout(cutoff);
 					}
-					if (at !== pack.size) {
-						if (store) await store.delete(url).catch(() => {});
-						throw new Error(pack.name + '.pck: ' + at + ' of ' + pack.size + ' bytes');
-					}
-					const path = '/tmp/camp-z-' + pack.name + '-' + pack.rev + '.pck';
-					engine.copyToFS(path, bytes);
-					into.path = path;
-					if (into.networkTotal) into.networkLoaded = into.networkTotal;
 				}
 				const downloads = new Map();
 				function load(i) {
 					if (!downloads.has(i)) {
 						downloads.set(i, (async () => {
-							for (let tries = 1; ; tries++) {
+							for (let tries = 1; !failure; tries++) {
 								try {
 									await fetchPack(packs[i], state[i], sources[i]);
 									return;
 								} catch (error) {
-									console.warn(error);
+									if (failure) return;
 									state[i].loaded = 0;
 									state[i].networkLoaded = 0;
-									if (tries >= 6) {
-										// never spin forever behind a frozen loading bar: show the error (the story
-										// packs just give up — the story screen skips itself after a timeout)
+									if (tries >= 3) {
 										state[i].failed = true;
-										if (packs[i].stage !== 'story') {
-											try { fail(error instanceof Error ? error : new Error(String(error))); } catch (ignored) {}
-										}
+										if (packs[i].stage !== 'story') fail(error);
 										return;
 									}
-									await new Promise((resolve) => setTimeout(resolve, 3000 * Math.min(tries, 5)));
+									await new Promise((resolve) => setTimeout(resolve, 900 * tries));
 								}
 							}
 						})());
@@ -401,30 +444,22 @@
 				async function runStage(stage) {
 					const queue = packs.map((p, i) => p.stage === stage ? i : -1).filter((i) => i >= 0);
 					await Promise.all(Array.from({ length: Math.min(4, queue.length) }, async () => {
-						while (queue.length) await load(queue.shift());
+						while (queue.length && !failure) await load(queue.shift());
 					}));
 				}
 				window.campZStartContent = async function () {
 					if (started) return;
 					started = true;
-					const store = await storeReady;
-					await Promise.all(state.map(async (pack, i) => {
-						if (pack.stage === 'story') return;
-						const source = sources[i];
-						const cached = store && await store.match(source.url).catch(() => null);
-						pack.networkTotal = cached ? 0 : source.size;
-					}));
 					await runStage('menu');
-					await runStage('content');
+					if (!failure) await runStage('content');
 				};
 				window.campZRequestStory = (name) => packs.forEach((pack, i) => {
 					if (pack.name === name || pack.name === 'music-story') load(i);
 				});
-				// the game engine could not mount a pack it copied (mount failure in scripts/content_pack.gd):
-				// forget the cached bytes and fetch the pack again instead of waiting forever
 				window.campZRefetch = async (name) => {
 					const i = packs.findIndex((pack) => pack.name === name);
-					if (i < 0) return;
+					if (i < 0 || failure) return;
+					await downloads.get(i);
 					downloads.delete(i);
 					const store = await storeReady;
 					if (store) await store.delete(sources[i].url).catch(() => {});
@@ -442,115 +477,203 @@
 			const retry = document.getElementById('retry');
 			const frames = window.campZLoadingFrames || [];
 			const layers = [...status.querySelectorAll('.loading-frame')];
-			const gamePacks = (window.campZPacks || []).filter((pack) => pack.stage !== 'story');
-			const bootTotal = window.campZBootBytes || 0;
-			const totalBytes = bootTotal + gamePacks.reduce((sum, pack) => sum + pack.size, 0);
-			let bootLoaded = 0;
-			let warmup = 0;
-			let generation = 0;
-			let meterTimer = 0;
-			let failure = false;
-			let order = [];
-			let last = '';
-			const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-			function pickFrame() {
-				if (!order.length) {
-					order = frames.slice();
-					for (let i = order.length - 1; i > 0; i--) {
-						const j = Math.floor(Math.random() * (i + 1));
-						[order[i], order[j]] = [order[j], order[i]];
-					}
-					if (order.length > 1 && order[order.length - 1] === last) {
-						[order[0], order[order.length - 1]] = [order[order.length - 1], order[0]];
-					}
-				}
-				last = order.pop();
-				return last;
-			}
-			async function playFrames(token) {
-				if (!frames.length) return;
-				let front = 0;
-				let shownAt = 0;
-				while (token === generation) {
-					const layer = layers[front];
-					layer.src = pickFrame();
-					try {
-						await layer.decode();
-					} catch {
-						await sleep(1000);
-						continue;
-					}
-					if (shownAt) await sleep(Math.max(0, shownAt + 5500 - performance.now()));
-					if (token !== generation) return;
-					layers[1 - front].classList.remove('current');
-					layer.classList.add('current');
-					shownAt = performance.now();
-					front = 1 - front;
-					await sleep(1050); // keep the outgoing frame until the crossfade finishes
-				}
-			}
 			const mb = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 1 });
-			function renderProgress() {
-				const packs = (window.campZPackState || []).filter((pack) => pack.stage !== 'story');
-				const loaded = Math.min(bootLoaded, bootTotal) + packs.reduce((sum, pack) =>
-					sum + Math.min(pack.loaded, pack.total), 0);
-				if (totalBytes > 0) {
-					const networkTotal = packs.reduce((sum, pack) => sum + (pack.networkTotal || 0), 0);
-					const networkLoaded = packs.reduce((sum, pack) => sum + (pack.networkLoaded || 0), 0);
-					if (networkTotal > 100000) {
-						counter.textContent = mb.format(Math.min(networkTotal, networkLoaded) / 1000000) + ' из ' + mb.format(networkTotal / 1000000) + ' МБ';
-					} else {
-						counter.textContent = '';
-					}
-					progress.max = 1;
-					progress.value = Math.max(progress.value, Math.min(0.97, 0.97 * loaded / totalBytes), warmup);
+			let loading = 'boot';
+			let meterTimer = 0;
+			let bootClock = 0;
+			let failure = false;
+			let artworkToken = 0;
+			let bootProgress = 0;
+			let bootBytes = 0;
+			const setCopy = (body) => {
+				if (message.textContent !== body) message.textContent = body;
+			};
+			function renewBootClock() {
+				clearTimeout(bootClock);
+				bootClock = setTimeout(() => fail(new Error('Initial engine made no progress')), 45000);
+			}
+			let artworkTimer = 0;
+			let artworkIdle = 0;
+			let artworkBusy = false;
+			let artworkFront = -1;
+			let artworkLast = '';
+			let artworkShown = 0;
+			let artworkBag = [];
+			const reducedArtwork = matchMedia('(prefers-reduced-motion: reduce)');
+			function artworkVisible() {
+				return !failure && !status.hidden && !document.hidden && (loading === 'boot' || loading === 'match');
+			}
+			function stopArtworkClock() {
+				clearTimeout(artworkTimer);
+				artworkTimer = 0;
+				if (artworkIdle && typeof cancelIdleCallback === 'function') cancelIdleCallback(artworkIdle);
+				artworkIdle = 0;
+			}
+			function clearArtwork() {
+				++artworkToken;
+				stopArtworkClock();
+				artworkFront = -1;
+				artworkShown = 0;
+				for (const layer of layers) {
+					layer.classList.remove('current');
+					layer.removeAttribute('src');
 				}
 			}
-			function showLoading() {
-				if (meterTimer) return;
-				status.hidden = false;
-				status.classList.remove('leaving');
-				playFrames(++generation);
-				renderProgress();
-				meterTimer = setInterval(renderProgress, 125);
+			function nextArtwork() {
+				if (!artworkBag.length) {
+					artworkBag = frames.slice();
+					for (let i = artworkBag.length - 1; i > 0; i--) {
+						const j = Math.floor(Math.random() * (i + 1));
+						[artworkBag[i], artworkBag[j]] = [artworkBag[j], artworkBag[i]];
+					}
+					const last = artworkBag.length - 1;
+					if (last > 0 && artworkBag[last] === artworkLast) {
+						[artworkBag[last], artworkBag[0]] = [artworkBag[0], artworkBag[last]];
+					}
+				}
+				return artworkBag.pop();
 			}
-			window.campZLoadingReport = (share, text) => {
-				if (status.hidden || failure) return;
-				warmup = Math.min(0.99, share);
-				message.textContent = text;
-			};
-			window.campZLoadingShow = () => { if (!failure) showLoading(); };
-			window.campZLoadingDone = () => {
-				if (status.hidden || status.classList.contains('leaving') || failure) return;
-				++generation;
+			function planArtwork(delay = 0) {
+				if (!artworkVisible() || !frames.length || layers.length < 2 || artworkBusy || artworkTimer || artworkIdle ||
+						(artworkFront >= 0 && (reducedArtwork.matches || frames.length < 2))) return;
+				const token = artworkToken;
+				const due = performance.now() + delay;
+				function tick() {
+					artworkTimer = 0;
+					if (token !== artworkToken || !artworkVisible() || artworkBusy) return;
+					// Prefer a quiet turn after pack installation, but do not starve visual progress.
+					if (performance.now() - lastPackWrite < 100 && performance.now() < due + 1000) {
+						artworkTimer = setTimeout(tick, 160);
+						return;
+					}
+					if (typeof requestIdleCallback === 'function') {
+						artworkIdle = requestIdleCallback(() => {
+							artworkIdle = 0;
+							if (token === artworkToken) drawArtwork();
+						}, { timeout: 450 });
+					} else {
+						drawArtwork();
+					}
+				}
+				artworkTimer = setTimeout(tick, delay);
+			}
+			async function drawArtwork() {
+				if (!artworkVisible() || artworkBusy || (artworkFront >= 0 && reducedArtwork.matches)) return;
+				const token = artworkToken;
+				const slot = artworkFront === 0 ? 1 : 0;
+				const layer = layers[slot];
+				const image = nextArtwork();
+				artworkBusy = true;
+				try {
+					layer.src = image;
+					await layer.decode();
+					if (token !== artworkToken || !artworkVisible() || (artworkFront >= 0 && reducedArtwork.matches)) return;
+					if (artworkFront >= 0) layers[artworkFront].classList.remove('current');
+					layer.classList.add('current');
+					artworkLast = image;
+					artworkFront = slot;
+					artworkShown = performance.now();
+				} catch {
+					// An artwork failure is decorative, never a loader failure.
+				} finally {
+					artworkBusy = false;
+					if (artworkFront !== slot || token !== artworkToken) layer.removeAttribute('src');
+					planArtwork(token === artworkToken ? (artworkFront === slot ? 5500 : 1000) : 0);
+				}
+			}
+			document.addEventListener('visibilitychange', () => {
+				if (document.hidden) stopArtworkClock();
+				else planArtwork(Math.max(0, artworkShown + 5500 - performance.now()));
+			});
+			reducedArtwork.addEventListener('change', () => {
+				stopArtworkClock();
+				planArtwork(Math.max(0, artworkShown + 5500 - performance.now()));
+			});
+			function renderProgress() {
+				if (failure || status.hidden) return;
+				const networkLoaded = (window.campZPackState || []).reduce((sum, pack) =>
+					sum + (pack.stage !== 'story' ? (pack.networkLoaded || 0) : 0), 0);
+				const bytesLabel = networkLoaded > 100000 && loading === 'match' ?
+					mb.format(networkLoaded / 1000000) + ' МБ получено' : '';
+				if (counter.textContent !== bytesLabel) counter.textContent = bytesLabel;
+				if (loading === 'boot' && bootProgress > 0.01 && bootProgress < 0.995) {
+					progress.max = 1;
+					progress.value = bootProgress;
+				} else if (loading === 'boot' && progress.hasAttribute('value')) {
+					progress.removeAttribute('value');
+				}
+			}
+			function stopMeter() {
 				clearInterval(meterTimer);
 				meterTimer = 0;
-				progress.value = 1;
-				performance.mark('camp-z-ready');
-				status.classList.add('leaving');
-				setTimeout(() => {
-					if (!status.classList.contains('leaving')) return;
-					status.hidden = true;
-					for (const layer of layers) {
-						layer.classList.remove('current');
-						layer.removeAttribute('src');
-					}
-					counter.textContent = '';
-				}, 460);
+			}
+			function showLoading(mode) {
+				if (failure) return;
+				loading = mode;
+				status.hidden = false;
+				status.classList.remove('leaving');
+				progress.hidden = false;
+				counter.hidden = false;
+				progress.removeAttribute('value');
+				if (mode === 'match') planArtwork(700);
+				if (mode === 'match') setCopy('Готовим игру…');
+				if (!meterTimer) meterTimer = setInterval(renderProgress, 160);
+				renderProgress();
+			}
+			function dismiss() {
+				stopMeter();
+				status.hidden = true;
+				clearArtwork();
+				counter.textContent = '';
+			}
+			window.campZMenuReady = () => {
+				if (failure || loading !== 'boot') return;
+				clearTimeout(bootClock);
+				performance.mark('camp-z-menu-ready');
+				loading = 'menu';
+				dismiss();
 			};
-			showLoading();
-			retry.addEventListener('click', () => location.reload());
-			const fail = (error) => {
-				console.error(error);
+			window.campZLoadingReport = (share, title) => {
+				if (failure || status.hidden) return;
+				if (loading === 'match' && Number.isFinite(share)) {
+					progress.max = 1;
+					progress.value = Math.max(progress.value, Math.min(0.99, share));
+					setCopy(title);
+				}
+			};
+			window.campZLoadingShow = () => showLoading('match');
+			window.campZLoadingDone = (mode) => {
+				if (failure) return;
+				if (mode === 'playable' && !performance.getEntriesByName('camp-z-ready').length) performance.mark('camp-z-ready');
+				if (mode === 'playable' && loading === 'match') return;
+				if (mode === 'match') performance.mark('camp-z-match-ready');
+				if (loading === 'match' || loading === 'boot') dismiss();
+				loading = 'menu';
+			};
+			const fail = (error, unsupported = false) => {
+				if (failure) return;
+				console.error('[CAMP-Z startup]', error);
 				failure = true;
+				clearTimeout(bootClock);
+				stopMeter();
+				clearArtwork();
 				status.hidden = false;
 				status.classList.remove('leaving');
 				progress.hidden = true;
 				counter.hidden = true;
-				message.textContent = error instanceof Error ? error.message : String(error);
+				setCopy(unsupported
+					? 'Для запуска нужны WebGL 2 и WebAssembly. Откройте игру в браузере с их поддержкой.'
+					: 'Не удалось загрузить игру. Проверьте соединение и попробуйте снова.');
 				retry.hidden = false;
+				retry.focus({ preventScroll: true });
+				performance.mark('camp-z-startup-failed');
 			};
-			window.campZFail = (message) => fail(new Error(message));
+			window.campZFail = (detail) => fail(new Error(detail));
+			showLoading('boot');
+			renewBootClock();
+			retry.addEventListener('click', () => location.reload());
+			// Even the first background is optional. Let the lightweight shell paint before anything decodes.
+			planArtwork(700);
 			try {
 				await new Promise((resolve, reject) => {
 					const script = document.createElement('script');
@@ -562,7 +685,8 @@
 				});
 				const missing = Engine.getMissingFeatures({ threads: $GODOT_THREADS_ENABLED });
 				if (missing.length) {
-					throw new Error('Для запуска нужен браузер с поддержкой WebGL 2 и WebAssembly.');
+					fail(new Error('Unsupported browser: ' + missing.join(', ')), true);
+					return;
 				}
 				const handleRejection = (event) => fail(event.reason);
 				window.addEventListener('unhandledrejection', handleRejection);
@@ -579,12 +703,15 @@
 				startContentLoader(engine);
 				await engine.startGame({
 					onProgress(downloaded, total) {
-						if (total > 0) {
-							bootLoaded = Math.min(bootTotal, downloaded);
+						if (total > 0 && downloaded > bootBytes) {
+							bootBytes = downloaded;
+							bootProgress = Math.min(1, downloaded / total);
+							if (loading === 'boot') renewBootClock();
 						}
+						if (loading === 'boot' && bootProgress >= 0.995) setCopy('Запускаем движок…');
 					},
 				});
-				bootLoaded = bootTotal;
+				bootProgress = 1;
 				window.removeEventListener('unhandledrejection', handleRejection);
 				updates.watch();
 				if (typeof campZPruneCache === 'function') campZPruneCache().catch(() => {});

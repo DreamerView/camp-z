@@ -234,6 +234,12 @@ func _ready() -> void:
 	elif Profile.saved_name().is_empty():
 		# Prepare the first screen while the web loader still covers the Godot canvas.
 		open_profile(home, show_home)
+	if OS.has_feature("web"):
+		report_web_menu_frame()
+
+func report_web_menu_frame() -> void:
+	await RenderingServer.frame_post_draw
+	JavaScriptBridge.eval("window.campZMenuReady && window.campZMenuReady()", true)
 
 # ---------------------------------------------------------------- loading behind the menu
 
@@ -401,7 +407,7 @@ func _process(delta: float) -> void:
 func update_web_loading(delta: float) -> void:
 	if (waiting and game != null and game.active) or (not waiting and ready_to_play()):
 		web_loading = false
-		JavaScriptBridge.eval("window.campZLoadingDone && window.campZLoadingDone()", true)
+		JavaScriptBridge.eval("window.campZLoadingDone && window.campZLoadingDone('playable')", true)
 		return
 	web_loading_tick -= delta
 	if web_loading_tick <= 0.0:
@@ -447,12 +453,18 @@ func reveal(delta: float) -> void:
 
 ## The run is on: the menu is not needed any more (the game has its own pause and result menus).
 func enter_run() -> void:
+	if OS.has_feature("web"):
+		report_web_run_frame()
 	hero_buttons.clear()
 	look_buttons.clear()
 	hero_stat_values.clear()
 	hero_stat_bars.clear()
 	layer.queue_free()
 	set_process(false)
+
+func report_web_run_frame() -> void:
+	await RenderingServer.frame_post_draw
+	JavaScriptBridge.eval("window.campZLoadingDone && window.campZLoadingDone('match')", true)
 
 func restore_menu() -> void:
 	training_requested = false
@@ -1507,7 +1519,7 @@ func ensure_coop() -> void:
 			if is_instance_valid(game):
 				game.start_waiting = false
 			if OS.has_feature("web"):
-				JavaScriptBridge.eval("window.campZLoadingDone && window.campZLoadingDone()", true)
+				JavaScriptBridge.eval("window.campZLoadingDone && window.campZLoadingDone('cancel')", true)
 			else:
 				loading.close()
 		if is_instance_valid(coop_status):

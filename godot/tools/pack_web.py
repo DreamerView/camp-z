@@ -33,7 +33,7 @@ PACKED_LOADER = """
 			}
 			const reply = await fetch(url);
 			if (reply.ok && !(reply.headers.get('content-type') || '').includes('text/html')) {
-				await store.put(url, reply.clone()).catch(() => {});
+				store.put(url, reply.clone()).catch(() => {});
 			}
 			return reply;
 		} catch (error) {

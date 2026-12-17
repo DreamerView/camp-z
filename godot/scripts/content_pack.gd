@@ -42,7 +42,7 @@ func _ready() -> void:
 		var mounted: bool = MARKERS.has(name) and ResourceLoader.exists(MARKERS[name])
 		packs.append({"name": name, "url": str(spec.get("url", "")), "size": int(spec.get("size", 0)),
 			"rev": str(spec.get("rev", "0")), "loaded": 0, "path": "", "mounted": mounted,
-			"stage": str(spec.get("stage", name)), "requested": str(spec.get("stage", name)) != "story" or not page})
+			"failures": 0, "failed": false, "stage": str(spec.get("stage", name)), "requested": str(spec.get("stage", name)) != "story" or not page})
 	drop_old_packs()
 	if not pending():
 		return
@@ -54,7 +54,7 @@ func _ready() -> void:
 ## Something still has to be fetched and mounted.
 func pending() -> bool:
 	for pack in packs:
-		if pack.requested and not pack.mounted:
+		if pack.requested and not pack.mounted and not pack.failed:
 			return true
 	return false
 
@@ -112,13 +112,18 @@ func poll_page() -> void:
 	var state = JSON.parse_string(str(JavaScriptBridge.eval("JSON.stringify(window.campZPackState || [])", true)))
 	if typeof(state) != TYPE_ARRAY:
 		return
+	var mounted_one := false
 	for i in mini(state.size(), packs.size()):
 		var pack: Dictionary = packs[i]
-		if pack.mounted or typeof(state[i]) != TYPE_DICTIONARY:
+		if pack.mounted or pack.failed or typeof(state[i]) != TYPE_DICTIONARY:
 			continue
 		pack.loaded = int(state[i].get("loaded", 0))
 		var at := str(state[i].get("path", ""))
 		if at != "" and pack.path == "":
+			if mounted_one:
+				page_poll_left = 0.0 # keep draining next frame, not this frame
+				continue
+			mounted_one = true
 			pack.path = at
 			mount(i)
 
@@ -134,11 +139,13 @@ func mount(i: int) -> void:
 		else:
 			# the page copied a pack the engine cannot mount (corrupt bytes of the right size): fetch it again
 			# from the network instead of waiting forever behind the loading bar; give up loudly after a few tries
-			failures += 1
+			pack.failures += 1
 			pack.path = ""
 			pack.loaded = 0
-			if failures >= 3:
-				JavaScriptBridge.eval("window.campZFail && window.campZFail(%s)" % JSON.stringify("%s.pck не удалось подключить" % pack.name), true)
+			if pack.failures >= 3:
+				pack.failed = true
+				if pack.stage != "story":
+					JavaScriptBridge.eval("window.campZFail && window.campZFail(%s)" % JSON.stringify("%s.pck не удалось подключить" % pack.name), true)
 			else:
 				JavaScriptBridge.eval("window.campZRefetch && window.campZRefetch(%s)" % JSON.stringify(str(pack.name)), true)
 		return
