@@ -180,6 +180,7 @@ var economy := Economy.new().setup(EconomyConfig.get_shared())
 ## in (content_arrived), and the menu's loading screen covers "Начать игру" until loaded().
 ## false when main.tscn runs on its own (checks, the editor): the HUD start menu works as before.
 var behind_menu := false
+var live_menu_draw_pending := false  # web: wait for the first 3-D camp draws behind the static menu
 ## content.pck (zombies, rifles, the squad...) is mounted; the start menu sets it false while it is on its way.
 var content_ready := true
 var camp_holder := Node3D.new()
@@ -539,7 +540,7 @@ func content_arrived() -> void:
 ## Everything a run needs is loaded and its shaders compiled: the warm-up stage is drawn under every light setup
 ## before "Начать игру" lets the run start, so not one compile falls into the first seconds of play.
 func loaded() -> bool:
-	return content_ready and streamed() and not world.warming()
+	return content_ready and streamed() and not world.warming() and not live_menu_draw_pending
 
 ## Share of the run's models and clips already loaded, 0..1.
 func stream_progress() -> float:
@@ -891,7 +892,8 @@ func start_game() -> void:
 	MusicManager.play_day()
 	prime_sounds()
 	_sync_browser_pointer_prompt()
-	capture_mouse()
+	if not manages_browser_pointer():
+		capture_mouse()
 	if coop_players != null:
 		coop_players.on_run_started()
 	if coop_world != null:
@@ -1106,14 +1108,16 @@ func sync_camp_fire() -> void:
 	world.set_lantern(camp_level().lantern_light())
 	world.set_electric(camp_level().electric_lights())
 	camp_fire_shown = fire_light != null
-	camp_status.visible = active and camp_fire_shown and camp_hp < camp_max_hp
+	refresh_camp_status()
 	if fire_light != null and fire_light.is_inside_tree() and camp_status.is_inside_tree():
 		camp_status.global_position = fire_light.global_position + Vector3.UP * 1.05
 
 func refresh_camp_status() -> void:
 	# The fire card carries the whole camp's health; at full health nothing is shown (each hurt building and
 	# fence segment has its own status).
-	camp_status.visible = active and camp_fire_shown and camp_hp < camp_max_hp
+	# The world-space card can fill the screen when the camera is close to the fire.
+	# Keep it out of the store/journal and pause UI; structure labels are independent.
+	camp_status.visible = active and not camp_menu_open and not paused and camp_fire_shown and camp_hp < camp_max_hp
 	if camp_status.visible:
 		camp_status.set_values(camp_hp, camp_max_hp, squad.fighters.size(), squad.role_limit("follower"))
 
@@ -1893,6 +1897,8 @@ func _unhandled_input(event: InputEvent) -> void:
 				KEY_B: toggle_camp_menu()
 				KEY_SPACE: jump()
 				KEY_TAB:
+					if event.shift_pressed or event.ctrl_pressed or event.alt_pressed or event.meta_pressed:
+						return
 					if mouse_has_capture():
 						release_mouse()
 					else:
@@ -2033,6 +2039,12 @@ func pointer_input_blocked() -> bool:
 	return ui.chat.is_open() or (coop_world != null and coop_world.lan_sync_pending) \
 		or (active and manages_browser_pointer() and not browser_pointer_locked)
 
+func solo_pointer_hold() -> bool:
+	# Like the explicit solo pause, without modifying pause/menu state or network authority.
+	return active and manages_browser_pointer() and not browser_pointer_locked \
+		and not camp_menu_open and not ui.chat.is_open() \
+		and (coop_peer == null or not coop_peer.in_room())
+
 func mouse_has_capture() -> bool:
 	return browser_pointer_locked if manages_browser_pointer() else Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
 
@@ -2064,7 +2076,7 @@ func resume_run() -> void:
 		return
 	set_pause(false)
 	# The browser may consume Escape or deny capture. The real change event is the only unlock for input.
-	if not camp_menu_open and not mouse_has_capture():
+	if not manages_browser_pointer() and not camp_menu_open and not mouse_has_capture():
 		capture_mouse()
 
 ## Longest frame the game catches up on (longer ones slow the game down instead of freezing it) and the
@@ -2086,7 +2098,8 @@ func _process(delta: float) -> void:
 		_sync_locked_cursor()
 	frame_time_scale = Engine.time_scale
 	var real_delta := delta / frame_time_scale
-	quality.observe(real_delta, active and not paused and is_physics_processing())
+	var pointer_hold := solo_pointer_hold()
+	quality.observe(real_delta, active and not paused and not pointer_hold and is_physics_processing())
 	quality.set_fight(active and phase == "night")
 	if not stream_queue.is_empty() and (start_waiting or behind_menu):
 		stream(STREAM_LOADING_MS if start_waiting else STREAM_BEHIND_MENU_MS)
@@ -2097,9 +2110,11 @@ func _process(delta: float) -> void:
 	if not is_physics_processing():
 		return
 	if ability.is_running() or ability.time_scale < 1.0:
-		ability.step(ability.now(), real_delta, active and not paused and not ui.portrait)
+		ability.step(ability.now(), real_delta, active and not paused and not pointer_hold and not ui.portrait)
 		# The frame's scaled delta has already been calculated by Godot.
 		apply_ability_presentation()
+	if pointer_hold:
+		return
 	var left := minf(delta, MAX_FRAME)
 	if left > 0.00001:
 		var steps := sim_steps(left)
@@ -2114,7 +2129,7 @@ static func sim_steps(frame: float) -> int:
 
 func tick(delta: float) -> void:
 	var local_menu := paused or ui.portrait
-	if not active or (local_menu and not coop_active()):
+	if not active or solo_pointer_hold() or (local_menu and not coop_active()):
 		return
 	step_player(delta)
 	if hero_hp <= 0:
@@ -2176,6 +2191,7 @@ func set_pause(value: bool) -> void:
 	else:
 		ui.hide_menu()
 		flush_pending_hits()
+	refresh_camp_status()
 	_sync_locked_cursor()
 	_sync_browser_pointer_prompt()
 

@@ -126,6 +126,17 @@ func verify() -> void:
 	for id in camp.order:
 		var status = game.structure_statuses[id]
 		assert(status.visible == (camp.of(id).hp < camp.of(id).max_hp), "%s status shows only while hurt: %s" % [id, status.label.text])
+	game.set_camp_menu(true)
+	assert(not game.camp_status.visible, "the fire billboard does not overlap the armory or journal")
+	game.refresh_camp_status()
+	assert(not game.camp_status.visible, "HUD refresh does not re-show the billboard during shopping")
+	assert(game.structure_statuses["hq"].visible, "structure labels are independent of the fire billboard")
+	game.set_camp_menu(false)
+	assert(game.camp_status.visible, "the fire card returns immediately after leaving the store")
+	game.set_pause(true)
+	assert(not game.camp_status.visible, "pause UI also hides the billboard")
+	game.set_pause(false)
+	assert(game.camp_status.visible)
 	var hq_status = game.structure_statuses["hq"]
 	assert(hq_status.visible and hq_status.label.text.contains("%d / %d" % [ceili(camp.of("hq").hp), int(camp.of("hq").max_hp)]), "the tent shows its own health: %s" % hq_status.label.text)
 	assert(hq_status.bar.health < 1.0, "the tent's bar dropped with its health")

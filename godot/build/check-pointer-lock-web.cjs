@@ -6,7 +6,13 @@ const { runInNewContext } = require('node:vm');
 const html = readFileSync(join(__dirname, '../tools/web_shell.html'), 'utf8');
 const source = html.match(/<script id="campz-pointer-lock">([\s\S]*?)<\/script>/)[1];
 
-const event = (o, type) => o.dispatchEvent(new Event(type));
+const event = (target, type, properties = {}) => {
+  const value = new Event(type, {cancelable: true});
+  for (const [name, setting] of Object.entries(properties)) Object.defineProperty(value, name, {value: setting});
+  return target.dispatchEvent(value);
+};
+const click = target => event(target, 'click', {isTrusted: true});
+const tab = (target, overrides = {}) => event(target, 'keydown', {isTrusted: true, code: 'Tab', ...overrides});
 function fixture(touch = 0) {
   const window = {};
   const document = new EventTarget();
@@ -39,25 +45,31 @@ function fixture(touch = 0) {
   assert.deepEqual(changes, [[false,true]]);
   t.api.setGameplay(true);
   assert.equal(t.prompt.hidden, false);
-  event(t.button, 'click');
+  click(t.button);
   await Promise.resolve();
   assert.equal(t.attempts(), 1);
+  click(t.button);
+  assert.equal(t.attempts(), 1, 'a pending request is not started twice');
   assert.equal(t.prompt.hidden, false, 'resolved request is not a grant');
   t.state({});
   assert.equal(t.prompt.hidden, false, 'lock must be the game canvas');
   t.state(t.canvas);
   assert.equal(t.prompt.hidden, true);
-  assert.equal(t.focus(), 1);
+  assert.equal(t.focus(), 2, "focus the game canvas in the gesture, then after the actual grant");
   t.state(null);
   assert.equal(t.prompt.hidden, false);
   assert.equal(t.attempts(), 1, 'loss never re-requests lock');
   t.api.setGameplay(false);
   assert.equal(t.prompt.hidden, true, 'menus suppress recovery');
-  event(t.button, 'click');
+  click(t.button);
   assert.equal(t.attempts(), 1, 'a stale click behind a menu cannot capture');
   t.api.setGameplay(true);
   t.fail();
   event(t.button, 'click');
+  assert.equal(t.attempts(), 1, 'untrusted clicks cannot start a request');
+  assert.equal(tab(t.document, {shiftKey: true}), true, 'leave reverse navigation alone');
+  assert.equal(tab(t.document), false, 'capture Tab from the HTML prompt before game input');
+  assert.equal(t.attempts(), 2);
   await Promise.resolve();
   await Promise.resolve();
   assert.equal(t.prompt.hidden, false);
@@ -68,7 +80,7 @@ function fixture(touch = 0) {
   assert.equal(t.prompt.hidden, true);
   const touch = fixture(1);
   touch.api.setGameplay(true);
-  event(touch.button, 'click');
+  click(touch.button);
   assert.equal(touch.prompt.hidden, true);
   assert.equal(touch.attempts(), 0);
   console.log('PASS pointerlockchange, canvas identity, menus, denial, and touch bypass');

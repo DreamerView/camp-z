@@ -41,6 +41,8 @@ func _ready() -> void:
 	if OS.has_feature("web"):
 		base = str(JavaScriptBridge.eval("new URL('radio/', document.baseURI).href", true))
 		transport = HTTPRequest.new()
+		# Fetch already decoded Content-Encoding. Do not inflate the browser's body a second time.
+		transport.accept_gzip = false
 		transport.timeout = 20.0
 		transport.max_redirects = 0
 		add_child(transport)

@@ -212,6 +212,46 @@ func batch(module: Node3D) -> void:
 			piece_instances.append(mine)
 		module.remove_child(piece)
 		piece.free()
+	finish_batch(module, model, pieces, piece_instances, by_mesh)
+
+## Repeated watch post: inspect one imported hierarchy, then fan out its parts into the same batch metadata.
+## The positions differ but mesh resources and transforms beneath the post root are identical in every slot.
+func batch_post_copies(module: Node3D, template: Node3D, placements: Array[Transform3D]) -> void:
+	var sources := []
+	var bounds := AABB()
+	var first := true
+	for mesh: MeshInstance3D in template.find_children("*", "MeshInstance3D", true, false):
+		var inside := Transform3D.IDENTITY
+		var at: Node = mesh
+		while at != template:
+			inside = (at as Node3D).transform * inside
+			at = at.get_parent()
+		var part := inside * mesh.get_aabb()
+		bounds = part if first else bounds.merge(part)
+		first = false
+		sources.append([mesh.mesh, inside])
+	var model := template.scene_file_path.get_file().get_basename()
+	module.remove_child(template)
+	template.free()
+	var pieces: Array = []
+	var piece_instances: Array = []
+	var by_mesh := {}
+	if not first:
+		for root_place in placements:
+			var mine: Array = []
+			for source: Array in sources:
+				var mesh: Mesh = source[0]
+				var inside: Transform3D = source[1]
+				var place := root_place * inside
+				if not by_mesh.has(mesh):
+					by_mesh[mesh] = []
+				mine.append([mesh, by_mesh[mesh].size(), place])
+				by_mesh[mesh].append(place)
+			pieces.append([root_place, bounds])
+			piece_instances.append(mine)
+	finish_batch(module, model, pieces, piece_instances, by_mesh)
+
+func finish_batch(module: Node3D, model: String, pieces: Array, piece_instances: Array, by_mesh: Dictionary) -> void:
 	var nodes := {}
 	for mesh: Mesh in by_mesh:
 		var places: Array = by_mesh[mesh]
@@ -486,15 +526,13 @@ func sync_watch_posts(level: int) -> bool:
 	var deck: float = 0.0 if index == 0 else WATCH_DECK[index] * WATCH_SCALE[index] - bounds.position.y
 	watch_batch.set_meta(&"shot_height", deck + 0.95)
 	watch_batch.set_meta(&"ceiling", WATCH_ROOF[index] * WATCH_SCALE[index] - bounds.position.y)
-	for i in WATCH_SLOTS.size():
-		var slot: Vector2 = WATCH_SLOTS[i]
+	var placements: Array[Transform3D] = []
+	template.scale = Vector3.ONE * WATCH_SCALE[index]
+	for slot in WATCH_SLOTS:
 		var center := watch_center(slot)
-		var piece := template if i == 0 else watch_models[index].instantiate() as Node3D
-		if i != 0:
-			watch_batch.add_child(piece)
-		piece.scale = Vector3.ONE * WATCH_SCALE[index]
-		piece.position = Vector3(center.x - bounds.get_center().x, -bounds.position.y, center.y - bounds.get_center().z)
-	batch(watch_batch)
+		template.position = Vector3(center.x - bounds.get_center().x, -bounds.position.y, center.y - bounds.get_center().z)
+		placements.append(template.transform)
+	batch_post_copies(watch_batch, template, placements)
 	for part: Array in watch_batch.get_meta(&"pieces"):
 		var box: AABB = part[1]
 		var center := box.get_center()

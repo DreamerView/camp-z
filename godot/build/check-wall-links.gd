@@ -24,6 +24,7 @@ func verify() -> void:
 	for level in range(2, 5):
 		assert(game.upgrade_structure("fence"))
 		game.camp.step(150.0)
+		verify_watch_batch(camp)
 		var access := camp.catwalks.filter(func(route: Dictionary) -> bool: return (route.foot as Vector2).is_finite())
 		assert(access.size() >= 2, "missing useful stair access")
 		var climb: Dictionary = access[0]
@@ -77,6 +78,37 @@ func verify() -> void:
 	await process_frame
 	print("PASS all 42 dismount-free bypass traversals; destroy a bank and route is removed")
 	quit()
+
+func verify_watch_batch(camp: Camp) -> void:
+	var batch := camp.watch_batch
+	var pieces: Array = batch.get_meta(&"pieces")
+	var refs: Array = batch.get_meta(&"piece_instances")
+	assert(pieces.size() == 7 and refs.size() == pieces.size() and camp.watch_markers.size() == pieces.size())
+	var local_transform := (pieces[0][0] as Transform3D).affine_inverse()
+	var expected: Array = refs[0]
+	assert(not expected.is_empty())
+	for slot in refs.size():
+		var placed: Transform3D = pieces[slot][0]
+		var per_mesh: Array = refs[slot]
+		assert(per_mesh.size() == expected.size() and pieces[slot][1] == pieces[0][1])
+		for m in per_mesh.size():
+			var source: Array = expected[m]
+			var part: Array = per_mesh[m]
+			assert(source[0] == part[0], "all seven posts reuse the same draw batches")
+			assert((placed * (local_transform * (source[2] as Transform3D))).is_equal_approx(part[2]))
+	if DisplayServer.get_name() == "headless":
+		return  # the dummy renderer does not expose MultiMesh instance transforms
+	camp.set_piece_visible(batch, 3, false)
+	for element: Array in refs[3]:
+		var multi: MultiMesh = element[0].multimesh
+		assert(multi.get_instance_transform(int(element[1])).basis.is_equal_approx(Basis(Vector3.ZERO, Vector3.ZERO, Vector3.ZERO)))
+	for element: Array in refs[4]:
+		var multi: MultiMesh = element[0].multimesh
+		assert(multi.get_instance_transform(int(element[1])).is_equal_approx(element[2]))
+	camp.set_piece_visible(batch, 3, true)
+	for element: Array in refs[3]:
+		var multi: MultiMesh = element[0].multimesh
+		assert(multi.get_instance_transform(int(element[1])).is_equal_approx(element[2]))
 
 func wall_for(camp: Camp, piece: Dictionary) -> Dictionary:
 	for id: int in piece.links:

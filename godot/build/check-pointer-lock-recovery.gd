@@ -46,6 +46,7 @@ func verify() -> void:
 	click.button_index = MOUSE_BUTTON_LEFT
 	root.push_input(click, true)
 	game.tick(0.05)
+	move = move.duplicate() as InputEventKey
 	move.pressed = false
 	Input.parse_input_event(move)
 	assert(game.hero_at.is_equal_approx(pos) and game.jump_speed == 0.0 and game.projectiles.size() == shots)
@@ -60,7 +61,29 @@ func verify() -> void:
 	assert(not game.locked_cursor.enabled, "virtual cursor disappears on release")
 	key(KEY_ESCAPE)
 	assert(not game.paused and not game.world_paused and game.pointer_input_blocked(), "resume cannot assume a browser grant")
+	# Legacy rooms must not get the new local-only hold either.
+	peer.legacy = true
+	assert(not game.solo_pointer_hold(), "legacy room clock is not held either")
+	game.coop_peer = null
+	assert(game.solo_pointer_hold(), "an actual solo run automatically waits for capture")
+	var solo_time: float = game.phase_time
+	game.tick(0.05)
+	assert(game.phase_time == solo_time and not game.paused and not game.world_paused)
+	game.apply_browser_pointer_state(true)
+	game.tick(0.05)
+	assert(game.phase_time < solo_time, "solo world continues after actual pointer lock")
+	game.set_pause(true)
+	game.apply_browser_pointer_state(false)
+	game.apply_browser_pointer_state(true)
+	solo_time = game.phase_time
+	game.tick(0.05)
+	assert(game.paused and game.phase_time == solo_time, "capture never cancels a deliberate pause")
+	game.set_pause(false)
+	game.apply_browser_pointer_state(false)
+	game.hud_delay = 1.0
 	game.ui.has_touch = true
-	assert(not game.pointer_input_blocked(), "a touchscreen is never gated")
-	print("PASS pointer recovery: controls blocked on loss, host clock runs, pause/resume and touch preserved")
+	assert(not game.pointer_input_blocked() and not game.solo_pointer_hold(), "touchscreens are never held")
+	game.tick(0.05)
+	assert(game.phase_time < solo_time, "touch clock runs without desktop capture")
+	print("PASS pointer recovery: solo hold/resume, host clock runs, legacy rooms, explicit pause and touch preserved")
 	quit()

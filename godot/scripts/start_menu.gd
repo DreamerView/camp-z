@@ -34,6 +34,7 @@ const DOWNLOAD_SHARE := 0.75
 const BUILD_SHARE := 0.05
 ## The picture stays until the live camp has drawn a few frames, then fades out.
 const REVEAL_FRAMES := 8
+const LIVE_DRAW_BATCH := 8  # split first submissions by mesh/material variant as well as count
 const REVEAL_TIME := 0.8
 const HERO_CLASSES := ["ranger", "doctor", "engineer", "heavy"]     # one card each; the look picks the model
 const HERO_ORDER := ["ranger", "woman_ranger", "doctor", "woman_doctor", "engineer", "woman_engineer", "heavy", "woman_heavy"]
@@ -258,6 +259,8 @@ func build_game() -> void:
 	game.returned_to_menu.connect(restore_menu)
 	var chosen := hero_id()
 	add_child(game)
+	if OS.has_feature("web"):
+		stage_live_menu_draw(game)
 	move_child(game, 0)
 	if game.hero_id != chosen:
 		game.choose_hero(chosen, false)
@@ -272,6 +275,49 @@ func build_game() -> void:
 	if waiting:
 		game.request_start()
 	show_progress()
+
+## The first live menu draw can make the WebGL driver compile many mesh/material variants in one frame.
+## Keep the static menu over the real scene and submit related renderables in small groups. The only temporary
+## change is the render layer mask: geometry, scene visibility, lighting, colliders and the later run warm-up
+## are unchanged. A separate real frame with no live meshes gives the canvas/renderer a chance to draw first.
+func stage_live_menu_draw(target: Node) -> void:
+	var groups := {}
+	for item: GeometryInstance3D in target.find_children("*", "GeometryInstance3D", true, false):
+		if not item.is_visible_in_tree() or item.layers == 0:
+			continue
+		var mesh: Mesh
+		if item is MeshInstance3D:
+			mesh = item.mesh
+		elif item is MultiMeshInstance3D and item.multimesh != null:
+			mesh = item.multimesh.mesh
+		var variant := [item.get_class(), mesh, item.material_override, item.material_overlay, item.cast_shadow]
+		if not groups.has(variant):
+			groups[variant] = []
+		groups[variant].append([item, item.layers])
+		item.layers = 0
+	if groups.is_empty():
+		return
+	target.live_menu_draw_pending = true
+	await RenderingServer.frame_post_draw
+	for group: Array in groups.values():
+		for i in range(0, group.size(), LIVE_DRAW_BATCH):
+			await get_tree().process_frame
+			if not is_instance_valid(target):
+				return
+			if not target.is_inside_tree():
+				for pending: Array in groups.values():
+					for entry: Array in pending:
+						if is_instance_valid(entry[0]):
+							entry[0].layers = int(entry[1])
+				target.live_menu_draw_pending = false
+				return
+			for j in range(i, mini(i + LIVE_DRAW_BATCH, group.size())):
+				var item: GeometryInstance3D = group[j][0]
+				if is_instance_valid(item):
+					item.layers = int(group[j][1])
+			await RenderingServer.frame_post_draw
+	if is_instance_valid(target):
+		target.live_menu_draw_pending = false
 
 ## Everything a run needs is downloaded, built and loaded.
 func ready_to_play() -> bool:
@@ -387,6 +433,8 @@ func show_progress() -> void:
 
 ## Once the live camp has drawn a few frames, the picture fades out and the camp is the menu's background.
 func reveal(delta: float) -> void:
+	if game != null and game.live_menu_draw_pending:
+		return
 	if reveal_in < 0 or not is_instance_valid(picture):
 		return
 	if reveal_in > 0:
