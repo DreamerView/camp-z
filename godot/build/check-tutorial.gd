@@ -2,14 +2,14 @@ extends SceneTree
 
 const Tutorial = preload("res://scripts/tutorial_run.gd")
 const Profile = preload("res://scripts/player_profile.gd")
-const Hud = preload("res://scripts/hud.gd")
 
 func _initialize() -> void:
 	verify.call_deferred()
 
 func verify() -> void:
 	assert(OS.get_environment("CAMPZ_TEST_ISOLATED") == "1", "run with temporary AppData")
-	Hud.force_touch = true
+	var hud: GDScript = load("res://scripts/hud.gd")
+	hud.force_touch = true
 	assert(Profile.save("Курсант"))
 	assert(not Profile.tutorial_answered())
 	var menu = load("res://boot.tscn").instantiate()
@@ -22,6 +22,8 @@ func verify() -> void:
 	var previous_score: int = int(game.settings.get_value("records", "score", 0))
 	menu.open_heroes()
 	menu.play_selected()
+	assert(menu.utility_body.find_child("Season_summer", true, false).is_visible_in_tree())
+	menu.utility_body.find_child("Season_summer", true, false).pressed.emit()
 	assert(menu.utility.visible and not game.active and menu.story_player == null)
 	assert(menu.utility_body.find_child("SkipTutorial", true, false) != null)
 	menu.show_controls()

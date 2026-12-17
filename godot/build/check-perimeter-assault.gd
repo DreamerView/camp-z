@@ -29,6 +29,7 @@ func verify() -> void:
 	var gate_side: int = game.group_edge
 	var gate_before := float(game.camp.fence_segments.gate.hp)
 	var before: Dictionary = game.camp.fence_segment_hp()
+	game.invincible = 100.0 # This fixture observes both siege lanes, not idle hero survival after a breach.
 	var flank_seen := ""
 	var gate_info := false
 	for i in range(890):

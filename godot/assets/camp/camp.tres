@@ -212,7 +212,7 @@ benefit = "Главный навес, пять построек и шесть з
 cost = 0
 build_seconds = 0.0
 territory = Rect2(-10, -10, 20, 20)
-patrol = PackedVector2Array(0, 6.8, 3.95, 4.4, 2.6, -0.5, 2.8, -3.65, 0, -3.3, -2.6, -3.65, -3.3, 0.5, -4.05, 3.35)
+patrol = PackedVector2Array(0, 6.8, 3.0, 4.3, 2.6, -0.5, 2.8, -3.65, 0, -3.3, -2.6, -3.65, -3.3, 0.5, -2.85, 3.35)
 
 [resource]
 script = ExtResource("1_config")

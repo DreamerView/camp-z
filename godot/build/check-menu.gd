@@ -175,6 +175,11 @@ func verify() -> void:
 	second.hero_page.find_child("Play", true, false).pressed.emit()
 	if second.profile_page.visible:
 		second.profile_skip.pressed.emit() # First-time players pick a name before the intro.
+	assert(second.utility.visible and not second.game.active, "hero confirmation opens the season selector")
+	for id in ["summer", "autumn", "winter"]:
+		assert(second.utility_body.find_child("Season_" + id, true, false).is_visible_in_tree())
+	second.utility_body.find_child("Season_autumn", true, false).pressed.emit()
+	assert(second.game.world.season == 1, "autumn applies before the introduction")
 	var skip_tutorial: Button = second.utility_body.find_child("SkipTutorial", true, false)
 	if skip_tutorial != null:
 		assert(second.utility.visible and not second.game.active and second.story_player == null)
@@ -217,7 +222,9 @@ func verify() -> void:
 	second.start_button.pressed.emit()
 	assert(camera.menu_travel != null, "the second selection starts moving the camera again")
 	second.hero_page.find_child("Play", true, false).pressed.emit()
+	second.utility_body.find_child("Season_summer", true, false).pressed.emit()
 	assert(second.game.active and camera.menu_travel == null, "starting during camera travel cancels it")
+	assert(second.game.world.season == 0)
 	second.game.choose_hero("engineer")         # keep the saved hero as the other checks expect
 	set_story_marks(story_before, false)        # the developer's own marks, as before the check
 	print("PASS menu: still picture first, graphics choice before and after the game is built, live camp with the hero once built, loading share, loading screen when early, straight in when loaded")

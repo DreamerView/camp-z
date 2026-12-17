@@ -20,6 +20,7 @@ const SNAP_DUE_EPSILON := 0.000001
 const ENEMY_PREDICT_TIME := 0.15
 const ENEMY_MAX_VISUAL_SPEED := 20.0
 const CAMP_INTERVAL := 0.25
+const MAX_COMPASS_PINGS := 5
 const ENEMY_RETREAT := 32 # reserved bit beyond the existing strike animation fields
 const ENEMY_KAMIKAZE_ARMED := 64  # shared by species: shell boss windup uses the same bit
 const ENEMY_SHELL_OPEN := 128
@@ -38,6 +39,7 @@ var fighter_meta := {}           # guest: net_id -> {target, vel, age, yaw, down
 var snap_in := 0.0
 var camp_in := 0.0
 var camp_dirty := false
+var compass_attacks := PackedVector2Array()
 var next_fighter_id := 1
 var next_request := 1
 var last_mutants := 0            # guest: header of the newest snapshot (for a takeover reconstruction)
@@ -84,6 +86,7 @@ func bind(owner_game: Node, peer: CoopClient) -> void:
 
 ## A new run: drop every mirror (the field itself is cleared by Game.clear_run) and restart the host's ids.
 func clear_all() -> void:
+	compass_attacks.clear()
 	for id in enemy_proxies:
 		var e = enemy_proxies[id]
 		if is_instance_valid(e):
@@ -172,7 +175,7 @@ func send_spitter_cast(id: int, from: Vector3, to: Vector3) -> void:
 
 func send_day_begin(bonus: int) -> void:
 	client.send_event({"e": "day_begin", "night": game.night, "bonus": bonus, "phase_time": game.phase_time,
-		"perk_delay": game.dawn_perk_delay, "collapse": true})
+		"perk_delay": 0.0, "collapse": true})
 
 func broadcast_enemy_dead(net_id: int, kind: String, burst := Vector3.INF) -> void:
 	var event := {"e": "enemy_dead", "id": net_id, "kind": kind}
@@ -180,9 +183,22 @@ func broadcast_enemy_dead(net_id: int, kind: String, burst := Vector3.INF) -> vo
 		event["burst"] = burst
 	client.send_event(event)
 
-func send_hero_hit(player_id: int, amount: float, push: Vector2) -> void:
-	client.send_direct(player_id, CoopClient.EVENT,
-		var_to_bytes({"e": "hero_hit", "amount": amount, "push": [push.x, push.y]}))
+func send_hero_hit(player_id: int, amount: float, push: Vector2, source := Vector2.INF) -> void:
+	var event := {"e": "hero_hit", "amount": amount, "push": [push.x, push.y]}
+	if source.is_finite():
+		event["source"] = source
+	client.send_direct(player_id, CoopClient.EVENT, var_to_bytes(event))
+
+func queue_compass_attack(at: Vector2) -> void:
+	if compass_attacks.size() < MAX_COMPASS_PINGS:
+		compass_attacks.append(at)
+
+func _flush_compass_attacks() -> void:
+	if compass_attacks.is_empty():
+		return
+	if game.phase == "night":
+		client.send_event({"e": "compass_attack", "night": game.night, "points": compass_attacks})
+	compass_attacks.clear()
 
 # ---------------------------------------------------------------- guest -> host
 
@@ -293,6 +309,7 @@ func _process(delta: float) -> void:
 			snap_in = _next_snapshot_delay(snap_in)
 			client.send_world(build_snapshot())
 			_record_history()
+			_flush_compass_attacks()
 	elif is_guest():
 		if lan_sync_pending and game.active:
 			var now := Time.get_ticks_msec()
@@ -789,13 +806,20 @@ func _on_event(from: int, event: Dictionary) -> void:
 				if event.get("kind") == "zombie_spitter":
 					game.cancel_spitter_windup(int(event.get("id", 0)))
 				_guest_enemy_dead(int(event.get("id", 0)), not detonated, detonated)
+		"compass_attack":
+			if is_guest() and from == client.host and game.active and game.phase == "night" and int(event.get("night", 0)) == game.night:
+				var points = event.get("points")
+				if points is PackedVector2Array and points.size() <= MAX_COMPASS_PINGS:
+					for at in points:
+						game.ui.note_compass_attack(at)
 		"hero_hit":
 			if is_guest() and from == client.host:
 				var push := Vector2.ZERO
 				var raw: Array = event.get("push", [])
 				if raw.size() == 2:
 					push = Vector2(float(raw[0]), float(raw[1]))
-				game.apply_remote_hit(float(event.get("amount", 0.0)), push)
+				var source = event.get("source")
+				game.apply_remote_hit(float(event.get("amount", 0.0)), push, source if source is Vector2 else Vector2.INF)
 		"supply_bonus":
 			if is_guest() and from == client.host:
 				game.apply_supply_bonus(int(event.get("id", 0)), int(event.get("coins", 0)),
@@ -915,24 +939,8 @@ func _spawn_enemy_proxy(rec: Dictionary, proxy := true) -> void:
 	e.net_yaw = float(rec.yaw)
 	e.floor_height = float(rec.floor)
 	var size := float(p.get("scale", 1.0))
-	var body = game.pooled_enemy(kind)
-	if body != null:
-		e.node = body
-		e.node.position = World.to_3d(e.at, e.floor_height)
-		e.node.rotation = Vector3(0.0, e.net_yaw, 0.0)
-		e.anim = e.node.get_node_or_null(^"CrowdAnimator") as CrowdAnimator
-		if e.anim != null:
-			e.anim.reuse(e.speed * 1.12, e.step / TAU)
-	else:
-		e.node = game.place_model(p.get("model", kind), e.at)
-		e.node.rotation.y = e.net_yaw
-		e.node.scale = Vector3.ONE * size
-		var clips: Array = game.get_script().ENEMY_ANIMATIONS[p.get("animation", "zombie")]
-		e.anim = CrowdAnimator.attach(e.node, game.library_at(clips[0]), AnimationProfile.named(clips[1]),
-			e.speed * 1.12, e.step / TAU)
-		for mesh in e.node.find_children("*", "MeshInstance3D", true, false):
-			mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		game.world.add_shadow(e.node, Vector2(e.radius * 2.65 / size, e.radius * 2.65 / size * 0.76))
+	e.node = game.take_enemy_body(kind, e.at, e.floor_height, e.net_yaw, e.speed, e.step)
+	e.anim = e.node.get_node_or_null(^"CrowdAnimator") as CrowdAnimator
 	if e.anim == null:
 		e.pose = ActorPose.new(e.node)
 	if e.golden or p.has("glow"):
@@ -1056,7 +1064,7 @@ func build_handover_parts() -> Array:
 			"spawn_delay": game.spawn_delay, "spawn_interval": game.spawn_interval,
 			"group_left": game.group_left, "group_edge": game.group_edge, "group_along": game.group_along,
 			"spawn_sides": Array(game.spawn_sides), "pack_from": [game.pack_from.x, game.pack_from.y],
-			"dawn_perk_delay": game.dawn_perk_delay, "group_assault": game.group_assault,
+			"dawn_perk_delay": 0.0, "group_assault": game.group_assault,
 			"group_number": game.group_number, "group_alerted": game.group_alerted, "siege": game.tactical_siege.duplicate(), "spitter_spawned": game.spitter_spawned, "shell_spawned": game.shell_spawned},
 		"night": night_state, "difficulty": game.run_difficulty, "camp": game.camp.snapshot(), "money": game.economy.money,
 		"totals": game.economy.totals.duplicate(), "kills": game.kills, "score": game.score,
@@ -1177,7 +1185,7 @@ func apply_dump(data: Dictionary) -> void:
 	game.boss_at = int(phase.get("boss_at", 0))
 	game.mutant_at = int(phase.get("mutant_at", 0))
 	game.pack_left = int(phase.get("pack_left", 0))
-	game.dawn_perk_delay = clampf(float(phase.get("dawn_perk_delay", game.dawn_perk_delay)), 0.0, 2.6)
+	# Legacy handovers may include a delay; it no longer gates perk selection.
 	game.spawn_delay = float(phase.get("spawn_delay", 0.65))
 	game.spawn_interval = float(phase.get("spawn_interval", 1.0))
 	game.group_left = int(phase.get("group_left", 0))

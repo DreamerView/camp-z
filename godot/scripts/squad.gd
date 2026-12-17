@@ -384,6 +384,8 @@ const WAIT_FOR_CAMP := 0.001
 func hurt(game, unit: Fighter, amount: float) -> void:
 	if unit.down > 0:
 		return
+	if amount > 0.0:
+		game.note_camp_attack(unit.at)
 	var absorbed := minf(unit.armor, amount)
 	unit.armor -= absorbed
 	unit.hp = maxf(0.0, unit.hp - (amount - absorbed))

@@ -5,7 +5,9 @@ extends RefCounted
 const WIDTH := 1.64
 const SLAB := 0.16
 const RAIL := 0.62
-const LADDER_HALF := 0.27
+const LADDER_HALF := 0.34
+const LADDER_STEP := 0.30
+const LADDER_STANDOFF := 0.48
 const JOIN_TOLERANCE := 0.08
 const ACCESS_REACH := 1.05
 const MIN_LEVEL := 2
@@ -61,19 +63,32 @@ static func append_route(camp, result: Array[Dictionary], span: Dictionary, is_x
 	var inward := width_axis if (camp.origin() as Vector2).dot(width_axis) > float(span.line) else -width_axis
 	var deck_size := along * length + width_axis * WIDTH
 	var deck := Rect2(center - deck_size * 0.5, deck_size)
-	# Use real clear ground near one marked ladder, rather than teleporting through
-	# a pavilion. Try a few positions along the same span on cramped camp sides.
+	# The north/headquarters side has too little depth behind the command buildings for a stair run.
+	# Keep the other sides and the original towers exactly as before.
+	var vertical := is_x and inward == Vector2.DOWN
 	var foot := Vector2.INF
 	var ladder := center
+	var climb_at := Vector2.INF
 	for offset in [0.0, -0.24, 0.24, -0.38, 0.38]:
 		ladder = center + along * length * float(offset)
-		foot = ladder + inward * (WIDTH * 0.5 + STAIR_RUN + 0.42)
-		if (camp.plate() as Rect2).grow(-0.36).has_point(foot) and stair_clear(camp, ladder, inward, foot):
-			break
+		if vertical and absf(float(offset)) * length + 0.65 > length * 0.5:
+			continue
+		var edge := ladder + inward * (WIDTH * 0.5)
+		climb_at = edge + inward * LADDER_STANDOFF
+		foot = climb_at + inward * 0.25 if vertical else edge + inward * (STAIR_RUN + 0.42)
+		if (camp.plate() as Rect2).grow(-0.36).has_point(foot):
+			if vertical and not camp.blocked(foot, 0.46) and not camp.blocked(climb_at, 0.46):
+				break
+			if not vertical and stair_clear(camp, ladder, inward, foot):
+				break
 		foot = Vector2.INF
 	# A short island behind an obstruction is still a physical platform, not an access.
-	result.append({"catwalk": true, "generation": revision, "deck": deck, "floor": float(span.floor),
-		"foot": foot, "arrive": ladder, "out": inward, "reach": ACCESS_REACH, "along": along})
+	var route := {"catwalk": true, "generation": revision, "deck": deck, "floor": float(span.floor),
+		"foot": foot, "arrive": ladder, "out": inward, "reach": ACCESS_REACH, "along": along}
+	if vertical and foot.is_finite():
+		route.ladder_at = climb_at
+		route.rungs = ladder + inward * (WIDTH * 0.5 + 0.045)
+	result.append(route)
 
 static func stair_clear(camp, center: Vector2, inward: Vector2, foot: Vector2) -> bool:
 	for i in 6:
@@ -162,25 +177,58 @@ static func geometry(camp, paths: Array[Dictionary], level: int) -> MultiMeshIns
 					edges = cut(edges, midpoint - reach, midpoint + reach)
 			if not route.has("bridge") and (route.foot as Vector2).is_finite() and normal == route.out:
 				var climb: Vector2 = route.arrive
-				edges = cut(edges, climb.dot(axis) - STAIR_WIDTH * 0.55, climb.dot(axis) + STAIR_WIDTH * 0.55)
+				var opening := LADDER_HALF + 0.15 if route.has("ladder_at") else STAIR_WIDTH * 0.55
+				edges = cut(edges, climb.dot(axis) - opening, climb.dot(axis) + opening)
 			for edge in edges:
 				if edge.y - edge.x > 0.075:
 					build_rail(boxes, normal * (end.dot(normal) - 0.036) + axis * edge.x,
 						normal * (end.dot(normal) - 0.036) + axis * edge.y, floor_y, level)
 		if not route.has("bridge") and (route.foot as Vector2).is_finite():
-			build_stairs(boxes, route, floor_y, level)
+			if route.has("ladder_at"):
+				build_ladder(boxes, route, floor_y, level)
+			else:
+				build_stairs(boxes, route, floor_y, level)
 	for arm in paths:
 		if arm.get("wall_bracket_start", false):
 			build_brackets(boxes, arm, true, floor_y, level)
 		if arm.get("wall_bracket_end", false):
 			build_brackets(boxes, arm, false, floor_y, level)
-	var node := warm_item(level)
-	var instances := node.multimesh
+	var node := MultiMeshInstance3D.new()
+	var instances := MultiMesh.new()
+	instances.mesh = shared_mesh(level)
+	instances.transform_format = MultiMesh.TRANSFORM_3D
+	instances.use_colors = true
 	instances.instance_count = boxes.size()
+	# Upload one buffer instead of two calls across the render API for every plank.
+	# Transform rows (3 x 4), then RGBA, as required by RenderingServer.
 	var inverse: Transform3D = (camp.transform as Transform3D).affine_inverse()
-	for index in boxes.size():
-		instances.set_instance_transform(index, inverse * (boxes[index].place as Transform3D))
-		instances.set_instance_color(index, boxes[index].color)
+	var buffer := PackedFloat32Array()
+	buffer.resize(boxes.size() * 16)
+	var i := 0
+	for box in boxes:
+		var place := inverse * (box.place as Transform3D)
+		var b := place.basis
+		var o := place.origin
+		var color: Color = box.color
+		buffer[i] = b.x.x
+		buffer[i + 1] = b.y.x
+		buffer[i + 2] = b.z.x
+		buffer[i + 3] = o.x
+		buffer[i + 4] = b.x.y
+		buffer[i + 5] = b.y.y
+		buffer[i + 6] = b.z.y
+		buffer[i + 7] = o.y
+		buffer[i + 8] = b.x.z
+		buffer[i + 9] = b.y.z
+		buffer[i + 10] = b.z.z
+		buffer[i + 11] = o.z
+		buffer[i + 12] = color.r
+		buffer[i + 13] = color.g
+		buffer[i + 14] = color.b
+		buffer[i + 15] = color.a
+		i += 16
+	instances.buffer = buffer
+	node.multimesh = instances
 	node.name = "WallCatwalkGeometry"
 	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return node
@@ -248,6 +296,21 @@ static func build_rail(boxes: Array[Dictionary], a: Vector2, b: Vector2, floor_y
 			blocks(boxes, at, floor_y + 0.028, Vector2.ONE * (width + 0.078), 0.055, tone.darkened(0.15))
 			if level == 4:
 				blocks(boxes, at, floor_y + height + 0.08, Vector2.ONE * 0.22, 0.06, tone.lightened(0.22))
+
+static func build_ladder(boxes: Array[Dictionary], route: Dictionary, floor_y: float, level: int) -> void:
+	var at: Vector2 = route.rungs
+	var axis: Vector2 = route.along
+	var inward: Vector2 = route.out
+	var tone := [Color(1.0, 0.87, 0.73), Color(0.78, 0.85, 0.82), Color(0.67, 0.70, 0.67)][level - 2] as Color
+	for side in [-1.0, 1.0]:
+		var rail := at + axis * float(side) * LADDER_HALF
+		blocks(boxes, rail, (floor_y + 0.73) * 0.5, Vector2.ONE * 0.078, floor_y + 0.73, tone.darkened(0.14))
+		for h in [0.34, floor_y - 0.18]:
+			blocks(boxes, rail - inward * 0.11, float(h), axis * 0.09 + inward.abs() * 0.23, 0.085, tone.darkened(0.23))
+	var height := 0.28
+	while height < floor_y + 0.03:
+		blocks(boxes, at, height, axis * (LADDER_HALF * 2.0) + inward.abs() * 0.058, 0.052, tone)
+		height += LADDER_STEP
 
 static func build_stairs(boxes: Array[Dictionary], route: Dictionary, floor_y: float, level: int) -> void:
 	var axis: Vector2 = route.along

@@ -28,6 +28,8 @@ func verify() -> void:
 				game.place_hero(route.foot)
 				assert(game.ui.context_action().get("text", "").contains("стену"), "the real HUD prompts wall access")
 				game.interact_nearby()
+				if not game.wall_ladder.is_empty():
+					game.step_wall_ladder(3.0)
 				assert(game.hero_tower.has("catwalk") and absf(game.hero_altitude() - float(route.floor)) < 0.001, "E climbs fixed catwalk")
 				var deck: Rect2 = route.deck
 				var safe: Rect2 = deck.grow(-game.PLAYER_RADIUS)
@@ -41,6 +43,8 @@ func verify() -> void:
 				game.jump()
 				assert(is_zero_approx(game.jump_speed), "unguarded jumping cannot go through the railing")
 				game.interact_nearby()
+				if not game.wall_ladder.is_empty():
+					game.step_wall_ladder(3.0)
 				assert(game.hero_tower.is_empty() and is_zero_approx(game.hero_altitude()), "E returns to inside ladder")
 	var route: Dictionary = camp.catwalks.filter(func(r: Dictionary) -> bool:
 		return (r.foot as Vector2).is_finite() and (r.out as Vector2).x != 0.0)[0]

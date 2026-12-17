@@ -33,6 +33,11 @@ func pooled_nodes(game) -> int:
 		for body in game.enemy_pool[kind]:
 			if is_instance_valid(body):
 				count += subtree(body)
+	# The loading reserve holds hidden bodies outside field until their first use.
+	for bucket in game.enemy_reserve.values():
+		for body in bucket:
+			if is_instance_valid(body) and not body.visible:
+				count += subtree(body)
 	for body in game.corpses:                          # the night's last dead: back to the pool in seconds
 		if is_instance_valid(body.node):
 			count += subtree(body.node)

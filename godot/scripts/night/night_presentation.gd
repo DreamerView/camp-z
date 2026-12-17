@@ -95,12 +95,13 @@ func layout(touch: bool) -> void:
 	for line in [banner_subtitle, banner_wave, banner_reward]:
 		line.add_theme_font_size_override("font_size", 14 if touch else 18)
 	var reach := 300.0 if touch else 460.0
-	hud.set_offsets(banner, Vector4(-reach, 124 if touch else 156, reach, 124 if touch else 156))
-	hud.set_offsets(chips, Vector4(-200, 92, 200, 112) if touch else Vector4(-260, 146, 260, 170))
+	hud.set_offsets(banner, Vector4(-reach, 145 if touch else 156, reach, 145 if touch else 156))
+	hud.set_offsets(chips, Vector4(-200, 144, 200, 164) if touch else Vector4(-260, 146, 260, 170))
 	siege_hint.add_theme_font_size_override("font_size", 13 if touch else 16)
-	hud.set_offsets(siege_hint, Vector4(-190, 112, 190, 132) if touch else Vector4(-250, 172, 250, 194))
+	hud.set_offsets(siege_hint, Vector4(-190, 166, 190, 186) if touch else Vector4(-250, 172, 250, 194))
 	var half := 150.0 if touch else 230.0
-	hud.set_offsets(boss_panel, Vector4(-half, 70, half, 110) if touch else Vector4(-half, 92, half, 134))
+	# Keep the navigation strip visible while a boss is alive.
+	hud.set_offsets(boss_panel, Vector4(-half, 188, half, 228) if touch else Vector4(-half, 196, half, 238))
 
 ## Night falls: the banner pops in with the kinds' icons and colour, the chips appear.
 func show_night(context: NightContext, wave: String) -> void:

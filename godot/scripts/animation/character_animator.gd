@@ -28,6 +28,25 @@ const STAND_SPEED := 0.3
 const TURN_HYSTERESIS := 12.0
 static var graph_cache: Dictionary = {}
 
+## The packs have level aim clips but no aim-up/down tracks. Keep their authored grip and feet and
+## add a single bounded rotation about the chest, after AnimationTree evaluates. Both hands and the
+## existing bone-attached weapon are descendants, so the support hand cannot drift off its grip.
+class LocalAimPitch extends SkeletonModifier3D:
+	var chest := -1
+	var angle := 0.0
+
+	func _process_modification() -> void:
+		var rig := get_skeleton()
+		if rig == null or chest < 0 or absf(angle) < 0.001:
+			return
+		var parent := rig.get_bone_parent(chest)
+		var axis := (rig.global_basis.inverse() * (rig.get_parent() as Node3D).global_basis.x).normalized()
+		if parent >= 0:
+			axis = rig.get_bone_global_pose(parent).basis.orthonormalized().inverse() * axis
+		rig.set_bone_pose_rotation(chest, Quaternion(axis.normalized(), angle) * rig.get_bone_pose_rotation(chest))
+
+var aim_pitch_layer: LocalAimPitch
+var aim_pitch := 0.0
 var profile: AnimationProfile
 var library: AnimationLibrary
 var roles: Dictionary = {}          # role -> clip name in the library
@@ -143,6 +162,29 @@ func gait_for(velocity: Vector2) -> String:
 func aim(on: bool) -> void:
 	aim_target = 1.0 if on else 0.0
 
+## Only the local gameplay hero gets an elevation layer. Remote characters and menu previews do
+## not allocate it. Absence of a compatible chest leaves the authored animation untouched.
+func set_local_aim_pitch(rig: Skeleton3D, wanted: float, delta: float) -> void:
+	if not is_instance_valid(rig):
+		return
+	if state in ["dead", "down"] or is_playing("reload") or is_playing("interact"):
+		wanted = 0.0
+	aim_pitch = lerpf(aim_pitch, wanted, 1.0 - exp(-13.0 * delta))
+	if absf(aim_pitch) < 0.002:
+		aim_pitch = 0.0
+		if is_instance_valid(aim_pitch_layer):
+			aim_pitch_layer.active = false
+		return
+	if not is_instance_valid(aim_pitch_layer):
+		var chest := rig.find_bone("Chest")
+		if chest < 0:
+			return
+		aim_pitch_layer = LocalAimPitch.new()
+		aim_pitch_layer.chest = chest
+		rig.add_child(aim_pitch_layer)
+	aim_pitch_layer.angle = aim_pitch
+	aim_pitch_layer.active = true
+
 ## Plays a one-shot role (fire, reload, hit, interact, strike). `duration` > 0 stretches it to game timing.
 func play(role: String, duration := -1.0) -> bool:
 	if tree == null or state == "dead" or not has_role(role):
@@ -178,7 +220,7 @@ func revive() -> void:
 
 ## Removes the player, the tree and this node at once (e.g. the character changed weapon and clip pack).
 func detach() -> void:
-	for node in [tree, player]:
+	for node in [aim_pitch_layer, tree, player]:
 		if is_instance_valid(node):
 			node.get_parent().remove_child(node)
 			node.free()

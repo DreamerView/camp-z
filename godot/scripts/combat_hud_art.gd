@@ -32,9 +32,22 @@ class Streak extends Control:
 class Compass extends Control:
 	const SPAN := PI * 0.9           # how much of the horizon fits the strip
 	const LETTERS := {0: "С", 2: "В", 4: "Ю", 6: "З"}
+	const ATTACK_LIFE_MS := 2400
+	const ATTACK_RELAY_MS := 900
+	const MAX_ATTACKS := 5
+	const GROUP_RADIUS_SQ := 6.25
 	var heading := 0.0               # radians, clockwise from north
 	var camp := 0.0                  # the direction of the camp, the same way
 	var near := true                 # in the camp: no mark
+	var attacks: Array[Vector2] = []
+	var expires := PackedInt64Array()
+	var relayed_at := PackedInt64Array()
+	var own_attack := Vector2.INF
+	var own_expires := 0
+	var observer := Vector2.ZERO
+	var supply := Vector2.INF
+	var marker_time := 0
+	var pulse_tick := -1
 
 	func _init() -> void:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -46,6 +59,90 @@ class Compass extends Control:
 		camp = home
 		near = at_home
 		queue_redraw()
+
+	func clear_markers() -> void:
+		attacks.clear()
+		expires.clear()
+		relayed_at.clear()
+		own_attack = Vector2.INF
+		own_expires = 0
+		supply = Vector2.INF
+		queue_redraw()
+
+	func mark_attack(at: Vector2, local_hero: bool) -> bool:
+		var now := Time.get_ticks_msec()
+		if local_hero:
+			own_attack = at
+			own_expires = now + ATTACK_LIFE_MS
+			queue_redraw()
+			return false
+		var first := 0
+		for i in attacks.size():
+			if expires[i] < expires[first]:
+				first = i
+			if attacks[i].distance_squared_to(at) <= GROUP_RADIUS_SQ:
+				var alert := now - relayed_at[i] >= ATTACK_RELAY_MS
+				attacks[i] = at
+				expires[i] = now + ATTACK_LIFE_MS
+				if alert:
+					relayed_at[i] = now
+				queue_redraw()
+				return alert
+		if attacks.size() < MAX_ATTACKS:
+			attacks.append(at)
+			expires.append(now + ATTACK_LIFE_MS)
+			relayed_at.append(now)
+		else:
+			attacks[first] = at
+			expires[first] = now + ATTACK_LIFE_MS
+			# Replacing a live group still refreshes local HUD; don't emit a packet on every blow.
+			var alert := now - relayed_at[first] >= ATTACK_RELAY_MS
+			if alert:
+				relayed_at[first] = now
+			queue_redraw()
+			return alert
+		queue_redraw()
+		return true
+
+	func update_markers(at: Vector2, landed: Vector2) -> void:
+		var redraw := supply != landed
+		observer = at
+		supply = landed
+		if attacks.is_empty() and own_expires == 0 and not supply.is_finite():
+			if redraw:
+				queue_redraw()
+			return
+		marker_time = Time.get_ticks_msec()
+		for i in range(attacks.size() - 1, -1, -1):
+			if marker_time >= expires[i]:
+				attacks.remove_at(i)
+				expires.remove_at(i)
+				relayed_at.remove_at(i)
+				redraw = true
+		if own_expires > 0 and marker_time >= own_expires:
+			own_expires = 0
+			own_attack = Vector2.INF
+			redraw = true
+		var tick := floori(float(marker_time) * 0.01)
+		if tick != pulse_tick:
+			pulse_tick = tick
+			redraw = true
+		if redraw:
+			queue_redraw()
+
+	func marker_x(at: Vector2) -> float:
+		var offset := at - observer
+		return clampf(along(heading if offset.length_squared() < 0.01 else atan2(offset.x, -offset.y)), 8.0, size.x - 8.0)
+
+	func pulse_dot(x: float, y: float, tint: Color, strength: float, outline := false) -> void:
+		var center := Vector2(x, y)
+		draw_circle(center, 6.0, Color(Style.BG, 0.8), true, -1, true)
+		var radius := 3.6 + strength
+		var color := Color(tint, 0.52 + 0.48 * strength)
+		if outline:
+			draw_circle(center, radius, color, false, 1.8, true)
+		else:
+			draw_circle(center, radius, color, true, -1, true)
 
 	func along(angle: float) -> float:
 		return size.x * 0.5 + angle_difference(heading, angle) / SPAN * size.x
@@ -70,6 +167,19 @@ class Compass extends Control:
 			var at := Vector2(clampf(along(camp), 10.0, size.x - 10.0), 29)
 			draw_circle(at, 9, Color(Style.BG, 0.6))
 			Style.Icons.draw(self, "camp", at, 6, Style.ORANGE)
+		if not attacks.is_empty() or own_attack.is_finite() or supply.is_finite():
+			var strength := 0.5 + sin(float(marker_time % 1000) * TAU / 1000.0) * 0.5
+			for at in attacks:
+				pulse_dot(marker_x(at), 29.0, Style.SALMON, strength)
+			if own_attack.is_finite():
+				pulse_dot(marker_x(own_attack), 29.0, Style.SALMON, strength)
+			if supply.is_finite():
+				var x := marker_x(supply)
+				# Keep the different meanings legible even when both bearings are the same.
+				var shared := own_attack.is_finite() and absf(x - marker_x(own_attack)) < 12.0
+				for at in attacks:
+					shared = shared or absf(x - marker_x(at)) < 12.0
+				pulse_dot(x, 37.0 if shared else 29.0, Color.WHITE, 1.0 - strength, true)
 
 ## The weapons the hero carries with their keys; the one in hand is amber. One weapon: nothing to choose, no strip.
 class Slots extends Control:

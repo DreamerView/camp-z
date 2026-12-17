@@ -6,7 +6,7 @@ const MAX_NIGHT := 110.0
 const SPAWN_STOP := 2.0
 const REINFORCE_STOP := 5.0
 const RETREAT_LIFE := 24.0
-const PERK_BEAT := 2.6
+
 
 static func duration(night: int) -> float:
 	return minf(MAX_NIGHT, 34.0 + maxi(1, night) * 5.0)

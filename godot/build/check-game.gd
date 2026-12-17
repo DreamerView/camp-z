@@ -84,11 +84,11 @@ func verify() -> void:
 	game.step_phase(0.0)
 	assert(game.enemies.is_empty() and game.retreats.is_empty() and foe.hp == 0.0 and foe.node.visible)
 	assert(game.corpses.any(func(body): return body.node == foe.node), "dawn plays the corpse animation")
-	assert(game.kills == kills_at_dusk and not game.paused and game.dawn_perk_delay > 0.0)
+	assert(game.kills == kills_at_dusk and game.paused and game.ui.overlay.visible, "perk menu is visible on the dawn tick")
 	var gold_at_dawn: int = game.gold
 	game.step_phase(0.0)
 	assert(game.gold == gold_at_dawn and game.night == 2, "dawn pays once")
-	game.tick(game.dawn_perk_delay + 0.01)
+	# No extra simulation tick is needed to present the perk choices.
 	assert(game.phase == "day" and game.night == 2 and game.hero_hp == 64)
 	assert(is_equal_approx(game.camp.of("fence").hp, game.camp.of("fence").max_hp - 40.0), "dawn does not mend the camp")
 	assert(game.gold > gold_at_dusk and int(game.economy.totals.get("dawn", 0)) > 0, "surviving the night pays")

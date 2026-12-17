@@ -105,12 +105,35 @@ func verify() -> void:
 	menu.choose_hero("woman_doctor")
 	assert(menu.game.hero_id == "woman_doctor" and client.players[2].hero == "woman_doctor")
 	menu.play_selected()
-	assert(menu.coop_play_confirmed and menu.hero_play.disabled and not menu.waiting and not menu.game.active)
+	assert(not menu.coop_play_confirmed and menu.utility.visible and not menu.game.active)
+	assert(menu.season_wait_label.text == "Хост ещё не выбрал сезон.")
+	assert(menu.utility_body.find_child("Season_winter", true, false) == null, "guests cannot change the room season")
+	menu.utility_body.find_child("SeasonJoin", true, false).pressed.emit()
+	assert(menu.coop_play_confirmed and menu.season_join_button.disabled and not menu.waiting)
 	client.on_control({"t":"started"})
+	assert(not menu.waiting and not menu.game.active, "a late START announcement must not flash a local season")
+	var host_wire := "11111111111111111111111111111111"
+	var other_wire := "22222222222222222222222222222222"
+	client.relay_ids[host_wire] = 1
+	client.relay_ids[other_wire] = 3
+	client.players[3] = {"id":3,"name":"Other","hero":"ranger"}
+	var profile := {"v": CoopClient.VERSION, "name": "Other", "hero": "ranger", "room_season": 1}
+	var packet := PackedByteArray([CoopClient.PROFILE])
+	packet.append_array(var_to_bytes(profile))
+	client.receive_relay_payload({3: other_wire.to_utf8_buffer(), 4: packet})
+	assert(client.room_season == -1, "a guest cannot set the season")
+	profile["name"] = "Host"
+	profile["room_season"] = 2
+	packet = PackedByteArray([CoopClient.PROFILE])
+	packet.append_array(var_to_bytes(profile))
+	client.receive_relay_payload({3: host_wire.to_utf8_buffer(), 4: packet})
 	for i in 125:
 		if menu.game.active: break
 		await process_frame
 	assert(menu.game.active and menu.game.hero_id == "woman_doctor")
+	assert(menu.game.world.season == 2, "guest sees the host season before gameplay")
+	menu.game.save_options()
+	assert(menu.game.World.WorldSeason.load_choice(menu.game.settings) == 0, "guest options keep their local season")
 	var peers: RemotePlayers = menu.game.coop_players
 	var frame := peers.own_state()
 	frame[28] = peers.HERO_WIRE.find("ranger")

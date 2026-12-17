@@ -186,7 +186,9 @@ var look_buttons: Array[Button] = []     # "Мужчина", "Женщина"
 var aim_option: Button
 var sound_option: Button
 var graphics_option: Button
-var season_option: Button
+var season_pick_room := false
+var season_wait_label: Label
+var season_join_button: Button
 var fullscreen_option: Button
 var story_player: StoryPlayer   # the intro on screen, null otherwise
 var story_button: Button        # "История" on the hero page
@@ -838,7 +840,7 @@ func build_hero_page() -> void:
 	story_button = button("Вступление героя", right, replay_story, false, "book")
 	story_button.name = "Story"
 	story_button.custom_minimum_size.y = 40 if touch else 44
-	hero_play = button("Играть", right, play_selected, true, "play")
+	hero_play = button("Далее", right, play_selected, true, "next")
 	hero_play.name = "Play"
 	hero_play.add_theme_font_size_override("font_size", 21)
 	hero_play.custom_minimum_size.y = 50 if touch else 60
@@ -916,24 +918,91 @@ func back_from_heroes() -> void:
 func play_selected() -> void:
 	if waiting or coop_starting or orientation_prompt.visible:
 		return
+	var joined := coop != null and coop.in_room()
+	if not joined and _needs_player_name(hero_page, play_selected):
+		return
+	if joined and _lan_guest_waiting():
+		return
+	show_run_season()
+
+## The hero is already selected. Keep the season with the rest of this run's options, not global settings.
+func show_run_season() -> void:
+	show_utility("Выбор сезона", back_from_run_season)
+	season_pick_room = coop != null and coop.in_room()
+	if season_pick_room and (not coop.is_host() or coop.room_started or coop.legacy):
+		season_wait_label = Style.paragraph(utility_body, "", 16 if touch else 19)
+		season_join_button = button("Готов", utility_body, confirm_run_season.bind(-1), true, "play")
+		season_join_button.name = "SeasonJoin"
+		refresh_season_guest()
+		return
+	Style.paragraph(utility_body, "Сезон меняет вид лагеря, но не правила игры.", 16 if touch else 19)
+	var selected := WorldSeason.load_choice(settings)
+	for index in WorldSeason.TITLES.size():
+		var option_title := WorldSeason.title(index)
+		var choice := button(option_title, utility_body, confirm_run_season.bind(index), index == selected, "play")
+		choice.name = "Season_" + WorldSeason.IDS[index]
+		choice.custom_minimum_size.y = 46 if touch else 54
+		if index == selected and not touch:
+			Style.defer_menu_focus(choice)
+
+func back_from_run_season() -> void:
+	coop_play_confirmed = false
+	open_heroes()
+
+func season_page_open() -> bool:
+	return is_instance_valid(utility) and utility.visible and utility_back == back_from_run_season
+
+func refresh_season_guest() -> void:
+	if not is_instance_valid(season_wait_label) or not season_wait_label.is_visible_in_tree():
+		return
 	if coop == null or not coop.in_room():
-		if _needs_player_name(hero_page, play_selected):
+		return
+	season_wait_label.text = "Хост ещё не выбрал сезон." if coop.room_season < 0 \
+		else "Сезон комнаты: %s." % WorldSeason.title(coop.room_season)
+	season_join_button.disabled = coop_play_confirmed or coop_starting or _lan_guest_waiting()
+	season_join_button.text = "Ждём хоста…" if coop_play_confirmed else ("Играть" if coop.room_started else "Готов")
+
+func confirm_run_season(index: int) -> void:
+	if waiting or coop_starting or orientation_prompt.visible or not utility.visible:
+		return
+	var joined := coop != null and coop.in_room()
+	if season_pick_room and not joined:
+		open_coop()
+		return
+	if not joined:
+		if index < 0:
 			return
+		WorldSeason.save_choice(settings, index)
+		if game != null:
+			WorldSeason.save_choice(game.settings, index)
+			game.world.set_season(index)
+			game.save_profile()
+		else:
+			save_settings()
 		if not Profile.tutorial_answered() and not settings.has_section("records") and not settings.has_section("story"):
 			show_tutorial_offer()
 			return
 		start()
 		return
-	if _lan_guest_waiting():
+	if _lan_guest_waiting() or coop_play_confirmed:
 		return
+	if coop.is_host() and not coop.room_started and not coop.legacy:
+		if index < 0:
+			return
+		WorldSeason.save_choice(settings, index)
+		if game != null:
+			WorldSeason.save_choice(game.settings, index)
+			game.save_profile()
+		else:
+			save_settings()
+		coop.select_room_season(index)
 	coop_play_confirmed = true
 	coop.set_hero(hero_id())
 	if coop.room_started:
 		start_coop()
 	elif coop.is_host():
 		coop.start_run()
-	if is_instance_valid(hero_play):
-		refresh_coop_play()
+	refresh_coop_play()
 
 func refresh_coop_play() -> void:
 	if not is_instance_valid(hero_play):
@@ -941,7 +1010,7 @@ func refresh_coop_play() -> void:
 	var joined := coop != null and coop.in_room()
 	var pending := joined and coop_play_confirmed and not coop.room_started
 	hero_play.disabled = pending or coop_starting
-	hero_play.text = ("Запускаем…" if coop.is_host() else "Ждём хоста…") if pending else "Играть"
+	hero_play.text = ("Запускаем…" if coop.is_host() else "Ждём хоста…") if pending else "Далее"
 	if _lan_guest_waiting():
 		hero_play.disabled = true
 		hero_play.text = "Проверяем локальную сеть…"
@@ -957,6 +1026,7 @@ func refresh_coop_play() -> void:
 	else:
 		difficulty_button.text = "Сложность: " + Difficulty.title(Difficulty.from_settings(settings))
 		difficulty_button.tooltip_text = "Уровень сложности для следующего забега"
+	refresh_season_guest()
 
 func can_choose_difficulty() -> bool:
 	if waiting or coop_starting:
@@ -1013,7 +1083,7 @@ func show_home() -> void:
 	refresh_options()
 
 func show_tutorial_offer() -> void:
-	show_utility("Перед первой игрой")
+	show_utility("Перед первой игрой", show_run_season)
 	Style.paragraph(utility_body, "Освой движение, стрельбу и перезарядку, а потом переживи одну короткую волну. Учебный забег не влияет на рекорд.", 19)
 	add_tutorial_button()
 	var skip := button("Пропустить и играть", utility_body, skip_tutorial)
@@ -1119,6 +1189,8 @@ func back_from_utility() -> void:
 
 func show_utility(title: String, back := Callable()) -> void:
 	utility_back = back
+	season_wait_label = null
+	season_join_button = null
 	home.hide()
 	if hero_page.visible:
 		frame_menu_hero(false)
@@ -1173,20 +1245,6 @@ func frame_menu_hero(selecting: bool) -> void:
 	if game != null and is_instance_valid(game.menu_hero):
 		game.world.camera.frame_menu_hero(game.menu_hero, selecting, hero_framing)
 
-func season_title() -> String:
-	return WorldSeason.title(game.world.season if game != null else WorldSeason.load_choice(settings))
-
-func cycle_season() -> void:
-	var selected: int
-	if game != null:
-		selected = game.cycle_season()
-		# The game saved the fresh profile; do not overwrite its other options with the menu cache.
-		WorldSeason.save_choice(settings, selected)
-		return
-	selected = WorldSeason.next(WorldSeason.load_choice(settings))
-	WorldSeason.save_choice(settings, selected)
-	save_settings()
-
 func make_options(parent: Control) -> void:
 	profile_option = option(parent, "Имя игрока", "person", false, func(): open_profile(utility))
 	profile_option.name = "PlayerNameOption"
@@ -1194,15 +1252,7 @@ func make_options(parent: Control) -> void:
 	sound_option = option(parent, "Звук", "sound", true, toggle_sound)
 	graphics_option = option(parent, "Графика", "screen", false, cycle_quality)
 	graphics_option.tooltip_text = "Нажми, чтобы выбрать следующий уровень"
-	# Pair the two settings on a landscape phone to keep all rows in view.
-	var last: Control = Style.row(parent, 8) if touch else parent
-	season_option = option(last, "Сезон", "moon", false, cycle_season)
-	season_option.name = "SeasonOption"
-	season_option.tooltip_text = "Погода и вид карты. Правила игры не меняются."
-	fullscreen_option = option(last, "Полный экран", "fullscreen", true, toggle_fullscreen)
-	if touch:
-		for widget in [season_option, fullscreen_option]:
-			widget.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	fullscreen_option = option(parent, "Полный экран", "fullscreen", true, toggle_fullscreen)
 
 func option(parent: Control, title: String, kind: String, with_switch: bool, action: Callable) -> Button:
 	var widget := HudScript.TapButton.new()
@@ -1218,7 +1268,6 @@ func refresh_options() -> void:
 	Style.set_option(aim_option, "Автоогонь", "вкл" if auto_aim() else "выкл", auto_aim())
 	Style.set_option(sound_option, "Звук", "вкл" if sound_on() else "выкл", sound_on())
 	Style.set_option(graphics_option, "Графика", quality_title())
-	Style.set_option(season_option, "Сезон", season_title())
 	sync_fullscreen()
 
 func toggle_fullscreen() -> void:
@@ -1528,7 +1577,7 @@ func ensure_coop() -> void:
 			else:
 				loading.close()
 		if is_instance_valid(coop_status):
-			if not coop.in_room() and hero_page.visible:
+			if not coop.in_room() and (hero_page.visible or (season_pick_room and season_page_open())):
 				open_coop()
 			_set_coop_status(message, true)
 			_sync_coop_controls()
@@ -1773,7 +1822,13 @@ func refresh_coop() -> void:
 		coop_play_confirmed = false
 		open_heroes()
 	else:
+		if season_page_open() and season_pick_room and not coop_play_confirmed:
+			var read_only := not coop.is_host() or coop.room_started or coop.legacy
+			if read_only != is_instance_valid(season_wait_label):
+				show_run_season()
 		refresh_coop_play()
+		if coop_play_confirmed and coop.room_started and coop.room_season >= 0:
+			start_coop()
 
 ## Who is in the room: portrait, name, class; then the free places.
 func _rebuild_coop_players() -> void:
@@ -1816,7 +1871,7 @@ func start_coop() -> void:
 	if _lan_guest_waiting():
 		refresh_coop_play()
 		return
-	if not coop_play_confirmed or coop_starting or waiting or (game != null and game.active):
+	if not coop_play_confirmed or coop.room_season < 0 or coop_starting or waiting or (game != null and game.active):
 		refresh_coop_play()
 		return
 	if orientation_prompt.visible:

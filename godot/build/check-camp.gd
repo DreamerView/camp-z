@@ -101,7 +101,7 @@ func verify() -> void:
 	game.repair_structure("fence")
 	assert(camp.towers.size() == 7 and camp.plate().size == Vector2(23, 23))
 	var rest_tent := camp.relative(camp.get_node("Structures/RestTent")).origin
-	assert(rest_tent.x > camp.origin().x and rest_tent.z < camp.origin().y - 4.0)
+	assert(rest_tent.x > camp.origin().x and rest_tent.z > camp.origin().y + 4.0)
 	assert(camp.get_node("Structures/WeaponStall").position.x < 0.0)
 	for level in range(2, 5):
 		assert(game.upgrade_structure("armory"))
@@ -175,7 +175,7 @@ func verify() -> void:
 		assert(game.use_gate() and game.inside_gates(game.hero_at))
 		assert(game.use_gate() and not game.inside_gates(game.hero_at))
 		for point in game.camp_config.patrol_route(1):
-			assert(not camp.blocked(camp.origin() + point, 0.35), "patrol route stays open at command %d" % level)
+			assert(not camp.blocked(camp.origin() + point, 0.35), "patrol %s route stays open at command %d" % [point, level])
 	var restored := CampState.new().setup(game.camp_config)
 	restored.restore(game.camp.snapshot())
 	assert(restored.camp_level == 1 and restored.territory().size == Vector2(23, 23))

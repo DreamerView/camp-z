@@ -29,6 +29,7 @@ const CONNECT_TIME := 8.0
 const DEFAULT_SERVER := "wss://universal-relay.temirkhan-onyx.workers.dev/ws"
 const Wire = preload("res://scripts/net/relay_wire.gd")
 const Rules = preload("res://scripts/rules.gd")
+const WorldSeason = preload("res://scripts/world_season.gd")
 const Hybrid = preload("res://scripts/net/hybrid_transport.gd")
 const PROFILE := 5
 const STOP := 6
@@ -52,6 +53,7 @@ var room_id := ""
 var me := 0
 var host := 0
 var room_started := false
+var room_season := -1           # host match choice; -1 until the current host chooses
 var room_size := ROOM_CAPACITY
 var players := {}              # id -> {id, name, hero}
 var connecting := 0.0
@@ -255,6 +257,7 @@ func reset() -> void:
 	me = 0
 	host = 0
 	room_started = false
+	room_season = -1
 	players.clear()
 	player_tokens.clear()
 	relay_me = ""
@@ -262,9 +265,17 @@ func reset() -> void:
 	relay_next_id = 1
 	set_process(socket.get_ready_state() != WebSocketPeer.STATE_CLOSED)
 
+func select_room_season(index: int) -> void:
+	if not is_host() or room_started or legacy:
+		return
+	room_season = WorldSeason.valid(index)
+	send_profile()
+
 func start_run() -> void:
 	# The host owns the simulation and may start before any peer connects.
 	# Guests still confirm their direct channel in the menu and on START.
+	if is_host() and room_season < 0:
+		select_room_season(WorldSeason.SUMMER)
 	control({"t": "start"})
 
 func stop_run() -> void:
@@ -500,6 +511,7 @@ func on_control(message: Dictionary) -> void:
 			me = int(message.you)
 			host = int(message.host)
 			room_started = bool(message.started)
+			room_season = WorldSeason.SUMMER if legacy else -1
 			room_size = int(message.get("max", 4))
 			ping_in = 0.0   # measure the new room on the next socket tick, then use the usual cadence
 			players.clear()
@@ -538,6 +550,7 @@ func on_control(message: Dictionary) -> void:
 		"stopped":
 			lan_start_pending = false
 			room_started = false
+			room_season = WorldSeason.SUMMER if legacy else -1
 			stopped.emit()
 		"error":
 			failed.emit(str(message.get("text", "Ошибка сервера")))
@@ -643,6 +656,8 @@ func on_relay(packet: PackedByteArray) -> void:
 			Wire.HOST_CHANGED:
 				host = add_relay_id(Wire.text(body, 1))
 				hybrid.role_changed()
+				if is_host() and room_started:
+					send_profile()
 				host_changed.emit(host)
 				room_changed.emit()
 			Wire.PONG:
@@ -731,12 +746,22 @@ func profile_data(profile: Dictionary, id: int) -> Dictionary:
 
 func apply_profile(id: int, profile: Dictionary) -> void:
 	if players.has(id):
+		if not is_host() and id == host:
+			# An older compatible host has no season field; its room uses the default.
+			var value: Variant = profile.get("room_season", WorldSeason.SUMMER)
+			if room_season < 0 or not room_started:
+				room_season = -1 if value is int and value == -1 else WorldSeason.valid(value if value is int else WorldSeason.SUMMER)
 		players[id].merge(profile_data(profile, id), true)
 		room_changed.emit()
 
 func send_profile(target := "") -> void:
-	send_binary(PROFILE, var_to_bytes({"v": VERSION, "tok": ensure_token(), "name": str(hello.name).left(32),
-		"hero": hello.hero, "hybrid": Hybrid.CAPABILITY, "rtc": hybrid.supported, "lan_join_sync": lan_active}), target)
+	if hello.is_empty() or socket.get_ready_state() != WebSocketPeer.STATE_OPEN:
+		return
+	var profile := {"v": VERSION, "tok": ensure_token(), "name": str(hello.name).left(32),
+		"hero": hello.hero, "hybrid": Hybrid.CAPABILITY, "rtc": hybrid.supported, "lan_join_sync": lan_active}
+	if is_host():
+		profile["room_season"] = room_season
+	send_binary(PROFILE, var_to_bytes(profile), target)
 
 func receive_relay_payload(body: Dictionary) -> void:
 	var sender := Wire.text(body, 3)

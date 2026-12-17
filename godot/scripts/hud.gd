@@ -290,6 +290,12 @@ class TapButton:
 	var finger := -1
 	var slid := 0.0          # how far the finger travelled: a slide is a camera swipe, not a tap
 
+	func cancel_touch() -> void:
+		if finger != -1:
+			finger = -1
+			slid = 0.0
+			touch_released.emit()
+
 	func _gui_input(event: InputEvent) -> void:
 		if event is InputEventScreenTouch:
 			if event.pressed and finger == -1 and not disabled:
@@ -532,6 +538,7 @@ func make_clock() -> void:
 		item.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		Style.outlined(item, 6)
 	compass = CombatArt.Compass.new()
+	compass.name = "GameplayCompass"
 	status.add_child(compass)
 	compass.set_anchors_preset(Control.PRESET_CENTER_TOP)
 	map_position_panel = cluster(Control.PRESET_CENTER_TOP, StyleBoxEmpty.new())
@@ -584,6 +591,8 @@ static func coordinates_text(at: Vector2) -> String:
 func reset_supply_hud() -> void:
 	supply_seen = 0
 	supply_panel.hide()
+	if compass != null:
+		compass.clear_markers()
 
 func refresh_supply(clear: bool) -> void:
 	if game.tutorial != null:
@@ -786,9 +795,12 @@ func make_touch() -> void:
 	touch_spare.offset_left = -42
 	touch_spare.offset_top = 8
 	touch_spare.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	night_pill = plate_button("Начать ночь", "moon", game.start_night)
-	night_pill.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	night_pill = plate_button("Начать ночь", "moon", start_night_from_touch)
+	night_pill.name = "TouchStartNight"
+	night_pill.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	night_pill.hide()
 	context_button = plate_button("", "", use_context)
+	context_button.name = "TouchInteract"
 	context_button.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
 	context_button.hide()
 	# as in mobile shooters, a thumb that lands on a button and slides turns the camera: there is little bare
@@ -1005,6 +1017,15 @@ func fence_prompt(segment: String, key_hint: bool) -> String:
 func recruit_prompt(role: Dictionary, key_hint: bool) -> String:
 	return "%s\n%sНанять · $%d" % [role.title, "J  " if key_hint else "", role.cost]
 
+func touch_night_available(is_day: bool, clear: bool) -> bool:
+	return clear and game.active and not game.paused and not game.world_paused and not portrait 		and game.hero_hp > 0.0 and is_day and game.tutorial == null 		and game.dawn_perk_delay <= 0.0 and not game.coop_is_guest()
+
+func start_night_from_touch() -> void:
+	# A menu, guest status, or a new interaction can appear while a thumb is already on the slot.
+	if touch_night_available(game.phase == "day", not game.camp_menu_open) and context_action().is_empty():
+		game.start_night()
+		refresh()
+
 func use_context() -> void:
 	var action := context_action()
 	if action.get("do", "") in ["tent", "building", "supplies"]:
@@ -1091,7 +1112,7 @@ func refresh() -> void:
 	vital_panel.visible = clear or not has_touch
 	radio_button.visible = clear and game.active
 	clock_panel.visible = clear and (game.tutorial == null or not is_day)
-	map_position_panel.visible = clear and not night_view.boss_panel.visible
+	map_position_panel.visible = clear and not portrait
 	quest_panel.visible = clear and quest_shown != "" and not ability_covers_quest()
 	wallet_panel.visible = clear and not has_touch
 	bag_panel.visible = clear and not has_touch
@@ -1111,10 +1132,19 @@ func refresh() -> void:
 	reticle.queue_redraw()
 	night_view.refresh(game)
 	refresh_supply(clear)
-	compass.visible = clear and not has_touch and not night_view.boss_panel.visible
+	compass.visible = clear and game.active and not portrait and (game.tutorial == null or not is_day)
 	if compass.visible and game.world != null and game.world.camera != null:
 		var ahead: Vector3 = -game.world.camera.global_transform.basis.z
+		var drop: Supply = game.supply_drop
+		var landed := drop.at if game.tutorial == null and drop.loot_left() > 0.0 else Vector2.INF
 		compass.point(atan2(ahead.x, -ahead.z), atan2(-from_camp.x, from_camp.y), from_camp.length() < 14.0)
+		compass.update_markers(game.hero_at, landed)
+
+## Just one bounded HUD hint per actual damage event; returns whether a remote hint may be broadcast.
+func note_compass_attack(at: Vector2, local_hero := false) -> bool:
+	if compass == null or not at.is_finite() or not Rules.WORLD.has_point(at):
+		return false
+	return compass.mark_attack(at, local_hero)
 
 ## On a phone the details of the ability open where the quest is.
 func ability_covers_quest() -> bool:
@@ -1197,7 +1227,6 @@ func refresh_touch(is_day: bool, clear: bool) -> void:
 	touch_weapon.texture = Style.weapon(game.weapon)
 	var spare: int = game.reserve(game.weapon)
 	touch_spare.text = "/ ∞" if spare < 0 else "/%d" % spare
-	night_pill.visible = game.tutorial == null and is_day and clear and game.dawn_perk_delay <= 0.0 and not game.coop_is_guest()
 	scope_button.active = game.shoulder_aim
 	scope_button.queue_redraw()
 	if game.reload_time > 0:
@@ -1207,10 +1236,19 @@ func refresh_touch(is_day: bool, clear: bool) -> void:
 		reload_button.ring = float(game.ammo) / float(game.magazine(game.weapon))
 		reload_button.ring_color = Style.BLOOD if game.ammo <= game.magazine(game.weapon) / 4 else Style.ORANGE
 	reload_button.queue_redraw()
-	var action := context_action()
-	context_button.visible = not action.is_empty() and clear
-	context_button.disabled = action.get("disabled", false)
-	if context_button.visible:
+	var action := context_action() if clear and not portrait else {}
+	var interacting := not action.is_empty()
+	var blocked: bool = action.get("disabled", false)
+	var show_night := not interacting and touch_night_available(is_day, clear)
+	if not show_night:
+		night_pill.cancel_touch()
+	if not interacting or context_button.disabled != blocked or (interacting and context_button.text != action.text):
+		context_button.cancel_touch()
+	# Each plate owns only touches that started on itself. Replacing one cannot forward a held touch.
+	night_pill.visible = show_night
+	context_button.visible = interacting
+	context_button.disabled = blocked
+	if interacting and context_button.text != action.text:
 		context_button.text = action.text
 
 func adapt_layout() -> void:
@@ -1225,7 +1263,7 @@ func adapt_layout() -> void:
 		layout_touch()
 	else:
 		layout_desktop()
-	set_offsets(relay_indicator, Vector4(-76, 98 if has_touch else 149, 76, 124 if has_touch else 175))
+	set_offsets(relay_indicator, Vector4(-76, 122 if has_touch else 153, 76, 144 if has_touch else 179))
 	signal_panel.grow_vertical = Control.GROW_DIRECTION_END
 	night_view.layout(has_touch)
 	place_supply_status()
@@ -1239,7 +1277,7 @@ func layout_desktop() -> void:
 	set_offsets(quest_panel, Vector4(0, 0, 380, 0))
 	set_offsets(clock_panel, Vector4(-150, 14, 150, 14))
 	set_offsets(compass, Vector4(-170, 92, 170, 132))
-	set_offsets(map_position_panel, Vector4(-80, 124, 80, 142))
+	set_offsets(map_position_panel, Vector4(-80, 133, 80, 151))
 	set_offsets(wallet_panel, Vector4(-260, 0, 0, 0))
 	set_offsets(combat_streak, Vector4(-26 - CombatArt.Streak.WIDTH, 92, -26, 92 + CombatArt.Streak.HEIGHT))
 	set_offsets(bag_panel, Vector4(-410, -1, 0, 0))
@@ -1255,7 +1293,8 @@ func layout_touch() -> void:
 	set_offsets(vital_panel, Vector4(0, 0, 240, 0))
 	set_offsets(quest_panel, Vector4(0, 86, 236, 86))
 	set_offsets(clock_panel, Vector4(-100, 6, 100, 6))
-	set_offsets(map_position_panel, Vector4(-60, 74, 60, 90))
+	set_offsets(compass, Vector4(-126, 61, 126, 101))
+	set_offsets(map_position_panel, Vector4(-60, 104, 60, 120))
 	place_round(menu_toggle, 43, 38, true)
 	place_round(view_toggle, 104, 38, true)
 	var money_right := -136.0
@@ -1272,8 +1311,9 @@ func layout_touch() -> void:
 	place_round(reload_button, 198, 148)
 	place_round(scope_button, 72, 200)
 	place_round(ability_touch, 148, 224)
-	set_offsets(night_pill, Vector4(-82, 94, 82, 136))
-	set_offsets(context_button, Vector4(-124, -70, 124, -16))
+	var action_slot := Vector4(-124, -70, 124, -16)
+	set_offsets(night_pill, action_slot)
+	set_offsets(context_button, action_slot)
 	set_offsets(signal_panel, Vector4(-300, 138, 300, 138))
 	place_notice()
 
@@ -1378,6 +1418,10 @@ func reset_touch() -> void:
 	if fire_button != null:
 		for widget in [fire_button, jump_button, reload_button, scope_button, ability_touch]:
 			widget.cancel()
+	if night_pill != null:
+		night_pill.cancel_touch()
+	if context_button != null:
+		context_button.cancel_touch()
 
 ## Night falls: the night's banner takes the signal's place (scripts/night/night_presentation.gd).
 func show_night(context: NightContext, wave: String) -> void:

@@ -49,18 +49,18 @@ func verify() -> void:
 		assert(stages.size() == 3 and game.phase == "day" and game.night == n + 1)
 		assert(tanks == Rules.bosses(n) and mutants == int(n == 5))
 		assert(game.enemies.is_empty() and game.retreats.is_empty() and not game.corpses.is_empty() and spawned > 0)
-		assert(game.kills == 0 and game.dawn_perk_delay > 0.0 and not game.paused)
+		assert(game.kills == 0 and game.paused and game.ui.overlay.visible, "clock dawn presents perks immediately")
 		pacing.append("%d:%d/%d" % [n, spawned, tanks + mutants])
 		if n == 3:
 			var snap := CoopWorld.decode_snapshot(host.build_snapshot())
 			assert(not snap.night_phase and snap.night == 4 and snap.enemies.is_empty(), "no live enemy after dawn")
 			var parts := host.build_handover_parts()
-			assert(parts[0].data.phase.dawn_perk_delay > 0.0 and parts[0].data.enemies.is_empty())
+			assert(parts[0].data.phase.dawn_perk_delay == 0.0 and parts[0].data.enemies.is_empty())
 			assert(game.retreats.is_empty() and not game.corpses.is_empty(), "models die instead of walking away")
 			var pay: int = game.gold
 			game.start_day()
 			assert(game.gold == pay and game.night == 4, "dawn is idempotent")
-		game.tick(Director.PERK_BEAT + 0.02)
+		# The overlay is already ready and awaits the choice before the day ticks.
 		assert(game.paused and not game.perk_choices.is_empty())
 		game.pick_perk(game.perk_choices[0])
 	# Finishing the early plan no longer skips or empties the night.

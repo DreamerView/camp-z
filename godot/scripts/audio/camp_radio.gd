@@ -3,6 +3,8 @@ extends Node
 
 signal changed
 
+const RADIO_BUS := &"CampRadio"
+const MUSIC_BUS := &"Music"
 const HISTORY_PATH := "user://campz_radio.cfg"
 const MANIFEST_LIMIT := 128 * 1024
 const TRACK_LIMIT := 16 * 1024 * 1024
@@ -34,7 +36,7 @@ func _ready() -> void:
 	if saved is Dictionary:
 		heard = saved
 	player = AudioStreamPlayer.new()
-	player.bus = &"Music"
+	player.bus = MUSIC_BUS
 	player.playback_type = AudioServer.PLAYBACK_TYPE_STREAM
 	add_child(player)
 	player.finished.connect(_finished)
@@ -144,6 +146,7 @@ func _received(result: int, code: int, _headers: PackedStringArray, data: Packed
 		_next_track.call_deferred()
 		return
 	stream.loop = false
+	player.bus = _radio_bus()
 	player.stream = stream
 	player.play()
 	player.stream_paused = suspended
@@ -155,6 +158,38 @@ func _received(result: int, code: int, _headers: PackedStringArray, data: Packed
 	history.set_value("shuffle", "last", last_id)
 	history.save(HISTORY_PATH)
 	changed.emit()
+
+## The original signal stays stereo. Quiet short reflections suggest a speaker in a
+## shelter, not a repeating echo. Only this station goes through the effects;
+## sending it to Music preserves the existing music volume and mute settings.
+## Create it only once the first Ogg is actually ready to play.
+func _radio_bus() -> StringName:
+	if AudioServer.get_bus_index(RADIO_BUS) != -1:
+		return RADIO_BUS
+	AudioServer.add_bus()
+	var bus := AudioServer.bus_count - 1
+	AudioServer.set_bus_name(bus, RADIO_BUS)
+	AudioServer.set_bus_send(bus, MUSIC_BUS if AudioServer.get_bus_index(MUSIC_BUS) >= 0 else &"Master")
+	var tone := AudioEffectEQ10.new()
+	# Reduce the deepest bass and top-end sheen; leave voice and melody intact.
+	tone.set_band_gain_db(0, -6.0)  # 31 Hz
+	tone.set_band_gain_db(1, -4.0)  # 62 Hz
+	tone.set_band_gain_db(2, -2.0)  # 125 Hz
+	tone.set_band_gain_db(8, -2.0)  # 8 kHz
+	tone.set_band_gain_db(9, -4.0)  # 16 kHz
+	AudioServer.add_bus_effect(bus, tone)
+	var room := AudioEffectDelay.new()
+	room.dry = 0.88
+	room.tap1_delay_ms = 17.0
+	room.tap1_level_db = -24.0
+	room.tap1_pan = -0.55
+	room.tap2_delay_ms = 26.0
+	room.tap2_level_db = -26.0
+	room.tap2_pan = 0.55
+	room.feedback_active = false
+	AudioServer.add_bus_effect(bus, room)
+	return RADIO_BUS
+
 
 func _read_manifest(data: PackedByteArray) -> void:
 	var info: Variant = JSON.parse_string(data.get_string_from_utf8())

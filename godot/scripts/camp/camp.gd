@@ -88,12 +88,26 @@ var watch_batch: Node3D
 var watch_markers: Array[Marker3D] = []
 ## Obstacles players and fighters walk around: [centre x, centre z, half x, half z, height] per box (rebuild_boxes).
 var boxes := PackedFloat32Array()
+## PrimitiveFence GLB has 3 horizontal rails and 2 end posts. These conservative local volumes
+## hug the material visible on the model; the full original box still governs movement and AI.
+const PRIMITIVE_FENCE_SHOT_SOLIDS := [
+	AABB(Vector3(-1.002, -0.002, -0.103), Vector3(0.159, 1.381, 0.207)),
+	AABB(Vector3(0.843, -0.002, -0.103), Vector3(0.159, 1.381, 0.207)),
+	AABB(Vector3(-0.85, 0.270, -0.103), Vector3(1.70, 0.207, 0.207)),
+	AABB(Vector3(-0.85, 0.670, -0.103), Vector3(1.70, 0.213, 0.207)),
+	AABB(Vector3(-0.85, 1.094, -0.103), Vector3(1.70, 0.218, 0.207)),
+]
+var projectile_slats: Dictionary = {} # original broadphase box index -> inverse placement and local cover
+var projectile_slats_top := -INF
+## Spatial buckets for repeated point queries while choosing stair approaches.
+const BLOCK_CELL := 3.0
+var block_cells: Dictionary = {}
 ## Structure id -> the rectangle its visible modules cover (enemies strike it once the fence is down).
 var structure_rects := {}
 ## What show_structures last applied: id -> [level, destroyed], and the camp level.
 var shown := {}
 var shown_camp := 1
-## The fence segments' health the view last applied (id -> hp): a segment at 0 is hidden on its own (its piece
+## Destroyed fence segments the view last applied (id -> 0): a segment at 0 is hidden on its own (its piece
 ## zero-scaled in its batch, its module off for the gate and props) and leaves a breach where it stood.
 var shown_seg := {}
 ## Segment id -> last visibility the view applied (so a blow that only dents a segment rebuilds nothing).
@@ -122,9 +136,12 @@ var towers: Array[Dictionary] = []
 var catwalks: Array[Dictionary] = []
 var catwalk_revision := 0
 var catwalk_geometry: MultiMeshInstance3D
+const CATWALK_CACHE_LIMIT := 4
+var catwalk_visuals: Array[Dictionary] = []
 var walkway_paths: Array[Dictionary] = []
 var walkway_bridges: Array[Dictionary] = []
 var walkway_posts: Dictionary = {}
+var menu_zones: Array[Dictionary] = []
 
 func _ready() -> void:
 	if not watch_models.is_empty():
@@ -341,11 +358,31 @@ func show_structures(state: CampState) -> bool:
 ## id -> [level, destroyed]; a structure not listed shows its first level, whole. `camp_level`: the whole camp's.
 ## `seg_hp`: fence segment id -> health (0: that segment alone is down, a breach where it stood).
 func show_levels(levels: Dictionary, camp_level := 1, seg_hp := {}) -> bool:
-	if not shown.is_empty() and levels == shown and camp_level == shown_camp and seg_hp == shown_seg:
-		return false
+	var next_segments := {}
+	for id in seg_hp:
+		if float(seg_hp[id]) <= 0.0:
+			next_segments[id] = 0.0
+	# HP is UI/state data. The scene only reacts when a segment opens or closes.
+	var same_layout := not shown.is_empty() and levels == shown and camp_level == shown_camp
+	var perimeter_scale_unchanged := defense == null or Vector2(defense.scale.x, defense.scale.z).is_equal_approx(footprint.size / base_footprint_size)
+	if same_layout and perimeter_scale_unchanged:
+		if next_segments == shown_seg:
+			return false
+		# A single breach or repair changes perimeter geometry, not building menus, NPC markers or lights.
+		shown_seg = next_segments
+		if not apply_fence_segments() and not boxes.is_empty():
+			return false
+		rebuild_boxes()
+		rebuild_gates()
+		rebuild_towers()
+		rebuild_fence_segments()
+		rebuild_catwalks()
+		measure_structures()
+		return true
 	shown = levels.duplicate(true)
 	shown_camp = camp_level
-	shown_seg = seg_hp.duplicate()
+	shown_seg = next_segments
+	rebuild_menu_zones()
 	var moved := false
 	if defense != null:
 		var ground_scale := footprint.size / base_footprint_size
@@ -719,6 +756,8 @@ func box_height(index: int) -> float:
 ## loose square swallowing the path beside it. A destroyed fence segment contributes no box: the breach is open.
 func rebuild_boxes() -> void:
 	var result := PackedFloat32Array()
+	projectile_slats.clear()
+	projectile_slats_top = -INF
 	for module in modules():
 		if not module.visible or not bool(module.get_meta(&"solid", true)):
 			continue
@@ -728,8 +767,28 @@ func rebuild_boxes() -> void:
 			if structure_of(module) == CampState.FENCE and module.has_meta(&"pieces") \
 					and seg_destroyed(seg_id_for(module, i)):
 				continue
-			add_boxes(result, parts[i][0], parts[i][1], shot_cap)
+			var first_box := result.size() / 5
+			var placement: Transform3D = parts[i][0]
+			var local: AABB = parts[i][1]
+			add_boxes(result, placement, local, shot_cap)
+			if module.has_meta(&"projectile_slats"):
+				var inverse := placement.affine_inverse()
+				var top := (placement * local).end.y + 0.01
+				var scale := placement.basis.get_scale().abs()
+				var entry := [inverse, top, Vector3(1.0 / scale.x, 1.0 / scale.y, 1.0 / scale.z)]
+				for index in range(first_box, result.size() / 5):
+					projectile_slats[index] = entry
+				projectile_slats_top = maxf(projectile_slats_top, top)
 	boxes = result
+	block_cells.clear()
+	for index in box_count():
+		var rect := box_rect(index)
+		var low := Vector2i((rect.position / BLOCK_CELL).floor())
+		var high := Vector2i((rect.end / BLOCK_CELL).floor())
+		for z in range(low.y, high.y + 1):
+			for x in range(low.x, high.x + 1):
+				var list: Array = block_cells.get_or_add(Vector2i(x, z), [])
+				list.append(index)
 
 ## The visible gates (`gate` metadata) from their bounds: the opening they close and the camp's side of it.
 func rebuild_gates() -> void:
@@ -822,9 +881,6 @@ func tower_near(at: Vector2, reach: float) -> Dictionary:
 ## Rebuilt from the same supporting segments that drive the visible perimeter.
 func rebuild_catwalks() -> void:
 	catwalk_revision += 1
-	if is_instance_valid(catwalk_geometry):
-		catwalk_geometry.free()
-		catwalk_geometry = null
 	var level := int((shown.get(CampState.FENCE, [1, false]) as Array)[0])
 	catwalks = WallCatwalk.routes(self, level, catwalk_revision)
 	var connected := CatwalkLinks.topology(self, catwalks, towers, catwalk_revision)
@@ -833,8 +889,41 @@ func rebuild_catwalks() -> void:
 	walkway_posts = connected.posts
 	var draws: Array[Dictionary] = catwalks.duplicate()
 	draws.append_array(walkway_bridges)
-	catwalk_geometry = WallCatwalk.geometry(self, draws, level)
-	if catwalk_geometry != null:
+	update_catwalk_visual(draws, level)
+
+## Reuse geometrically identical stairs/decks after unrelated upgrades and after repairing a breach.
+## Collision and tower connectivity are still rebuilt synchronously from the live supports above.
+func update_catwalk_visual(draws: Array[Dictionary], level: int) -> void:
+	if draws.is_empty():
+		if is_instance_valid(catwalk_geometry):
+			catwalk_geometry.hide()
+		return
+	var key: Array = [level, transform]
+	for route in draws:
+		key.append([route.deck, route.floor, route.along, route.out, route.foot, route.arrive,
+			route.get("bridge", false), route.get("begin", Vector2.ZERO), route.get("ladder_at", Vector2.INF),
+			route.get("wall_bracket_start", false), route.get("wall_bracket_end", false)])
+	for index in catwalk_visuals.size():
+		var entry: Dictionary = catwalk_visuals[index]
+		if entry.key == key:
+			catwalk_visuals.remove_at(index)
+			catwalk_visuals.append(entry)
+			if is_instance_valid(catwalk_geometry):
+				catwalk_geometry.multimesh = entry.mesh
+				catwalk_geometry.show()
+			return
+	var next := WallCatwalk.geometry(self, draws, level)
+	if next == null:
+		return
+	catwalk_visuals.append({"key": key, "mesh": next.multimesh})
+	if catwalk_visuals.size() > CATWALK_CACHE_LIMIT:
+		catwalk_visuals.pop_front()
+	if is_instance_valid(catwalk_geometry):
+		catwalk_geometry.multimesh = next.multimesh
+		catwalk_geometry.show()
+		next.free()
+	else:
+		catwalk_geometry = next
 		add_child(catwalk_geometry)
 
 func catwalk_near(at: Vector2) -> Dictionary:
@@ -990,25 +1079,37 @@ func marker_live(marker: Node) -> bool:
 	var id := structure_of(marker)
 	return id == "" or not bool(shown.get(id, [1, false])[1])
 
-## Closest interaction point inside its own small radius. Points stay usable for repairs after damage.
-func menu_point_near(at: Vector2) -> String:
-	var closest := INF
-	var page := ""
+## Precomputed level-aware squares; ruined structures still expose their repair tab.
+func rebuild_menu_zones() -> void:
+	menu_zones.clear()
 	var holder := get_node_or_null("InteractionPoints")
 	if holder == null:
-		return page
+		return
 	for marker in holder.get_children():
 		if not marker.has_meta(&"menu"):
 			continue
 		var level: int = int(shown.get(structure_of(marker), [1, false])[0])
-		if not at_structure_level(marker, level):
+		if not at_camp_level(marker, shown_camp) or not at_structure_level(marker, level):
 			continue
 		var spot := relative(marker).origin
-		var distance := Vector2(spot.x, spot.z).distance_squared_to(at)
-		var radius := float(marker.get_meta(&"menu_radius"))
-		if distance <= radius * radius and distance < closest:
+		var center := Vector2(spot.x, spot.z)
+		var half := float(marker.get_meta(&"menu_half", 1.35))
+		menu_zones.append({"center": center, "rect": Rect2(center - Vector2.ONE * half, Vector2.ONE * (half * 2.0)),
+			"page": String(marker.get_meta(&"menu"))})
+
+## Closest functional entrance wins in an overlap. The open menu keeps its own zone while within it.
+func menu_point_near(at: Vector2, prefer := "") -> String:
+	var closest := INF
+	var page := ""
+	for zone in menu_zones:
+		if not (zone.rect as Rect2).has_point(at):
+			continue
+		if zone.page == prefer:
+			return prefer
+		var distance := at.distance_squared_to(zone.center)
+		if distance < closest:
 			closest = distance
-			page = String(marker.get_meta(&"menu"))
+			page = zone.page
 	return page
 
 ## The ground rectangles (world space) of camp level `level`'s own solid objects, shown or not: where its buildings
@@ -1097,13 +1198,20 @@ func warm_items() -> Array[Node3D]:
 
 ## True when a circle of `radius` at `at` overlaps an obstacle taller than `feet`.
 func blocked(at: Vector2, radius: float, feet := 0.0) -> bool:
-	for index in box_count():
-		if feet >= box_height(index):
-			continue
-		var rect := box_rect(index)
-		var nearest := at.clamp(rect.position, rect.end)
-		if nearest.distance_squared_to(at) < radius * radius:
-			return true
+	var extent := Vector2.ONE * radius
+	var low := Vector2i(((at - extent) / BLOCK_CELL).floor())
+	var high := Vector2i(((at + extent) / BLOCK_CELL).floor())
+	var radius_squared := radius * radius
+	for z in range(low.y, high.y + 1):
+		for x in range(low.x, high.x + 1):
+			var key := Vector2i(x, z)
+			if not block_cells.has(key):
+				continue
+			for index: int in block_cells[key]:
+				if feet < box_height(index):
+					var rect := box_rect(index)
+					if at.clamp(rect.position, rect.end).distance_squared_to(at) < radius_squared:
+						return true
 	return false
 
 ## Push a circle out of every obstacle taller than `feet` (players, fighters).
@@ -1152,7 +1260,7 @@ static func push_out_of_rect(at: Vector2, radius: float, rect: Rect2) -> Vector2
 	return Vector2(at.x, rect.end.y + radius + 0.001)
 
 ## Fraction (0..1) along the 3-D segment a -> b where it first enters an obstacle box, or `none`.
-func segment_hit(a: Vector3, b: Vector3, pad: float, none: float) -> float:
+func segment_hit(a: Vector3, b: Vector3, pad: float, none: float, shots := false) -> float:
 	var best := WallCatwalk.slab_hit(catwalks, a, b, none) if not catwalks.is_empty() else none
 	if not walkway_bridges.is_empty():
 		best = minf(best, WallCatwalk.slab_hit(walkway_bridges, a, b, none))
@@ -1169,12 +1277,22 @@ func segment_hit(a: Vector3, b: Vector3, pad: float, none: float) -> float:
 	var low_z := minf(a.z, b.z) - slack
 	var high_z := maxf(a.z, b.z) + slack
 	var low_y := minf(a.y, b.y)
-	if maxf(a.y, b.y) < -0.002 or low_y > bounds_all[4] or low_x > bounds_all[2] or high_x < bounds_all[0] \
+	var cover_top := maxf(bounds_all[4], projectile_slats_top + pad) if shots else bounds_all[4]
+	if maxf(a.y, b.y) < -0.002 or low_y > cover_top or low_x > bounds_all[2] or high_x < bounds_all[0] \
 			or low_z > bounds_all[3] or high_z < bounds_all[1]:
 		return best
 	for index in box_count():
 		var i := index * 5
-		if low_x > bounds[i + 2] or high_x < bounds[i] or low_z > bounds[i + 3] or high_z < bounds[i + 1] or low_y > bounds[i + 4]:
+		if low_x > bounds[i + 2] or high_x < bounds[i] or low_z > bounds[i + 3] or high_z < bounds[i + 1]:
+			continue
+		if shots and projectile_slats.has(index):
+			var entry: Array = projectile_slats[index]
+			if low_y <= float(entry[1]) + pad:
+				best = minf(best, slat_hit(entry, a, b, pad, none))
+				if best == 0.0:
+					return best
+			continue
+		if low_y > bounds[i + 4]:
 			continue
 		var rect := box_rect(index).grow(pad)
 		var box := AABB(Vector3(rect.position.x, 0.0, rect.position.y), Vector3(rect.size.x, box_height(index), rect.size.y))
@@ -1183,6 +1301,22 @@ func segment_hit(a: Vector3, b: Vector3, pad: float, none: float) -> float:
 		var hit: Variant = box.intersects_segment(a, b)
 		if hit is Vector3:
 			best = minf(best, a.distance_to(hit) / length)
+	return best
+
+static func slat_hit(entry: Array, a: Vector3, b: Vector3, pad: float, none: float) -> float:
+	var inverse: Transform3D = entry[0]
+	var p := inverse * a
+	var q := inverse * b
+	var distance := p.distance_to(q)
+	var padding: Vector3 = entry[2] * pad
+	var best := none
+	for box: AABB in PRIMITIVE_FENCE_SHOT_SOLIDS:
+		var volume := AABB(box.position - padding, box.size + padding * 2.0)
+		if volume.has_point(p):
+			return 0.0
+		var hit: Variant = volume.intersects_segment(p, q)
+		if hit is Vector3:
+			best = minf(best, p.distance_to(hit) / distance)
 	return best
 
 ## Per box: min x, min z, max x, max z, height; and the same for all of them together (segment_hit's skip).

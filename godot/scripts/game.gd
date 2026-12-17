@@ -217,6 +217,7 @@ var effect_pool: Array[MeshInstance3D] = []
 ## Bodies of dead enemies by kind (pooled_enemy / release_enemy): the model with its animator and ground shadow,
 ## hidden in `field`, walk in again instead of a new GLB instance and AnimationPlayer per spawn.
 var enemy_pool := {}
+var enemy_reserve := {}
 const ENEMY_POOL_CAP := 24              # bodies kept per kind; more are freed
 var hero_id := "engineer"
 var auto_aim := false
@@ -269,6 +270,8 @@ var hero_height := 0.0
 var hero_floor := 0.0
 ## The watchtower the hero stands on (Camp.towers entry, ADR-0025), {} on the ground.
 var hero_tower := {}
+var wall_ladder := {}
+var wall_ladder_ik: Array[SkeletonIK3D] = []
 var jump_speed := 0.0
 var hero_hp := 100.0
 var hero_speed := 6.625
@@ -302,7 +305,7 @@ var enemies: Array[Enemy] = []
 var kamikaze_detonations: Array[Enemy] = []   # removal is deferred until the current enemy tick ends
 var corpses: Array[Corpse] = []
 var retreats: Array[Enemy] = []
-var dawn_perk_delay := 0.0
+var dawn_perk_delay := 0.0 # Legacy HUD/wire compatibility; perks now open on the transition.
 var remote_dawn_seen := 1
 var projectiles: Array[Projectile] = []
 var coins_paid := 0                     # loot rolls paid out this run: kills pay gold straight to the hero
@@ -449,6 +452,7 @@ var next_enemy_id := 1            # host enemy ids for replication (assigned at 
 var world_paused := false         # a legacy host can pause the world, never this guest's own controls
 var pending_hits := 0.0           # host blows that landed while this client was paused (perk pick, menu)
 var pending_push := Vector2.ZERO
+var pending_hit_origin := Vector2.INF
 
 func warm_up() -> void:
 	if ResourceLoader.exists(ANIMATION_LIBRARY):
@@ -483,6 +487,9 @@ func warm_up() -> void:
 	stream_queue.append("menus")             # the tent menu's widgets, built now instead of on its first opening
 	stream_queue.append("music")             # the day and night tracks: loaded here, not when the day or night begins
 	stream_queue.append("glow")
+	for kind in Rules.ENEMIES:
+		for copy in (3 if kind in Rules.COMMON_ZOMBIES else 1):
+			stream_queue.append("body:" + kind)
 	stream_total = stream_queue.size()
 	var tag := Label3D.new()              # co-op names over the other players' heroes (RemotePlayers)
 	tag.text = "Игрок 2"
@@ -502,6 +509,8 @@ func stream(budget_ms: int) -> void:
 		var item: String = stream_queue.pop_front()
 		if item.begins_with("lib:"):
 			library_at(item.substr(4))
+		elif item.begins_with("body:"):
+			prepare_enemy_reserve(item.substr(5))
 		elif item == "menus":
 			ui.camp_menu.build()
 			ui.camp_menu.refresh()
@@ -645,11 +654,12 @@ func save_options() -> void:
 	settings.set_value("options", "music_volume", MusicManager.volume)
 	settings.set_value("options", "view", world.camera.view)
 	settings.set_value("options", "quality", quality.choice)
-	World.WorldSeason.save_choice(settings, world.season)
+	# Room season is a match property and must not replace this device's choice.
 	save_profile()
 
 func cycle_season() -> int:
 	world.set_season(World.WorldSeason.next(world.season))
+	World.WorldSeason.save_choice(settings, world.season)
 	save_options()
 	return world.season
 
@@ -806,6 +816,10 @@ func prepare_coop_heroes(client: CoopClient) -> void:
 			stream_queue.append(item)
 
 func start_game() -> void:
+	if coop_peer != null and coop_peer.in_room():
+		world.set_season(World.WorldSeason.valid(coop_peer.room_season))
+	else:
+		world.set_season(World.WorldSeason.load_choice(settings))
 	tutorial = Tutorial.new() if tutorial_requested and (coop_peer == null or not coop_peer.in_room()) else null
 	if tutorial != null or (coop_peer != null and coop_peer.in_room() and coop_peer.legacy):
 		run_difficulty = Difficulty.DEFAULT
@@ -968,6 +982,7 @@ func exit_to_menu() -> void:
 	hero_height = 0.0
 	hero_floor = 0.0
 	hero_tower = {}
+	world.set_season(World.WorldSeason.load_choice(settings))
 	world.frame_menu()
 	ui.reset_touch()
 	_sync_browser_pointer_prompt()
@@ -1335,7 +1350,11 @@ const TOWER_REACH := 1.6
 func tower_at_hero() -> Dictionary:
 	if not active or paused or hero_hp <= 0 or camp_menu_open or pinned_by != null or not is_instance_valid(camp_model):
 		return {}
+	if not wall_ladder.is_empty():
+		return {}
 	if not hero_tower.is_empty():
+		if hero_tower.has("ladder_at") and hero_at.distance_squared_to(hero_tower.arrive) > 1.15 * 1.15:
+			return {}
 		return hero_tower
 	if hero_altitude() > 0.4:
 		return {}
@@ -1352,6 +1371,9 @@ func use_tower() -> bool:
 	var tower := tower_at_hero()
 	if tower.is_empty():
 		return false
+	if tower.has("ladder_at"):
+		begin_wall_ladder(tower, hero_tower.is_empty())
+		return true
 	if hero_tower.is_empty():
 		place_hero(tower.arrive)
 		hero_tower = camp_model.connected_post(tower) if tower.has("watch_slot") else tower
@@ -1371,6 +1393,111 @@ func use_tower() -> bool:
 	play_sound("build", -16.0, 1.1)
 	ui.refresh()
 	return true
+
+## A short real traversal, not a teleport. The stair path at the other posts is unchanged.
+func begin_wall_ladder(route: Dictionary, up: bool) -> void:
+	var level := float(route.floor)
+	wall_ladder = {"route": route, "up": up, "clock": 0.0, "duration": level / 2.2, "start": hero_at}
+	hero_tower = {}
+	hero_height = 0.0
+	jump_speed = 0.0
+	move_velocity = Vector2.ZERO
+	move_local = Vector2.ZERO
+	firing = false
+	shoulder_aim = false
+	aim_hold = 0.0
+	ui.reset_touch()
+	direction = -(route.out as Vector2)
+	hero_model.rotation.y = facing(direction)
+	if hero_animator != null:
+		hero_animator.aim(false)
+		hero_animator.move_local(Vector2.ZERO, true, 1.0)
+	if is_instance_valid(weapon_model):
+		weapon_model.hide()
+	prepare_wall_ladder_hands()
+	ui.refresh()
+
+func prepare_wall_ladder_hands() -> void:
+	# Reuse the imported skeleton, without a new rig or animation pack. The two IK
+	# chains are active only during ladder travel.
+	_hero_head_eye()
+	if not is_instance_valid(hero_rig):
+		return
+	if not wall_ladder_ik.is_empty() and (not is_instance_valid(wall_ladder_ik[0]) or wall_ladder_ik[0].get_parent() != hero_rig):
+		wall_ladder_ik.clear()
+	if not wall_ladder_ik.is_empty():
+		return
+	for side in ["Left", "Right"]:
+		var root_bone: String = side + "UpperArm"
+		var tip_bone: String = side + "Hand"
+		if hero_rig.find_bone(root_bone) < 0 or hero_rig.find_bone(tip_bone) < 0:
+			continue
+		var ik := SkeletonIK3D.new()
+		ik.root_bone = root_bone
+		ik.tip_bone = tip_bone
+		ik.override_tip_basis = false
+		hero_rig.add_child(ik)
+		wall_ladder_ik.append(ik)
+
+func clear_wall_ladder() -> void:
+	if wall_ladder.is_empty():
+		return
+	wall_ladder.clear()
+	for ik in wall_ladder_ik:
+		if is_instance_valid(ik):
+			ik.stop()
+	if is_instance_valid(weapon_model):
+		weapon_model.show()
+
+func step_wall_ladder(delta: float) -> void:
+	var route: Dictionary = wall_ladder.route
+	if not is_instance_valid(camp_model) or int(route.generation) != camp_model.catwalk_revision or pinned_by != null:
+		var safe := hero_at
+		if is_instance_valid(camp_model) and not camp_model.blocked(route.foot, PLAYER_RADIUS):
+			safe = route.foot
+		place_hero(resolve_ground_actor(safe, PLAYER_RADIUS, 0.0))
+		return
+	wall_ladder.clock = float(wall_ladder.clock) + delta
+	var clock := float(wall_ladder.clock)
+	var duration := float(wall_ladder.duration)
+	var up := bool(wall_ladder.up)
+	var travel := clampf((clock - 0.18) / duration, 0.0, 1.0)
+	var floor_y := float(route.floor)
+	var at: Vector2 = route.ladder_at
+	var finish_at: Vector2 = route.arrive if up else route.foot
+	hero_floor = floor_y * (travel if up else 1.0 - travel)
+	if clock < 0.18:
+		hero_at = (wall_ladder.start as Vector2).lerp(at, clock / 0.18)
+	elif clock >= duration + 0.18:
+		hero_at = at.lerp(finish_at, clampf((clock - duration - 0.18) / 0.18, 0.0, 1.0))
+	else:
+		hero_at = at
+	hero_model.position = World.to_3d(hero_at, hero_floor)
+	var rungs: Vector2 = route.rungs
+	var axis: Vector2 = route.along
+	for index in wall_ladder_ik.size():
+		var ik := wall_ladder_ik[index]
+		if not is_instance_valid(ik):
+			continue
+		var side := -1.0 if index == 0 else 1.0
+		var grip := hero_floor + 1.40 + 0.12 * sin((hero_floor / 0.60) * TAU + PI * float(index))
+		grip = minf(grip, floor_y + 0.53)
+		if grip < floor_y - 0.02:
+			grip = 0.28 + roundf((grip - 0.28) / 0.30) * 0.30
+		ik.target = Transform3D(Basis.IDENTITY, World.to_3d(rungs + axis * side * 0.26, grip))
+		if not ik.is_running():
+			ik.start()
+	update_camera(delta)
+	if clock < duration + 0.36:
+		return
+	place_hero(finish_at if up else resolve_ground_actor(finish_at, PLAYER_RADIUS, 0.0))
+	if up:
+		hero_tower = route
+		hero_floor = floor_y
+		hero_at = deck_position(hero_at, hero_at)
+		hero_model.position = World.to_3d(hero_at, hero_floor)
+		update_camera(0.0, true)
+	ui.refresh()
 
 ## Back down to the foot of the stairs (E on the deck, or the tower is gone from under him).
 func leave_tower() -> void:
@@ -1442,7 +1569,7 @@ func menu_spot(at := Vector2.INF) -> String:
 		return ""
 	if not at.is_finite() and (not hero_tower.is_empty() or hero_altitude() > 0.4):
 		return ""
-	return camp_model.menu_point_near(at if at.is_finite() else hero_at)
+	return camp_model.menu_point_near(at if at.is_finite() else hero_at, camp_menu_spot if camp_menu_open and not at.is_finite() else "")
 
 func set_camp_menu(open: bool) -> void:
 	if camp_menu_open == open:
@@ -1826,6 +1953,7 @@ func recruit_nearby() -> void:
 		ui.refresh()
 
 func place_hero(at: Vector2) -> void:
+	clear_wall_ladder()
 	hero_at = at
 	move_velocity = Vector2.ZERO
 	move_local = Vector2.ZERO
@@ -2124,6 +2252,12 @@ func _process(delta: float) -> void:
 		ability.step(ability.now(), real_delta, active and not paused and not pointer_hold and not ui.portrait)
 		# The frame's scaled delta has already been calculated by Godot.
 		apply_ability_presentation()
+	# The perk menu pauses solo simulation, but dawn's corpses and lighting are presentation only.
+	if active and paused and not coop_active() and not perk_choices.is_empty():
+		var visual_delta := minf(real_delta, MAX_FRAME)
+		if not corpses.is_empty():
+			step_corpses(visual_delta)
+		world.light_for_night(false, visual_delta)
 	if pointer_hold:
 		return
 	var left := minf(delta, MAX_FRAME)
@@ -2149,12 +2283,7 @@ func tick(delta: float) -> void:
 	# A pre-3.14.1 host may still pause its world; this guest can look and move.
 	if world_paused:
 		return
-	if dawn_perk_delay > 0.0 and not local_menu:
-		dawn_perk_delay = maxf(0.0, dawn_perk_delay - delta / frame_time_scale)
-		if dawn_perk_delay <= 0.0:
-			offer_perks()
-			if paused and not coop_active():
-				return
+
 	if kill_streak_left > 0.0:
 		kill_streak_left = maxf(0.0, kill_streak_left - delta / frame_time_scale)
 		if kill_streak_left == 0.0:
@@ -2165,6 +2294,8 @@ func tick(delta: float) -> void:
 			return
 	else:
 		step_phase(delta)
+		if paused and not coop_active():
+			return
 		supply_drop.step(self, delta, not coop_is_guest())
 	step_camp(delta)
 	step_projectiles(delta)
@@ -2214,11 +2345,13 @@ func flush_pending_hits() -> void:
 		return
 	var amount := pending_hits
 	var push := pending_push
+	var origin := pending_hit_origin
 	pending_hits = 0.0
 	pending_push = Vector2.ZERO
+	pending_hit_origin = Vector2.INF
 	if push != Vector2.ZERO:
 		hero_at = resolve_hero(hero_at + push)
-	hurt_hero(amount)
+	hurt_hero(amount, 0.42, origin)
 
 func step_phase(delta: float) -> void:
 	if coop_is_guest():
@@ -2230,7 +2363,7 @@ func step_phase(delta: float) -> void:
 			return
 		return
 	if phase_time <= 0.0:
-		start_day(true)
+		start_day()
 		return
 	if phase_time <= WaveDirector.SPAWN_STOP:
 		return
@@ -2526,10 +2659,9 @@ static func wave_edge_point(edge: int, along: float) -> Vector2:
 		if edge < 2 else Vector2(clampf(along, -bounds.x, bounds.x), bounds.y * (1 if edge == 2 else -1))
 	return Rules.CAMP_AT + point
 
-func start_day(from_clock := false) -> void:
+func start_day() -> void:
 	if phase != "night" or not active or coop_is_guest() or hero_hp <= 0.0:
 		return
-	var collapse_beat := from_clock and not enemies.is_empty()
 	collapse_at_dawn()
 	remaining = 0
 	bosses_left = 0
@@ -2549,9 +2681,7 @@ func start_day(from_clock := false) -> void:
 	ui.announce("РАССВЕТ", "Награда за ночь   +$%d" % bonus)
 	MusicManager.play_day()
 	play_sound("phase", -8.0)
-	dawn_perk_delay = WaveDirector.PERK_BEAT if collapse_beat else 0.0
-	if not collapse_beat:
-		offer_perks()
+	offer_perks()
 	if coop_is_host():
 		coop_world.send_day_begin(bonus)
 
@@ -2575,9 +2705,8 @@ func apply_remote_day(data: Dictionary) -> void:
 	ui.announce("РАССВЕТ", "Награда за ночь   +$%d" % int(data.get("bonus", 0)))
 	MusicManager.play_day()
 	play_sound("phase", -8.0)
-	dawn_perk_delay = clampf(float(data.get("perk_delay", 0.0)), 0.0, WaveDirector.PERK_BEAT)
-	if dawn_perk_delay <= 0.0:
-		offer_perks()
+	# Older hosts may still include a cinematic delay; local selection is immediate.
+	offer_perks()
 
 # ---------------------------------------------------------------- perks
 
@@ -2793,6 +2922,10 @@ func finish() -> void:
 	ui.show_menu("result")
 
 func step_player(delta: float) -> void:
+	if not wall_ladder.is_empty():
+		if not paused and not ui.portrait:
+			step_wall_ladder(delta)
+		return
 	var aim_delta := delta / frame_time_scale
 	var input_blocked := paused or ui.portrait or pointer_input_blocked()
 	if input_blocked:
@@ -2869,7 +3002,9 @@ func step_player(delta: float) -> void:
 	if strafing():
 		direction = world.camera.forward_on_ground()
 	aim_hold = maxf(0.0, aim_hold - delta)
-	if aim_hold > 0.0 and not camp_menu_open:
+	if world.camera.is_first_person():
+		aim_hold = 0.0  # a previous third-person lock cannot move the first-person shot
+	elif aim_hold > 0.0 and not camp_menu_open:
 		direction = aim_facing        # auto aim keeps facing the zombie between shots
 	if pinned_by != null:
 		direction = hero_at.direction_to(pinned_by.at) if hero_at.distance_squared_to(pinned_by.at) > 0.0001 else direction
@@ -2884,9 +3019,19 @@ func step_player(delta: float) -> void:
 	if pinned_by == null and not input_blocked:
 		aim_search = maxf(0.0, aim_search - delta)
 		var manual_trigger := firing or ui.touch_fire or joy_fire
-		# On a raised position, a deliberate shot uses the 3-D reticle even with auto-aim enabled.
-		var automatic := firing_by_itself() and not (hero_floor > 0.40 and manual_trigger and not camp_menu_open)
-		if automatic and fire_delay <= 0 and reload_time <= 0 and aim_search <= 0:
+		# A deliberate shot always follows the first-person reticle. The raised third-person rule is unchanged.
+		var first_person := world.camera.is_first_person()
+		var automatic := firing_by_itself() and not ((first_person or hero_floor > 0.40) and manual_trigger and not camp_menu_open)
+		if first_person:
+			if manual_trigger and not camp_menu_open:
+				shoot(0.0, reticle_target(float(Rules.WEAPONS[weapon].range)))
+			elif automatic and fire_delay <= 0.0 and reload_time <= 0.0 and aim_search <= 0.0:
+				var aimed := first_person_auto_target(float(Rules.WEAPONS[weapon].range))
+				if aimed.is_finite():
+					shoot(0.0, aimed)
+				else:
+					aim_search = SEARCH_AGAIN
+		elif automatic and fire_delay <= 0 and reload_time <= 0 and aim_search <= 0:
 			var target := nearest_target(hero_at, float(Rules.WEAPONS[weapon].range), null, 0.15)
 			if target == null:
 				aim_search = SEARCH_AGAIN
@@ -2916,6 +3061,17 @@ func step_player(delta: float) -> void:
 		var yaw := facing(direction) if strafing() else hero_model.rotation.y
 		var local := Vector2(velocity.dot(Vector2(-cos(yaw), sin(yaw))), velocity.dot(Vector2(sin(yaw), cos(yaw))))
 		hero_animator.move_local(local, hero_height == 0 and jump_speed <= 0, delta)
+		# Positive camera pitch looks down; the back of this rig faces -Z. The modest camera
+		# baseline is neutral at rest, but aimed shots follow the full vertical view angle.
+		var aim_pitch := 0.0
+		if not world.camera.is_first_person() and not camp_menu_open:
+			var vertical := asin(clampf(-world.camera.reticle_ray().y, -1.0, 1.0))
+			var aiming := shoulder_aim or firing or ui.touch_fire or joy_fire
+			aim_pitch = clampf(vertical if aiming else (vertical - deg_to_rad(12.0)) * 0.72,
+				deg_to_rad(-38.0), deg_to_rad(49.0))
+		if hero_rig == null and absf(aim_pitch) > 0.002:
+			_hero_head_eye()  # initializes this hero's cached rig even before entering first person
+		hero_animator.set_local_aim_pitch(hero_rig, aim_pitch, aim_delta)
 		world.refresh_weapon_grip(weapon_model, hero_animator.aiming)
 		return
 	hero_model.position = World.to_3d(hero_at, hero_altitude() + absf(sin(stepping)) * 0.038 * stride)
@@ -2923,6 +3079,8 @@ func step_player(delta: float) -> void:
 	hero_pose.step(stepping, 0.55 * stride if hero_height == 0 else 0.13)
 
 func jump() -> void:
+	if not wall_ladder.is_empty():
+		return
 	if struggle():
 		return
 	if hero_tower.has("watch_slot") or hero_tower.has("catwalk"):
@@ -2967,6 +3125,10 @@ func sync_first_person_hero() -> void:
 		if not want and is_instance_valid(fp_weapon):
 			fp_weapon.hide()
 	if not want:
+		return
+	if not wall_ladder.is_empty():
+		if is_instance_valid(fp_weapon):
+			fp_weapon.hide()
 		return
 	if not is_instance_valid(fp_weapon) or fp_weapon_id != weapon:
 		free_first_person_weapon()
@@ -3205,13 +3367,68 @@ func reticle_target(reach: float) -> Vector3:
 	var ray := cam.reticle_ray()
 	var from := cam.global_position + ray * cam.arm
 	var to := from + ray * (reach + 1.5)
-	var best := obstacle_hit(from, to, null, 0.0)
+	var best := obstacle_hit(from, to, null, 0.0, false, true)
 	for e in enemies:
 		best = minf(best, cylinder_hit(from, to, e.at, e.radius, e.height, e.floor_height))
 	return from.lerp(to, minf(best, 1.0))
 
+## First-person auto-fire follows the camera, not the nearest zombie in 360 degrees. Rank by aim
+## alignment before range and only the best visible candidate can fire. Checking on the fire cadence
+## (or SEARCH_AGAIN after a miss) avoids making these traces part of every frame.
+const FP_AUTO_CONE_DOT := 0.993  # about 6.8 degrees from the reticle
+
+func first_person_auto_target(reach: float) -> Vector3:
+	var cam := world.camera
+	var eye := cam.global_position
+	var forward := cam.reticle_ray()
+	var horizontal := planar(forward)
+	var horizontal_sq := maxf(horizontal.length_squared(), 0.0001)
+	var eye_on_ground := planar(eye)
+	var selected := Vector3.INF
+	var best_cone := FP_AUTO_CONE_DOT
+	var best_distance := INF
+	for e in enemies:
+		if e.hp <= 0.0 or e.retreating:
+			continue
+		# If the reticle is already on a visible head/body, do not miss it merely because the
+		# center of the same tall target is outside the cone.
+		var along := (e.at - eye_on_ground).dot(horizontal) / horizontal_sq
+		var height := clampf(eye.y + forward.y * along, e.floor_height + e.height * 0.12,
+				e.floor_height + e.height * 0.92)
+		var center := World.to_3d(e.at, height)
+		var offset := center - eye
+		var length := offset.length()
+		if length <= 0.01 or length > reach:
+			continue
+		var cone := forward.dot(offset / length)
+		if cone < best_cone or (is_equal_approx(cone, best_cone) and length >= best_distance):
+			continue
+		if obstacle_hit(eye, center, null, 0.045, false, true) <= 1.0:
+			continue
+		selected = center
+		best_cone = cone
+		best_distance = length
+	return selected
+
 ## The tip of the barrel of the gun in the hero's hand, in the world. Weapon models have the barrel along +Z
 ## (tools/import_weapon.py): the tip is the middle of the front-most vertices, found once per weapon.
+## Camera-relative weapon art gives the visible barrel position in first person. Constrain it to the
+## hero and still sweep chest -> muzzle; the visual model is never permission to fire past a wall.
+func first_person_muzzle(chest: Vector3, aim: Vector3) -> Vector3:
+	var cam := world.camera
+	var eye := cam.global_position
+	var ray := cam.reticle_ray()
+	var barrel := eye
+	if is_instance_valid(fp_weapon) and fp_weapon.visible and muzzle_tips.has(weapon):
+		var tip: Vector3 = fp_weapon.global_transform * (muzzle_tips[weapon] as Vector3)
+		if tip.distance_squared_to(chest) < 2.56:
+			barrel = tip
+	# The reticle can hit inside the view model at point-blank range. Never aim back at that point:
+	# trace outward from the eye and let the unchanged chest sweep enforce the near obstruction.
+	if (aim - barrel).dot(ray) <= 0.025:
+		barrel = eye
+	return barrel
+
 func muzzle_point() -> Vector3:
 	var chest := World.to_3d(hero_at, muzzle_height())
 	var estimate := chest + World.to_3d(direction) * float(Rules.WEAPONS[weapon].get("muzzle", 0.66))
@@ -3259,12 +3476,20 @@ func shoot(elevation := 0.0, aim := Vector3.INF) -> void:
 	var spec: Dictionary = Rules.WEAPONS[weapon]
 	var muzzle := muzzle_point()
 	var chest := World.to_3d(hero_at, muzzle_height())
-	if not aim.is_finite():
+	# An explicit 3-D aim is provided by first-person input. Programmatic shots without one keep their old path.
+	var first_person := world.camera.is_first_person() and aim.is_finite()
+	if first_person:
+		muzzle = first_person_muzzle(chest, aim)
+	elif not aim.is_finite():
 		aim = chest + World.to_3d(direction, elevation).normalized() * float(spec.range)
 	var ray := (aim - muzzle).normalized()
+	if first_person:
+		var view_ray := world.camera.reticle_ray()
+		if ray.dot(view_ray) <= 0.0:
+			ray = view_ray
 	# A near-vertical shot has a small horizontal dot even if it correctly meets the reticle.
-	if ray.dot(World.to_3d(direction)) < 0.2 and not (hero_floor > 0.40 and ray.y < -0.60):
-		ray = (aim - chest).normalized()        # the gun is not pointing there yet (turning): fire from the chest line
+	elif ray.dot(World.to_3d(direction)) < 0.2 and not (hero_floor > 0.40 and ray.y < -0.60):
+		ray = (aim - chest).normalized()        # the gun is not pointing there yet (turning): fire along the chest line
 	var fired := false
 	for i in int(spec.pellets):
 		if projectiles.size() >= Rules.MAX_PROJECTILES:
@@ -3283,9 +3508,7 @@ func shoot(elevation := 0.0, aim := Vector3.INF) -> void:
 		ammo -= 1
 		fire_delay = float(spec.cooldown) / (1.0 + perk_value("trigger"))
 		play_sound(weapon, -7.0)
-		var local_view := is_instance_valid(fp_weapon) and fp_weapon.visible and muzzle_tips.has(weapon)
-		var flash_origin: Vector3 = fp_weapon.global_transform * (muzzle_tips[weapon] as Vector3) if local_view else muzzle
-		flash(flash_origin, fp_weapon.global_basis.z if local_view else ray, 1.0 if int(spec.pellets) == 1 else 1.4)
+		flash(muzzle, ray, 1.0 if int(spec.pellets) == 1 else 1.4)
 		world.camera.kick(float(spec.get("kick", 0.012)))
 		if hero_animator != null:
 			hero_animator.play("fire")
@@ -3396,7 +3619,7 @@ func use_medkit() -> void:
 	hero_hp = minf(hero_max_hp, hero_hp + economy.config.medkit_heal)
 	ui.notice("Аптечка  +%d HP  ·  осталось %d" % [roundi(economy.config.medkit_heal), medkits])
 
-func hurt_hero(amount: float, protection := 0.42) -> void:
+func hurt_hero(amount: float, protection := 0.42, origin := Vector2.INF) -> void:
 	if amount <= 0.0 or hero_hp <= 0.0 or invincible > 0:
 		return
 	if dev_run_on:                  # the dev mode's endless health: no loss, no death (scripts/dev_mode.gd)
@@ -3409,6 +3632,8 @@ func hurt_hero(amount: float, protection := 0.42) -> void:
 	armor -= absorbed
 	hero_hp = maxf(0, hero_hp - (amount - absorbed))
 	invincible = protection
+	if origin.is_finite():
+		ui.note_compass_attack(origin, true)
 	play_sound("hit", -3.0)
 	ui.hurt_flash(amount - absorbed)
 	use_medkit()
@@ -3423,22 +3648,26 @@ func enemy_hurt_hero(e: Enemy, amount: float, protection := 0.42) -> void:
 	if camp_shelters(hero_at):
 		return
 	var audible := invincible <= 0
-	hurt_hero(amount, protection)
+	hurt_hero(amount, protection, e.at)
 	if audible:
 		detection.hear(e.detection_id, e.at, hero_at)
 
 ## A guest takes the host's enemy blow (the host aimed it at this hero): the same protection and armor rules.
 ## While this client is paused (perk pick, menu) the blow queues instead of landing unseen.
-func apply_remote_hit(amount: float, push: Vector2) -> void:
-	if not active or hero_hp <= 0:
+func apply_remote_hit(amount: float, push: Vector2, source := Vector2.INF) -> void:
+	if not active or hero_hp <= 0.0:
 		return
+	# Old hosts only send their knockback vector; it still identifies the incoming direction.
+	var origin := source if source.is_finite() or push == Vector2.ZERO else hero_at - push.normalized() * 2.0
 	if paused or world_paused:
 		pending_hits += amount
 		pending_push += push
+		if origin.is_finite():
+			pending_hit_origin = origin
 		return
 	if push != Vector2.ZERO:
 		hero_at = resolve_hero(hero_at + push)
-	hurt_hero(amount)
+	hurt_hero(amount, 0.42, origin)
 
 ## A purchase the host charged to the shared wallet and confirmed: apply its personal effect here (the camp
 ## and shared actions the host already executed itself; these four only touch this hero's own gear).
@@ -3491,8 +3720,10 @@ func apply_kit_restore(kit: Dictionary) -> void:
 func hurt_structure(id: String, amount: float, at := Vector2.INF) -> void:
 	if dev_run_on:                  # the dev mode's endless camp: no structure is hurt or falls
 		return
+	var hit_point := at if at.is_finite() else camp_structure_point(id)
 	if camp.damage(id, amount, at) <= 0.0:
 		return
+	note_camp_attack(hit_point)
 	camp_shake = 0.18
 	if camp.operational(id) and camp_warning <= 0:
 		ui.notice("%s под атакой" % camp_config.spec(id).title)
@@ -3537,6 +3768,11 @@ func camp_structure_point(id: String) -> Vector2:
 		return Rules.CAMP_AT
 	return camp_model.structure_rect(id).get_center()
 
+## Event-driven compass hints: solo/host knows about actual damage, guests get the host's hints.
+func note_camp_attack(at: Vector2) -> void:
+	if active and not coop_is_guest() and ui.note_compass_attack(at) and coop_is_host():
+		coop_world.queue_compass_attack(at)
+
 ## Damage and the detection event of a blow on a camp structure. A fence blow hurts only the segment under it.
 func strike_structure(e: Enemy, id: String, amount: float) -> void:
 	if id == CampState.FENCE:
@@ -3547,8 +3783,10 @@ func strike_structure(e: Enemy, id: String, amount: float) -> void:
 			return
 		# Perimeter material absorbs part of each enemy blow. Max HP, repair costs and stored segment HP stay the same.
 		var resisted := amount * SiegeBalance.fence_damage_scale(camp.of(CampState.FENCE).level)
+		var hit_point: Vector2 = camp.fence_segments[sid].get("center", e.at)
 		if camp.damage_fence_segment(sid, resisted) <= 0.0:
 			return
+		note_camp_attack(hit_point if hit_point.is_finite() else e.at)
 		camp_shake = 0.18
 		if camp_warning <= 0.0 and camp.operational(id):
 			ui.notice("Ограждение под атакой")
@@ -3609,26 +3847,8 @@ func spawn_enemy(kind := "", position := Vector2.INF, objective := "") -> Enemy:
 	e.strike_impact = float(p.get("impact", STRIKE_IMPACT))
 	e.height = float(p.get("height", 1.73))
 	var size := float(p.get("scale", 1.0))
-	var body := pooled_enemy(e.kind)
-	if body != null:
-		e.node = body
-		e.node.position = World.to_3d(e.at)
-		e.node.rotation = Vector3(0.0, facing(e.at.direction_to(Vector2.ZERO)), 0.0)
-		e.anim = e.node.get_node_or_null(^"CrowdAnimator") as CrowdAnimator
-		if e.anim != null:
-			e.anim.reuse(e.speed * ENEMY_MOVE_SCALE, e.step / TAU)
-	else:
-		e.node = place_model(p.get("model", e.kind), e.at)
-		e.node.rotation.y = facing(e.at.direction_to(Vector2.ZERO))
-		e.node.scale = Vector3.ONE * size
-		var clips: Array = ENEMY_ANIMATIONS[p.get("animation", "zombie")]
-		e.anim = CrowdAnimator.attach(e.node, library_at(clips[0]), AnimationProfile.named(clips[1]),
-			e.speed * ENEMY_MOVE_SCALE, e.step / TAU)
-		# Zombies already stand on a blob shadow; skipping the sun's shadow pass halves their cost in a crowd.
-		for mesh in e.node.find_children("*", "MeshInstance3D", true, false):
-			mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		var shadow_size := e.radius * 2.65 / size
-		world.add_shadow(e.node, Vector2(shadow_size, shadow_size * 0.76))
+	e.node = take_enemy_body(e.kind, e.at, 0.0, facing(e.at.direction_to(Vector2.ZERO)), e.speed, e.step)
+	e.anim = e.node.get_node_or_null(^"CrowdAnimator") as CrowdAnimator
 	if e.anim == null:
 		e.pose = ActorPose.new(e.node)
 	if e.golden or p.has("glow"):
@@ -3887,12 +4107,12 @@ func step_spitter_casts(delta: float) -> void:
 			continue
 		if hero_hp > 0.0 and invincible <= 0.0 and not cast.hit_players.has(0) and cast.covers(hero_at, hero_altitude()):
 			cast.hit_players[0] = true
-			hurt_hero(cast.damage)
+			hurt_hero(cast.damage, 0.42, planar(cast.origin))
 		for player in coop_remotes():
 			var remote = coop_remotes()[player]
 			if not remote.dead and not cast.hit_players.has(player) and cast.covers(remote.at, remote.height):
 				cast.hit_players[player] = true
-				coop_world.send_hero_hit(player, cast.damage, Vector2.ZERO)
+				coop_world.send_hero_hit(player, cast.damage, Vector2.ZERO, planar(cast.origin))
 
 func show_shell_state(e: Enemy, winding: bool, open: bool) -> void:
 	if not is_instance_valid(e.node):
@@ -3957,7 +4177,7 @@ func shell_impact(e: Enemy) -> bool:
 		var remote = coop_remotes()[id]
 		if not remote.dead and ShellBoss.lane(remote.at - e.at, ahead, PLAYER_RADIUS) \
 				and shell_target_visible(e, remote.at, remote.height):
-			coop_world.send_hero_hit(id, e.damage, ahead * 0.40)
+			coop_world.send_hero_hit(id, e.damage, ahead * 0.40, e.at)
 			hit = true
 	for unit in hunt_fighters:
 		if squad.active(unit) and ShellBoss.lane(unit.at - e.at, ahead, Squad.RADIUS) \
@@ -4282,7 +4502,7 @@ func cache_targets() -> void:
 			if center.is_finite():
 				breach_points[sid] = center
 
-func enemy_target(at: Vector2) -> Vector2:
+func enemy_target(at: Vector2, camp_first := false) -> Vector2:
 	if not targets_cached:
 		cache_targets()
 	var target := hero_at
@@ -4320,7 +4540,7 @@ func enemy_target(at: Vector2) -> Vector2:
 				camp_distance = distance
 				point = breach_points[sid]
 	camp_distance *= 0.46 / camp_focus
-	if camp_distance < minf(best, 324.0 * camp_focus):
+	if is_finite(camp_distance) and (camp_first or camp_distance < minf(best, 324.0 * camp_focus)):
 		target = point
 	return target
 
@@ -4625,7 +4845,7 @@ func hit_around(e: Enemy, reach: float, damage: float, push: float, front_only: 
 			continue
 		if front_only and ahead.dot(e.at.direction_to(remote.at)) <= -0.1:
 			continue
-		coop_world.send_hero_hit(id, damage, e.at.direction_to(remote.at) * push)
+		coop_world.send_hero_hit(id, damage, e.at.direction_to(remote.at) * push, e.at)
 	if not targets_cached:
 		cache_targets()
 	for unit in hunt_fighters:
@@ -4639,7 +4859,42 @@ func hit_around(e: Enemy, reach: float, damage: float, push: float, front_only: 
 
 ## Who a hunter goes after: the nearest living one (hero or fighter) within its "hunts" range, the camp and
 ## structures only when nobody is near. Other enemies take the usual target.
+## Ordinary enemies chase a nearby reachable hero before committing to a wall or building.
+## This is separate from the attack priorities and floor checks of specials.
+const ORDINARY_AGGRO_RANGE := 14.0
+
+func ordinary_hero_target(e: Enemy) -> Vector2:
+	if not targets_cached:
+		cache_targets()
+	var best := ORDINARY_AGGRO_RANGE * ORDINARY_AGGRO_RANGE
+	var target := Vector2.INF
+	var plate := camp_plate() if is_instance_valid(camp_model) else Rect2()
+	var distance := e.at.distance_squared_to(hero_at)
+	if hero_hp > 0.0 and distance <= best and absf(hero_altitude() - e.floor_height) < 0.66 \
+			and ordinary_target_on_same_side(e.at, hero_at, plate):
+		best = distance
+		target = hero_at
+	var remotes := coop_remotes()
+	for id in remotes:
+		var remote = remotes[id]
+		distance = e.at.distance_squared_to(remote.at)
+		if not remote.dead and distance < best and absf(remote.height - e.floor_height) < 0.66 \
+				and ordinary_target_on_same_side(e.at, remote.at, plate):
+			best = distance
+			target = remote.at
+	return target
+
+# Preserve the breach/assault route until enemies actually get inside, instead of
+# pulling them through a standing section toward a hero on the other side.
+func ordinary_target_on_same_side(from: Vector2, target: Vector2, plate: Rect2) -> bool:
+	var inside := plate.has_point(target)
+	return (not inside or not camp_closed_now) and inside == plate.has_point(from)
 func hunt_target(e: Enemy) -> Vector2:
+	var ordinary := e.kind in Rules.COMMON_ZOMBIES or e.kind in ["zombie_crawler", "zombie_crawler_fast", "gromila"]
+	if ordinary:
+		var hero_target := ordinary_hero_target(e)
+		if hero_target.is_finite():
+			return hero_target
 	if not e.assault_segment.is_empty():
 		var seg: Dictionary = camp.fence_segments.get(e.assault_segment, {})
 		var center: Vector2 = seg.get("center", Vector2.INF)
@@ -4653,7 +4908,7 @@ func hunt_target(e: Enemy) -> Vector2:
 		e.assault_segment = ""
 	var reach := e.hunts
 	if reach <= 0.0:
-		return enemy_target(e.at)
+		return enemy_target(e.at, ordinary)
 	var target := enemy_target(e.at)
 	var best := reach * reach
 	if pinned_by == null and e.at.distance_squared_to(hero_at) < best:
@@ -4784,7 +5039,7 @@ func land_enemy_strike(e: Enemy, target: Vector2) -> void:
 			if remote != null and not remote.dead and not camp_shelters(remote.at) and absf(remote.height - e.floor_height) < 0.66 \
 					and e.at.distance_squared_to(remote.at) <= pow(e.radius + PLAYER_RADIUS + 0.22, 2):
 				var push := e.at.direction_to(remote.at) * float(move.get("push", p.get("push", 0.16)))
-				coop_world.send_hero_hit(e.strike_player, e.damage * damage_scale, push)
+				coop_world.send_hero_hit(e.strike_player, e.damage * damage_scale, push, e.at)
 			return
 		if not camp_shelters(hero_at) and absf(hero_altitude() - e.floor_height) < 0.66 and e.at.distance_squared_to(hero_at) <= pow(e.radius + PLAYER_RADIUS + 0.22, 2):
 			hero_at = resolve_hero(hero_at + e.at.direction_to(hero_at) * float(move.get("push", p.get("push", 0.16))))
@@ -4925,6 +5180,8 @@ func contextual_action() -> void:
 ## through it (before repairing a hurt gate segment: a tank working on the gate must not lock the hero in);
 ## at a hurt fence segment: repair it in place.
 func interact_nearby() -> void:
+	if not wall_ladder.is_empty():
+		return
 	if struggle():
 		return
 	if not active or paused:
@@ -5046,7 +5303,7 @@ const BULLET_SPEED := 3.0
 ## One bullet from `muzzle` along `ray`. `from` is where the shooter stands (the chest): a muzzle poking through
 ## a wall must not shoot through it.
 func fire_bullet(from: Vector3, muzzle: Vector3, ray: Vector3, speed: float, life: float, damage: float, _source: Object, look: Mesh, pierce := 0, by_player := false) -> void:
-	var obstruction := obstacle_hit(from, muzzle, null, 0.045)
+	var obstruction := obstacle_hit(from, muzzle, null, 0.045, false, true)
 	if obstruction <= 1.0:
 		var hit := from.lerp(muzzle, obstruction)
 		spark(planar(hit), hit.y, 0.085)
@@ -5087,6 +5344,51 @@ func release(pool: Array[MeshInstance3D], node: MeshInstance3D) -> void:
 		pool.append(node)
 
 ## The same for enemy bodies (see enemy_pool): a hidden body of `kind`, shown again, or null.
+func create_enemy_body(kind: String, parent: Node3D, speed: float, step: float) -> Node3D:
+	var spec: Dictionary = Rules.ENEMIES[kind]
+	var size := float(spec.get("scale", 1.0))
+	var body := world.instance_model(spec.model)
+	body.scale = Vector3.ONE * size
+	parent.add_child(body)
+	var clips: Array = ENEMY_ANIMATIONS[spec.get("animation", "zombie")]
+	CrowdAnimator.attach(body, library_at(clips[0]), AnimationProfile.named(clips[1]), speed * ENEMY_MOVE_SCALE, step / TAU)
+	for mesh in body.find_children("*", "MeshInstance3D", true, false):
+		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var radius := float(spec.radius) / 40.0
+	var shadow := radius * 2.65 / size
+	world.add_shadow(body, Vector2(shadow, shadow * 0.76))
+	return body
+
+# These live outside field so clear_run() does not discard the loading reserve.
+func prepare_enemy_reserve(kind: String) -> void:
+	var slots: Array = enemy_reserve.get_or_add(kind, [])
+	if slots.size() >= (3 if kind in Rules.COMMON_ZOMBIES else 1):
+		return
+	var body := create_enemy_body(kind, self, float(Rules.ENEMIES[kind].speed) / 40.0, 0.0)
+	body.hide()
+	body.process_mode = Node.PROCESS_MODE_DISABLED
+	slots.append(body)
+
+func take_enemy_body(kind: String, at: Vector2, height: float, yaw: float, speed: float, step: float) -> Node3D:
+	var body := pooled_enemy(kind)
+	var fresh := false
+	if body == null:
+		var slots: Array = enemy_reserve.get(kind, [])
+		if not slots.is_empty():
+			body = slots.pop_back()
+			body.reparent(field, false)
+			body.process_mode = Node.PROCESS_MODE_INHERIT
+		else:
+			body = create_enemy_body(kind, field, speed, step)
+			fresh = true
+	var animator := body.get_node_or_null(^"CrowdAnimator") as CrowdAnimator
+	if animator != null and not fresh:
+		animator.reuse(speed * ENEMY_MOVE_SCALE, step / TAU)
+	body.position = World.to_3d(at, height)
+	body.rotation = Vector3(0.0, yaw, 0.0)
+	body.show()
+	return body
+
 func pooled_enemy(kind: String) -> Node3D:
 	var pool: Array = enemy_pool.get(kind, [])
 	while not pool.is_empty():
@@ -5120,7 +5422,7 @@ func step_projectiles(delta: float) -> void:
 		var flight_step := minf(delta, p.life)
 		p.life -= delta
 		var end := p.at + p.velocity * flight_step
-		var best := obstacle_hit(p.at, end, null, 0.045)
+		var best := obstacle_hit(p.at, end, null, 0.045, false, true)
 		var target := -1
 		for index in enemies.size():
 			var e := enemies[index]
@@ -5158,10 +5460,10 @@ func solid_hit(a: Vector2, b: Vector2, _ignore: Object, pad: float) -> float:
 	return obstacle_hit(World.to_3d(a, muzzle_height()), World.to_3d(b, 1.02), null, pad)
 
 ## `_ignore` is kept for the callers' signature (it named the turret that fired); nothing is skipped now.
-func obstacle_hit(a: Vector3, b: Vector3, _ignore: Object, pad: float, for_walking := false) -> float:
+func obstacle_hit(a: Vector3, b: Vector3, _ignore: Object, pad: float, for_walking := false, shots := false) -> float:
 	var best := a.y / (a.y - b.y) if a.y > 0 and b.y < 0 else NO_HIT
 	if camp_level() != null:
-		best = minf(best, camp_level().segment_hit(a, b, pad, NO_HIT))
+		best = minf(best, camp_level().segment_hit(a, b, pad, NO_HIT, shots))
 	if best == 0:
 		return best
 	# what the segment's bounds do not reach cannot be hit: skipped with a few comparisons (with a hair of

@@ -30,6 +30,8 @@ func verify() -> void:
 		var climb: Dictionary = access[0]
 		game.place_hero(climb.foot)
 		game.interact_nearby()
+		if not game.wall_ladder.is_empty():
+			game.step_wall_ladder(3.0)
 		assert(not game.hero_tower.is_empty() and game.hero_altitude() >= 2.0, "real stair interaction failed")
 		var seen := 0
 		for slot in 7:
@@ -72,12 +74,36 @@ func verify() -> void:
 			broken = id
 			break
 	assert(not broken.is_empty())
+	var intact := camp.catwalk_geometry.multimesh
+	var revision := camp.catwalk_revision
+	game.camp.damage_fence_segment(broken, 1.0)
+	assert(not camp.show_structures(game.camp) and camp.catwalk_revision == revision,
+		"cosmetic damage should not invalidate walkways")
 	game.camp.damage_fence_segment(broken, 99999.0)
 	assert(camp.walkway_bridges.filter(func(piece: Dictionary) -> bool: return int(piece.get("bypass_slot", -1)) == 3).is_empty(), "breach left bypass floating")
+	assert(camp.catwalk_geometry.multimesh != intact, "breach must replace the rendered geometry too")
+	assert(game.camp.repair_fence_segment(broken) > 0.0)
+	assert(camp.catwalk_geometry.multimesh == intact, "repair should reuse the identical intact geometry")
+	verify_block_lookup(camp)
 	game.queue_free()
 	await process_frame
 	print("PASS all 42 dismount-free bypass traversals; destroy a bank and route is removed")
 	quit()
+
+func verify_block_lookup(camp: Camp) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 1829
+	for i in 180:
+		var at := camp.origin() + Vector2(rng.randf_range(-15.0, 15.0), rng.randf_range(-15.0, 15.0))
+		var radius := rng.randf_range(0.05, 1.6)
+		var feet := rng.randf_range(0.0, 4.0)
+		var reference := false
+		for index in camp.box_count():
+			var box := camp.box_rect(index)
+			if feet < camp.box_height(index) and at.clamp(box.position, box.end).distance_squared_to(at) < radius * radius:
+				reference = true
+				break
+		assert(camp.blocked(at, radius, feet) == reference, "spatial lookup changed the collision result")
 
 func verify_watch_batch(camp: Camp) -> void:
 	var batch := camp.watch_batch
