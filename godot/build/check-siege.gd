@@ -43,7 +43,7 @@ func verify() -> void:
 	game.damage_enemy(stopped, stopped.hp + stopped.armor + 1.0, true)
 	assert(not game.enemies.has(stopped) and game.hero_hp == after_blast, "shooting a fusing zombie cancels the burst")
 
-	assert(Rules.ENEMIES.keys().back() == Balance.KAMIKAZE and Balance.kamikaze_chance(3) == 0.0)
+	assert(Rules.ENEMIES.keys().find(Balance.KAMIKAZE) + 1 == Rules.ENEMIES.keys().find("zombie_spitter") and Balance.kamikaze_chance(3) == 0.0)
 	var hitter = game.spawn_enemy("zombie", at)
 	game.gold = 9999
 	var prior := INF

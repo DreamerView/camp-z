@@ -195,10 +195,17 @@ const ENEMIES := {
 			"swipe": {"duration": 2.2, "impact": 1.17, "damage": 1.35, "push": 1.4, "reach": 2.5},
 			"jump_attack": {"duration": 2.9, "takeoff": 0.55, "impact": 1.7, "damage": 1.6, "push": 1.7, "reach": 2.8, "min": 4.0, "max": 11.0, "cooldown": 6.5},
 		}},
-	# Keep this at the end: world snapshots encode the enemy kind by this dictionary's order.
+	# Add new entries only at the end: world snapshots encode the kind by dictionary order.
 	"zombie_kamikaze": {"model": "zombie_dal", "animation": "zombie", "title": "Камикадзе",
 		"hp": 48, "armor": 0, "hp_step": 5, "speed": 78, "speed_step": 1.3, "damage": 27, "radius": 18,
 		"score": 22, "loot": 0.65, "building": 2.15, "attack": 1.0, "glow": Color("#bc681e")},
+	"zombie_spitter": {"model": "zombie_hunter", "animation": "zombie", "title": "Плевун",
+		"hp": 46, "armor": 0, "hp_step": 4, "speed": 68, "speed_step": 1.0, "damage": 15, "radius": 17,
+		"score": 22, "loot": 0.55, "building": 0.65, "attack": 1.25, "glow": Color("#80ff32")},
+	"zombie_shell": {"model": "gromila", "animation": "tank", "boss": true, "title": "Панцирник",
+		"hp": 214, "armor": 0, "hp_step": 12, "speed": 56, "speed_step": 1.1, "damage": 24, "radius": 28,
+		"height": 2.1, "bar": 2.65, "bar_width": 0.9, "score": 110, "loot": 1.0, "loot_rolls": 8,
+		"building": 1.7, "attack": 2.8, "strike": 1.08, "impact": 0.52},
 }
 const BOSS_FIRST_NIGHT := 3
 

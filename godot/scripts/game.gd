@@ -105,6 +105,7 @@ class Enemy:
 	var jump_from := Vector2.ZERO
 	var jump_to := Vector2.ZERO
 	var jump_cooldown := 0.0
+	var shell_open := 0.0
 	var kamikaze_arming := false         # charge warning on the authoritative enemy and its visual proxy
 	var windup := false                 # screamed: the next jump check pounces
 	var pinning := false                # holding the hero down (see start_pin)
@@ -342,6 +343,11 @@ var group_left := 0                     # zombies still to come in the current g
 const TACTICAL_SIEGE_NIGHT := 10
 const SIEGE_ORDERS := [8.0, 10.0, 10.75, 11.50, 12.25]
 var tactical_siege: Array = []
+const SpitterCast = preload("res://scripts/night/spitter_cast.gd")
+const ShellBoss = preload("res://scripts/night/shell_boss.gd")
+var shell_spawned := false
+var spitter_spawned := false
+var spitter_casts: Dictionary = {}
 var group_edge := 0                     # its side of the siege (0 east, 1 west, 2 south, 3 north)
 var group_along := 0.0                  # and where along that side it comes out
 const GROUP_GAP := 3.6                  # seconds between two groups of a wave
@@ -2164,6 +2170,8 @@ func tick(delta: float) -> void:
 	step_projectiles(delta)
 	step_retreats(delta)
 	step_enemies(delta)
+	if not spitter_casts.is_empty():
+		step_spitter_casts(delta)
 	if not coop_is_guest():
 		squad.step(self, delta)                  # a guest's fighters are host mirrors (CoopWorld)
 		camp_guards.step(self, camp, delta)
@@ -2250,7 +2258,10 @@ func step_phase(delta: float) -> void:
 	var progress := WaveDirector.progress(night, phase_time)
 	if enemies.size() + retreats.size() >= Rules.MAX_ENEMIES:
 		return
-	if mutants_left > 0 and WaveDirector.mutant_due(progress):
+	if night == ShellBoss.NIGHT and not shell_spawned and progress >= ShellBoss.ARRIVAL:
+		shell_spawned = true
+		spawn_enemy(ShellBoss.KIND)
+	elif mutants_left > 0 and WaveDirector.mutant_due(progress) and (night != ShellBoss.NIGHT or progress >= 0.61):
 		spawn_enemy("mutant")
 		mutants_left -= 1
 	elif WaveDirector.boss_due(progress, Rules.bosses(night), bosses_left):
@@ -2290,6 +2301,8 @@ func start_night() -> void:
 			spawn_sides.append(sides.pop_at(tonight.rng.randi() % sides.size()))
 	start_group()
 	var wave := "Переживи до рассвета"
+	if night == ShellBoss.NIGHT:
+		wave += " и Панцирник"
 	if bosses_left > 0:
 		wave += " · Танк" if bosses_left == 1 else " · Танков: %d" % bosses_left
 	if mutants_left > 0:
@@ -2622,6 +2635,9 @@ func magazine(id: String) -> int:
 
 ## Day, death or a new run: tonight's modifiers stop, the light eases back, the banner and chips go.
 func reset_nights() -> void:
+	shell_spawned = false
+	clear_spitter_casts()
+	spitter_spawned = false
 	nights.end()
 	night_mods = NightContext.neutral()
 	mutants_left = 0
@@ -2632,6 +2648,7 @@ func reset_nights() -> void:
 
 ## Every enemy, body and coin off the field at once (tests and the developer tools).
 func clear_field() -> void:
+	clear_spitter_casts()
 	if pinned_by != null:
 		release_pin(false)
 	for e in enemies:
@@ -2655,6 +2672,11 @@ func wave_kind() -> String:
 	if pack_left > 0 or (float(night_mods.dog_share) > 0.0 and night_roll() < float(night_mods.dog_share)):
 		pack_left = maxi(0, (pack_left if pack_left > 0 else int(night_mods.pack_size)) - 1)
 		return Rules.DOGS[randi() % Rules.DOGS.size()]
+	if night >= SpitterCast.FIRST_NIGHT and phase == "night" and not spitter_spawned and nights.context != null:
+		var appearance := 13.0 + float(posmod(nights.context.seed_value, 9))
+		if phase_time < WaveDirector.duration(night) - appearance:
+			spitter_spawned = true
+			return SpitterCast.KIND
 	if not (night == TACTICAL_SIEGE_NIGHT and not tactical_siege.is_empty()) \
 			and night >= SiegeBalance.FIRST_NIGHT and night_roll() < SiegeBalance.kamikaze_chance(night):
 		var active_count := 0
@@ -3548,7 +3570,7 @@ func spawn_enemy(kind := "", position := Vector2.INF, objective := "") -> Enemy:
 	next_enemy_id += 1
 	var in_pack := kind == "" and pack_left > 0
 	e.kind = kind if kind != "" else wave_kind()
-	e.golden = e.kind != SiegeBalance.KAMIKAZE and kind == "" and float(night_mods.golden_share) > 0.0 and night_roll() < float(night_mods.golden_share)
+	e.golden = e.kind != SiegeBalance.KAMIKAZE and e.kind != SpitterCast.KIND and kind == "" and float(night_mods.golden_share) > 0.0 and night_roll() < float(night_mods.golden_share)
 	var p: Dictionary = Rules.ENEMIES[e.kind]
 	var edge: int = group_edge if spawn_sides.has(group_edge) else spawn_sides[randi() % spawn_sides.size()]
 	e.assault_segment = objective if not objective.is_empty() else (group_assault if kind == "" and night >= 2 and phase == "night" else "")
@@ -3613,6 +3635,8 @@ func spawn_enemy(kind := "", position := Vector2.INF, objective := "") -> Enemy:
 		glow(e.node, Color(1.0, 0.76, 0.22) if e.golden else p.glow)
 	elif e.node.has_meta(&"glow"):
 		glow(e.node, Color.TRANSPARENT)
+	if e.kind == ShellBoss.KIND:
+		show_shell_state(e, false, false)
 	e.bar = StatusBar.attach(e.node, float(p.get("bar", 2.0)) / size, float(p.get("bar_width", 0.62)) / size)
 	if p.has("bar_bone"):
 		e.bar.follow(e.node, p.bar_bone, float(p.get("bar_lift", 0.4)))
@@ -3688,6 +3712,9 @@ func begin_enemy_retreat(e: Enemy) -> void:
 	detection.remove(e.detection_id)
 	e.detection_id = 0
 	e.retreating = true
+	if e.kind == ShellBoss.KIND:
+		e.shell_open = 0.0
+		show_shell_state(e, false, false)
 	e.strike_time = -1.0
 	e.pinning = false
 	e.windup = false
@@ -3764,6 +3791,196 @@ func step_retreats(delta: float) -> void:
 			else:
 				release_enemy(e.kind, e.node)
 
+## Acquire once, including a wall deck. A grounded hero inside closed cover is not a target.
+func try_spitter_attack(e: Enemy, delta: float) -> bool:
+	var live: SpitterCast = spitter_casts.get(e.net_id)
+	if is_instance_valid(live) and live.age < SpitterCast.WINDUP:
+		if e.anim != null:
+			e.anim.move(0.0, delta)
+		return true
+	if e.attack > 0.0 or phase != "night" or phase_time <= SpitterCast.WINDUP + SpitterCast.FLIGHT:
+		return false
+	var aim := Vector2.INF
+	var height := 0.0
+	var closest := SpitterCast.RANGE * SpitterCast.RANGE
+	var dist := e.at.distance_squared_to(hero_at)
+	if hero_hp > 0.0 and dist >= SpitterCast.MIN_RANGE * SpitterCast.MIN_RANGE and dist <= closest \
+			and (hero_floor > 0.65 or not camp_shelters(hero_at)):
+		aim = hero_at
+		height = hero_floor
+		closest = dist
+	for remote in coop_remotes().values():
+		dist = e.at.distance_squared_to(remote.at)
+		if remote.dead or dist < SpitterCast.MIN_RANGE * SpitterCast.MIN_RANGE or dist >= closest:
+			continue
+		if remote.height <= 0.65 and camp_shelters(remote.at):
+			continue
+		aim = remote.at
+		height = spitter_target_floor(aim, remote.height)
+		closest = dist
+	if not aim.is_finite():
+		return false
+	return start_spitter_cast(e, aim, height)
+
+## Relay foot samples are interpolated; recover the actual walk surface, including Camp-managed decks.
+func spitter_target_floor(at: Vector2, sample: float) -> float:
+	var feet := clampf(sample, 0.0, 12.0)
+	if is_instance_valid(camp_model) and feet > 0.65:
+		var deck: Dictionary = camp_model.catwalk_at(at, feet, 0.0)
+		if not deck.is_empty():
+			return camp_model.walkway_floor(deck, at)
+		for tower in camp_model.towers:
+			var floor_y: float = tower.floor
+			if absf(feet - floor_y) <= 0.48 and (tower.deck as Rect2).has_point(at):
+				return floor_y
+	var terrain := world.terrain_near(at, at, 1.4)
+	return World.walk_height(at, feet + 0.20, terrain)
+
+func start_spitter_cast(e: Enemy, aim: Vector2, height: float) -> bool:
+	if e.kind != SpitterCast.KIND or coop_is_guest() or e.proxy or e.hp <= 0.0 or not aim.is_finite():
+		return false
+	var from := World.to_3d(e.at + e.at.direction_to(aim) * 0.25, e.floor_height + e.height * 0.89)
+	var to := World.to_3d(aim, height)
+	if not show_spitter_cast(e.net_id, from, to, e.damage):
+		return false
+	e.attack = 6.5
+	e.node.rotation.y = facing(e.at.direction_to(aim))
+	if e.anim != null and e.anim.has_role("strike"):
+		e.anim.play("strike", SpitterCast.WINDUP)
+	if coop_is_host():
+		coop_world.send_spitter_cast(e.net_id, from, to)
+	return true
+
+func show_spitter_cast(id: int, from: Vector3, to: Vector3, damage := 0.0) -> bool:
+	if id <= 0 or not from.is_finite() or not to.is_finite() or spitter_casts.has(id):
+		return false
+	if not Rules.WORLD.has_point(Vector2(from.x, from.z)) or not Rules.WORLD.has_point(Vector2(to.x, to.z)) \
+			or absf(from.y) > 16.0 or absf(to.y) > 14.0 or from.distance_squared_to(to) > 180.0:
+		return false
+	var cast := SpitterCast.new()
+	world.add_child(cast)
+	cast.configure(from, to, damage)
+	spitter_casts[id] = cast
+	return true
+
+func cancel_spitter_windup(id: int) -> void:
+	var cast: SpitterCast = spitter_casts.get(id)
+	if is_instance_valid(cast) and cast.age < SpitterCast.WINDUP:
+		cast.queue_free()
+		spitter_casts.erase(id)
+
+func clear_spitter_casts() -> void:
+	for cast in spitter_casts.values():
+		cast.queue_free()
+	spitter_casts.clear()
+
+func step_spitter_casts(delta: float) -> void:
+	for id in spitter_casts.keys():
+		var cast: SpitterCast = spitter_casts[id]
+		cast.age += delta
+		if cast.expired():
+			cast.queue_free()
+			spitter_casts.erase(id)
+			continue
+		cast.update_visual()
+		if cast.damage <= 0.0 or coop_is_guest() or phase != "night" or cast.age < SpitterCast.WINDUP + SpitterCast.FLIGHT:
+			continue
+		if hero_hp > 0.0 and invincible <= 0.0 and not cast.hit_players.has(0) and cast.covers(hero_at, hero_altitude()):
+			cast.hit_players[0] = true
+			hurt_hero(cast.damage)
+		for player in coop_remotes():
+			var remote = coop_remotes()[player]
+			if not remote.dead and not cast.hit_players.has(player) and cast.covers(remote.at, remote.height):
+				cast.hit_players[player] = true
+				coop_world.send_hero_hit(player, cast.damage, Vector2.ZERO)
+
+func show_shell_state(e: Enemy, winding: bool, open: bool) -> void:
+	if not is_instance_valid(e.node):
+		return
+	var kit := e.node.get_node_or_null(^"ShellBossKit") as ShellBoss
+	if kit == null:
+		kit = ShellBoss.new()
+		kit.name = "ShellBossKit"
+		e.node.add_child(kit)
+		kit.build()
+	kit.show_state(winding, open)
+
+func shell_target_visible(e: Enemy, at: Vector2, feet: float) -> bool:
+	if not at.is_finite() or absf(feet - e.floor_height) > ShellBoss.FLOOR or camp_shelters(at):
+		return false
+	return obstacle_hit(World.to_3d(e.at, e.floor_height + 0.86), World.to_3d(at, feet + 0.80), null, 0.05) > 1.0
+
+func try_shell_windup(e: Enemy) -> bool:
+	if coop_is_guest() or e.retreating or e.attack > 0.0 or e.strike_time >= 0.0:
+		return false
+	var target := Vector2.INF
+	var limit := ShellBoss.REACH * ShellBoss.REACH
+	var dist := e.at.distance_squared_to(hero_at)
+	if hero_hp > 0.0 and dist <= limit and shell_target_visible(e, hero_at, hero_altitude()):
+		target = hero_at
+		limit = dist
+	for remote in coop_remotes().values():
+		dist = e.at.distance_squared_to(remote.at)
+		if not remote.dead and dist < limit and shell_target_visible(e, remote.at, remote.height):
+			target = remote.at
+			limit = dist
+	for unit in hunt_fighters:
+		dist = e.at.distance_squared_to(unit.at)
+		if squad.active(unit) and dist < limit and shell_target_visible(e, unit.at, unit.floor_height):
+			target = unit.at
+			limit = dist
+	if not target.is_finite():
+		return false
+	var ahead := e.at.direction_to(target)
+	if ahead.is_zero_approx():
+		ahead = ShellBoss.planar_facing(e.node.rotation.y)
+	e.node.rotation.y = facing(ahead)
+	e.strike_time = 0.0
+	e.strike_kind = "shell"
+	e.strike_move = "strike"
+	e.attack = 5.0 / maxf(0.60, float(night_mods.attack_rate))
+	e.node.position = World.to_3d(e.at, e.floor_height)
+	if e.anim != null and e.anim.has_role("strike"):
+		e.anim.play("strike", ShellBoss.WINDUP + ShellBoss.RECOVER)
+	show_shell_state(e, true, false)
+	if e.at.distance_squared_to(hero_at) < 169.0:
+		play_sound("phase", -14.0, 0.63)
+	return true
+
+func shell_impact(e: Enemy) -> bool:
+	var ahead := ShellBoss.planar_facing(e.node.rotation.y)
+	var hit := false
+	if hero_hp > 0.0 and ShellBoss.lane(hero_at - e.at, ahead, PLAYER_RADIUS) and shell_target_visible(e, hero_at, hero_altitude()):
+		enemy_hurt_hero(e, e.damage)
+		hit = true
+	for id in coop_remotes():
+		var remote = coop_remotes()[id]
+		if not remote.dead and ShellBoss.lane(remote.at - e.at, ahead, PLAYER_RADIUS) \
+				and shell_target_visible(e, remote.at, remote.height):
+			coop_world.send_hero_hit(id, e.damage, ahead * 0.40)
+			hit = true
+	for unit in hunt_fighters:
+		if squad.active(unit) and ShellBoss.lane(unit.at - e.at, ahead, Squad.RADIUS) \
+				and shell_target_visible(e, unit.at, unit.floor_height):
+			squad.hurt(self, unit, e.damage)
+			hit = true
+	spark(e.at + ahead * 2.0, e.floor_height + 0.23, 0.40)
+	return hit
+
+func advance_shell_strike(e: Enemy, delta: float) -> void:
+	var before := e.strike_time
+	e.strike_time += delta
+	if e.anim != null:
+		e.anim.move(0.0, delta)
+	if before < ShellBoss.WINDUP and e.strike_time >= ShellBoss.WINDUP:
+		var hit := shell_impact(e)
+		e.shell_open = 0.0 if hit else ShellBoss.OPEN
+		show_shell_state(e, false, not hit)
+	if e.strike_time >= ShellBoss.WINDUP + ShellBoss.RECOVER:
+		e.strike_time = -1.0
+		e.strike_kind = ""
+		detection.stop_attack(e.detection_id)
+
 func step_enemies(delta: float) -> void:
 	camp_warning = maxf(0, camp_warning - delta)
 	detour_query_delay = maxf(0.0, detour_query_delay - delta)
@@ -3776,11 +3993,23 @@ func step_enemies(delta: float) -> void:
 	for e in enemies:
 		e.attack = maxf(0, e.attack - delta)
 		e.jump_cooldown = maxf(0, e.jump_cooldown - delta)
+		if e.kind == ShellBoss.KIND and e.shell_open > 0.0:
+			e.shell_open = maxf(0.0, e.shell_open - delta)
+			if e.shell_open <= 0.0:
+				show_shell_state(e, false, false)
+			elif e.strike_time < 0.0:
+				if e.anim != null:
+					e.anim.move(0.0, delta)
+				continue
 		if e.pinning:
 			advance_pin(e, delta)
 			continue
 		if e.strike_time >= 0:
 			advance_enemy_strike(e, delta)
+			continue
+		if e.kind == ShellBoss.KIND and e.hold <= 0.0 and try_shell_windup(e):
+			continue
+		if e.kind == SpitterCast.KIND and try_spitter_attack(e, delta):
 			continue
 		if e.hold > 0:
 			e.hold -= delta
@@ -4289,6 +4518,9 @@ func flush_kamikaze_detonations() -> void:
 	kamikaze_detonations.clear()
 
 func advance_enemy_strike(e: Enemy, delta: float) -> void:
+	if e.strike_kind == "shell":
+		advance_shell_strike(e, delta)
+		return
 	if e.strike_kind == "kamikaze":
 		e.strike_time += delta
 		if e.strike_time >= SiegeBalance.FUSE:
@@ -4580,7 +4812,7 @@ func land_enemy_strike(e: Enemy, target: Vector2) -> void:
 		play_sound("hit", -18.0)
 		detection.hear(e.detection_id, e.at, hero_at)
 
-func damage_enemy(e: Enemy, amount: float, by_player := false) -> void:
+func damage_enemy(e: Enemy, amount: float, by_player := false, hit_source := Vector2.ZERO) -> void:
 	if e.retreating:
 		return
 	if e.proxy:
@@ -4589,6 +4821,8 @@ func damage_enemy(e: Enemy, amount: float, by_player := false) -> void:
 		return
 	if e.hp <= 0:
 		return
+	if e.kind == ShellBoss.KIND:
+		amount *= ShellBoss.damage_scale(ShellBoss.planar_facing(e.node.rotation.y), hit_source, e.shell_open > 0.0)
 	var absorbed := minf(e.armor, amount)
 	e.armor -= absorbed
 	e.hp = maxf(0, e.hp - (amount - absorbed))
@@ -4615,6 +4849,10 @@ func damage_enemy(e: Enemy, amount: float, by_player := false) -> void:
 		ability.award(2.0)
 
 func kill_enemy(index: int, e: Enemy) -> void:
+	if e.kind == ShellBoss.KIND:
+		show_shell_state(e, false, false)
+	if e.kind == SpitterCast.KIND:
+		cancel_spitter_windup(e.net_id)
 	detection.remove(e.detection_id)
 	if coop_is_host():
 		coop_world.broadcast_enemy_dead(e.net_id, e.kind)
@@ -4897,7 +5135,7 @@ func step_projectiles(delta: float) -> void:
 			var hit := p.at.lerp(end, best)
 			if target >= 0:
 				var victim := enemies[target]
-				damage_enemy(victim, p.damage, p.by_player)
+				damage_enemy(victim, p.damage, p.by_player, -planar(p.velocity))
 				spark(planar(hit), hit.y, 0.11, blood_mesh)
 				if p.pierce > 0:
 					# through this one and on: the rest of this step is flown from the hit

@@ -21,7 +21,10 @@ const ENEMY_PREDICT_TIME := 0.15
 const ENEMY_MAX_VISUAL_SPEED := 20.0
 const CAMP_INTERVAL := 0.25
 const ENEMY_RETREAT := 32 # reserved bit beyond the existing strike animation fields
-const ENEMY_KAMIKAZE_ARMED := 64  # additive in the existing flags byte; packet size does not change
+const ENEMY_KAMIKAZE_ARMED := 64  # shared by species: shell boss windup uses the same bit
+const ENEMY_SHELL_OPEN := 128
+const ShellBoss = preload("res://scripts/night/shell_boss.gd")
+const WaveClock = preload("res://scripts/night/wave_director.gd")
 const SUPPLY_TAIL := 0xDA
 const SUPPLY_PREVIEW_TAIL := 0xDB
 const ANIM_ROLES := ["", "strike", "swipe", "jump_attack", "maul"]
@@ -163,6 +166,9 @@ func send_night_begin(context, wave: String) -> void:
 
 func send_perimeter_alert(side: int, gate: bool) -> void:
 	client.send_event({"e": "perimeter_alert", "night": game.night, "side": side, "gate": gate})
+
+func send_spitter_cast(id: int, from: Vector3, to: Vector3) -> void:
+	client.send_event({"e": "spitter_cast", "night": game.night, "id": id, "origin": from, "landing": to})
 
 func send_day_begin(bonus: int) -> void:
 	client.send_event({"e": "day_begin", "night": game.night, "bonus": bonus, "phase_time": game.phase_time,
@@ -337,6 +343,11 @@ func build_snapshot(advance_seq := true) -> PackedByteArray:
 			flags |= ENEMY_RETREAT
 		elif e.kamikaze_arming:
 			flags |= ENEMY_KAMIKAZE_ARMED
+		elif e.kind == ShellBoss.KIND:
+			if e.strike_kind == "shell" and e.strike_time >= 0.0 and e.strike_time < ShellBoss.WINDUP:
+				flags |= ENEMY_KAMIKAZE_ARMED
+			if e.shell_open > 0.0:
+				flags |= ENEMY_SHELL_OPEN
 		var striking: bool = not e.retreating and (e.strike_time >= 0.0 or e.pinning)
 		if striking:
 			flags |= 2
@@ -534,7 +545,13 @@ func _on_host_request(from: int, data: PackedByteArray) -> void:
 			for e in game.enemies:
 				if not e.proxy and e.net_id == int(msg.get("id", 0)):
 					if _damage_allowed(from, e, msg):
-						game.damage_enemy(e, clampf(float(msg.get("amount", 0.0)), 0.0, 400.0), true)
+						var source := Vector2.ZERO
+						if e.kind == ShellBoss.KIND:
+							var remote = game.coop_remotes().get(from, null)
+							if remote == null or remote.dead:
+								break
+							source = remote.at - e.at
+						game.damage_enemy(e, clampf(float(msg.get("amount", 0.0)), 0.0, 400.0), true, source)
 					break
 		"ammo_spent":
 			if client.players.has(from) and from != client.me and game.active and _rate_ok(req_windows, from, 10):
@@ -753,6 +770,12 @@ func _on_event(from: int, event: Dictionary) -> void:
 					lan_sync_camp_seen = true
 					lan_sync_world_seen = false
 				game.ui.refresh()
+		"spitter_cast":
+			if is_guest() and from == client.host and game.active and game.phase == "night" and int(event.get("night", 0)) == game.night:
+				var origin: Variant = event.get("origin")
+				var landing: Variant = event.get("landing")
+				if origin is Vector3 and landing is Vector3:
+					game.show_spitter_cast(int(event.get("id", 0)), origin, landing)
 		"enemy_dead":
 			if is_guest() and from == client.host:
 				var raw_burst: Variant = event.get("burst")
@@ -763,9 +786,11 @@ func _on_event(from: int, event: Dictionary) -> void:
 				var detonated := burst.is_finite() and Rules.WORLD.has_point(at) and absf(burst.y) < 20.0
 				if detonated and game.active:
 					game.show_kamikaze_burst(at, burst.y)
+				if event.get("kind") == "zombie_spitter":
+					game.cancel_spitter_windup(int(event.get("id", 0)))
 				_guest_enemy_dead(int(event.get("id", 0)), not detonated, detonated)
 		"hero_hit":
-			if is_guest():
+			if is_guest() and from == client.host:
 				var push := Vector2.ZERO
 				var raw: Array = event.get("push", [])
 				if raw.size() == 2:
@@ -923,8 +948,14 @@ func _spawn_enemy_proxy(rec: Dictionary, proxy := true) -> void:
 	enemy_proxies[e.net_id] = e
 	if proxy:
 		_mark_retreat_proxy(e, int(rec.flags))
-		if not e.retreating and int(rec.flags) & ENEMY_KAMIKAZE_ARMED != 0:
+		if kind == ShellBoss.KIND:
+			var flags := int(rec.flags)
+			e.shell_open = 1.0 if not e.retreating and flags & ENEMY_SHELL_OPEN != 0 else 0.0
+			game.show_shell_state(e, not e.retreating and flags & ENEMY_KAMIKAZE_ARMED != 0, e.shell_open > 0.0)
+		elif not e.retreating and int(rec.flags) & ENEMY_KAMIKAZE_ARMED != 0:
 			game.set_kamikaze_arming(e, true)
+	elif kind == ShellBoss.KIND:
+		game.show_shell_state(e, false, false)
 	if p.get("boss", false) and not e.retreating:
 		game.ui.notice("%s вышел на лагерь" % p.get("title", "Босс"))
 
@@ -946,7 +977,12 @@ func _update_enemy_proxy(e, rec: Dictionary, interval: float) -> void:
 	game.show_enemy_bar(e)
 	var flags := int(rec.flags)
 	_mark_retreat_proxy(e, flags)
-	var arming: bool = not e.retreating and flags & ENEMY_KAMIKAZE_ARMED != 0
+	if e.kind == ShellBoss.KIND:
+		var opened: bool = not e.retreating and flags & ENEMY_SHELL_OPEN != 0
+		var winding: bool = not e.retreating and flags & ENEMY_KAMIKAZE_ARMED != 0
+		e.shell_open = 1.0 if opened else 0.0
+		game.show_shell_state(e, winding, opened)
+	var arming: bool = e.kind != ShellBoss.KIND and not e.retreating and flags & ENEMY_KAMIKAZE_ARMED != 0
 	if arming != e.kamikaze_arming:
 		game.set_kamikaze_arming(e, arming)
 	if not arming and flags & 2 != 0 and e.anim != null:
@@ -998,7 +1034,7 @@ func build_handover_parts() -> Array:
 			e.hp, e.max_hp, e.armor, e.max_armor, e.step, e.speed, e.damage,
 			1 if e.golden else 0, e.ai_target.x, e.ai_target.y, e.flank,
 			e.strike_time, e.strike_kind, e.strike_move, e.hold, e.attack,
-			e.retreating, e.exit_goal.x, e.exit_goal.y, e.exit_time, e.assault_segment])
+			e.retreating, e.exit_goal.x, e.exit_goal.y, e.exit_time, e.assault_segment, e.shell_open])
 	var units: Array = []
 	for unit in game.squad.fighters:
 		units.append(_handover_fighter(unit, 0, 65535))
@@ -1021,7 +1057,7 @@ func build_handover_parts() -> Array:
 			"group_left": game.group_left, "group_edge": game.group_edge, "group_along": game.group_along,
 			"spawn_sides": Array(game.spawn_sides), "pack_from": [game.pack_from.x, game.pack_from.y],
 			"dawn_perk_delay": game.dawn_perk_delay, "group_assault": game.group_assault,
-			"group_number": game.group_number, "group_alerted": game.group_alerted, "siege": game.tactical_siege.duplicate()},
+			"group_number": game.group_number, "group_alerted": game.group_alerted, "siege": game.tactical_siege.duplicate(), "spitter_spawned": game.spitter_spawned, "shell_spawned": game.shell_spawned},
 		"night": night_state, "difficulty": game.run_difficulty, "camp": game.camp.snapshot(), "money": game.economy.money,
 		"totals": game.economy.totals.duplicate(), "kills": game.kills, "score": game.score,
 		"next_enemy": game.next_enemy_id,
@@ -1101,6 +1137,10 @@ func apply_dump(data: Dictionary) -> void:
 		e.strike_move = str(arr[19])
 		if e.strike_kind == "kamikaze" and e.strike_time >= 0.0:
 			game.set_kamikaze_arming(e, true)
+		if e.kind == ShellBoss.KIND:
+			e.shell_open = clampf(float(arr[27]), 0.0, ShellBoss.OPEN) if arr.size() >= 28 else 0.0
+			var winding: bool = e.strike_kind == "shell" and e.strike_time >= 0.0 and e.strike_time < ShellBoss.WINDUP
+			game.show_shell_state(e, winding, e.shell_open > 0.0)
 		e.hold = float(arr[20])
 		e.attack = float(arr[21])
 		if arr.size() >= 27:
@@ -1147,6 +1187,8 @@ func apply_dump(data: Dictionary) -> void:
 	game.group_number = int(phase.get("group_number", -1))
 	game.group_alerted = bool(phase.get("group_alerted", false))
 	game.set_tactical_siege(phase.get("siege", []))
+	game.spitter_spawned = bool(phase.get("spitter_spawned", false))
+	game.shell_spawned = bool(phase.get("shell_spawned", false))
 	if phase.has("spawn_sides"):
 		var sides: Array[int] = []
 		for s in phase.spawn_sides:
@@ -1185,8 +1227,15 @@ func apply_dump(data: Dictionary) -> void:
 
 ## No dump (the old host vanished): turn the mirrors themselves into the simulation, specs rebuilt by role.
 func reconstruct_takeover() -> void:
+	# A mirror never resumes autonomous damage from a visual-only attack.
+	game.clear_spitter_casts()
 	for e in enemy_proxies.values():
 		e.proxy = false
+		if e.kind == "zombie_spitter":
+			game.spitter_spawned = true
+		elif e.kind == ShellBoss.KIND:
+			game.shell_spawned = true
+			game.show_shell_state(e, false, e.shell_open > 0.0)
 		var p: Dictionary = Rules.ENEMIES[e.kind]
 		var index: int = game.night - 1
 		e.speed = (float(p.speed) + index * float(p.speed_step)) * (1.0 + minf(0.28, index * 0.018)) \
@@ -1270,6 +1319,9 @@ func reconstruct_takeover() -> void:
 	game.group_edge = permitted[0]
 	game.group_along = 0.0
 	game.reconcile_siege_takeover()
+	# No dump can lose a cleared boss; never replay its scheduled slot after the arrival beat.
+	if game.phase == "night" and game.night == ShellBoss.NIGHT and WaveClock.progress(game.night, game.phase_time) >= ShellBoss.ARRIVAL:
+		game.shell_spawned = true
 	if game.phase == "night":
 		game.start_group()
 	game.world_paused = false
