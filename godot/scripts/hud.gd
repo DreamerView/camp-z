@@ -418,6 +418,12 @@ var has_touch := false
 var portrait := false
 var profile_text_field: LineEdit
 var pause_backdrop := ShaderMaterial.new()
+const HealthFeedback = preload("res://scripts/health_feedback.gd")
+var health_feedback := HealthFeedback.new()
+var health_hint: Label
+var health_tint := Style.LIGHT
+var health_hint_state := 0
+var health_hint_in := 0.0
 
 static var force_touch := false
 
@@ -434,6 +440,8 @@ func bind(source) -> void:
 	root.add_child(status)
 	vignette.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	vignette.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	status.add_child(health_feedback)
+	health_feedback.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	status.add_child(vignette)
 	reticle.game = game
 	status.add_child(reticle)
@@ -494,6 +502,8 @@ func make_vitals() -> void:
 	armor_value = Style.text(numbers, "", 15 if has_touch else 17, Style.ARMOR, true)
 	health = Style.bar(stack, Style.LIGHT, 7 if has_touch else 9)
 	armor = Style.bar(stack, Style.ARMOR, 3 if has_touch else 4)
+	health_hint = Style.text(stack, "", 12 if has_touch else 14, Style.SALMON, true)
+	health_hint.hide()
 	ability_header = TapButton.new()
 	ability_header.focus_mode = Control.FOCUS_NONE
 	ability_header.tooltip_text = "Сведения о способности (C)"
@@ -1101,9 +1111,10 @@ func refresh() -> void:
 	armor_value.text = str(ceili(game.armor))
 	health.value = share * 100.0
 	armor.value = game.armor
-	var alarm := Style.BLOOD if share < 0.3 else Style.LIGHT
-	if hero_value.get_theme_color("font_color") != alarm:
-		hero_value.add_theme_color_override("font_color", Style.SALMON if share < 0.3 else Style.LIGHT)
+	var alarm := HealthFeedback.color_for(share, Style.LIGHT, Style.SALMON)
+	if health_tint != alarm:
+		health_tint = alarm
+		hero_value.add_theme_color_override("font_color", alarm)
 		Style.tint_bar(health, alarm)
 	game.refresh_camp_status()
 	# the camp journal owns its part of the screen while open: the clusters under it step aside
@@ -1363,6 +1374,11 @@ func _process(delta: float) -> void:
 		relay_ui_in = 0.25
 		relay_indicator.refresh(game.coop_peer, game.active and not game.camp_menu_open and not portrait)
 	delta /= game.frame_time_scale
+	var playing: bool = visible and status.visible and game.active and not game.paused \
+		and not game.camp_menu_open and not portrait and game.hero_hp > 0.0
+	var hp_share: float = game.hero_hp / maxf(1.0, game.hero_max_hp)
+	health_feedback.update_local(hp_share, playing, game.sound_on and not MusicManager.hidden, delta)
+	refresh_health_hint(hp_share, playing, delta)
 	if signal_time > 0:
 		signal_time = maxf(0, signal_time - delta)
 		signal_panel.modulate.a = minf(1.0, signal_time * 4.0)
@@ -1376,6 +1392,36 @@ func _process(delta: float) -> void:
 	if vignette.flash > 0:
 		vignette.flash = maxf(0, vignette.flash - delta * 2.2)
 		vignette.queue_redraw()
+
+func refresh_health_hint(share: float, playing: bool, delta: float) -> void:
+	var state := 0
+	if playing and HealthFeedback.level(share) == 2:
+		# The tier, inventory and ruin state take effect immediately; distance is only a UI readout.
+		state = 1 if game.medkits > 0 else (2 if game.camp.of("medpost").destroyed() else 3)
+	if state != health_hint_state or (state == 3 and health_hint_in <= 0.0):
+		health_hint_state = state
+		health_hint_in = 0.15
+		var hint := critical_health_hint(share, state)
+		if health_hint.text != hint:
+			health_hint.text = hint
+			health_hint.visible = not hint.is_empty()
+	health_hint_in -= delta
+
+func critical_health_hint(share: float, state: int) -> String:
+	if state == 0:
+		return ""
+	if state == 1:
+		return HealthFeedback.hint_for(share, true, true)
+	if state == 2:
+		return HealthFeedback.hint_for(share, true, false, false)
+	var radius := float(game.camp_effect("medpost", "radius", 0.0))
+	var distance_sq := INF
+	if radius > 0.0 and is_instance_valid(game.camp_model):
+		for center: Vector2 in game.camp_model.structure_centers("medpost"):
+			distance_sq = minf(distance_sq, game.hero_at.distance_squared_to(center))
+	if is_finite(distance_sq) and distance_sq >= radius * radius:
+		return "Медпункт · %d м" % ceili(sqrt(distance_sq))
+	return HealthFeedback.hint_for(share, true, false, true, distance_sq < radius * radius)
 
 # ---------------------------------------------------------------- widgets
 

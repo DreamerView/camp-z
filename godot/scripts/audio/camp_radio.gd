@@ -53,6 +53,11 @@ func _ready() -> void:
 		var editor_dir := ProjectSettings.globalize_path("res://build/radio")
 		base = editor_dir if OS.has_feature("editor") else OS.get_executable_path().get_base_dir().path_join("radio")
 
+## Presentation ducking affects this source only, not the shared Music bus or stored volume.
+func set_health_duck_db(value: float) -> void:
+	if is_instance_valid(player):
+		player.volume_db = value
+
 func toggle() -> void:
 	enabled = not enabled
 	failed.clear()

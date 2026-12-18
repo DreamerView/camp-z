@@ -142,6 +142,9 @@ var walkway_paths: Array[Dictionary] = []
 var walkway_bridges: Array[Dictionary] = []
 var walkway_posts: Dictionary = {}
 var menu_zones: Array[Dictionary] = []
+# The imported children of plain camp modules are immutable; parent placement still
+# comes from the live scene. Measure while _ready already walks them for light/shadow.
+var local_module_bounds: Dictionary[Node3D, AABB] = {}
 
 func _ready() -> void:
 	if not watch_models.is_empty():
@@ -150,13 +153,26 @@ func _ready() -> void:
 		if module.has_meta(&"batch") and not module.has_meta(&"pieces"):
 			batch(module)
 	for module in modules():
+		var use_bounds := bool(module.get_meta(&"solid", true)) and not module.has_meta(&"pieces") and not module.has_meta(&"boxes")
+		var inverse := relative(module).affine_inverse() if use_bounds else Transform3D.IDENTITY
+		var bounds := AABB()
+		var has_mesh := false
 		for mesh: GeometryInstance3D in drawn(module):
 			# a batch (the palisade round the whole camp) stays off the lamps' layer: every lamp would add a
 			# light pass over all its panels for a glow on a few
 			if not mesh is MultiMeshInstance3D:
 				mesh.layers |= PROP_LAYER
-			if mesh is MeshInstance3D and mesh.get_aabb().size.length() * relative(mesh).basis.get_scale().x < SHADOW_MIN_SIZE * 1.2:
-				mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			if mesh is MeshInstance3D:
+				var box := mesh.get_aabb()
+				var placement := relative(mesh)
+				if box.size.length() * placement.basis.get_scale().x < SHADOW_MIN_SIZE * 1.2:
+					mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				if use_bounds:
+					var part := (inverse * placement) * box
+					bounds = bounds.merge(part) if has_mesh else part
+					has_mesh = true
+		if has_mesh:
+			local_module_bounds[module] = bounds
 	var lantern := lantern_light()
 	if lantern != null:
 		lantern.light_cull_mask = PROP_LAYER
@@ -315,6 +331,8 @@ func solid_parts(module: Node3D) -> Array:
 		for piece: Array in module.get_meta(&"pieces"):
 			parts.append([place * (piece[0] as Transform3D), piece[1]])
 		return parts
+	if local_module_bounds.has(module):
+		return [[place, cut_height(module, local_module_bounds[module])]]
 	var local := AABB()
 	var first := true
 	var to_module := place.affine_inverse()

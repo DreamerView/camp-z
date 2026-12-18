@@ -147,6 +147,8 @@ static func geometry(camp, paths: Array[Dictionary], level: int) -> MultiMeshIns
 		var deck: Rect2 = route.deck
 		var pieces: Array[Rect2] = [deck]
 		for earlier in laid:
+			if not deck.intersects(earlier):
+				continue
 			var visible: Array[Rect2] = []
 			for piece in pieces:
 				minus(visible, piece, earlier)
@@ -156,33 +158,44 @@ static func geometry(camp, paths: Array[Dictionary], level: int) -> MultiMeshIns
 			build_floor(boxes, piece, route.along, floor_y, level)
 	# Only the perimeter of the combined deck receives railings; no stray rails
 	# cross a joint, and deck overlaps are cut before meshing to avoid z-fighting.
+	var decks: Array[Rect2] = []
+	for route in paths:
+		decks.append(route.deck)
 	for i in paths.size():
 		var route: Dictionary = paths[i]
-		var deck: Rect2 = route.deck
-		for face in 4:
-			var normal: Vector2 = [Vector2.LEFT, Vector2.RIGHT, Vector2.UP, Vector2.DOWN][face]
-			var axis := normal.orthogonal().abs()
-			var end := deck.get_center() + normal * deck.size.dot(normal.abs()) * 0.5
+		var deck := decks[i]
+		var center := deck.get_center()
+		# Only adjacent rectangles can interrupt an edge. Keep the original face test,
+		# tolerance and order for that short list so joins render exactly as before.
+		var edge_search := deck.grow(0.008)
+		var neighbours := PackedInt32Array()
+		for j in decks.size():
+			if j != i and edge_search.intersects(decks[j]):
+				neighbours.append(j)
+		for normal in [Vector2.LEFT, Vector2.RIGHT, Vector2.UP, Vector2.DOWN]:
+			var face_normal: Vector2 = normal
+			var axis := face_normal.orthogonal().abs()
+			var outward := face_normal.abs()
+			var end := center + face_normal * deck.size.dot(outward) * 0.5
 			var extent := deck.size.dot(axis) * 0.5
 			var edges: Array[Vector2] = [Vector2(end.dot(axis) - extent, end.dot(axis) + extent)]
-			for j in paths.size():
-				if j == i:
-					continue
-				var other: Rect2 = paths[j].deck
-				var half := other.size.dot(normal.abs()) * 0.5
-				var plane := (other.get_center() - end).dot(normal)
+			for j in neighbours:
+				var other := decks[j]
+				var other_center := other.get_center()
+				var half := other.size.dot(outward) * 0.5
+				var plane := (other_center - end).dot(face_normal)
 				if plane + half > 0.003 and plane - half < 0.005 or (j < i and absf(plane + half) < 0.004):
-					var midpoint := other.get_center().dot(axis)
+					var midpoint := other_center.dot(axis)
 					var reach := other.size.dot(axis) * 0.5
 					edges = cut(edges, midpoint - reach, midpoint + reach)
-			if not route.has("bridge") and (route.foot as Vector2).is_finite() and normal == route.out:
+			if not route.has("bridge") and (route.foot as Vector2).is_finite() and face_normal == route.out:
 				var climb: Vector2 = route.arrive
 				var opening := LADDER_HALF + 0.15 if route.has("ladder_at") else STAIR_WIDTH * 0.55
 				edges = cut(edges, climb.dot(axis) - opening, climb.dot(axis) + opening)
 			for edge in edges:
 				if edge.y - edge.x > 0.075:
-					build_rail(boxes, normal * (end.dot(normal) - 0.036) + axis * edge.x,
-						normal * (end.dot(normal) - 0.036) + axis * edge.y, floor_y, level)
+					build_rail(boxes, face_normal * (end.dot(face_normal) - 0.036) + axis * edge.x,
+						face_normal * (end.dot(face_normal) - 0.036) + axis * edge.y, floor_y, level)
 		if not route.has("bridge") and (route.foot as Vector2).is_finite():
 			if route.has("ladder_at"):
 				build_ladder(boxes, route, floor_y, level)

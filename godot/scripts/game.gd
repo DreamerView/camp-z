@@ -488,7 +488,7 @@ func warm_up() -> void:
 	stream_queue.append("music")             # the day and night tracks: loaded here, not when the day or night begins
 	stream_queue.append("glow")
 	for kind in Rules.ENEMIES:
-		for copy in (3 if kind in Rules.COMMON_ZOMBIES else 1):
+		for copy in enemy_reserve_limit(kind):
 			stream_queue.append("body:" + kind)
 	stream_total = stream_queue.size()
 	var tag := Label3D.new()              # co-op names over the other players' heroes (RemotePlayers)
@@ -521,6 +521,7 @@ func stream(budget_ms: int) -> void:
 			backdrop.material = ui.pause_backdrop
 			backdrop.size = Vector2(32, 32)
 			world.stage_canvas_item(backdrop)
+			world.stage_canvas_item(ui.health_feedback.warm_item())
 		elif item.begins_with("hero:"):
 			world.cache_model(item.substr(5))
 		elif item == "music":
@@ -939,6 +940,7 @@ func clear_run() -> void:
 	dawn_perk_delay = 0.0
 	remote_dawn_seen = 1
 	retreats.clear()
+	keep_finished_enemy_bodies()
 	for child in field.get_children():
 		field.remove_child(child)
 		child.queue_free()
@@ -5362,7 +5364,7 @@ func create_enemy_body(kind: String, parent: Node3D, speed: float, step: float) 
 # These live outside field so clear_run() does not discard the loading reserve.
 func prepare_enemy_reserve(kind: String) -> void:
 	var slots: Array = enemy_reserve.get_or_add(kind, [])
-	if slots.size() >= (3 if kind in Rules.COMMON_ZOMBIES else 1):
+	if slots.size() >= enemy_reserve_limit(kind):
 		return
 	var body := create_enemy_body(kind, self, float(Rules.ENEMIES[kind].speed) / 40.0, 0.0)
 	body.hide()
@@ -5388,6 +5390,24 @@ func take_enemy_body(kind: String, at: Vector2, height: float, yaw: float, speed
 	body.rotation = Vector3(0.0, yaw, 0.0)
 	body.show()
 	return body
+
+static func enemy_reserve_limit(kind: String) -> int:
+	return 3 if kind in Rules.COMMON_ZOMBIES else 1
+
+## Keep finished, hidden bodies only. Live enemies and corpses still belong to the run being cleared.
+func keep_finished_enemy_bodies() -> void:
+	for kind in enemy_pool:
+		var slots: Array = enemy_reserve.get_or_add(kind, [])
+		var limit := enemy_reserve_limit(kind)
+		for candidate in enemy_pool[kind]:
+			if slots.size() >= limit:
+				break
+			var body := candidate as Node3D
+			if not is_instance_valid(body) or body.is_queued_for_deletion() or body.visible or body.get_parent() != field:
+				continue
+			body.reparent(self, false)
+			body.process_mode = Node.PROCESS_MODE_DISABLED
+			slots.append(body)
 
 func pooled_enemy(kind: String) -> Node3D:
 	var pool: Array = enemy_pool.get(kind, [])
