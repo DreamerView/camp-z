@@ -88,6 +88,16 @@ func run() -> void:
 	assert(is_equal_approx(CrowdAnimator.detail_distance, float(Quality.PRESETS.low.crowd_detail)), "the rest of the level applies at once")
 	q.set_fight(false)
 	assert(not game.world.sun.shadow_enabled and not q.shadows_pending, "the shadow switch is made at the fight's end")
+	q.hold_live_shadows = true
+	q.choose("high")
+	q.set_fight(true)
+	q.set_fight(false)
+	assert(not game.world.sun.shadow_enabled and q.shadows_pending, "browser match holds its sun variant across dawn")
+	assert(is_equal_approx(CrowdAnimator.detail_distance, float(Quality.PRESETS.high.crowd_detail)), "the other quality controls still apply")
+	q.hold_live_shadows = false
+	assert(not game.world.sun.shadow_enabled, "leaving a run does not switch sun shaders on the result frame")
+	q.choose("high")
+	assert(game.world.sun.shadow_enabled and not q.shadows_pending, "explicit choice outside a run can select a new profile")
 	# night lights, fire cards and grass density follow the level (graphics only), at once, in a fight too
 	var w = game.world
 	assert(not w.decor_batches.is_empty(), "grass, flowers and brush batches are known")

@@ -105,6 +105,9 @@ var last_p95 := 0.0             # P95 of the last judged window (ms), for the ov
 ## extra pass) - in the browser a freeze of 10-16 programs right in the fight. The new level's other settings apply
 ## at once; its shadow waits for the fight's end (dawn, the end of the run).
 var in_fight := false
+## In a browser keep the prewarmed sun shader variant for the entire playable run.
+## Auto still adjusts every inexpensive knob and persists the next boot's starting level.
+var hold_live_shadows := false
 var shadows_pending := false
 ## False where a 3D scale under 1 costs more than it saves: Chrome's WebGL over ANGLE Direct3D 11 (Windows). Measured
 ## in 2.4.1 on Iris Xe with the scene paused behind the menu: high (100%) 20.8 ms a frame, medium (90%) 34.7, low
@@ -212,7 +215,7 @@ func apply() -> void:
 		viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
 		viewport.scaling_3d_scale = scale
 	if world != null:
-		if in_fight and shadow_switch():
+		if (in_fight or hold_live_shadows) and shadow_switch():
 			shadows_pending = true
 		else:
 			apply_shadows()
@@ -251,7 +254,7 @@ func set_fight(value: bool) -> void:
 	if in_fight == value:
 		return
 	in_fight = value
-	if not value and shadows_pending and world != null:
+	if not value and not hold_live_shadows and shadows_pending and world != null:
 		apply_shadows()
 
 func reset_window() -> void:

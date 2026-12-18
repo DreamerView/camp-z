@@ -52,8 +52,13 @@ static func pause(hud) -> void:
 	Style.gap(stack, 12 if hud.has_touch else 28)
 	var resume := row(hud, stack, "Resume", "Продолжить игру", game.resume_run)
 	row(hud, stack, "Settings", "Настройки", func(): hud.show_menu("settings"))
-	row(hud, stack, "NewRun", "Заново" if game.tutorial != null else "Новый забег", game.request_start)
-	var leave := row(hud, stack, "ExitToMenu", "Выйти из обучения" if game.tutorial != null else "В главное меню", game.exit_to_menu)
+	var can_finish: bool = game.can_finish_solo_run()
+	if can_finish:
+		var finish_run := row(hud, stack, "FinishRun", "Завершить забег", game.finish_solo_run)
+		finish_run.tooltip_text = "Показать итоги и сохранить результат, если это новый рекорд"
+	else:
+		row(hud, stack, "NewRun", "Заново" if game.tutorial != null else "Новый забег", game.request_start)
+	var leave := row(hud, stack, "ExitToMenu", "Выйти из обучения" if game.tutorial != null else ("В меню без итогов" if can_finish else "В главное меню"), game.exit_to_menu)
 	leave.tooltip_text = "Забег закончится без итогов и записи рекорда"
 	Style.gap(stack, 10 if hud.has_touch else 28)
 	Style.text(stack, "v" + hud.game_version(), 14, Style.MUT, true, 500)
@@ -244,13 +249,17 @@ static func result(hud) -> void:
 	var best := int(game.settings.get_value("records", "nights", 0))
 	var best_score := int(game.settings.get_value("records", "score", 0))
 	var stack := centre_column(hud, 700.0 if slim else 780.0, 4 if slim else 8)
-	centred(Style.caption(stack, "Герой погиб", Style.SALMON, 15 if slim else 18))
+	var retired: bool = game.result_retired
+	centred(Style.caption(stack, "Забег завершён" if retired else "Герой погиб", Style.ORANGE if retired else Style.SALMON, 15 if slim else 18))
 	centred(Style.text(stack, game.player_display_name(), 16 if slim else 19, Style.LIGHT))
-	centred(Style.text(stack, "Пережито: %s" % Style.nights(survived) if survived > 0 else "Первая ночь взяла своё", 40 if slim else 62, Style.LIGHT, true, 700))
-	var record: bool = game.score > 0 and survived == best and game.score == best_score
+	centred(Style.text(stack, "Пережито: %s" % Style.nights(survived) if survived > 0 or retired else "Первая ночь взяла своё", 40 if slim else 62, Style.LIGHT, true, 700))
+	var record: bool = game.result_record
 	var line := "Новый рекорд" if record else "Рекорд: %s, %s %s" % [Style.nights(best), Style.number(best_score), Style.plural(best_score, "очко", "очка", "очков")]
 	centred(Style.text(stack, line, 17 if slim else 20, Style.ORANGE if record else Style.SOFT, true, 600 if record else 500))
-	Style.gap(stack, 10 if slim else 26)
+	if game.result_solo:
+		var defended := int(game.counters.get("defended_nights", 0))
+		centred(Style.text(stack, "Ночей с успешной обороной: %d" % defended, 14 if slim else 17, Style.SOFT))
+	Style.gap(stack, 4 if slim else 12)
 	var tiles := GridContainer.new()
 	tiles.columns = 3
 	tiles.mouse_filter = Control.MOUSE_FILTER_IGNORE

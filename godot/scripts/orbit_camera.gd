@@ -155,7 +155,7 @@ func track(at: Vector3, aiming: bool, delta: float, clip: Callable, immediate :=
 	pitch = clamp_pitch(pitch)
 	apply_swipe()
 	if is_first_person() and head_eye.is_finite():
-		track_first_person()
+		track_first_person(clip)
 	else:
 		fov = TIGHT_FOV if view == TIGHT_SHOULDER else GAME_FOV
 		near = 0.055 if view == TIGHT_SHOULDER else 0.08
@@ -167,12 +167,16 @@ func track(at: Vector3, aiming: bool, delta: float, clip: Callable, immediate :=
 
 ## Keep the eye just above and ahead of the head, along yaw only. Pitch moves the look direction, not
 ## the eye; there is no shoulder boom and looking down does not sweep the camera through the body.
-func track_first_person() -> void:
+func track_first_person(clip: Callable) -> void:
 	fov = FP_FOV
 	near = 0.05
 	var forward := forward_on_ground()
 	var dir := Vector3(forward.x * cos(pitch), -sin(pitch), forward.y * cos(pitch))
-	var eye := head_eye + Vector3(forward.x * FP_EYE_FORWARD, FP_EYE_LIFT, forward.y * FP_EYE_FORWARD)
+	# Do not sweep the pitched camera through a wall or a low roof. Stop the
+	# small cosmetic eye offset on the same side as the actual head.
+	var offset := Vector3(forward.x * FP_EYE_FORWARD, FP_EYE_LIFT, forward.y * FP_EYE_FORWARD)
+	var fraction := float(clip.call(head_eye, head_eye + offset))
+	var eye := head_eye + offset * maxf(0.0, fraction - (0.20 if fraction < 1.0 else 0.0))
 	focus = eye
 	arm = 0.0
 	look_at_from_position(eye, eye + dir)
@@ -183,18 +187,41 @@ func track_behind(at: Vector3, aiming: bool, delta: float, clip: Callable, immed
 	var right := right_on_ground()
 	var tight := view == TIGHT_SHOULDER
 	var shoulder := minf(shoulder_limit, aspect * (0.34 if tight else 0.48))
-	var target := at + Vector3(right.x * shoulder, 1.48 if tight else 1.34, right.y * shoulder)
-	focus = focus.lerp(target, blend)
+	var center := at + Vector3.UP * (1.48 if tight else 1.34)
+	var side := Vector3(right.x * shoulder, 0.0, right.y * shoulder)
+	var target := center + side
 	var forward := forward_on_ground()
 	var boom := Vector3(-forward.x * cos(pitch), sin(pitch), -forward.y * cos(pitch))
 	var desired_arm := (minf(AIM_ARM, VIEWS[view]) if aiming else VIEWS[view]) + maxf(0, 0.8 - aspect) * 1.2
-	var end := focus + boom * desired_arm
-	var clearance := float(clip.call(focus, end))
-	var safe_arm := maxf(0.05 if tight else 0.27, desired_arm * clearance - (0.15 if clearance < 1.0 else 0.0))
-	arm = safe_arm if immediate or (clearance < 1.0 and arm > safe_arm) else lerpf(arm, safe_arm, blend)
+	var boom_offset := boom * desired_arm
+	# A smoothed shoulder can cross cover even when the hero never can. Find
+	# a better sightline while keeping yaw/pitch: the alternate shoulder or
+	# center often clears a post, and a lower pivot fits beneath an awning.
+	var candidate := focus.lerp(target, blend)
+	var displaced := float(clip.call(center, candidate)) < 1.0
+	if displaced:
+		candidate = center
+	var clearance := float(clip.call(candidate, candidate + boom_offset))
+	var pinched_arm := minf(desired_arm, 1.30 if tight else 1.65)
+	if clearance * desired_arm < pinched_arm:
+		for offset in [side, -side, Vector3.ZERO, -Vector3.UP * 0.28, -side - Vector3.UP * 0.28, side - Vector3.UP * 0.28]:
+			var alternative: Vector3 = center + offset
+			if alternative.is_equal_approx(candidate) or float(clip.call(center, alternative)) < 1.0:
+				continue
+			var free := float(clip.call(alternative, alternative + boom_offset))
+			if free * desired_arm > clearance * desired_arm + 0.23:
+				candidate = alternative
+				clearance = free
+				if clearance * desired_arm >= pinched_arm:
+					break
+	focus = candidate
+	# Only the actual distance to the obstruction is safe; a fixed minimum
+	# arm could place the camera on the far side of a thin awning.
+	var safe_arm := maxf(0.0, desired_arm * clearance - (0.15 if clearance < 1.0 else 0.0))
+	arm = safe_arm if immediate or arm > safe_arm else lerpf(arm, safe_arm, blend)
 	var eye := focus + boom * arm
 	eye.y = maxf(0.16, eye.y)
-	look_at_from_position(eye, focus)
+	look_at_from_position(eye, focus if eye.distance_squared_to(focus) > 0.000001 else eye - boom)
 
 ## A shot's kick, in radians (Rules.WEAPONS "kick"); a few quick shots add up, to a limit.
 func kick(amount: float) -> void:

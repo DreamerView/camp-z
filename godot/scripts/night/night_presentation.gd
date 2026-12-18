@@ -173,7 +173,9 @@ func clear() -> void:
 func siege_directions(game) -> String:
 	var sides := ["восток", "запад", "юг", "север"]
 	var side: int = game.tactical_siege[0]
-	return "Камикадзе: %s  ·  Орда: %s" % [sides[side], sides[side ^ 1]]
+	var charge: String = sides[side] + (" (пролом)" if not game.camp.fence_segment_standing(game.tactical_siege[1]) else "")
+	var horde: String = sides[side ^ 1] + (" (пролом)" if not game.camp.fence_segment_standing(game.tactical_siege[2]) else "")
+	return "Камикадзе: %s  ·  Орда: %s" % [charge, horde]
 
 func refresh(game) -> void:
 	var is_siege: bool = game.active and game.phase == "night" and game.night == 10 and not game.tactical_siege.is_empty()
@@ -188,12 +190,21 @@ func refresh(game) -> void:
 	for e in game.enemies:
 		if Rules.ENEMIES[e.kind].get("boss", false) and (boss == null or e.max_hp > boss.max_hp):
 			boss = e
-	boss_panel.visible = boss != null
+	var journal_open: bool = game.active and not game.paused and game.camp_menu_open
+	boss_panel.visible = boss != null and not journal_open
 	boss_panel.modulate.a = 0.0 if banner_time > 0.0 else 1.0
 	if boss != null:
-		boss_title.text = str(Rules.ENEMIES[boss.kind].get("title", "Босс"))
-		boss_status.text = "%d / %d" % [ceili(boss.hp + boss.armor), int(boss.max_hp + boss.max_armor)]
-		boss_bar.value = (boss.hp + boss.armor) / maxf(1.0, boss.max_hp + boss.max_armor) * 100.0
+		var title := str(Rules.ENEMIES[boss.kind].get("title", "Босс"))
+		var hp_text := "%d / %d" % [ceili(boss.hp + boss.armor), int(boss.max_hp + boss.max_armor)]
+		var hp: float = (boss.hp + boss.armor) / maxf(1.0, boss.max_hp + boss.max_armor) * 100.0
+		if journal_open:
+			hud.camp_menu.show_boss(title, hp_text, hp)
+		else:
+			boss_title.text = title
+			boss_status.text = hp_text
+			boss_bar.value = hp
+	elif journal_open:
+		hud.camp_menu.show_boss("", "", 0.0)
 	if debug_label.visible:
 		debug_label.text = debug_text(game)
 

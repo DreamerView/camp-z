@@ -224,6 +224,9 @@ var auto_aim := false
 var sound_on := true
 var active := false
 var paused := false
+var result_retired := false
+var result_record := false
+var result_solo := false
 var phase := "day"
 var phase_time := Rules.DAY_TIME
 var night := 1
@@ -323,7 +326,10 @@ var ability_duck_db := 0.0
 var hud_delay := 0.0
 ## Graphics level (scripts/perf/quality.gd) and the F3 performance overlay.
 var quality := Quality.new()
+var web_renderer := OS.has_feature("web")
 var perf_overlay: PerfOverlay
+var qa_trace_enabled := false
+var qa_trace: PerfOverlay.RunTrace
 ## Dynamic nights (scripts/night, docs/DYNAMIC_NIGHT_SYSTEM.md): the manager rolls tonight's kinds, the game
 ## reads only the combined modifiers in `night_mods` (neutral by day).
 var nights := NightManager.new()
@@ -346,6 +352,14 @@ var group_left := 0                     # zombies still to come in the current g
 const TACTICAL_SIEGE_NIGHT := 10
 const SIEGE_ORDERS := [8.0, 10.0, 10.75, 11.50, 12.25]
 var tactical_siege: Array = []
+# Separate from the survivor record. Only player kills on an unbroken flank earn a team bonus.
+const DEFENSE_MIN_KILLS := 3
+const DEFENSE_RADIUS := 14.0
+var defense_kills := PackedInt32Array([0, 0, 0, 0])
+var defense_intact := 0
+var dawn_defense_banner := 0
+var dawn_defense_reason := ""
+const DEFENSE_DIRECTIONS := ["Восток", "Запад", "Юг", "Север"]
 const SpitterCast = preload("res://scripts/night/spitter_cast.gd")
 const ShellBoss = preload("res://scripts/night/shell_boss.gd")
 var shell_spawned := false
@@ -385,6 +399,7 @@ func _ready() -> void:
 	quality.settled.connect(func(level: String):    # the level auto found for this device: next session starts there
 		settings.set_value("options", "quality_auto", level)
 		save_profile())
+	qa_trace_enabled = PerfOverlay.wants_run_trace()
 	perf_overlay = PerfOverlay.new(self)
 	add_child(perf_overlay)
 	economy.changed.connect(top_up_dev_money)
@@ -441,6 +456,8 @@ func show_menu_hero() -> void:
 const STREAM_BEHIND_MENU_MS := 6
 const STREAM_LOADING_MS := 50
 var stream_queue: Array[String] = []     # "lib:<path>", "zombies" or a model id, in load order
+var warmed_shadow_profiles := {}       # shadow configuration -> completed on this rendering context
+var shader_profile_warm_pending := false
 var stream_total := 0                    # queue length when streaming began: the menu shows how much is loaded
 var start_waiting := false               # "Начать игру" was pressed before everything was in: start once it is
 ## Co-op room (scripts/net): the other players' heroes in this world; null in a solo run.
@@ -454,16 +471,17 @@ var pending_hits := 0.0           # host blows that landed while this client was
 var pending_push := Vector2.ZERO
 var pending_hit_origin := Vector2.INF
 
-func warm_up() -> void:
-	if ResourceLoader.exists(ANIMATION_LIBRARY):
+func warm_up(graphics_only := false) -> void:
+	if not graphics_only and ResourceLoader.exists(ANIMATION_LIBRARY):
 		animation_library = load(ANIMATION_LIBRARY) as AnimationLibrary
 	if not content_ready:
 		return                      # content_arrived() queues the run's models
 	stream_queue.clear()
-	for pack in ENEMY_ANIMATIONS.values() + ANIMATION_SETS.values():
-		var item: String = "lib:" + pack[0]
-		if not stream_queue.has(item):
-			stream_queue.append(item)
+	if not graphics_only:
+		for pack in ENEMY_ANIMATIONS.values() + ANIMATION_SETS.values():
+			var item: String = "lib:" + pack[0]
+			if not stream_queue.has(item):
+				stream_queue.append(item)
 	var ids := []
 	# Only the chosen hero is loaded (begin_warm_up below): every hero shares one textured skinned material, so
 	# its warm-up compiles the others' shaders too, and eight 2048 px heroes kept in memory would cost ~100 MB of
@@ -484,12 +502,14 @@ func warm_up() -> void:
 		for models: Array in Survivors.GUARD_MODELS.values():
 			ids.append_array(models)
 	stream_queue.append_array(ids)
-	stream_queue.append("menus")             # the tent menu's widgets, built now instead of on its first opening
-	stream_queue.append("music")             # the day and night tracks: loaded here, not when the day or night begins
+	if not graphics_only:
+		stream_queue.append("menus")         # tent widgets, before the first opening
+		stream_queue.append("music")         # day and night tracks, before the phase changes
 	stream_queue.append("glow")
-	for kind in Rules.ENEMIES:
-		for copy in enemy_reserve_limit(kind):
-			stream_queue.append("body:" + kind)
+	if not graphics_only:
+		for kind in Rules.ENEMIES:
+			for copy in enemy_reserve_limit(kind):
+				stream_queue.append("body:" + kind)
 	stream_total = stream_queue.size()
 	var tag := Label3D.new()              # co-op names over the other players' heroes (RemotePlayers)
 	tag.text = "Игрок 2"
@@ -542,7 +562,29 @@ func stream(budget_ms: int) -> void:
 		else:
 			world.stage_model(item)
 	if stream_queue.is_empty() and world.staging():
-		world.end_warm_up()
+		finish_shader_warm_up()
+
+func shadow_profile() -> int:
+	return int(world.sun.directional_shadow_mode) if world.sun.shadow_enabled else -1
+
+func finish_shader_warm_up() -> void:
+	var profile := shadow_profile()
+	await world.end_warm_up()
+	if profile == shadow_profile():
+		warmed_shadow_profiles[profile] = true
+
+## The renderer links different night programs for each sun-shadow configuration. A preset picked
+## after the boot warm-up gets a shader-only pass behind the existing match loader on the first run;
+## do not reload music, rebuild the HUD, or enqueue enemy reserves again.
+func prepare_run_shader_profile() -> void:
+	if OS.has_feature("web") and content_ready and streamed() and not world.warming() and not shader_profile_warm_pending:
+		if not warmed_shadow_profiles.has(shadow_profile()):
+			shader_profile_warm_pending = true
+			# Paint the existing loading overlay before constructing the draw stage.
+			for frame in 2:
+				await get_tree().process_frame
+			warm_up(true)
+			shader_profile_warm_pending = false
 
 func streamed() -> bool:
 	return stream_queue.is_empty()
@@ -560,7 +602,7 @@ func content_arrived() -> void:
 ## Everything a run needs is loaded and its shaders compiled: the warm-up stage is drawn under every light setup
 ## before "Начать игру" lets the run start, so not one compile falls into the first seconds of play.
 func loaded() -> bool:
-	return content_ready and streamed() and not world.warming() and not live_menu_draw_pending
+	return content_ready and streamed() and not world.warming() and not live_menu_draw_pending and not shader_profile_warm_pending
 
 ## Share of the run's models and clips already loaded, 0..1.
 func stream_progress() -> float:
@@ -664,13 +706,13 @@ func cycle_season() -> int:
 	save_options()
 	return world.season
 
-func save_profile() -> void:
+func save_profile(sync_web := false) -> void:
 	if DevMode.enabled:             # the dev mode's state lives in memory only (scripts/dev_mode.gd)
 		ability.save_due = 0
 		return
 	var error := settings.save(profile_path)
 	if error == OK:
-		if OS.has_feature("web") and ability.save_due != 0:
+		if OS.has_feature("web") and (sync_web or ability.save_due != 0):
 			JavaScriptBridge.force_fs_sync()
 		ability.save_due = 0
 	elif ability.save_due != 0:
@@ -817,6 +859,7 @@ func prepare_coop_heroes(client: CoopClient) -> void:
 			stream_queue.append(item)
 
 func start_game() -> void:
+	qa_finish(&"restart")
 	if coop_peer != null and coop_peer.in_room():
 		world.set_season(World.WorldSeason.valid(coop_peer.room_season))
 	else:
@@ -870,7 +913,12 @@ func start_game() -> void:
 	pin_left = 0.0
 	stepping = 0
 	active = true
+	if qa_trace_enabled and tutorial == null and (coop_peer == null or not coop_peer.in_room()):
+		qa_trace = PerfOverlay.RunTrace.new()
 	paused = false
+	result_retired = false
+	result_record = false
+	result_solo = false
 	world_paused = false
 	set_camp_menu(false)
 	firing = false
@@ -955,11 +1003,12 @@ func clear_run() -> void:
 	effect_pool.clear()
 	enemy_pool.clear()
 
-## The pause menu's "Выйти в меню": the run ends without a result (no record), the room is left, and the
-## start menu comes back over the first camp with the chosen hero by the fire.
+## Leaving directly from pause discards the run. Leaving the result screen keeps the saved result.
+## In both cases release the room and return to the first camp with the chosen hero by the fire.
 func exit_to_menu() -> void:
-	if not active:
+	if not active and (ui.menu_mode != "result" or not ui.overlay.visible):
 		return
+	qa_finish(&"menu_discard")
 	tutorial_requested = false
 	tutorial = null
 	if pinned_by != null:
@@ -1166,14 +1215,17 @@ func refresh_structure_status() -> void:
 		status.set_values(item.hp, item.max_hp, camp_config.spec(id).title)
 		status.global_position = _structure_status_at(id)
 		status.set_shown(item.hp < item.max_hp)
+	# A hit refreshes these often. Keep unchanged billboards visible instead of
+	# hiding and showing every damaged panel in the same frame.
 	for sid in segment_statuses:
-		(segment_statuses[sid] as StructureStatus).set_shown(false)
+		if not camp.fence_segments.has(sid):
+			(segment_statuses[sid] as StructureStatus).set_shown(false)
 	for sid in camp.fence_segments:
 		var seg: Dictionary = camp.fence_segments[sid]
-		if float(seg.hp) >= float(seg.max_hp):
-			continue
 		var center: Vector2 = seg.get("center", Vector2.INF)
-		if not center.is_finite():
+		if float(seg.hp) >= float(seg.max_hp) or not center.is_finite():
+			if segment_statuses.has(sid):
+				(segment_statuses[sid] as StructureStatus).set_shown(false)
 			continue
 		var status := _segment_status(sid)
 		status.set_values(float(seg.hp), float(seg.max_hp))
@@ -1227,7 +1279,9 @@ func structure_ending(id: String) -> String:
 	return "а" if id in ["hq", "fence"] else ""
 
 func structure_upgraded(id: String, level: int) -> void:
+	var started := qa_timer()
 	show_camp()
+	qa_cost(&"upgrade_applied", started, "%s:%d" % [id, level], 0)
 	upgraded += 1
 	award_construction()
 	check_quests()
@@ -1289,6 +1343,12 @@ func camp_closed() -> bool:
 ## One fence segment fell (or was repaired): its piece, boxes and gates follow at once; the rest of the fence
 ## never notices. A fresh breach draws the hero's eye (throttled like the attack warning).
 func fence_segment_changed(sid: String, destroyed_now: bool) -> void:
+	if qa_trace != null and destroyed_now:
+		qa_trace.record(&"breach", night, sid)
+	if destroyed_now and phase == "night" and not coop_is_guest():
+		var center: Vector2 = camp.fence_segments.get(sid, {}).get("center", Vector2.INF)
+		if center.is_finite():
+			defense_intact &= ~(1 << perimeter_side(center))
 	show_camp()
 	if destroyed_now and camp_warning <= 0.0:
 		ui.notice("Пролом в ограждении!")
@@ -1573,6 +1633,16 @@ func menu_spot(at := Vector2.INF) -> String:
 		return ""
 	return camp_model.menu_point_near(at if at.is_finite() else hero_at, camp_menu_spot if camp_menu_open and not at.is_finite() else "")
 
+## Guidance while on foot inside the camp, never a second way to open a menu.
+func camp_menu_approach() -> Dictionary:
+	if not active or paused or hero_hp <= 0 or camp_menu_open or tutorial != null or pinned_by != null:
+		return {}
+	if not is_instance_valid(camp_model) or not wall_ladder.is_empty() or not hero_tower.is_empty():
+		return {}
+	if hero_altitude() > 0.4 or not inside_gates(hero_at):
+		return {}
+	return camp_model.menu_approach_near(hero_at)
+
 func set_camp_menu(open: bool) -> void:
 	if camp_menu_open == open:
 		return
@@ -1622,6 +1692,8 @@ func upgrade_structure(id: String) -> bool:
 		return false
 	economy.spend(price)
 	camp.start_upgrade(id)
+	if qa_trace != null:
+		qa_trace.record(&"upgrade_order", night, id)
 	if staff_alive("engineer"):
 		var building := camp.of(id)
 		building.upgrade_left *= 0.85
@@ -1663,6 +1735,8 @@ func repair_structure(id: String) -> bool:
 	var enemy_damage := camp.of(id).enemy_damage
 	economy.spend(price)
 	var restored := camp.repair(id)
+	if qa_trace != null and restored > 0.0:
+		qa_trace.record(&"repair", night, id)
 	credit_repair(restored, enemy_damage)
 	repaired += 1
 	counters["repairs"] = int(counters.get("repairs", 0)) + 1
@@ -1710,6 +1784,8 @@ func repair_fence_segment(sid: String) -> bool:
 	var enemy_damage := camp.of(CampState.FENCE).enemy_damage
 	economy.spend(price)
 	var restored := camp.repair_fence_segment(sid)
+	if qa_trace != null and restored > 0.0:
+		qa_trace.record(&"repair_segment", night, sid)
 	credit_repair(restored, enemy_damage)
 	repaired += 1
 	counters["repairs"] = int(counters.get("repairs", 0)) + 1
@@ -1822,6 +1898,8 @@ func hire_staff(role: String, slot := -1) -> bool:
 		_:
 			camp.staff_set(role, "alive")
 	economy.spend(price)
+	if qa_trace != null:
+		qa_trace.record(&"hire", night, role)
 	if is_instance_valid(camp_model):
 		camp_guards.sync_staff(self, camp_model)
 	ui.notice("%s нанят%s" % [String(staff_def(role).get("title", role)), " · пост %d" % (filled + 1) if filled >= 0 else ""])
@@ -2240,8 +2318,18 @@ func _process(delta: float) -> void:
 	frame_time_scale = Engine.time_scale
 	var real_delta := delta / frame_time_scale
 	var pointer_hold := solo_pointer_hold()
+	var prev_shadow := shadow_profile() if qa_trace != null else -2
+	var prev_pending := quality.shadows_pending
+	if web_renderer:
+		quality.hold_live_shadows = active
+	else:
+		quality.set_fight(active and phase == "night")
 	quality.observe(real_delta, active and not paused and not pointer_hold and is_physics_processing())
-	quality.set_fight(active and phase == "night")
+	if qa_trace != null:
+		if prev_shadow != shadow_profile():
+			qa_trace.record(&"shadow_switch", night, phase)
+		if prev_pending != quality.shadows_pending and quality.shadows_pending:
+			qa_trace.record(&"shadow_deferred", night, phase + ":" + quality.level)
 	if not stream_queue.is_empty() and (start_waiting or behind_menu):
 		stream(STREAM_LOADING_MS if start_waiting else STREAM_BEHIND_MENU_MS)
 	if start_waiting and loaded() and not ui.portrait:
@@ -2295,22 +2383,32 @@ func tick(delta: float) -> void:
 		if tutorial.finished:
 			return
 	else:
+		var phase_started := qa_timer()
 		step_phase(delta)
+		qa_cost(&"phase_cpu", phase_started)
 		if paused and not coop_active():
 			return
 		supply_drop.step(self, delta, not coop_is_guest())
+	var camp_started := qa_timer()
 	step_camp(delta)
+	qa_cost(&"camp_cpu", camp_started)
+	var combat_started := qa_timer()
 	step_projectiles(delta)
 	step_retreats(delta)
+	qa_cost(&"projectiles_cpu", combat_started)
+	var enemies_started := qa_timer()
 	step_enemies(delta)
+	qa_cost(&"enemies_cpu", enemies_started)
 	if not spitter_casts.is_empty():
 		step_spitter_casts(delta)
 	if not coop_is_guest():
 		squad.step(self, delta)                  # a guest's fighters are host mirrors (CoopWorld)
 		camp_guards.step(self, camp, delta)
 	gold_sound = maxf(0.0, gold_sound - delta)
+	var visual_started := qa_timer()
 	step_effects(delta)
 	world.light_for_night(phase == "night", delta)
+	qa_cost(&"effects_lighting_cpu", visual_started)
 	if hero_hp <= 0:
 		finish()
 		return
@@ -2408,6 +2506,11 @@ func start_night() -> void:
 		return
 	set_camp_menu(false)
 	phase = "night"
+	if qa_trace != null:
+		qa_trace.record(&"night_start", night)
+	defense_kills.fill(0)
+	defense_intact = defense_standing_flanks()
+	dawn_defense_banner = 0
 	squad.hide_waiting()
 	# rolled once here; a second press can not reroll it (the manager keeps tonight until dawn)
 	var tonight := nights.begin(night)
@@ -2467,8 +2570,17 @@ func apply_remote_night(data: Dictionary) -> void:
 	MusicManager.play_night()
 	ui.refresh()
 
-## Choose two actual opposing defenses. A standing pair wins over a breached pair; the seed breaks ties.
+## Keep two real routes even if previous waves breached the perimeter. Choose intact first and put
+## the charge on the intact side when only one remains. If there is nothing left to defend, skip the tactic.
 func plan_tactical_siege(seed_value: int) -> Array:
+	var has_defense := camp.operational(CampState.FENCE)
+	if not has_defense:
+		for id in camp.order:
+			if id != CampState.FENCE and camp.operational(id):
+				has_defense = true
+				break
+	if not has_defense:
+		return []
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_value
 	var first := rng.randi_range(0, 3)
@@ -2480,11 +2592,12 @@ func plan_tactical_siege(seed_value: int) -> Array:
 		var b := siege_panel(side ^ 1)
 		if a.is_empty() or b.is_empty():
 			continue
-		var intact := int(camp.fence_segment_standing(a)) + int(camp.fence_segment_standing(b))
-		if intact > best:
-			best = intact
+		var rank := 2 * (int(camp.fence_segment_standing(a)) + int(camp.fence_segment_standing(b))) \
+			+ int(camp.fence_segment_standing(a))
+		if rank > best:
+			best = rank
 			result = [side, a, b, 0]
-	return result if best == 2 else []
+	return result
 
 func siege_countdown() -> float:
 	return maxf(0.0, phase_time - (WaveDirector.duration(night) - SIEGE_ORDERS[0]))
@@ -2499,7 +2612,7 @@ func siege_panel(side: int) -> String:
 	for sid in camp.fence_def_order:
 		var part: Dictionary = camp.fence_segments[sid]
 		var center: Vector2 = part.center
-		if center.is_finite() and perimeter_side(center) == side:
+		if float(part.hp) <= 0.0 and part.kind != "post" and center.is_finite() and perimeter_side(center) == side:
 			var distance := edge.distance_squared_to(center)
 			if distance < nearest:
 				nearest = distance
@@ -2661,6 +2774,85 @@ static func wave_edge_point(edge: int, along: float) -> Vector2:
 		if edge < 2 else Vector2(clampf(along, -bounds.x, bounds.x), bounds.y * (1 if edge == 2 else -1))
 	return Rules.CAMP_AT + point
 
+## Intact sides are tracked across repair/rebuild. A breach cannot be erased by rebuilding before dawn.
+func defense_standing_flanks() -> int:
+	var present := 0
+	var broken := 0
+	for sid in camp.fence_def_order:
+		var seg: Dictionary = camp.fence_segments[sid]
+		var center: Vector2 = seg.center
+		if not center.is_finite():
+			continue
+		var mask := 1 << perimeter_side(center)
+		present |= mask
+		if float(seg.hp) <= 0.0:
+			broken |= mask
+	return present & ~broken
+
+func record_defense_kill(at: Vector2) -> void:
+	if phase != "night" or defense_intact == 0 or dev_run_on:
+		return
+	var plate := camp_plate()
+	if not plate.grow(DEFENSE_RADIUS).has_point(at) or plate.grow(-2.0).has_point(at):
+		return
+	if camp_plate_distance(at) > DEFENSE_RADIUS:
+		return
+	var side := perimeter_side(at)
+	if (defense_intact & (1 << side)) != 0:
+		defense_kills[side] = mini(DEFENSE_MIN_KILLS, defense_kills[side] + 1)
+
+## Show the best eligible flank. With equal credit, favor the one nearest the hero.
+func defense_best_side(eligible: int, preferred := -1) -> int:
+	var best := -1
+	for side in defense_kills.size():
+		if (eligible & (1 << side)) == 0:
+			continue
+		if best < 0 or defense_kills[side] > defense_kills[best] \
+				or (defense_kills[side] == defense_kills[best] and side == preferred):
+			best = side
+	return best
+
+func defense_progress_text() -> String:
+	if not active or phase != "night" or dev_run_on:
+		return ""
+	# Guests do not have the host's running tally. Show the rule, not a fabricated 0/3.
+	if coop_is_guest():
+		return "Оборона · 3 убийства игроков\nу непрорванного фланга"
+	var side := defense_best_side(defense_intact, perimeter_side(hero_at))
+	if side < 0:
+		return "Оборона · фланги потеряны"
+	var hint := "Не дай прорвать стену"
+	if defense_kills[side] < DEFENSE_MIN_KILLS:
+		hint = "Убийства игроков у целой стены" if coop_is_host() else "Личные убийства у целой стены"
+	return "Оборона · %s %d/%d\n%s" % [DEFENSE_DIRECTIONS[side], defense_kills[side], DEFENSE_MIN_KILLS, hint]
+
+## Read before reset_nights clears the counts. Report the lost qualified flank first, then the best eligible flank.
+func defense_failure_reason() -> String:
+	var standing := defense_intact & defense_standing_flanks()
+	var lost := defense_best_side(~standing)
+	if lost >= 0 and defense_kills[lost] >= DEFENSE_MIN_KILLS:
+		return "%s: фланг был прорван" % DEFENSE_DIRECTIONS[lost]
+	var side := defense_best_side(standing, perimeter_side(hero_at))
+	if side < 0:
+		return "Ни один фланг не остался целым"
+	var credit := "убийств игроков" if coop_is_host() else "личных убийств"
+	return "%s: %d/%d %s у стены" % [DEFENSE_DIRECTIONS[side], defense_kills[side], DEFENSE_MIN_KILLS, credit]
+
+func defense_bonus(dawn: int) -> int:
+	var standing := defense_intact & defense_standing_flanks()
+	for side in defense_kills.size():
+		if (standing & (1 << side)) != 0 and defense_kills[side] >= DEFENSE_MIN_KILLS:
+			return clampi(roundi(dawn * 0.30), 0, 45)
+	return 0
+
+func dawn_announcement(bonus: int, defense: int) -> void:
+	var subtitle := "Награда за ночь   +$%d" % bonus
+	if defense > 0:
+		subtitle += "  ·  Фланг удержан +$%d" % defense
+	elif not dawn_defense_reason.is_empty():
+		subtitle += "\nОборона не засчитана · " + dawn_defense_reason
+	ui.announce("РАССВЕТ", subtitle)
+
 func start_day() -> void:
 	if phase != "night" or not active or coop_is_guest() or hero_hp <= 0.0:
 		return
@@ -2669,9 +2861,20 @@ func start_day() -> void:
 	bosses_left = 0
 	var reward := nights.context.reward if nights.context != null else 1.0
 	var bonus := economy.dawn_bonus(night, float(night_mods.dawn_bonus), reward)
+	var defense := defense_bonus(bonus)
+	var defense_reason := defense_failure_reason() if defense == 0 and not dev_run_on else ""
 	reset_nights()
+	dawn_defense_reason = defense_reason
 	economy.earn(bonus, "dawn")
+	economy.earn(defense, "defense")
+	dawn_defense_banner = defense
+	if defense > 0 and can_finish_solo_run():
+		counters["defended_nights"] = int(counters.get("defended_nights", 0)) + 1
 	counters["nights"] = int(counters.get("nights", 0)) + 1
+	if qa_trace != null:
+		qa_trace.record(&"dawn", night)
+		if defense > 0:
+			qa_trace.record(&"flank_held", night)
 	check_quests()
 	night += 1
 	phase = "day"
@@ -2680,12 +2883,12 @@ func start_day() -> void:
 	hero_hp = minf(hero_max_hp, hero_hp + 14)
 	top_up(weapon)
 	reload_time = 0
-	ui.announce("РАССВЕТ", "Награда за ночь   +$%d" % bonus)
+	dawn_announcement(bonus, defense)
 	MusicManager.play_day()
 	play_sound("phase", -8.0)
 	offer_perks()
 	if coop_is_host():
-		coop_world.send_day_begin(bonus)
+		coop_world.send_day_begin(bonus, defense)
 
 ## A guest's dawn, on the host's word: the same heal and top-up as solo; the dawn money is already in the
 ## shared wallet the host reports (see the snapshot header), so nothing is earned twice.
@@ -2704,7 +2907,8 @@ func apply_remote_day(data: Dictionary) -> void:
 	hero_hp = minf(hero_max_hp, hero_hp + 14)
 	top_up(weapon)
 	reload_time = 0
-	ui.announce("РАССВЕТ", "Награда за ночь   +$%d" % int(data.get("bonus", 0)))
+	dawn_defense_banner = clampi(int(data.get("defense", 0)), 0, 45)
+	dawn_announcement(int(data.get("bonus", 0)), dawn_defense_banner)
 	MusicManager.play_day()
 	play_sound("phase", -8.0)
 	# Older hosts may still include a cinematic delay; local selection is immediate.
@@ -2740,6 +2944,8 @@ func pick_perk(id: String) -> void:
 		return
 	perk_choices.clear()
 	perks[id] = int(perks.get(id, 0)) + 1
+	if qa_trace != null:
+		qa_trace.record(&"perk", night - 1, id)
 	match id:
 		"vitality":
 			hero_max_hp += float(Rules.PERKS.vitality.step)
@@ -2757,6 +2963,13 @@ func pick_perk(id: String) -> void:
 	_sync_locked_cursor()
 	_sync_browser_pointer_prompt()
 	flush_pending_hits()   # blows that landed during the pick apply now
+	if active:
+		if dawn_defense_banner > 0:
+			ui.announce("ФЛАНГ УДЕРЖАН", "Премия за оборону  +$%d" % dawn_defense_banner)
+		elif not dawn_defense_reason.is_empty():
+			ui.announce("ОБОРОНА НЕ ЗАСЧИТАНА", dawn_defense_reason)
+	dawn_defense_banner = 0
+	dawn_defense_reason = ""
 
 ## Rounds in a full magazine of this weapon, with the hero's perks.
 func magazine(id: String) -> int:
@@ -2766,6 +2979,10 @@ func magazine(id: String) -> int:
 
 ## Day, death or a new run: tonight's modifiers stop, the light eases back, the banner and chips go.
 func reset_nights() -> void:
+	defense_kills.fill(0)
+	defense_intact = 0
+	dawn_defense_banner = 0
+	dawn_defense_reason = ""
 	shell_spawned = false
 	clear_spitter_casts()
 	spitter_spawned = false
@@ -2900,10 +3117,24 @@ func end_tutorial(success: bool) -> void:
 	release_mouse()
 	ui.show_menu("tutorial_result")
 
-func finish() -> void:
+## The pause menu can end a solo run deliberately, without changing death or leaving a room.
+func can_finish_solo_run() -> bool:
+	return active and tutorial == null and (coop_peer == null or
+		(not coop_peer.in_room() and coop_peer.resume_target.is_empty()))
+
+func finish_solo_run() -> void:
+	if paused and can_finish_solo_run():
+		finish(hero_hp > 0)
+
+func finish(retired := false) -> void:
+	if not active:
+		return
 	if tutorial != null:
 		end_tutorial(false)
 		return
+	qa_finish(&"retired" if retired else &"defeat")
+	result_retired = retired
+	result_solo = can_finish_solo_run()
 	stop_ability()
 	active = false
 	sync_first_person_hero()
@@ -2917,11 +3148,34 @@ func finish() -> void:
 	var survived := night - 1
 	var best := int(settings.get_value("records", "nights", 0))
 	var best_score := int(settings.get_value("records", "score", 0))
-	if survived > best or (survived == best and score > best_score):
+	result_record = survived > best or (survived == best and score > best_score)
+	if result_record:
 		settings.set_value("records", "nights", survived)
 		settings.set_value("records", "score", score)
-		save_profile()
+		save_profile(true)   # make the new result durable before the player closes the browser
 	ui.show_menu("result")
+
+## CPU samples accompany the browser frame trace only in opted-in QA runs.
+func qa_timer() -> int:
+	return Time.get_ticks_usec() if qa_trace != null else -1
+
+func qa_cost(kind: StringName, started: int, detail := "", threshold_usec := 8000) -> void:
+	if started < 0 or qa_trace == null:
+		return
+	var elapsed := Time.get_ticks_usec() - started
+	if elapsed >= threshold_usec:
+		qa_trace.record(kind, night, "%s %.2fms" % [detail, elapsed / 1000.0])
+
+## Export exactly once per recorded run; no data crosses the network or enters the profile.
+func qa_finish(reason: StringName) -> void:
+	if qa_trace == null:
+		return
+	var message := "CAMPZ_QA " + JSON.stringify(qa_trace.report(reason, night, phase))
+	qa_trace = null
+	if OS.has_feature("web"):
+		JavaScriptBridge.eval("console.info(%s)" % JSON.stringify(message), true)
+	else:
+		print(message)
 
 func step_player(delta: float) -> void:
 	if not wall_ladder.is_empty():
@@ -3193,6 +3447,9 @@ func cycle_view() -> void:
 
 func clip_camera(start: Vector3, end: Vector3) -> float:
 	var hit := minf(1.0, obstacle_hit(start, end, null, 0.14))
+	var camp := camp_level()
+	if hit > 0.0 and camp != null:
+		hit = minf(hit, camp.camera_roof_hit(start, end))
 	if hero_tower.has("roof"):
 		hit = minf(hit, roof_hit(start, end))
 	return hit
@@ -3293,6 +3550,8 @@ func equip(id: String) -> void:
 		magazines[weapon] = ammo
 		set_weapon(id)
 		ui.camp_menu.remember_purchase("weapon:" + id)
+		if qa_trace != null:
+			qa_trace.record(&"purchase", night, "weapon:" + id)
 	ui.notice("Выбрано оружие · %s" % spec.title)
 
 ## Weapons and rounds are bought at the armory's counter, where its seller stands — not at the tent (ADR-0031).
@@ -3543,6 +3802,8 @@ func buy_armor() -> void:
 	economy.spend(economy.vest_price(float(camp_effect("supply", "discount", 0.0))))
 	armor = minf(economy.config.armor_cap, armor + economy.config.vest_armor)
 	ui.camp_menu.remember_purchase("vest")
+	if qa_trace != null:
+		qa_trace.record(&"purchase", night, "vest")
 	play_sound("build", -9.0)
 	ui.refresh()
 
@@ -3581,6 +3842,8 @@ func buy_ammo(id: String) -> void:
 	economy.spend(ammo_price(id))
 	reserves[id] = mini(reserve_cap(id), reserve(id) + magazine(id) * economy.config.pack_magazines)
 	ui.camp_menu.remember_purchase("ammo:" + id)
+	if qa_trace != null:
+		qa_trace.record(&"purchase", night, "ammo:" + id)
 	if id == weapon and ammo == 0 and reload_time <= 0:
 		start_reload()
 	play_sound("build", -10.0)
@@ -3609,6 +3872,8 @@ func buy_medkit() -> void:
 	economy.spend(economy.config.medkit_price)
 	medkits += 1
 	ui.camp_menu.remember_purchase("medkit")
+	if qa_trace != null:
+		qa_trace.record(&"purchase", night, "medkit")
 	play_sound("build", -10.0)
 	ui.refresh()
 
@@ -3630,6 +3895,7 @@ func hurt_hero(amount: float, protection := 0.42, origin := Vector2.INF) -> void
 		var before := minf(amount, armor + hero_hp)
 		amount *= 1.0 - float(ability.effect.reduction)
 		ability.award((before - minf(amount, armor + hero_hp)) / 5.0)
+	var health_before := Hud.HealthFeedback.level(hero_hp / maxf(hero_max_hp, 1.0)) if qa_trace != null else -1
 	var absorbed := minf(armor, amount)
 	armor -= absorbed
 	hero_hp = maxf(0, hero_hp - (amount - absorbed))
@@ -3639,6 +3905,10 @@ func hurt_hero(amount: float, protection := 0.42, origin := Vector2.INF) -> void
 	play_sound("hit", -3.0)
 	ui.hurt_flash(amount - absorbed)
 	use_medkit()
+	if qa_trace != null:
+		var health_after := Hud.HealthFeedback.level(hero_hp / maxf(hero_max_hp, 1.0))
+		if health_before != health_after or hero_hp <= 0.0:
+			qa_trace.record(&"health_band", night, "%d→%d (%d HP)" % [health_before, health_after, ceili(hero_hp)])
 	if hero_animator != null:
 		if hero_hp <= 0:
 			hero_animator.die()
@@ -3866,6 +4136,8 @@ func spawn_enemy(kind := "", position := Vector2.INF, objective := "") -> Enemy:
 	e.detection_id = detection.register(e)
 	enemies.append(e)
 	if p.get("boss", false):
+		if qa_trace != null:
+			qa_trace.record(&"boss_spawn", night, e.kind)
 		# A boss stops at the edge of the siege area and roars before it walks in.
 		if e.anim != null and e.anim.has_role("scream"):
 			e.hold = minf(BOSS_ROAR, e.anim.library.get_animation(e.anim.roles["scream"]).length)
@@ -4404,6 +4676,8 @@ func watch_stuck(e: Enemy, moved: float, wanted: float, target: Vector2, heading
 ## Enemies keep apart: each overlapping pair is pushed out along the line between them, the lighter one
 ## (smaller radius) more. A grid of SEPARATION_CELL squares keeps it to near neighbours.
 const SEPARATION_CELL := 1.6
+# The same forward-cell order as the nested scan; never revisit a neighbouring pair.
+const SEPARATION_NEIGHBOURS := [Vector2i.ZERO, Vector2i.DOWN, Vector2i(1, -1), Vector2i.RIGHT, Vector2i(1, 1)]
 const SEPARATION_MAX_SHIFT := 0.24
 var separation_grid := {}
 func separate_enemies() -> void:
@@ -4414,24 +4688,23 @@ func separate_enemies() -> void:
 		if e.strike_move == "jump_attack" and e.strike_time >= 0.0:
 			continue                            # in the air
 		var key := Vector2i(floori(e.at.x / SEPARATION_CELL), floori(e.at.y / SEPARATION_CELL))
-		if separation_grid.has(key):
-			separation_grid[key].append(i)
-		else:
+		var bucket: Variant = separation_grid.get(key)
+		if bucket == null:
 			separation_grid[key] = [i]
+		else:
+			bucket.append(i)
 	for key: Vector2i in separation_grid:
 		var here: Array = separation_grid[key]
-		for dx in [0, 1]:
-			for dy in [-1, 0, 1]:
-				if dx == 0 and dy < 0:
-					continue                    # each pair of cells once
-				var other_key := key + Vector2i(dx, dy)
-				if not separation_grid.has(other_key):
-					continue
-				var there: Array = separation_grid[other_key]
-				var same: bool = dx == 0 and dy == 0
-				for a in here.size():
-					for b in (range(a + 1, there.size()) if same else range(there.size())):
-						part(enemies[here[a]], enemies[there[b]])
+		for offset: Vector2i in SEPARATION_NEIGHBOURS:
+			var there: Variant = separation_grid.get(key + offset)
+			if there == null:
+				continue
+			var same := offset == Vector2i.ZERO
+			var there_count: int = there.size()
+			for a in here.size():
+				var first := enemies[here[a]]
+				for b in range(a + 1 if same else 0, there_count):
+					part(first, enemies[there[b]])
 	for e in enemies:
 		if e.at != e.separation_origin:
 			var proposed := e.separation_origin.move_toward(e.at, SEPARATION_MAX_SHIFT)
@@ -5092,6 +5365,7 @@ func damage_enemy(e: Enemy, amount: float, by_player := false, hit_source := Vec
 		var index := enemies.find(e)
 		if index >= 0:
 			if by_player and amount > 0.0:
+				record_defense_kill(e.at)
 				kill_streak += 1
 				kill_streak_left = KILL_STREAK_WINDOW
 				var streak_pay := economy.streak_bonus(kill_streak)
@@ -5116,6 +5390,8 @@ func kill_enemy(index: int, e: Enemy) -> void:
 	if e == pinned_by:
 		release_pin(false)
 	var p: Dictionary = Rules.ENEMIES[e.kind]
+	if qa_trace != null and p.get("boss", false):
+		qa_trace.record(&"boss_defeat", night, e.kind)
 	kills += 1
 	counters["kills"] = int(counters.get("kills", 0)) + 1
 	check_quests()
@@ -5203,7 +5479,8 @@ func interact_nearby() -> void:
 	elif use_fence_repair():
 		pass
 	elif not use_tower():
-		ui.notice("Подойди к точке взаимодействия у постройки")
+		var supply_hint := ui.supply_approach_text()
+		ui.notice(supply_hint if not supply_hint.is_empty() else "Подойди к точке взаимодействия у постройки")
 
 func supply_in_reach() -> bool:
 	return hero_altitude() < 1.25 and supply_drop.ready_at(hero_at)

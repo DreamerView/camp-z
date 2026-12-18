@@ -373,7 +373,9 @@ var journal_button: TapButton
 var building_info: PanelContainer      # "[E] ..." for what is next to the hero
 var building_key: Label
 var building_label: Label
-var signal_panel: PanelContainer       # the line across the picture: a day comes, a wave ends
+var signal_panel: PanelContainer       # phase and supply banners
+var signal_standard_style: StyleBox
+var signal_cargo_style: StyleBox
 var signal_title: Label
 var signal_subtitle: Label
 var notice_panel: PanelContainer       # small news
@@ -387,6 +389,10 @@ var ability_name: Label
 var ability_state: Label
 var radio_button: TapButton
 var camp_menu: CampMenu
+var breach_panel: PanelContainer
+var breach_label: Label
+var defense_panel: PanelContainer
+var defense_label: Label
 var radar: Radar # created only by the opt-in detection benchmark
 var reticle := Reticle.new()
 var vignette := Vignette.new()
@@ -411,6 +417,8 @@ var touch_spare: Label
 var night_pill: TapButton
 var context_button: TapButton
 var signal_time := 0.0
+var signal_avoids_supply := false
+var supply_arrival_time := 0.0
 var night_view: NightPresentation    # night banner, event chips, boss bar, dev overlay (scripts/night)
 var toast_time := 0.0
 var menu_mode := "start"
@@ -450,6 +458,7 @@ func bind(source) -> void:
 	reticle.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	make_vitals()
 	make_quest()
+	make_breach_alert()
 	make_clock()
 	make_supply_panel()
 	make_wallet()
@@ -538,6 +547,63 @@ func make_quest() -> void:
 	quest_count = Style.text(line, "", 14 if has_touch else 16, Style.SOFT, true)
 	quest_panel.hide()
 
+func make_breach_alert() -> void:
+	breach_panel = cluster(Control.PRESET_TOP_LEFT, Style.flat(Color(Style.BG, 0.90), 10, 5))
+	breach_panel.name = "FenceBreachAlert"
+	var row := Style.row(breach_panel, 7)
+	Style.glyph(row, "fence", 16, Style.SALMON)
+	breach_label = Style.text(row, "", 14 if has_touch else 16, Style.SALMON, true, 700)
+	breach_panel.hide()
+	defense_panel = cluster(Control.PRESET_TOP_LEFT, Style.flat(Color(Style.DARK, 0.88), 10, 5))
+	defense_panel.name = "FlankDefenseProgress"
+	defense_label = Style.text(defense_panel, "", 13 if has_touch else 15, Style.LIGHT, true, 600)
+	defense_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	defense_label.custom_minimum_size.x = 204.0 if has_touch else 270.0
+	defense_panel.hide()
+
+func breach_warning(openings: Array[String]) -> String:
+	var sides := 0
+	for sid in openings:
+		var center: Vector2 = game.camp.fence_segments[sid].center
+		if center.is_finite():
+			sides |= 1 << int(game.perimeter_side(center))
+	var directions := PackedStringArray()
+	var labels := ["В", "З", "Ю", "С"]
+	for side in labels.size():
+		if (sides & (1 << side)) != 0:
+			directions.append(labels[side])
+	var warning := "Проломы ограждения: %d" % openings.size()
+	return warning if directions.is_empty() else warning + " · " + "/".join(directions)
+
+func place_breach_alert() -> void:
+	if not breach_panel.visible:
+		return
+	var top := 172.0 if has_touch else 118.0
+	if quest_panel.visible:
+		top = maxf(top, quest_panel.position.y + quest_panel.size.y + 6.0)
+	if supply_panel.visible:
+		top = maxf(top, supply_panel.position.y + supply_panel.size.y + 6.0)
+	if has_touch and ability_panel.visible:
+		top = maxf(top, ability_panel.position.y + ability_panel.size.y + 6.0)
+	var destination := Vector2(14.0 if has_touch else 26.0, top)
+	if breach_panel.position != destination:
+		breach_panel.position = destination
+
+func refresh_defense(clear: bool) -> void:
+	var progress: String = game.defense_progress_text() if clear and game.active and not game.paused \
+		and not portrait and not ability_covers_quest() else ""
+	defense_panel.visible = not progress.is_empty()
+	if not defense_panel.visible:
+		return
+	if defense_label.text != progress:
+		defense_label.text = progress
+		defense_panel.reset_size()
+	var top := 126.0 if has_touch else 86.0
+	for control in [quest_panel, supply_panel, breach_panel, ability_panel if has_touch else null]:
+		if control != null and control.visible:
+			top = maxf(top, control.get_rect().end.y + 6.0)
+	defense_panel.position = Vector2(14.0 if has_touch else 26.0, top)
+
 func make_clock() -> void:
 	clock_panel = cluster(Control.PRESET_CENTER_TOP, StyleBoxEmpty.new())
 	var stack := Style.column(clock_panel, -4)
@@ -600,6 +666,7 @@ static func coordinates_text(at: Vector2) -> String:
 
 func reset_supply_hud() -> void:
 	supply_seen = 0
+	supply_arrival_time = 0.0
 	supply_panel.hide()
 	if compass != null:
 		compass.clear_markers()
@@ -614,6 +681,10 @@ func refresh_supply(clear: bool) -> void:
 	var seconds := ceili(drop.loot_left())
 	var show_wait := not airborne and seconds <= 0 and (preview >= 0.0 or drop.opened)
 	var show_status: bool = clear and game.active
+	var new_arrival := show_status and seconds > 0 and drop.serial != supply_seen
+	if new_arrival and has_touch:
+		supply_seen = drop.serial
+		supply_arrival_time = 3.5
 	supply_panel.visible = show_status and not ability_covers_quest() and (airborne or seconds > 0 or show_wait)
 	if supply_panel.visible:
 		var relayout := supply_bar.visible != show_wait or supply_detail.visible != (seconds > 0)
@@ -625,11 +696,17 @@ func refresh_supply(clear: bool) -> void:
 			supply_status.text = "Следующая помощь с неба"
 			supply_bar.value = maxf(preview, 0.07) * 100.0
 		else:
-			supply_status.text = coordinates_text(drop.at)
-			supply_detail.text = "До исчезновения  %02d:%02d" % [floori(seconds / 60.0), seconds % 60]
+			var coords := coordinates_text(drop.at)
+			var remaining := "%02d:%02d" % [floori(seconds / 60.0), seconds % 60]
+			if has_touch and supply_arrival_time > 0.0 and drop.serial == supply_seen:
+				supply_status.text = "ГРУЗ ДОСТАВЛЕН"
+				supply_detail.text = "%s  ·  %s" % [coords, remaining]
+			else:
+				supply_status.text = coords
+				supply_detail.text = "До исчезновения  " + remaining
 		if relayout:
 			place_supply_status()
-	if show_status and seconds > 0 and drop.serial != supply_seen and signal_time <= 0.0 and not night_view.banner.visible:
+	if new_arrival and not has_touch and signal_time <= 0.0 and not night_view.banner.visible:
 		var coords := coordinates_text(drop.at)
 		supply_seen = drop.serial
 		announce("ПОМОЩЬ С НЕБА ПРИШЛА", "%s   ·   Поспешите!" % coords, true)
@@ -725,7 +802,9 @@ func key_hint(parent: Control, key: String, title: String, action: Callable) -> 
 	return widget
 
 func make_messages() -> void:
-	signal_panel = cluster(Control.PRESET_CENTER_TOP, Style.band(8 if has_touch else 14))
+	signal_standard_style = Style.band(8 if has_touch else 14)
+	signal_cargo_style = Style.flat(Color(Style.BG, 0.89), 10, 4, 6)
+	signal_panel = cluster(Control.PRESET_CENTER_TOP, signal_standard_style)
 	var messages := Style.column(signal_panel, 0)
 	signal_title = Style.text(messages, "", 28 if has_touch else 42, Style.LIGHT, true, 700)
 	signal_subtitle = Style.text(messages, "", 15 if has_touch else 18, Style.SOFT, true, 500)
@@ -1120,6 +1199,14 @@ func refresh() -> void:
 	# the camp journal owns its part of the screen while open: the clusters under it step aside
 	var journal_open: bool = game.camp_menu_open
 	var clear := not journal_open
+	var openings: Array[String] = []
+	if (clear or journal_open) and game.active and not game.paused and game.tutorial == null:
+		openings = game.camp.fence_breaches()
+	var warning := breach_warning(openings) if not openings.is_empty() else ""
+	breach_panel.visible = clear and not warning.is_empty()
+	if breach_panel.visible and breach_label.text != warning:
+		breach_label.text = warning
+		breach_panel.reset_size()
 	vital_panel.visible = clear or not has_touch
 	radio_button.visible = clear and game.active
 	clock_panel.visible = clear and (game.tutorial == null or not is_day)
@@ -1135,6 +1222,7 @@ func refresh() -> void:
 		place_notice()
 	if camp_menu.visible:
 		camp_menu.refresh()
+		camp_menu.show_breaches(warning)
 	if has_touch:
 		refresh_touch(is_day, clear)
 	else:
@@ -1143,6 +1231,8 @@ func refresh() -> void:
 	reticle.queue_redraw()
 	night_view.refresh(game)
 	refresh_supply(clear)
+	place_breach_alert()
+	refresh_defense(clear)
 	compass.visible = clear and game.active and not portrait and (game.tutorial == null or not is_day)
 	if compass.visible and game.world != null and game.world.camera != null:
 		var ahead: Vector3 = -game.world.camera.global_transform.basis.z
@@ -1150,6 +1240,36 @@ func refresh() -> void:
 		var landed := drop.at if game.tutorial == null and drop.loot_left() > 0.0 else Vector2.INF
 		compass.point(atan2(ahead.x, -ahead.z), atan2(-from_camp.x, from_camp.y), from_camp.length() < 14.0)
 		compass.update_markers(game.hero_at, landed)
+	if signal_panel.visible:
+		place_signal()
+	refresh_world_status(clear and game.active and not game.paused and not portrait)
+
+# World overlays don't own the screen: reserve the reticle and the currently visible HUD.
+func refresh_world_status(clear: bool) -> void:
+	var camera: Camera3D = game.world.camera if game.world != null else null
+	if not is_instance_valid(camera):
+		return
+	var keepout: Array[Rect2] = []
+	if clear:
+		var aim_box := Vector2(104.0, 68.0) if has_touch else Vector2(152.0, 88.0)
+		keepout.append(Rect2((root.size - aim_box) * 0.5, aim_box))
+		for control: Control in [quest_panel, supply_panel, breach_panel, defense_panel, clock_panel,
+			compass, map_position_panel, ability_panel, vital_panel, signal_panel, notice_panel,
+			building_info, night_view.banner, night_view.boss_panel]:
+			if control.is_visible_in_tree() and control.modulate.a > 0.1:
+				keepout.append(control.get_global_rect().grow(6.0))
+		for control: Control in ([menu_toggle, view_toggle, gold_chip, touch_kills_label, weapon_chip] if has_touch else [wallet_panel, bag_panel]):
+			if control.is_visible_in_tree():
+				keepout.append(control.get_global_rect().grow(6.0))
+	for set_of_status in [game.structure_statuses, game.segment_statuses]:
+		for instance in set_of_status.values():
+			var world_status := instance as StructureStatus
+			if world_status.visible:
+				world_status.fit_view(camera, keepout, clear)
+	if game.camp_status.visible:
+		var p: Vector3 = game.camp_status.global_position
+		var dimension := Vector2(2.25, 0.78)
+		game.camp_status.visible = clear and StructureStatus.world_plate_fits(camera, p, dimension, keepout, 226.0)
 
 ## Just one bounded HUD hint per actual damage event; returns whether a remote hint may be broadcast.
 func note_compass_attack(at: Vector2, local_hero := false) -> bool:
@@ -1187,16 +1307,55 @@ func refresh_bag() -> void:
 
 func refresh_prompt() -> void:
 	var action := context_action()
-	building_info.visible = not action.is_empty()
+	if game.camp_menu_open or game.paused or not game.active:
+		journal_button.hide()
+		building_info.hide()
+		return
 	journal_button.visible = action.get("do", "") in ["tent", "building"]      # it opens at the counters only
 	if action.is_empty():
+		show_building_hint(passive_approach_text(), "", -104.0)
+	else:
+		show_building_hint(action.text, "J" if action.get("do", "") == "recruit" else "E", -104.0,
+			0.55 if action.get("disabled", false) else 1.0)
+
+func passive_approach_text() -> String:
+	var cargo := supply_approach_text()
+	return cargo if not cargo.is_empty() else building_approach_text()
+
+func supply_approach_text() -> String:
+	var drop: Supply = game.supply_drop
+	if game.tutorial != null or drop.loot_left() <= 0.0 or not drop.at.is_finite():
+		return ""
+	var distance: float = game.hero_at.distance_to(drop.at)
+	if distance > 12.0:
+		return ""
+	if distance <= Supply.CLAIM_RADIUS:
+		return "Груз · спуститесь к ящику" if not game.supply_in_reach() else ""
+	return "Груз · ещё %d м" % ceili(distance - Supply.CLAIM_RADIUS)
+
+func building_approach_text() -> String:
+	var guidance: Dictionary = game.camp_menu_approach()
+	if guidance.is_empty():
+		return ""
+	var labels := {"camp": "Штаб", "shop": "Оружейная", "medpost": "Медпункт", "supply": "Снабжение"}
+	var heading: Vector2 = (guidance.center as Vector2) - game.hero_at
+	var octant := posmod(roundi(atan2(heading.x, -heading.y) / (PI / 4.0)), 8)
+	var compass_labels := ["С", "СВ", "В", "ЮВ", "Ю", "ЮЗ", "З", "СЗ"]
+	return "%s · к стойке: %s" % [labels.get(guidance.page, ""), compass_labels[octant]]
+
+func show_building_hint(text: String, key: String, bottom: float, opacity := 1.0) -> void:
+	building_info.visible = not text.is_empty()
+	if text.is_empty():
 		return
-	building_key.text = "J" if action.get("do", "") == "recruit" else "E"
-	if building_label.text != action.text:
-		building_label.text = action.text
+	var cap := building_key.get_parent() as Control
+	if building_label.text != text or cap.visible != not key.is_empty():
+		building_label.text = text
+		cap.visible = not key.is_empty()
 		building_info.reset_size()
-		place_centred(building_info, -104.0)
-	building_label.modulate.a = 0.55 if action.get("disabled", false) else 1.0
+		place_centred(building_info, bottom)
+	building_key.text = key
+	building_label.modulate.a = opacity
+
 
 ## The active quest: its parts are set when the line changes (kills move it each refresh, so the compare keeps it
 ## to a string build per call and a layout only on change).
@@ -1261,6 +1420,8 @@ func refresh_touch(is_day: bool, clear: bool) -> void:
 	context_button.disabled = blocked
 	if interacting and context_button.text != action.text:
 		context_button.text = action.text
+	# Passive wayfinding does not occupy the Start Night / interaction button slot on touch.
+	show_building_hint(passive_approach_text() if clear and not portrait and not interacting else "", "", -78.0)
 
 func adapt_layout() -> void:
 	var was_portrait := portrait
@@ -1281,6 +1442,8 @@ func adapt_layout() -> void:
 	if overlay.visible and overlay.get_child_count() > 0 and menu_mode not in ["start", "player_name"]:
 		show_menu(menu_mode)
 	camp_menu.layout(root.size, has_touch)
+	if signal_panel.visible:
+		place_signal()
 
 func layout_desktop() -> void:
 	vital_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
@@ -1342,17 +1505,35 @@ func place_notice() -> void:
 		notice_panel.offset_left -= camp_menu.size.x * 0.5
 		notice_panel.offset_right -= camp_menu.size.x * 0.5
 
-func announce(title: String, subtitle: String, avoid_supply := false) -> void:
-	var half := 300.0 if has_touch else 420.0
+func place_signal() -> void:
+	var reach := 270.0 if signal_avoids_supply else (292.0 if has_touch else 420.0)
+	var half := minf(reach, root.size.x * 0.5 - 12.0)
 	var top := 138.0 if has_touch else 172.0
-	if avoid_supply and supply_panel.visible:
-		var panel := supply_panel.get_rect()
-		if panel.end.x + 6.0 > root.size.x * 0.5 - half and panel.end.y + 8.0 > top:
-			top = panel.end.y + 8.0
-	set_offsets(signal_panel, Vector4(-half, top, half, top))
+	if signal_avoids_supply:
+		# Landing notices yield to the boss bar and left stack, even if a boss enters
+		# during the banner. The clock/compass stay at their usual coordinates.
+		var left := root.size.x * 0.5 - half
+		for control: Control in [supply_panel, defense_panel, breach_panel, night_view.boss_panel]:
+			if control.visible:
+				var rect := control.get_rect()
+				if rect.end.x + 6.0 > left:
+					top = maxf(top, rect.end.y + 8.0)
+		# Keep the pickup notice brief and compact; it is not a second night title.
+	var start := Vector2(root.size.x * 0.5 - half, top)
+	if not signal_panel.position.is_equal_approx(start) or not is_equal_approx(signal_panel.size.x, half * 2.0):
+		set_offsets(signal_panel, Vector4(-half, top, half, top))
+
+func announce(title: String, subtitle: String, avoid_supply := false) -> void:
+	signal_avoids_supply = avoid_supply
+	signal_panel.add_theme_stylebox_override("panel", signal_cargo_style if avoid_supply else signal_standard_style)
+	signal_panel.reset_size()
+	signal_title.add_theme_font_size_override("font_size", (22 if has_touch else 27) if avoid_supply else (28 if has_touch else 42))
+	signal_subtitle.add_theme_font_size_override("font_size", (13 if has_touch else 15) if avoid_supply else (15 if has_touch else 18))
 	signal_title.text = title
 	signal_subtitle.text = subtitle
+	signal_panel.modulate.a = 1.0
 	signal_time = 2.5
+	place_signal()
 	signal_panel.show()
 
 func notice(message: String) -> void:
@@ -1374,6 +1555,7 @@ func _process(delta: float) -> void:
 		relay_ui_in = 0.25
 		relay_indicator.refresh(game.coop_peer, game.active and not game.camp_menu_open and not portrait)
 	delta /= game.frame_time_scale
+	supply_arrival_time = maxf(0.0, supply_arrival_time - delta)
 	var playing: bool = visible and status.visible and game.active and not game.paused \
 		and not game.camp_menu_open and not portrait and game.hero_hp > 0.0
 	var hp_share: float = game.hero_hp / maxf(1.0, game.hero_max_hp)

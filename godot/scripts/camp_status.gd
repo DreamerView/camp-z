@@ -20,6 +20,8 @@ func _ready() -> void:
 	texture = view.get_texture()
 	pixel_size = 0.0075
 	billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	# Keep the 2.25 m-wide world card out of the reticle at the campfire.
+	visibility_range_begin = 4.5
 	visibility_range_end = 18.0
 
 	var card := Style.box(null, Style.flat(Color(Style.BG, 0.86), 18, 12, 8))

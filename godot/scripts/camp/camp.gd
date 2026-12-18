@@ -63,6 +63,72 @@ const MARKER_GROUPS := ["NPCs", "InteractionPoints", "SpawnPoints"]
 const PROP_LAYER := 1 << 18
 const WallCatwalk = preload("res://scripts/camp/wall_catwalk.gd")
 const CatwalkLinks = preload("res://scripts/camp/wall_connections.gd")
+# Camera-only roof slabs measured from the imported HQ and armory models. Step the
+# slopes in model space; the broad walking box must not become an opaque roof
+# for shots, defenders or AI. Both desktop and mobile camps use these models.
+const SHELTER_CAMERA_ROOF: Array[AABB] = [
+	AABB(Vector3(-1.70, 1.87, -1.33), Vector3(3.40, 0.28, 0.43)),
+	AABB(Vector3(-1.70, 1.97, -0.90), Vector3(3.40, 0.31, 0.52)),
+	AABB(Vector3(-1.70, 2.14, -0.38), Vector3(3.40, 0.33, 0.75)),
+	AABB(Vector3(-1.70, 1.99, 0.37), Vector3(3.40, 0.34, 0.54)),
+	AABB(Vector3(-1.70, 1.87, 0.91), Vector3(3.40, 0.28, 0.43)),
+]
+const ARMORY_CAMERA_ROOF: Array[AABB] = [
+	AABB(Vector3(-1.40, 1.70, -1.08), Vector3(2.80, 0.25, 0.44)),
+	AABB(Vector3(-1.40, 1.80, -0.64), Vector3(2.80, 0.30, 0.35)),
+	AABB(Vector3(-1.40, 1.99, -0.29), Vector3(2.80, 0.27, 0.58)),
+	AABB(Vector3(-1.40, 1.80, 0.29), Vector3(2.80, 0.30, 0.35)),
+	AABB(Vector3(-1.40, 1.70, 0.64), Vector3(2.80, 0.25, 0.44)),
+]
+const CAMERA_ROOFS := {
+	&"MainShelter": SHELTER_CAMERA_ROOF,
+	&"WeaponStall": ARMORY_CAMERA_ROOF,
+	&"MedicalTent": [
+		AABB(Vector3(-1.90, 1.79, -1.66), Vector3(0.58, 0.35, 3.32)),
+		AABB(Vector3(-1.32, 2.01, -1.66), Vector3(0.64, 0.41, 3.32)),
+		AABB(Vector3(-0.68, 2.30, -1.66), Vector3(1.36, 0.41, 3.32)),
+		AABB(Vector3(0.68, 2.01, -1.66), Vector3(0.64, 0.41, 3.32)),
+		AABB(Vector3(1.32, 1.79, -1.66), Vector3(0.58, 0.35, 3.32)),
+	],
+	&"MedicalStation2": [
+		AABB(Vector3(-1.90, 1.62, -1.48), Vector3(3.80, 0.36, 0.98)),
+		AABB(Vector3(-1.90, 1.76, -0.50), Vector3(3.80, 0.36, 1.00)),
+		AABB(Vector3(-1.90, 1.91, 0.50), Vector3(3.80, 0.40, 0.98)),
+		AABB(Vector3(-1.90, 2.00, 1.19), Vector3(3.80, 0.82, 0.29)),
+	],
+	&"MedicalStation3": [
+		AABB(Vector3(-1.91, 1.97, -1.46), Vector3(3.82, 0.31, 0.97)),
+		AABB(Vector3(-1.91, 2.06, -0.49), Vector3(3.82, 0.31, 0.98)),
+		AABB(Vector3(-1.91, 2.18, 0.49), Vector3(3.82, 0.31, 0.97)),
+	],
+	&"MedicalStation4": [AABB(Vector3(-1.90, 1.94, -1.42), Vector3(3.80, 0.37, 2.84))],
+	&"GunStation2": [
+		AABB(Vector3(-2.0, 1.62, -1.56), Vector3(4.0, 0.25, 0.65)),
+		AABB(Vector3(-2.0, 1.75, -0.91), Vector3(4.0, 0.25, 0.63)),
+		AABB(Vector3(-2.0, 1.88, -0.28), Vector3(4.0, 0.25, 0.63)),
+		AABB(Vector3(-2.0, 2.00, 0.35), Vector3(4.0, 0.25, 0.62)),
+		AABB(Vector3(-2.0, 2.10, 0.97), Vector3(4.0, 0.21, 0.59)),
+	],
+	&"GunStation3": [
+		AABB(Vector3(-2.0, 2.03, -1.63), Vector3(4.0, 0.25, 1.08)),
+		AABB(Vector3(-2.0, 2.13, -0.55), Vector3(4.0, 0.25, 1.07)),
+		AABB(Vector3(-2.0, 2.24, 0.52), Vector3(4.0, 0.25, 1.11)),
+	],
+	&"GunStation4": [AABB(Vector3(-2.0, 2.54, -2.0), Vector3(4.0, 0.30, 4.0))],
+	&"Command2": [
+		AABB(Vector3(-2.25, 1.96, -1.98), Vector3(0.74, 0.48, 3.96)),
+		AABB(Vector3(-1.51, 2.13, -1.98), Vector3(0.69, 0.68, 3.96)),
+		AABB(Vector3(-0.82, 2.55, -1.98), Vector3(0.45, 0.49, 3.96)),
+		AABB(Vector3(-0.37, 2.84, -1.98), Vector3(0.74, 0.37, 3.96)),
+		AABB(Vector3(0.37, 2.55, -1.98), Vector3(0.45, 0.49, 3.96)),
+		AABB(Vector3(0.82, 2.13, -1.98), Vector3(0.69, 0.68, 3.96)),
+		AABB(Vector3(1.51, 1.96, -1.98), Vector3(0.74, 0.48, 3.96)),
+	],
+	&"Command3": [AABB(Vector3(-2.25, 2.27, -1.68), Vector3(4.50, 0.36, 3.36))],
+	&"Command4": [AABB(Vector3(-2.25, 2.30, -1.66), Vector3(4.50, 0.46, 2.92))],
+}
+var camera_roof_models: Array[Node3D] = []
+var camera_catwalk_solids: Array[AABB] = []
 ## Props smaller than this (longest side, m) cast no sun shadow: a lantern's shadow costs a draw, shows nothing.
 const SHADOW_MIN_SIZE := 0.5
 ## A destroyed structure: one shared dark overlay on its meshes (no new shader: a standard unshaded material).
@@ -416,6 +482,7 @@ func show_levels(levels: Dictionary, camp_level := 1, seg_hp := {}) -> bool:
 			var offset := Vector2.ZERO
 			watch_markers[i].position.x = center.x * defense.scale.x + offset.x
 			watch_markers[i].position.z = center.y * defense.scale.z + offset.y
+	camera_roof_models.clear()
 	for module in modules():
 		var id := structure_of(module)
 		var entry: Array = levels.get(id, [1, false])
@@ -423,6 +490,8 @@ func show_levels(levels: Dictionary, camp_level := 1, seg_hp := {}) -> bool:
 		if module.visible != visible_now:
 			module.visible = visible_now
 			moved = true
+		if visible_now and CAMERA_ROOFS.has(module.name):
+			camera_roof_models.append(module)
 		var ruined := id != "" and bool(entry[1])
 		for mesh: GeometryInstance3D in drawn(module):
 			var overlay: Material = ruins() if ruined else null
@@ -913,6 +982,7 @@ func rebuild_catwalks() -> void:
 ## Collision and tower connectivity are still rebuilt synchronously from the live supports above.
 func update_catwalk_visual(draws: Array[Dictionary], level: int) -> void:
 	if draws.is_empty():
+		camera_catwalk_solids = []
 		if is_instance_valid(catwalk_geometry):
 			catwalk_geometry.hide()
 		return
@@ -926,14 +996,20 @@ func update_catwalk_visual(draws: Array[Dictionary], level: int) -> void:
 		if entry.key == key:
 			catwalk_visuals.remove_at(index)
 			catwalk_visuals.append(entry)
+			camera_catwalk_solids = entry.camera_solids
 			if is_instance_valid(catwalk_geometry):
 				catwalk_geometry.multimesh = entry.mesh
 				catwalk_geometry.show()
 			return
-	var next := WallCatwalk.geometry(self, draws, level)
+	var camera_solids: Array[AABB] = []
+	var next := WallCatwalk.geometry(self, draws, level, camera_solids)
 	if next == null:
 		return
-	catwalk_visuals.append({"key": key, "mesh": next.multimesh})
+	# Expand once when the visual changes, not on every camera ray.
+	for i in camera_solids.size():
+		camera_solids[i] = camera_solids[i].grow(0.14)
+	camera_catwalk_solids = camera_solids
+	catwalk_visuals.append({"key": key, "mesh": next.multimesh, "camera_solids": camera_solids})
 	if catwalk_visuals.size() > CATWALK_CACHE_LIMIT:
 		catwalk_visuals.pop_front()
 	if is_instance_valid(catwalk_geometry):
@@ -1115,6 +1191,22 @@ func rebuild_menu_zones() -> void:
 		menu_zones.append({"center": center, "rect": Rect2(center - Vector2.ONE * half, Vector2.ONE * (half * 2.0)),
 			"page": String(marker.get_meta(&"menu"))})
 
+## A passive wayfinding hint outside a functional square. Never changes interaction reach.
+func menu_approach_near(at: Vector2) -> Dictionary:
+	var best: Dictionary = {}
+	var nearest := INF
+	for zone in menu_zones:
+		var rect: Rect2 = zone.rect
+		if rect.has_point(at):
+			return {}
+		if not rect.grow(1.15).has_point(at):
+			continue
+		var distance := at.distance_squared_to(zone.center)
+		if distance < nearest:
+			best = zone
+			nearest = distance
+	return best
+
 ## Closest functional entrance wins in an overlap. The open menu keeps its own zone while within it.
 func menu_point_near(at: Vector2, prefer := "") -> String:
 	var closest := INF
@@ -1276,6 +1368,59 @@ static func push_out_of_rect(at: Vector2, radius: float, rect: Rect2) -> Vector2
 	if least == to_top:
 		return Vector2(at.x, rect.position.y - radius - 0.001)
 	return Vector2(at.x, rect.end.y + radius + 0.001)
+
+## Only the gameplay camera sees these extra slabs; no changes to the camp's
+## movement, shot or sight collision. Transforms are read from the live modules.
+func camera_roof_hit(a: Vector3, b: Vector3) -> float:
+	var hit := _camera_catwalk_hit(a, b)
+	if hit == 0.0:
+		return hit
+	for module in camera_roof_models:
+		if module.is_visible_in_tree():
+			hit = minf(hit, _camera_roof_hit(module, CAMERA_ROOFS[module.name], a, b))
+	return hit
+
+func _camera_catwalk_hit(a: Vector3, b: Vector3) -> float:
+	if camera_catwalk_solids.is_empty():
+		return 1.0
+	var span := a.distance_to(b)
+	if span < 0.0001:
+		return 1.0
+	var lo := a.min(b)
+	var hi := a.max(b)
+	var best := 1.0
+	for box in camera_catwalk_solids:
+		var end := box.end
+		if hi.x < box.position.x or lo.x > end.x or hi.y < box.position.y \
+				or lo.y > end.y or hi.z < box.position.z or lo.z > end.z:
+			continue
+		if box.has_point(a):
+			return 0.0
+		var hit: Variant = box.intersects_segment(a, b)
+		if hit is Vector3:
+			best = minf(best, a.distance_to(hit) / span)
+	return best
+
+func _camera_roof_hit(module: Node3D, slabs: Array, a: Vector3, b: Vector3) -> float:
+	var pivot := module.global_position
+	if minf(a.x, b.x) > pivot.x + 3.2 or maxf(a.x, b.x) < pivot.x - 3.2 \
+			or minf(a.z, b.z) > pivot.z + 3.2 or maxf(a.z, b.z) < pivot.z - 3.2:
+		return 1.0
+	var inverse := module.global_transform.affine_inverse()
+	var p := inverse * a
+	var q := inverse * b
+	var span := p.distance_to(q)
+	if span < 0.0001:
+		return 1.0
+	var best := 1.0
+	for slab: AABB in slabs:
+		var box := slab.grow(0.035)
+		if box.has_point(p):
+			return 0.0
+		var hit: Variant = box.intersects_segment(p, q)
+		if hit is Vector3:
+			best = minf(best, p.distance_to(hit) / span)
+	return best
 
 ## Fraction (0..1) along the 3-D segment a -> b where it first enters an obstacle box, or `none`.
 func segment_hit(a: Vector3, b: Vector3, pad: float, none: float, shots := false) -> float:

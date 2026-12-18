@@ -137,7 +137,7 @@ static func warm_item(level: int) -> MultiMeshInstance3D:
 	node.multimesh = items
 	return node
 
-static func geometry(camp, paths: Array[Dictionary], level: int) -> MultiMeshInstance3D:
+static func geometry(camp, paths: Array[Dictionary], level: int, camera_solids: Array[AABB] = []) -> MultiMeshInstance3D:
 	if paths.is_empty():
 		return null
 	var boxes: Array[Dictionary] = []
@@ -194,13 +194,25 @@ static func geometry(camp, paths: Array[Dictionary], level: int) -> MultiMeshIns
 				edges = cut(edges, climb.dot(axis) - opening, climb.dot(axis) + opening)
 			for edge in edges:
 				if edge.y - edge.x > 0.075:
-					build_rail(boxes, face_normal * (end.dot(face_normal) - 0.036) + axis * edge.x,
-						face_normal * (end.dot(face_normal) - 0.036) + axis * edge.y, floor_y, level)
+					var start := face_normal * (end.dot(face_normal) - 0.036) + axis * edge.x
+					var finish := face_normal * (end.dot(face_normal) - 0.036) + axis * edge.y
+					build_rail(boxes, start, finish, floor_y, level)
+					# A camera should not peer between beams a few centimetres from its eye.
+					# Store one proxy per visible rail span; openings cut above stay open.
+					var lo := start.min(finish) - Vector2.ONE * 0.07
+					var hi := start.max(finish) + Vector2.ONE * 0.07
+					camera_solids.append(AABB(Vector3(lo.x, floor_y - 0.02, lo.y),
+						Vector3(hi.x - lo.x, 0.94, hi.y - lo.y)))
 		if not route.has("bridge") and (route.foot as Vector2).is_finite():
+			var first_part := boxes.size()
 			if route.has("ladder_at"):
 				build_ladder(boxes, route, floor_y, level)
 			else:
 				build_stairs(boxes, route, floor_y, level)
+			for part in range(first_part, boxes.size()):
+				var piece: Transform3D = boxes[part].place
+				var size := piece.basis.get_scale()
+				camera_solids.append(AABB(piece.origin - size / 2.0, size))
 	for arm in paths:
 		if arm.get("wall_bracket_start", false):
 			build_brackets(boxes, arm, true, floor_y, level)

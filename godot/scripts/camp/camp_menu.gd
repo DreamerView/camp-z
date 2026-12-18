@@ -60,6 +60,10 @@ var built := false
 var shortcuts := {}               # tab -> physical key -> the same Button the mouse/touch clicks
 var last_purchases := {}          # tab -> only a confirmed gear purchase, never a rejected attempt
 var repeat_hint: Label
+var alerts: HBoxContainer
+var breach_alert: Label
+var boss_alert: Label
+var journal_boss_bar: ProgressBar
 
 ## The widgets are made on the first opening (about 150 controls that a run without a visit never needs).
 func setup(owner_hud) -> void:
@@ -92,6 +96,16 @@ func build() -> void:
 	close.pressed.connect(func(): game.set_camp_menu(false))
 	Style.icon_button(close, "close", 40 if slim else 46, 18)
 	head.add_child(close)
+
+	alerts = Style.row(content, 12)
+	var boss_box := Style.column(alerts, 3)
+	boss_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	boss_alert = Style.text(boss_box, "", 14 if slim else 17, Style.SALMON, true, 700)
+	journal_boss_bar = Style.bar(boss_box, Style.BLOOD, 5)
+	boss_box.hide()
+	breach_alert = Style.text(alerts, "", 14 if slim else 17, Style.SALMON, true, 700)
+	breach_alert.hide()
+	alerts.hide()
 
 	var tabs := Style.row(content, 0)
 	for id in TAB_TITLES:
@@ -306,6 +320,23 @@ func refresh() -> void:
 		refresh_shop()
 	if tab == "staff":
 		refresh_staff()
+
+func show_breaches(warning: String) -> void:
+	if not built:
+		return
+	breach_alert.visible = not warning.is_empty()
+	if breach_alert.visible and breach_alert.text != warning:
+		breach_alert.text = warning
+	alerts.visible = breach_alert.visible or boss_alert.get_parent().visible
+
+func show_boss(title: String, health_text: String, health: float) -> void:
+	if not built:
+		return
+	boss_alert.get_parent().visible = not title.is_empty()
+	if not title.is_empty():
+		boss_alert.text = "%s · %s" % [title, health_text]
+		journal_boss_bar.value = health
+	alerts.visible = breach_alert.visible or boss_alert.get_parent().visible
 
 func refresh_camp() -> void:
 	for id in rows:

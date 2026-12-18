@@ -361,6 +361,8 @@ func start() -> void:
 	if not training_requested and not (coop != null and coop.in_room()) and Story.pending(hero_id(), settings):
 		play_story(true)
 		return
+	if game != null:
+		game.prepare_run_shader_profile()
 	if ready_to_play():
 		game.request_start()
 		enter_run()

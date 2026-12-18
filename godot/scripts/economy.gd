@@ -4,7 +4,7 @@ class_name Economy
 extends RefCounted
 
 signal changed(money: int)
-## Money earned and why ("kill", "streak", "bounty", "dawn"): the HUD's toasts and the checks.
+## Money earned and why ("kill", "streak", "bounty", "dawn", "defense"): the HUD's toasts and the checks.
 signal earned(amount: int, reason: String)
 
 var config: EconomyConfig

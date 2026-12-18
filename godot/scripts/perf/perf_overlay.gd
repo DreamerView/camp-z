@@ -94,3 +94,39 @@ static func pick(sorted: PackedFloat32Array, share: float) -> float:
 	if sorted.is_empty():
 		return 0.0
 	return sorted[clampi(int(share * (sorted.size() - 1)), 0, sorted.size() - 1)]
+
+
+## Opt-in only: no processing, event buffers, storage or network traffic in a normal run.
+static func wants_run_trace() -> bool:
+	if OS.has_feature("web"):
+		var requested = JavaScriptBridge.eval("new URLSearchParams(window.location.search).get('qa') || ''", true)
+		return requested != null and str(requested) == "1"
+	return OS.get_cmdline_user_args().has("--qa")
+
+## A small in-memory sample for a single opted-in solo QA run. Use monotonic offsets, not wall-clock time.
+class RunTrace extends RefCounted:
+	const EVENT_LIMIT := 256
+	var started_msec := Time.get_ticks_msec()
+	var events: Array[Dictionary] = []
+	var counts: Dictionary = {}
+	var dropped := 0
+	var latest_dawn := 0
+
+	func record(kind: StringName, night_number: int, detail := "") -> void:
+		counts[kind] = int(counts.get(kind, 0)) + 1
+		if kind == &"dawn":
+			latest_dawn = night_number
+		if events.size() >= EVENT_LIMIT:
+			dropped += 1
+			return
+		var event := {"event": kind, "night": night_number, "ms": Time.get_ticks_msec() - started_msec}
+		if not detail.is_empty():
+			event["target"] = detail
+		events.append(event)
+
+	func report(reason: StringName, current_night: int, current_phase: String) -> Dictionary:
+		return {
+			"schema": 1, "night": current_night, "phase": current_phase, "survived": latest_dawn,
+			"duration_ms": Time.get_ticks_msec() - started_msec, "reason": reason,
+			"counts": counts, "events": events, "dropped": dropped,
+		}

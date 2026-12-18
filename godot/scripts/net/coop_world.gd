@@ -173,8 +173,8 @@ func send_perimeter_alert(side: int, gate: bool) -> void:
 func send_spitter_cast(id: int, from: Vector3, to: Vector3) -> void:
 	client.send_event({"e": "spitter_cast", "night": game.night, "id": id, "origin": from, "landing": to})
 
-func send_day_begin(bonus: int) -> void:
-	client.send_event({"e": "day_begin", "night": game.night, "bonus": bonus, "phase_time": game.phase_time,
+func send_day_begin(bonus: int, defense := 0) -> void:
+	client.send_event({"e": "day_begin", "night": game.night, "bonus": bonus, "defense": defense, "phase_time": game.phase_time,
 		"perk_delay": 0.0, "collapse": true})
 
 func broadcast_enemy_dead(net_id: int, kind: String, burst := Vector3.INF) -> void:
@@ -1065,6 +1065,7 @@ func build_handover_parts() -> Array:
 			"group_left": game.group_left, "group_edge": game.group_edge, "group_along": game.group_along,
 			"spawn_sides": Array(game.spawn_sides), "pack_from": [game.pack_from.x, game.pack_from.y],
 			"dawn_perk_delay": 0.0, "group_assault": game.group_assault,
+			"defense_kills": Array(game.defense_kills), "defense_intact": game.defense_intact,
 			"group_number": game.group_number, "group_alerted": game.group_alerted, "siege": game.tactical_siege.duplicate(), "spitter_spawned": game.spitter_spawned, "shell_spawned": game.shell_spawned},
 		"night": night_state, "difficulty": game.run_difficulty, "camp": game.camp.snapshot(), "money": game.economy.money,
 		"totals": game.economy.totals.duplicate(), "kills": game.kills, "score": game.score,
@@ -1195,6 +1196,12 @@ func apply_dump(data: Dictionary) -> void:
 	game.group_number = int(phase.get("group_number", -1))
 	game.group_alerted = bool(phase.get("group_alerted", false))
 	game.set_tactical_siege(phase.get("siege", []))
+	game.defense_intact = int(phase.get("defense_intact", 0)) & 15
+	game.defense_kills.fill(0)
+	var defense_data: Variant = phase.get("defense_kills", [])
+	if defense_data is Array and defense_data.size() == 4:
+		for side in 4:
+			game.defense_kills[side] = clampi(int(defense_data[side]), 0, game.DEFENSE_MIN_KILLS)
 	game.spitter_spawned = bool(phase.get("spitter_spawned", false))
 	game.shell_spawned = bool(phase.get("shell_spawned", false))
 	if phase.has("spawn_sides"):

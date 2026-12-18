@@ -150,7 +150,22 @@ func verify() -> void:
 	for sid in game.camp.fence_def_order:
 		if game.camp.fence_segment_standing(sid):
 			game.camp.damage_fence_segment(sid, 99999.0)
-	expect(game.plan_tactical_siege(42).is_empty(), "no two-front claim for a destroyed perimeter")
+	var through_breaches: Array = game.plan_tactical_siege(42)
+	expect(through_breaches.size() == 4, "standing buildings can still be raided through opposing breaches")
+	expect(not game.camp.fence_segment_standing(through_breaches[1]) and not game.camp.fence_segment_standing(through_breaches[2]), "fallback targets physical breaches, not imaginary standing panels")
+	game.clear_field()
+	game.tactical_siege = through_breaches
+	game.phase_time = 84.0 - 8.1
+	expect(game.step_tactical_siege() and game.enemies.size() == 1, "charge still deploys through the promised opening")
+	var breach_center: Vector2 = game.camp.fence_segments[through_breaches[1]].center
+	var raid_charge = game.enemies[0]
+	expect(raid_charge.assault_segment == through_breaches[1] and game.hunt_target(raid_charge).distance_to(breach_center) < 0.7, "breached-front AI heads for the exact physical opening")
+	game.phase_time = 84.0 - 10.1
+	expect(game.step_tactical_siege() and game.enemies.size() == 2 and game.enemies[1].assault_segment == through_breaches[2], "the horde still deploys from the opposite side")
+	for id in game.camp.order:
+		if id != game.camp.FENCE and game.camp.operational(id):
+			game.camp.damage(id, 99999.0)
+	expect(game.plan_tactical_siege(42).is_empty(), "no false two-front warning for an entirely ruined camp")
 	game.phase_time = 0.025
 	game.step_phase(0.05)
 	expect(game.phase == "day" and game.night == 11, "dawn retains no scheduled raid")
