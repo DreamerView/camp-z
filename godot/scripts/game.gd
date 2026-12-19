@@ -200,6 +200,10 @@ var hero_fp_was_visible := true
 var fp_weapon: Node3D
 var fp_weapon_id := ""
 var fp_weapon_aspect := 0.0
+var fp_hit_offset := Vector3.ZERO
+var fp_weapon_rest := Vector3.ZERO
+const HeroHitReact = preload("res://scripts/perf/hero_hit_react.gd")
+var hero_hit_react: HeroHitReact
 var fp_arm_source: Array = []
 var fp_arms: MeshInstance3D
 var hero_pose: ActorPose
@@ -319,6 +323,8 @@ var impact_mesh := SphereMesh.new()
 var blood_mesh := SphereMesh.new()
 var effects: Array[MeshInstance3D] = []
 var sounds: Dictionary = {}
+const ZombieVoices = preload("res://scripts/audio/zombie_voices.gd")
+var zombie_voices: ZombieVoices
 var audio_players: Array[AudioStreamPlayer] = []
 var next_audio := 0
 var voice_levels := PackedFloat32Array()
@@ -602,7 +608,7 @@ func content_arrived() -> void:
 ## Everything a run needs is loaded and its shaders compiled: the warm-up stage is drawn under every light setup
 ## before "Начать игру" lets the run start, so not one compile falls into the first seconds of play.
 func loaded() -> bool:
-	return content_ready and streamed() and not world.warming() and not live_menu_draw_pending and not shader_profile_warm_pending
+	return content_ready and streamed() and (zombie_voices == null or zombie_voices.warmed()) and not world.warming() and not live_menu_draw_pending and not shader_profile_warm_pending
 
 ## Share of the run's models and clips already loaded, 0..1.
 func stream_progress() -> float:
@@ -644,6 +650,9 @@ func set_up_visuals() -> void:
 	add_child(muzzle_flash)
 
 func set_up_audio() -> void:
+	zombie_voices = ZombieVoices.new()
+	zombie_voices.name = "ZombieVoices"
+	add_child(zombie_voices)
 	for id in Rules.WEAPONS.keys() + ["hit", "gold", "phase", "build"]:
 		sounds[id] = load("res://assets/audio/%s.wav" % id)
 	for i in 8:
@@ -757,6 +766,8 @@ func apply_ability_presentation() -> void:
 		Engine.time_scale = ability.time_scale
 	if ability_duck_db != ability.duck_db:
 		ability_duck_db = ability.duck_db
+		if zombie_voices != null:
+			zombie_voices.duck(ability_duck_db)
 		for i in audio_players.size():
 			if audio_players[i].playing:
 				audio_players[i].volume_db = voice_levels[i] + ability_duck_db
@@ -801,6 +812,7 @@ func toggle_sound() -> void:
 	if not sound_on:
 		for voice in audio_players:
 			voice.stop()
+		zombie_voices.silence()
 	save_options()
 
 ## The start menu hands over its room connection before a co-op run starts.
@@ -953,6 +965,13 @@ func start_game() -> void:
 	if not coop_is_guest():
 		squad.hide_recruits(self, run_seed)   # a guest's squad is the host's, mirrored (CoopWorld)
 	update_weapon_model()
+	_hero_head_eye()
+	if is_instance_valid(hero_rig):
+		hero_hit_react = HeroHitReact.new()
+		hero_hit_react.body_model = hero_model
+		hero_hit_react.chest = hero_rig.find_bone("Chest")
+		hero_hit_react.active = false
+		hero_rig.add_child(hero_hit_react)
 	world.camera.reset()
 	update_camera(0, true)
 	world.light_for_night(false, 3)
@@ -974,6 +993,8 @@ func start_game() -> void:
 
 ## Everything a run left on the field: models, bullets, effects and their pools.
 func clear_run() -> void:
+	if zombie_voices != null:
+		zombie_voices.reset()
 	stop_ability()
 	dev_run_on = false
 	squad.reset()
@@ -2313,6 +2334,11 @@ const MAX_STEP := 0.05
 ## own rate (60, 90 or 120 Hz on phones) instead of a fixed 60 Hz tick that judders against it. A long frame
 ## is cut into short steps. set_physics_process(false) still freezes the game: captures and checks rely on it.
 func _process(delta: float) -> void:
+	if zombie_voices != null:
+		if not active:
+			zombie_voices.warm_one()
+		elif paused or ui.portrait or solo_pointer_hold():
+			zombie_voices.silence()
 	if paused or camp_menu_open or locked_cursor.enabled:
 		_sync_locked_cursor()
 	frame_time_scale = Engine.time_scale
@@ -2399,6 +2425,8 @@ func tick(delta: float) -> void:
 	var enemies_started := qa_timer()
 	step_enemies(delta)
 	qa_cost(&"enemies_cpu", enemies_started)
+	if sound_on and not local_menu and not enemies.is_empty():
+		zombie_voices.nearby(enemies, hero_at, ability_duck_db)
 	if not spitter_casts.is_empty():
 		step_spitter_casts(delta)
 	if not coop_is_guest():
@@ -3132,12 +3160,15 @@ func finish(retired := false) -> void:
 	if tutorial != null:
 		end_tutorial(false)
 		return
+	var show_death := not retired and hero_hp <= 0 and can_finish_solo_run() and is_instance_valid(hero_model)
 	qa_finish(&"retired" if retired else &"defeat")
 	result_retired = retired
 	result_solo = can_finish_solo_run()
 	stop_ability()
 	active = false
 	sync_first_person_hero()
+	if zombie_voices != null:
+		zombie_voices.silence()
 	MusicManager.stop_music()
 	camp_status.hide()
 	nights.end()
@@ -3153,7 +3184,10 @@ func finish(retired := false) -> void:
 		settings.set_value("records", "nights", survived)
 		settings.set_value("records", "score", score)
 		save_profile(true)   # make the new result durable before the player closes the browser
-	ui.show_menu("result")
+	if show_death:
+		preload("res://scripts/perf/death_presentation.gd").play(self)
+	else:
+		ui.show_menu("result")
 
 ## CPU samples accompany the browser frame trace only in opted-in QA runs.
 func qa_timer() -> int:
@@ -3346,6 +3380,8 @@ func jump() -> void:
 
 func update_camera(delta: float, immediate := false) -> void:
 	var at := World.to_3d(hero_at, hero_altitude())
+	if is_instance_valid(hero_hit_react):
+		hero_hit_react.step(delta, world.camera.is_first_person(), active and not paused and pinned_by == null and wall_ladder.is_empty())
 	var shoulder_limit := 0.20 if hero_tower.has("watch_slot") else 0.65
 	world.camera.elevated = hero_floor > 0.40
 	world.camera.head_eye = _hero_head_eye() if active and world.camera.is_first_person() else Vector3.INF
@@ -3402,7 +3438,16 @@ func sync_first_person_hero() -> void:
 	if not is_equal_approx(aspect, fp_weapon_aspect):
 		fp_weapon_aspect = aspect
 		var frame := FP_LONG_WEAPON_POSITION if bool(Rules.WEAPONS[weapon].two_handed) else FP_WEAPON_POSITION
-		fp_weapon.position = Vector3(minf(frame.x, aspect * 0.17), frame.y, frame.z)
+		fp_weapon_rest = Vector3(minf(frame.x, aspect * 0.17), frame.y, frame.z)
+	if is_instance_valid(hero_hit_react) and hero_hit_react.left > 0.0 and not paused and pinned_by == null:
+		var weight := hero_hit_react.intensity()
+		var side := hero_hit_react.incoming.dot(world.camera.right_on_ground())
+		fp_hit_offset = Vector3(-0.073 * side, -0.073, 0.031) * weight
+	elif not fp_hit_offset.is_zero_approx():
+		fp_hit_offset = Vector3.ZERO
+	var shown := fp_weapon_rest + fp_hit_offset
+	if fp_weapon.position != shown:
+		fp_weapon.position = shown
 	if not fp_weapon.visible:
 		fp_weapon.show()
 
@@ -3425,9 +3470,11 @@ func free_first_person_weapon() -> void:
 	fp_weapon = null
 	fp_arms = null
 	fp_weapon_id = ""
+	fp_hit_offset = Vector3.ZERO
 
 func reset_first_person_hero() -> void:
 	free_first_person_weapon()
+	hero_hit_react = null
 	fp_arm_source.clear()
 	hero_rig = null
 	hero_rig_head = -1
@@ -3681,7 +3728,8 @@ func first_person_muzzle(chest: Vector3, aim: Vector3) -> Vector3:
 	var ray := cam.reticle_ray()
 	var barrel := eye
 	if is_instance_valid(fp_weapon) and fp_weapon.visible and muzzle_tips.has(weapon):
-		var tip: Vector3 = fp_weapon.global_transform * (muzzle_tips[weapon] as Vector3)
+		# Use the unflinched weapon anchor for the shot; this motion is only visual.
+		var tip: Vector3 = fp_weapon.global_transform * (muzzle_tips[weapon] as Vector3) - cam.global_basis * fp_hit_offset
 		if tip.distance_squared_to(chest) < 2.56:
 			barrel = tip
 	# The reticle can hit inside the view model at point-blank range. Never aim back at that point:
@@ -3897,13 +3945,24 @@ func hurt_hero(amount: float, protection := 0.42, origin := Vector2.INF) -> void
 		ability.award((before - minf(amount, armor + hero_hp)) / 5.0)
 	var health_before := Hud.HealthFeedback.level(hero_hp / maxf(hero_max_hp, 1.0)) if qa_trace != null else -1
 	var absorbed := minf(armor, amount)
+	var health_loss := minf(hero_hp, maxf(0.0, amount - absorbed))
 	armor -= absorbed
 	hero_hp = maxf(0, hero_hp - (amount - absorbed))
 	invincible = protection
 	if origin.is_finite():
 		ui.note_compass_attack(origin, true)
-	play_sound("hit", -3.0)
-	ui.hurt_flash(amount - absorbed)
+	if is_instance_valid(hero_hit_react):
+		if hero_hp <= 0.0:
+			hero_hit_react.clear()
+		elif health_loss + absorbed > 0.0:
+			var from := (origin - hero_at).normalized() if origin.is_finite() else Vector2.ZERO
+			hero_hit_react.strike(from, health_loss / maxf(hero_max_hp, 1.0), health_loss <= 0.0)
+	if ui.hero_hit_feedback(health_loss, origin, hero_hp <= 0.0):
+		var heavy_hit := hero_hp <= 0.0 or health_loss >= hero_max_hp * 0.2
+		play_sound("hit", -2.0 if heavy_hit else -5.0, 0.76 if heavy_hit else 0.88)
+	elif health_loss <= 0.0 and absorbed > 0.0:
+		# Armor absorbed the hit: do not tell the player that health was lost.
+		play_sound("hit", -15.0, 1.15)
 	use_medkit()
 	if qa_trace != null:
 		var health_after := Hud.HealthFeedback.level(hero_hp / maxf(hero_max_hp, 1.0))
@@ -3912,7 +3971,7 @@ func hurt_hero(amount: float, protection := 0.42, origin := Vector2.INF) -> void
 	if hero_animator != null:
 		if hero_hp <= 0:
 			hero_animator.die()
-		elif not hero_animator.is_playing("reload"):
+		elif not is_instance_valid(hero_hit_react) and not hero_animator.is_playing("reload"):
 			hero_animator.play("hit")
 
 ## Sound knowledge for an actual enemy hit, with unchanged damage/protection rules.
@@ -3922,6 +3981,7 @@ func enemy_hurt_hero(e: Enemy, amount: float, protection := 0.42) -> void:
 	var audible := invincible <= 0
 	hurt_hero(amount, protection, e.at)
 	if audible:
+		zombie_cue(e, "attack")
 		detection.hear(e.detection_id, e.at, hero_at)
 
 ## A guest takes the host's enemy blow (the host aimed it at this hero): the same protection and armor rules.
@@ -4058,6 +4118,7 @@ func strike_structure(e: Enemy, id: String, amount: float) -> void:
 		var hit_point: Vector2 = camp.fence_segments[sid].get("center", e.at)
 		if camp.damage_fence_segment(sid, resisted) <= 0.0:
 			return
+		zombie_cue(e, "attack", -5.0)
 		note_camp_attack(hit_point if hit_point.is_finite() else e.at)
 		camp_shake = 0.18
 		if camp_warning <= 0.0 and camp.operational(id):
@@ -5379,7 +5440,15 @@ func damage_enemy(e: Enemy, amount: float, by_player := false, hit_source := Vec
 	if bullet_time_hit:
 		ability.award(2.0)
 
+func zombie_cue(e: Enemy, cue: String, gain := 0.0) -> void:
+	if not sound_on or not active or paused or zombie_voices == null:
+		return
+	var elevation := e.node.position.y if is_instance_valid(e.node) else 0.0
+	var height := 0.55 if e.kind.begins_with("zombie_crawler") else 1.25
+	zombie_voices.event(e.kind, cue, e.at, hero_at, elevation + height, ability_duck_db, gain)
+
 func kill_enemy(index: int, e: Enemy) -> void:
+	zombie_cue(e, "death")
 	if e.kind == ShellBoss.KIND:
 		show_shell_state(e, false, false)
 	if e.kind == SpitterCast.KIND:

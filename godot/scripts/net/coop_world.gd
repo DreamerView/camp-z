@@ -848,6 +848,7 @@ func _guest_enemy_dead(net_id: int, hit_effect := true, vanished := false) -> vo
 		e.bar.queue_free()
 		e.bar = null
 	if hit_effect and not e.retreating:
+		game.zombie_cue(e, "death")
 		game.spark(e.at, 0.9, 0.27)
 	if not vanished and e.anim != null and e.anim.has_role("dead"):
 		var body = game.get_script().Corpse.new()

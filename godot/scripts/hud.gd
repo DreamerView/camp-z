@@ -396,6 +396,8 @@ var defense_label: Label
 var radar: Radar # created only by the opt-in detection benchmark
 var reticle := Reticle.new()
 var vignette := Vignette.new()
+const QaHitFeedback = preload("res://scripts/perf/qa_hit_feedback.gd")
+var qa_hit_feedback: QaHitFeedback
 var rotate_screen := RotateScreen.new()
 # touch only
 var stick: TouchStick
@@ -451,6 +453,10 @@ func bind(source) -> void:
 	status.add_child(health_feedback)
 	health_feedback.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	status.add_child(vignette)
+	qa_hit_feedback = QaHitFeedback.new()
+	qa_hit_feedback.name = "QaHitFeedback"
+	status.add_child(qa_hit_feedback)
+	qa_hit_feedback.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	reticle.game = game
 	status.add_child(reticle)
 	reticle.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
@@ -1574,6 +1580,10 @@ func _process(delta: float) -> void:
 	if vignette.flash > 0:
 		vignette.flash = maxf(0, vignette.flash - delta * 2.2)
 		vignette.queue_redraw()
+	if qa_hit_feedback != null and qa_hit_feedback.left > 0.0:
+		var may_flash: bool = visible and status.visible and game.active and not game.paused \
+			and not game.camp_menu_open and not portrait
+		qa_hit_feedback.advance(delta, may_flash)
 
 func refresh_health_hint(share: float, playing: bool, delta: float) -> void:
 	var state := 0
@@ -1663,6 +1673,19 @@ func clear_night() -> void:
 
 func toggle_night_debug() -> void:
 	night_view.toggle_debug()
+
+## Feedback uses the accepted local damage for solo, host, and guest. No reticle or camera changes.
+func hero_hit_feedback(health_loss: float, origin: Vector2, lethal: bool) -> bool:
+	if qa_hit_feedback == null or health_loss <= 0.0 or not visible or not status.visible \
+			or not game.active or game.paused or game.camp_menu_open or portrait:
+		return false
+	var right: Vector3 = game.world.camera.global_transform.basis.x
+	var bearing := QaHitFeedback.screen_bearing(origin - game.hero_at, Vector2(right.x, right.z))
+	var share := health_loss / maxf(game.hero_max_hp, 1.0)
+	var accepted := qa_hit_feedback.pulse(bearing, share, lethal, Time.get_ticks_msec())
+	if accepted and has_touch:
+		Input.vibrate_handheld(int(clampf(25 + health_loss * 2, 25, 75)))
+	return accepted
 
 ## Red flash at the screen edges and a short buzz on phones when the hero takes damage.
 func hurt_flash(amount: float) -> void:
