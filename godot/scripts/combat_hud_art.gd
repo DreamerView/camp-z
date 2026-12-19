@@ -49,6 +49,7 @@ class Compass extends Control:
 	var own_expires := 0
 	var observer := Vector2.ZERO
 	var supply := Vector2.INF
+	var survivor_sos := Vector2.INF
 	var marker_time := 0
 	var pulse_tick := -1
 
@@ -71,6 +72,7 @@ class Compass extends Control:
 		own_attack = Vector2.INF
 		own_expires = 0
 		supply = Vector2.INF
+		survivor_sos = Vector2.INF
 		queue_redraw()
 
 	func mark_attack(at: Vector2, local_hero: bool) -> bool:
@@ -112,11 +114,12 @@ class Compass extends Control:
 		guard_help[side] = {"at": at, "until": Time.get_ticks_msec() + GUARD_HELP_LIFE_MS}
 		queue_redraw()
 
-	func update_markers(at: Vector2, landed: Vector2) -> void:
-		var redraw := supply != landed
+	func update_markers(at: Vector2, landed: Vector2, sos := Vector2.INF) -> void:
+		var redraw := supply != landed or survivor_sos != sos or (sos.is_finite() and observer != at)
 		observer = at
 		supply = landed
-		if attacks.is_empty() and guard_help.is_empty() and own_expires == 0 and not supply.is_finite():
+		survivor_sos = sos
+		if attacks.is_empty() and guard_help.is_empty() and own_expires == 0 and not supply.is_finite() and not survivor_sos.is_finite():
 			if redraw:
 				queue_redraw()
 			return
@@ -179,7 +182,7 @@ class Compass extends Control:
 			var at := Vector2(clampf(along(camp), 10.0, size.x - 10.0), 29)
 			draw_circle(at, 9, Color(Style.BG, 0.6))
 			Style.Icons.draw(self, "camp", at, 6, Style.ORANGE)
-		if not attacks.is_empty() or not guard_help.is_empty() or own_attack.is_finite() or supply.is_finite():
+		if not attacks.is_empty() or not guard_help.is_empty() or own_attack.is_finite() or supply.is_finite() or survivor_sos.is_finite():
 			var strength := 0.5 + sin(float(marker_time % 1000) * TAU / 1000.0) * 0.5
 			for at in attacks:
 				var replaced := false
@@ -200,6 +203,19 @@ class Compass extends Control:
 				for warning: Dictionary in guard_help.values():
 					shared = shared or absf(x - marker_x(warning.at)) < 12.0
 				pulse_dot(x, 37.0 if shared else 29.0, Color.WHITE, 1.0 - strength, true)
+			if survivor_sos.is_finite():
+				var x := marker_x(survivor_sos)
+				var shared := (supply.is_finite() and absf(x - marker_x(supply)) < 12.0) \
+					or (own_attack.is_finite() and absf(x - marker_x(own_attack)) < 12.0)
+				for warning: Dictionary in guard_help.values():
+					shared = shared or absf(x - marker_x(warning.at)) < 12.0
+				for at in attacks:
+					shared = shared or absf(x - marker_x(at)) < 12.0
+				var center := Vector2(x, 10.0 if shared else 29.0)
+				draw_circle(center, 7.0, Color(Style.BG, 0.9), true, -1, true)
+				draw_circle(center, 4.2 + strength, Color(0.31, 0.98, 0.54, 0.62 + strength * 0.38), true, -1, true)
+				draw_line(center - Vector2(2.1, 0), center + Vector2(2.1, 0), Style.BG, 1.1, true)
+				draw_line(center - Vector2(0, 2.1), center + Vector2(0, 2.1), Style.BG, 1.1, true)
 
 ## The weapons the hero carries with their keys; the one in hand is amber. One weapon: nothing to choose, no strip.
 class Slots extends Control:

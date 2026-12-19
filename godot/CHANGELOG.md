@@ -8,6 +8,22 @@
 
 Номер версии хранится в `project.godot` (`application/config/version`) и меняется командой `py tools/bump_version.py patch|minor|major`. Версия видна в главном меню, в меню паузы и на экране загрузки. Каждая версия отмечена в git тегом `vX.Y.Z`.
 
+## 3.20.12
+
+- Owned weapons are marked as purchased in the armory, with ammo as the main action on the same card. Equipping remains available separately.
+
+## 3.20.11
+
+- SOS no longer shows its event count. One interaction starts a 7-second rescue or a 3-second air-drop opening. The progress cancels if the player leaves and grants the reward only when completed.
+
+## 3.20.10
+
+- New SOS calls get a prominent Day/Night-style announcement on desktop and mobile. The green compass marker and coordinate countdown stay up after the banner fades.
+
+## 3.20.9
+
+- Random SOS calls replace paid forest recruitment. Rescue survivors before their timer expires and they will join for free. Three unique survivors can call per run, one at a time. Missed survivors do not return. The HUD shows the coordinates, time left and a green compass marker.
+
 ## 3.20.8
 
 - A working medical post treats surviving NPCs throughout the camp. Players, including guests, heal at the clinic, not automatically at dawn.

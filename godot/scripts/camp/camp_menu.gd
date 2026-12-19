@@ -12,7 +12,7 @@ const Style = preload("res://scripts/interface_style.gd")
 const TAB_TITLES := {"camp": "Лагерь", "shop": "Оружейная", "medpost": "Медпункт", "supply": "Снабжение", "staff": "Персонал"}
 const TAB_ICONS := {"camp": "camp", "shop": "weapon", "medpost": "cross", "supply": "crate", "staff": "squad"}
 const STRUCTURE_ICONS := {"hq": "camp", "medpost": "cross", "armory": "weapon", "supply": "crate", "fence": "fence"}
-# Fixed screen positions on the keyboard: shop bindings do not move when ammo rows appear.
+# Fixed keys for both the weapon and ammo actions on each card.
 const GEAR_KEYS := {
 	"weapon:shotgun": KEY_T, "weapon:m4": KEY_Y, "weapon:ak47": KEY_U, "weapon:m14": KEY_I,
 	"ammo:shotgun": KEY_G, "ammo:m4": KEY_H, "ammo:ak47": KEY_K, "ammo:m14": KEY_L,
@@ -141,7 +141,12 @@ func build() -> void:
 	for id in Rules.WEAPONS:
 		if id != "pistol":
 			make_gear_row("weapon:" + id, Rules.WEAPONS[id].title, "", game.equip.bind(id))
-			make_gear_row("ammo:" + id, "Патроны: %s" % Rules.WEAPONS[id].title, "ammo", game.buy_ammo.bind(id))
+			var row: Dictionary = gear["weapon:" + id]
+			var ammo := action_button(row.actions, game.buy_ammo.bind(id), 150.0 if slim else 204.0, true)
+			row.actions.move_child(ammo, 0)
+			ammo.hide()
+			gear["ammo:" + id] = {"page": "shop", "title": "Патроны: %s" % Rules.WEAPONS[id].title, "act": ammo}
+			bind_shortcut("shop", GEAR_KEYS.get("ammo:" + id, KEY_NONE), ammo)
 	make_gear_row("vest", "Бронежилет", "armor", game.buy_armor)
 	make_gear_row("medkit", "Аптечка", "medkit", game.buy_medkit)
 	for role in ["medic", "gunsmith", "engineer"]:
@@ -205,8 +210,10 @@ func make_row(page: String, title: String, icon: String, action: Callable) -> Di
 	copy.alignment = BoxContainer.ALIGNMENT_CENTER
 	Style.text(copy, title, 18 if slim else 20, Style.LIGHT, true)
 	var line := Style.paragraph(copy, "", 13 if slim else 14)
-	var act := action_button(top, action, 112.0 if slim else 128.0)
-	return {"page": page, "card": panel, "line": line, "act": act, "picture": picture, "title": title}
+	var actions := Style.column(top, 4)
+	actions.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var act := action_button(actions, action, 112.0 if slim else 128.0)
+	return {"page": page, "card": panel, "line": line, "act": act, "actions": actions, "picture": picture, "title": title}
 
 func make_gear_row(id: String, title: String, icon: String, action: Callable) -> void:
 	gear[id] = make_row({"vest": "supply", "medkit": "medpost"}.get(id, "shop"), title, icon, action)
@@ -398,7 +405,7 @@ func refresh_camp() -> void:
 func refresh_shop() -> void:
 	for key in gear:
 		var entry: Dictionary = gear[key]
-		if entry.page != tab:
+		if entry.page != tab or key.begins_with("ammo:"):
 			continue
 		var act: Button = entry.act
 		var kind: String = key.get_slice(":", 0)
@@ -408,18 +415,19 @@ func refresh_shop() -> void:
 			"weapon":
 				var owned: bool = game.weapons.has(id)
 				blocked = game.weapon_block(id)
-				entry.line.text = blocked if blocked != "" and not owned else hud.weapon_hint(id)
+				var rounds: Button = gear["ammo:" + id].act
+				rounds.visible = owned
+				entry.line.text = blocked if blocked != "" else hud.weapon_hint(id)
 				act.text = "В руках" if id == game.weapon else ("Взять" if owned else "$%d" % game.weapon_price(id))
 				act.disabled = id == game.weapon or blocked != ""
 				entry.picture.modulate = Style.ORANGE if id == game.weapon else Color(Style.LIGHT, 1.0 if owned or blocked == "" else 0.4)
-			"ammo":
-				entry.card.visible = game.weapons.has(id)
-				if not entry.card.visible:
-					continue
-				blocked = game.ammo_block(id)
-				entry.line.text = note("Запас %d из %d" % [game.reserve(id), game.reserve_cap(id)], blocked)
-				act.text = "$%d" % game.ammo_price(id)
-				act.disabled = blocked != ""
+				if owned:
+					var ammo_block: String = game.ammo_block(id)
+					entry.line.text = note("Оружие уже куплено · запас %d из %d" % [game.reserve(id), game.reserve_cap(id)], ammo_block)
+					rounds.text = ("Купить патроны\n$%d" if slim else "Купить патроны · $%d") % game.ammo_price(id)
+					rounds.disabled = ammo_block != ""
+					rounds.tooltip_text = ammo_block
+					caption_action(rounds)
 			"vest":
 				blocked = game.armor_block()
 				entry.line.text = note("Броня %d из %d, жилет даёт %d" % [ceili(game.armor), int(game.economy.config.armor_cap), int(game.economy.config.vest_armor)], blocked)

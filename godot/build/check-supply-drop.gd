@@ -11,6 +11,8 @@ func verify() -> void:
 	var game = load("res://main.tscn").instantiate()
 	root.add_child(game)
 	game.set_physics_process(false)
+	game.set_process(false)
+	game.tutorial = null
 	game.hero_id = "engineer"
 	game.run_seed = 1337
 	game.start_game()
@@ -32,7 +34,7 @@ func verify() -> void:
 	idle_host.game = game
 	var idle_packet := idle_host.build_snapshot()
 	assert(is_equal_approx(CoopWorld.decode_snapshot(idle_packet).supply_preview, plateau))
-	assert(not CoopWorld.decode_snapshot(idle_packet.slice(0, idle_packet.size() - 2)).has("supply_preview"))
+	assert(not CoopWorld.decode_snapshot(idle_packet.slice(0, idle_packet.size() - (25 if game.squad.uses_sos(game) else 2))).has("supply_preview"))
 	idle_host.free()
 	drop.remaining = 0.0
 	drop.step(game, 10.0, false)
@@ -77,11 +79,30 @@ func verify() -> void:
 	assert(game.supply_in_reach() and game.ui.context_action().get("do") == "supplies", "same prompt on keyboard and touch")
 	var wallet: int = game.economy.money
 	game.interact_nearby()
+	assert(not drop.opened and game.economy.money == wallet and game.own_field_task().left == 3.0)
+	game.step_field_tasks(1.3)
+	game.ui.refresh()
+	assert(game.ui.field_panel.visible and game.ui.field_bar.value > 0.0)
+	var args := OS.get_cmdline_user_args()
+	if not args.is_empty():
+		var eye := World.to_3d(point + Vector2(3.6, 3.6), 2.7)
+		game.world.camera.look_at_from_position(eye, World.to_3d(point, 0.55))
+		await process_frame
+		await RenderingServer.frame_post_draw
+		assert(root.get_texture().get_image().save_png(args[0].path_join("field-crate-progress.png")) == OK)
+	game.place_hero(point + Vector2(8, 0))
+	game.step_field_tasks(3.0)
+	assert(game.own_field_task().is_empty() and not drop.opened and game.economy.money == wallet)
+	game.place_hero(point)
+	game.interact_nearby()
+	game.step_field_tasks(2.95)
+	assert(not drop.opened and game.economy.money == wallet)
+	game.step_field_tasks(0.05)
 	var payout: int = game.economy.money - wallet
 	assert(payout >= 45 and payout <= 75 and drop.opened and drop.opened_model.visible and not drop.closed_model.visible)
 	assert(game.medkits == 1 and not drop.marker.visible, "open crate is empty; pistol carrier receives a medkit")
 	hud.refresh_supply(true)
-	assert(not hud.supply_detail.visible and hud.supply_bar.visible and hud.supply_panel.position == hud_position)
+	assert(not hud.supply_detail.visible and hud.supply_bar.visible)
 	assert(is_equal_approx(drop.wait_progress(), 0.07), "forecast starts while the opened model is still visible")
 	var new_wait: float = drop.remaining
 	assert(not game.collect_supply_drop(point) and game.economy.money == wallet + payout, "crate can be claimed once")
@@ -106,7 +127,7 @@ func verify() -> void:
 	var packet := host.build_snapshot()
 	var snapshot := CoopWorld.decode_snapshot(packet)
 	assert(snapshot.supply.id == drop.serial and not snapshot.supply.opened and is_equal_approx(snapshot.supply.x, drop.at.x))
-	var old_format := CoopWorld.decode_snapshot(packet.slice(0, packet.size() - 26))
+	var old_format := CoopWorld.decode_snapshot(packet.slice(0, packet.size() - (49 if game.squad.uses_sos(game) else 26)))
 	assert(not old_format.has("supply"), "tail is optional for older builds")
 	var mirror := Supply.new()
 	mirror.reset(20)
@@ -117,7 +138,7 @@ func verify() -> void:
 	var opened_packet := host.build_snapshot()
 	var opened_snapshot := CoopWorld.decode_snapshot(opened_packet)
 	assert(is_equal_approx(opened_snapshot.supply_preview, 0.07) and opened_snapshot.supply.opened)
-	var opened_legacy := CoopWorld.decode_snapshot(opened_packet.slice(0, opened_packet.size() - 2))
+	var opened_legacy := CoopWorld.decode_snapshot(opened_packet.slice(0, opened_packet.size() - (25 if game.squad.uses_sos(game) else 2)))
 	assert(opened_legacy.supply.opened and not opened_legacy.has("supply_preview"))
 	mirror.apply_state(game, opened_snapshot.supply, false)
 	assert(mirror.opened and not mirror.ready_at(drop.at), "claim is mirrored to clients")

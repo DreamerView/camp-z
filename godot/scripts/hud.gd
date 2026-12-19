@@ -348,6 +348,14 @@ var map_position_panel: PanelContainer
 var map_position_label: Label
 var map_position := Vector2i(1000, 1000)
 var supply_panel: PanelContainer
+const SOS_ACCENT := Color("#6ce89a")
+var sos_seen := 0
+var field_panel: PanelContainer
+var field_label: Label
+var field_bar: ProgressBar
+var sos_panel: PanelContainer
+var sos_detail: Label
+var sos_title: Label
 var supply_status: Label
 var supply_detail: Label
 var supply_bar: ProgressBar
@@ -467,6 +475,7 @@ func bind(source) -> void:
 	make_breach_alert()
 	make_clock()
 	make_supply_panel()
+	make_sos_panel()
 	make_wallet()
 	make_bag()
 	make_prompts()
@@ -589,6 +598,8 @@ func place_breach_alert() -> void:
 		top = maxf(top, quest_panel.position.y + quest_panel.size.y + 6.0)
 	if supply_panel.visible:
 		top = maxf(top, supply_panel.position.y + supply_panel.size.y + 6.0)
+	if sos_panel.visible:
+		top = maxf(top, sos_panel.get_rect().end.y + 6.0)
 	if has_touch and ability_panel.visible:
 		top = maxf(top, ability_panel.position.y + ability_panel.size.y + 6.0)
 	var destination := Vector2(14.0 if has_touch else 26.0, top)
@@ -605,7 +616,7 @@ func refresh_defense(clear: bool) -> void:
 		defense_label.text = progress
 		defense_panel.reset_size()
 	var top := 126.0 if has_touch else 86.0
-	for control in [quest_panel, supply_panel, breach_panel, ability_panel if has_touch else null]:
+	for control in [quest_panel, supply_panel, sos_panel, breach_panel, ability_panel if has_touch else null]:
 		if control != null and control.visible:
 			top = maxf(top, control.get_rect().end.y + 6.0)
 	defense_panel.position = Vector2(14.0 if has_touch else 26.0, top)
@@ -654,6 +665,39 @@ func make_supply_panel() -> void:
 	supply_panel.visibility_changed.connect(place_supply_status)
 
 ## Follow the actual height of the quest, including two-line titles.
+func make_sos_panel() -> void:
+	sos_panel = cluster(Control.PRESET_TOP_LEFT, Style.flat(Color(Style.DARK, 0.84), 9, 5))
+	sos_panel.name = "SOSStatus"
+	var stack := Style.column(sos_panel, 2)
+	sos_title = Style.text(stack, "", 13 if has_touch else 15, SOS_ACCENT, true, 700)
+	sos_detail = Style.text(stack, "", 12 if has_touch else 14, Style.LIGHT, true, 600)
+	sos_panel.hide()
+
+func refresh_sos(clear: bool) -> void:
+	var data: Dictionary = game.sos_state()
+	# Use the same banner slot as day/night, once per SOS on either host or guest.
+	# Leave a pending SOS eligible while a phase banner owns the slot.
+	if clear and game.active and not game.paused and not portrait and not data.is_empty():
+		var number := int(data.number)
+		if number > sos_seen and signal_time <= 0.0 and not night_view.banner.visible:
+			sos_seen = number
+			announce("СИГНАЛ SOS", "Выживший просит помощи", false, SOS_ACCENT)
+	sos_panel.visible = clear and not portrait and not ability_covers_quest() and not data.is_empty()
+	if not sos_panel.visible:
+		return
+	var heading := "SOS · Выживший"
+	if sos_title.text != heading:
+		sos_title.text = heading
+	var line := "%s  ·  %d с" % [coordinates_text(data.at), ceili(data.left)]
+	if sos_detail.text != line:
+		sos_detail.text = line
+	var top := quest_panel.position.y + (quest_panel.size.y if quest_panel.visible else 0.0) + 6.0
+	if supply_panel.visible:
+		top = maxf(top, supply_panel.get_rect().end.y + 6.0)
+	var left := 14.0 if has_touch else 26.0
+	var size_now := sos_panel.get_combined_minimum_size()
+	set_offsets(sos_panel, Vector4(left, top, left + maxf(size_now.x, 190.0 if has_touch else 216.0), top + size_now.y))
+
 func place_supply_status() -> void:
 	var quest_bottom := quest_panel.position.y + (quest_panel.size.y if quest_panel.visible else 0.0)
 	var left := 14.0 if has_touch else 26.0
@@ -671,6 +715,8 @@ static func coordinates_text(at: Vector2) -> String:
 	return "X %d   Y %d" % [coords.x, coords.y]
 
 func reset_supply_hud() -> void:
+	sos_seen = 0
+	sos_panel.hide()
 	supply_seen = 0
 	supply_arrival_time = 0.0
 	supply_panel.hide()
@@ -793,6 +839,30 @@ func make_prompts() -> void:
 	var prompt := Style.row(building_info, 12)
 	building_key = Style.key_cap(prompt, "E", 30).get_node("Letter") as Label
 	building_label = Style.text(prompt, "", 19, Style.LIGHT, true)
+	building_info.hide()
+
+	field_panel = cluster(Control.PRESET_CENTER_BOTTOM, Style.flat(Color(Style.DARK, 0.94), 13, 8))
+	field_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	field_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	var work := Style.column(field_panel, 6)
+	field_label = Style.text(work, "", 15 if has_touch else 17, Style.LIGHT, true, 700)
+	field_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	field_bar = Style.bar(work, SOS_ACCENT, 5)
+	field_bar.custom_minimum_size.x = 200.0
+	field_panel.hide()
+
+func refresh_field_task(clear: bool) -> void:
+	var task: Dictionary = game.own_field_task()
+	field_panel.visible = clear and not portrait and game.active and not game.paused and game.hero_hp > 0.0 and not task.is_empty()
+	if not field_panel.visible:
+		return
+	var rescue: bool = task.kind == "sos"
+	var left := float(task.left)
+	var text := "%s · %.1f с" % ["Спасаем выжившего" if rescue else "Открываем ящик", left]
+	if field_label.text != text:
+		field_label.text = text
+		place_centred(field_panel, -16.0 if has_touch else -104.0)
+	field_bar.value = field_bar.max_value * (1.0 - left / float(game.FIELD_TASK_SECONDS[task.kind]))
 	building_info.hide()
 
 func key_hint(parent: Control, key: String, title: String, action: Callable) -> TapButton:
@@ -1053,6 +1123,8 @@ func context_action() -> Dictionary:
 		return {}
 	if game.rescue_player_nearby() > 0:
 		return {"text": "Помочь" if has_touch else "Помочь напарнику", "do": "revive"}
+	if game.sos_in_reach():
+		return {"text": "Спасти выжившего", "do": "sos"}
 	var wound = game.wounded_nearby()
 	if wound != null:
 		var text := "Помочь"
@@ -1078,7 +1150,7 @@ func context_action() -> Dictionary:
 		if blocked == "" and game.gold < game.fence_segment_price(segment):
 			blocked = "Нужно $%d" % game.fence_segment_price(segment)
 		return {"text": fence_prompt(segment, false), "do": "fence", "disabled": blocked != ""}
-	var person = game.squad.nearby_recruit(game)
+	var person = null if game.squad.uses_sos(game) else game.squad.nearby_recruit(game)
 	if person != null:
 		var role: Dictionary = game.Survivors.ROLES[person.role]
 		var disabled: bool = not game.squad.recruit_block(game, person).is_empty() or game.gold < int(role.cost)
@@ -1134,7 +1206,7 @@ func start_night_from_touch() -> void:
 
 func use_context() -> void:
 	var action := context_action()
-	if action.get("do", "") in ["tent", "building", "supplies", "revive"]:
+	if action.get("do", "") in ["tent", "building", "supplies", "revive", "sos"]:
 		game.interact_nearby()
 	elif action.get("do", "") == "recruit":
 		game.recruit_nearby()
@@ -1248,6 +1320,8 @@ func refresh() -> void:
 	reticle.queue_redraw()
 	night_view.refresh(game)
 	refresh_supply(clear)
+	refresh_sos(clear)
+	refresh_field_task(clear)
 	place_breach_alert()
 	refresh_defense(clear)
 	compass.visible = clear and game.active and not portrait and (game.tutorial == null or not is_day)
@@ -1256,7 +1330,8 @@ func refresh() -> void:
 		var drop: Supply = game.supply_drop
 		var landed := drop.at if game.tutorial == null and drop.loot_left() > 0.0 else Vector2.INF
 		compass.point(atan2(ahead.x, -ahead.z), atan2(-from_camp.x, from_camp.y), from_camp.length() < 14.0)
-		compass.update_markers(game.hero_at, landed)
+		var sos: Dictionary = game.sos_state()
+		compass.update_markers(game.hero_at, landed, sos.get("at", Vector2.INF))
 	if signal_panel.visible:
 		place_signal()
 	refresh_world_status(clear and game.active and not game.paused and not portrait)
@@ -1270,7 +1345,7 @@ func refresh_world_status(clear: bool) -> void:
 	if clear:
 		var aim_box := Vector2(104.0, 68.0) if has_touch else Vector2(152.0, 88.0)
 		keepout.append(Rect2((root.size - aim_box) * 0.5, aim_box))
-		for control: Control in [quest_panel, supply_panel, breach_panel, defense_panel, clock_panel,
+		for control: Control in [quest_panel, supply_panel, sos_panel, breach_panel, defense_panel, clock_panel,
 			compass, map_position_panel, ability_panel, vital_panel, signal_panel, notice_panel,
 			building_info, night_view.banner, night_view.boss_panel]:
 			if control.is_visible_in_tree() and control.modulate.a > 0.1:
@@ -1435,14 +1510,15 @@ func refresh_touch(is_day: bool, clear: bool) -> void:
 	var action := context_action() if clear and not portrait else {}
 	var interacting := not action.is_empty()
 	var blocked: bool = action.get("disabled", false)
-	var show_night := not interacting and touch_night_available(is_day, clear)
+	var working: bool = not game.own_field_task().is_empty()
+	var show_night := not working and not interacting and touch_night_available(is_day, clear)
 	if not show_night:
 		night_pill.cancel_touch()
 	if not interacting or context_button.disabled != blocked or (interacting and context_button.text != action.text):
 		context_button.cancel_touch()
 	# Each plate owns only touches that started on itself. Replacing one cannot forward a held touch.
 	night_pill.visible = show_night
-	context_button.visible = interacting
+	context_button.visible = interacting and not working
 	context_button.disabled = blocked
 	if interacting and context_button.text != action.text:
 		context_button.text = action.text
@@ -1549,12 +1625,13 @@ func place_signal() -> void:
 	if not signal_panel.position.is_equal_approx(start) or not is_equal_approx(signal_panel.size.x, half * 2.0):
 		set_offsets(signal_panel, Vector4(-half, top, half, top))
 
-func announce(title: String, subtitle: String, avoid_supply := false) -> void:
+func announce(title: String, subtitle: String, avoid_supply := false, tint: Color = Style.LIGHT) -> void:
 	signal_avoids_supply = avoid_supply
 	signal_panel.add_theme_stylebox_override("panel", signal_cargo_style if avoid_supply else signal_standard_style)
 	signal_panel.reset_size()
 	signal_title.add_theme_font_size_override("font_size", (22 if has_touch else 27) if avoid_supply else (28 if has_touch else 42))
 	signal_subtitle.add_theme_font_size_override("font_size", (13 if has_touch else 15) if avoid_supply else (15 if has_touch else 18))
+	signal_title.add_theme_color_override("font_color", tint)
 	signal_title.text = title
 	signal_subtitle.text = subtitle
 	signal_panel.modulate.a = 1.0

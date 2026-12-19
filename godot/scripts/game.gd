@@ -287,6 +287,10 @@ var jump_speed := 0.0
 const CAMP_CARE_INTERVAL := 0.25
 const CAMP_CARE_RATE := 0.55
 var camp_care_elapsed := 0.0
+var remote_sos := {}
+const FIELD_TASK_SECONDS := {"sos": 7.0, "supply": 3.0}
+var field_tasks := {}
+var remote_field_tasks := {}
 var hero_hp := 100.0
 var player_wound_left := 0.0
 var player_wound_id := 0
@@ -902,6 +906,9 @@ func start_game() -> void:
 	clear_run()
 	ability.select(Rules.hero_class(hero_id), settings)
 	var hero: Dictionary = Rules.heroes()[hero_id]
+	remote_sos.clear()
+	field_tasks.clear()
+	remote_field_tasks.clear()
 	hero_hp = hero.hp
 	camp_care_elapsed = 0.0
 	player_wound_left = 0.0
@@ -2064,6 +2071,10 @@ func hero_in_medpost_zone() -> bool:
 	return radius > 0.0 and hero_altitude() <= 0.55 and medpost_distance_squared(hero_at) < radius * radius
 
 func recruit_nearby() -> void:
+	if squad.uses_sos(self):
+		if not try_rescue_signal():
+			ui.notice("Ищи зелёную метку SOS на компасе")
+		return
 	if not active or paused or ui.portrait or hero_hp <= 0 or pinned_by != null:
 		return
 	if phase != "day":
@@ -2460,6 +2471,9 @@ func tick(delta: float) -> void:
 		if paused and not coop_active():
 			return
 		supply_drop.step(self, delta, not coop_is_guest())
+		var field_delta := delta / maxf(0.05, frame_time_scale)
+		squad.step_sos(self, field_delta)
+		step_field_tasks(field_delta)
 	var camp_started := qa_timer()
 	step_camp(delta)
 	qa_cost(&"camp_cpu", camp_started)
@@ -5751,7 +5765,7 @@ func interact_nearby() -> void:
 		return
 	if not active or paused:
 		return
-	if try_rescue_nearby():
+	if not own_field_task().is_empty() or try_rescue_nearby() or try_rescue_signal():
 		return
 	if hero_hp <= 0.0:
 		return
@@ -5777,6 +5791,27 @@ func interact_nearby() -> void:
 		var supply_hint := ui.supply_approach_text()
 		ui.notice(supply_hint if not supply_hint.is_empty() else "Подойди к точке взаимодействия у постройки")
 
+func sos_state() -> Dictionary:
+	if coop_is_guest():
+		return remote_sos
+	var unit := squad.sos_unit()
+	return {} if unit == null else {"at": unit.at, "left": unit.sos_left, "id": unit.net_id, "number": squad.sos_sent}
+
+func sos_in_reach() -> bool:
+	if not active or paused or world_paused or hero_hp <= 0.0 or pinned_by != null or camp_menu_open or not wall_ladder.is_empty():
+		return false
+	if coop_is_guest():
+		return not remote_sos.is_empty() and can_reach_rescue_point(hero_at, hero_altitude(), remote_sos.at, 0.0)
+	return squad.can_rescue_sos(self, squad.sos_unit(), hero_at, hero_altitude())
+
+func try_rescue_signal() -> bool:
+	if not sos_in_reach():
+		return false
+	if coop_is_guest():
+		coop_world.request_action("rescue_sos", str(remote_sos.id))
+		return true
+	return begin_field_task("sos", int(sos_state().id))
+
 func supply_in_reach() -> bool:
 	return hero_altitude() < 1.25 and supply_drop.ready_at(hero_at)
 
@@ -5786,7 +5821,72 @@ func claim_supply_nearby() -> bool:
 	if coop_is_guest():
 		coop_world.request_action("supply_drop", str(supply_drop.serial))
 		return true
-	return collect_supply_drop(hero_at)
+	return begin_field_task("supply", supply_drop.serial)
+
+# Keep the countdown on the authority. A request never carries a time or position.
+func field_actor_point(who: int) -> Vector3:
+	if who == 0:
+		if not paused and not ui.portrait and not camp_menu_open and hero_hp > 0.0 and pinned_by == null and wall_ladder.is_empty() and hero_height <= 0.08:
+			return World.to_3d(hero_at, hero_altitude())
+		return Vector3.INF
+	var remote = coop_remotes().get(who)
+	if remote == null or remote.dead or not remote.grounded or remote.age > 1.0 or remote.state_at < 0:
+		return Vector3.INF
+	return World.to_3d(remote.target, remote.height)
+
+func field_target_valid(kind: String, target: int, point: Vector3) -> bool:
+	if not point.is_finite():
+		return false
+	if kind == "sos":
+		var survivor := squad.sos_unit()
+		return survivor != null and survivor.net_id == target and squad.can_rescue_sos(self, survivor, planar(point), point.y)
+	return kind == "supply" and target == supply_drop.serial and point.y < 1.25 and supply_drop.ready_at(planar(point))
+
+func begin_field_task(kind: String, target: int, who := 0) -> bool:
+	if not active or world_paused or coop_is_guest() or not FIELD_TASK_SECONDS.has(kind):
+		return false
+	if field_tasks.has(kind):
+		return int(field_tasks[kind].who) == who and int(field_tasks[kind].target) == target
+	for task in field_tasks.values():
+		if int(task.who) == who:
+			return false
+	if not field_target_valid(kind, target, field_actor_point(who)):
+		return false
+	field_tasks[kind] = {"who": who, "target": target, "left": FIELD_TASK_SECONDS[kind]}
+	return true
+
+func own_field_task() -> Dictionary:
+	if coop_is_guest():
+		var own_id: int = coop_players.client.me
+		for kind in remote_field_tasks:
+			var task: Dictionary = remote_field_tasks[kind]
+			if int(task.who) == own_id:
+				return {"kind": kind, "left": task.left}
+	else:
+		for kind in field_tasks:
+			var task: Dictionary = field_tasks[kind]
+			if int(task.who) == 0:
+				return {"kind": kind, "left": task.left}
+	return {}
+
+func step_field_tasks(delta: float) -> void:
+	if not active or world_paused or coop_is_guest() or field_tasks.is_empty():
+		return
+	for kind in field_tasks.keys():
+		var task: Dictionary = field_tasks[kind]
+		var who := int(task.who)
+		var point := field_actor_point(who)
+		if not field_target_valid(kind, int(task.target), point):
+			field_tasks.erase(kind)
+			continue
+		task.left = maxf(0.0, float(task.left) - delta)
+		if task.left > 0.001:
+			continue
+		field_tasks.erase(kind)
+		if kind == "supply":
+			collect_supply_drop(planar(point), who)
+		elif squad.rescue_sos(self, squad.sos_unit(), planar(point), point.y, who) and who != 0 and coop_is_host():
+			coop_world.client.send_direct(who, CoopClient.EVENT, var_to_bytes({"e": "sos_rescued"}))
 
 func collect_supply_drop(point: Vector2, player_id := 0) -> bool:
 	if not active or world_paused or coop_is_guest():

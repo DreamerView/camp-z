@@ -12,6 +12,7 @@ const Difficulty = preload("res://scripts/run_difficulty.gd")
 const Rules = preload("res://scripts/rules.gd")
 const World = preload("res://scripts/world.gd")
 const Survivors = preload("res://scripts/survivor_config.gd")
+const Squad = preload("res://scripts/squad.gd")
 const ActorPose = preload("res://scripts/actor_pose.gd")
 # (game.gd is reached through the bound instance, never preloaded: it names this class, and a preload
 # cycle back into it breaks its compilation.)
@@ -28,6 +29,9 @@ const ShellBoss = preload("res://scripts/night/shell_boss.gd")
 const WaveClock = preload("res://scripts/night/wave_director.gd")
 const SUPPLY_TAIL := 0xDA
 const SUPPLY_PREVIEW_TAIL := 0xDB
+const SOS_TAIL := 0xDC
+const FIELD_TASK_TAIL := 0xDD
+var latest_sos_progress := {}
 const ANIM_ROLES := ["", "strike", "swipe", "jump_attack", "maul"]
 const ANIM_INDEX := {"strike": 1, "swipe": 2, "jump_attack": 3, "maul": 4}
 
@@ -89,6 +93,7 @@ var player_rescue_tokens: Dictionary = {}
 
 func clear_all() -> void:
 	player_rescue_tokens.clear()
+	latest_sos_progress.clear()
 	compass_attacks.clear()
 	for id in enemy_proxies:
 		var e = enemy_proxies[id]
@@ -415,6 +420,8 @@ func build_snapshot(advance_seq := true) -> PackedByteArray:
 			flags |= 2
 		if pair[1]:
 			flags |= 4
+		if unit.sos_left > 0.0:
+			flags |= 16
 		if unit.role == CampGuards.ROLE and unit.down > 0.0 and is_finite(unit.down) and is_instance_valid(unit.model) and unit.model.visible:
 			flags |= 8
 		var model := String(unit.spec.get("model", ""))
@@ -451,6 +458,23 @@ func build_snapshot(advance_seq := true) -> PackedByteArray:
 	if supply.is_empty() or supply.opened:
 		out.put_u8(SUPPLY_PREVIEW_TAIL)
 		out.put_u8(roundi(game.supply_drop.wait_progress() * 100.0))
+	var survivor = game.squad.sos_unit()
+	if game.squad.uses_sos(game):
+		out.put_u8(SOS_TAIL)
+		out.put_u32(survivor.net_id if survivor != null else 0)
+		out.put_float(survivor.at.x if survivor != null else 0.0)
+		out.put_float(survivor.at.y if survivor != null else 0.0)
+		out.put_float(survivor.sos_left if survivor != null else 0.0)
+		out.put_u8(game.squad.sos_sent)
+		out.put_u8(game.squad.sos_mask)
+		out.put_float(game.squad.sos_wait)
+	if not game.field_tasks.is_empty() and client != null:
+		out.put_u8(FIELD_TASK_TAIL)
+		for kind in ["sos", "supply"]:
+			var task: Dictionary = game.field_tasks.get(kind, {})
+			var who := int(task.get("who", 0))
+			out.put_u32(client.me if who == 0 else who)
+			out.put_float(float(task.get("left", 0.0)))
 	return out.data_array
 
 static func enemy_kind(index: int) -> String:
@@ -516,7 +540,30 @@ static func decode_snapshot(data: PackedByteArray) -> Dictionary:
 				tail = 0
 		if tail == SUPPLY_PREVIEW_TAIL:
 			snap["supply_preview"] = minf(r.get_u8(), 94.0) / 100.0
+			tail = r.get_u8() if r.get_available_bytes() > 0 else 0
+		if tail == SOS_TAIL and r.get_available_bytes() >= 22:
+			var id := int(r.get_u32())
+			var at := Vector2(r.get_float(), r.get_float())
+			var left := r.get_float()
+			var sent := mini(r.get_u8(), Squad.SOS_SIGNAL_LIMIT)
+			var mask := int(r.get_u8()) & ((1 << Rules.FIGHTERS.size()) - 1)
+			var wait := r.get_float()
+			snap["sos_progress"] = {"sent": sent, "mask": mask, "wait": clampf(wait, 0.0, 90.0) if is_finite(wait) else 28.0}
+			if id > 0 and sent > 0 and at.is_finite() and Rules.WORLD.has_point(at) and left > 0.0 and left <= Squad.SOS_DURATION:
+				snap["sos"] = {"id": id, "at": at, "left": left, "number": sent}
+			tail = r.get_u8() if r.get_available_bytes() > 0 else 0
+		if tail == FIELD_TASK_TAIL and r.get_available_bytes() >= 16:
+			var jobs := {}
+			for kind in ["sos", "supply"]:
+				var who := int(r.get_u32())
+				var seconds := r.get_float()
+				if who > 0 and is_finite(seconds) and seconds > 0.0 and seconds <= float(game_task_seconds(kind)):
+					jobs[kind] = {"who": who, "left": seconds}
+			snap["field_tasks"] = jobs
 	return snap
+
+static func game_task_seconds(kind: String) -> float:
+	return 7.0 if kind == "sos" else 3.0
 
 func _on_world(from: int, data: PackedByteArray) -> void:
 	if is_guest() and game.active and from == client.host:
@@ -610,7 +657,11 @@ func _host_do_request(from: int, msg: Dictionary) -> void:
 		"hire":
 			game.hire_staff(id, int(msg.get("slot", -1)))
 		"recruit":
-			_host_recruit(from, msg)
+			if not game.squad.uses_sos(game):
+				_host_recruit(from, msg)
+		"rescue_sos":
+			if from != client.me and client.players.has(from) and _rate_ok(req_windows, from, 8) and id.is_valid_int():
+				game.begin_field_task("sos", int(id), from)
 		"revive_player":
 			var token = msg.get("slot", 0)
 			if from != client.me and client.players.has(from) and token is int and _rate_ok(req_windows, from, 8) and id.is_valid_int():
@@ -619,9 +670,8 @@ func _host_do_request(from: int, msg: Dictionary) -> void:
 			if from != client.me and client.players.has(from) and _rate_ok(req_windows, from, 8) and id.is_valid_int() and int(id) > 0:
 				game.revive_guard_for_guest(from, int(id))
 		"supply_drop":
-			if _rate_ok(req_windows, from, 8) and id.is_valid_int() and int(id) == game.supply_drop.serial:
-				# Use the host's last position for this guest, never the coordinates in a request.
-				game.collect_supply_drop(game.remote_hero_at(from), from)
+			if from != client.me and client.players.has(from) and _rate_ok(req_windows, from, 8) and id.is_valid_int():
+				game.begin_field_task("supply", int(id), from)
 		"weapon", "ammo", "armor", "medkit":
 			_host_charge(from, msg)
 
@@ -819,6 +869,9 @@ func _on_event(from: int, event: Dictionary) -> void:
 		"perimeter_alert":
 			if is_guest() and from == client.host and int(event.get("night", 0)) == game.night:
 				game.show_perimeter_alert(int(event.get("side", -1)), bool(event.get("gate", false)))
+		"sos_rescued":
+			if is_guest() and from == client.host and game.active:
+				game.ui.notice("Выживший спасён и вступил в отряд")
 		"day_begin":
 			if is_guest() and from == client.host:
 				var incoming := int(event.get("night", game.night))
@@ -931,6 +984,9 @@ func apply_snapshot(data: PackedByteArray) -> bool:
 	if seq >= last_seq:
 		game.supply_drop.apply_state(game, snap.get("supply", {}))
 		game.supply_drop.remote_wait = float(snap.get("supply_preview", -1.0))
+		game.remote_sos = snap.get("sos", {})
+		game.remote_field_tasks = snap.get("field_tasks", {})
+		latest_sos_progress = snap.get("sos_progress", {})
 	if last_seq >= 0 and seq > last_seq + 1:
 		missed_snapshots += seq - last_seq - 1
 	if seq > last_seq:
@@ -1124,7 +1180,8 @@ func build_handover_parts() -> Array:
 		"next_enemy": game.next_enemy_id,
 		"supply": game.supply_drop.state(), "supply_rng": game.supply_drop.rng.state,
 		"supply_remaining": game.supply_drop.remaining, "supply_serial": game.supply_drop.serial,
-		"supply_wait_total": game.supply_drop.wait_total}
+		"supply_wait_total": game.supply_drop.wait_total, "sos_wait": game.squad.sos_wait,
+		"sos_sent": game.squad.sos_sent, "sos_mask": game.squad.sos_mask}
 	var parts: Array = []
 	var foe_parts: int = maxi(1, ceili(float(foes.size()) / 20.0))
 	var unit_parts: int = maxi(1, ceili(float(units.size()) / 6.0))
@@ -1141,6 +1198,7 @@ func _handover_fighter(unit, kind: int, slot: int) -> Dictionary:
 		"spec": unit.spec.duplicate(), "at": [unit.at.x, unit.at.y], "floor": unit.floor_height,
 		"heading": [unit.heading.x, unit.heading.y], "hp": unit.hp, "armor": unit.armor,
 		"down": unit.down, "discovered": unit.discovered, "has_bar": unit.bar != null,
+		"sos_left": unit.sos_left, "escort_player": unit.escort_player,
 		"post": [unit.post.x, unit.post.y] if unit.post.is_finite() else []}
 
 func _handover_complete() -> bool:
@@ -1223,6 +1281,10 @@ func apply_dump(data: Dictionary) -> void:
 		unit.hp = float(fd.hp)
 		unit.armor = float(fd.armor)
 		unit.down = float(fd.down)
+		unit.sos_left = float(fd.get("sos_left", 0.0))
+		unit.escort_player = int(fd.get("escort_player", 0))
+		if unit.sos_left > 0.0:
+			game.squad.show_wound(unit, true)
 		unit.discovered = bool(fd.discovered)
 		if (fd.post as Array).size() == 2:
 			unit.post = Vector2(float(fd.post[0]), float(fd.post[1]))
@@ -1233,6 +1295,9 @@ func apply_dump(data: Dictionary) -> void:
 		if unit.role == CampGuards.ROLE and unit.down > 0.0 and is_finite(unit.down):
 			game.squad.show_wound(unit, true)
 		max_fighter = maxi(max_fighter, int(fd.id))
+	game.squad.sos_wait = float(data.get("sos_wait", 28.0))
+	game.squad.sos_sent = int(data.get("sos_sent", 0))
+	game.squad.sos_mask = int(data.get("sos_mask", 0))
 	var phase: Dictionary = data.get("phase", {})
 	game.remaining = int(phase.get("remaining", game.remaining))
 	game.bosses_left = int(phase.get("bosses", game.bosses_left))
@@ -1335,6 +1400,9 @@ func reconstruct_takeover() -> void:
 		if e.retreating:
 			game.begin_enemy_retreat(e)
 		game.next_enemy_id = maxi(game.next_enemy_id, e.net_id + 1)
+	game.squad.sos_wait = float(latest_sos_progress.get("wait", 28.0))
+	game.squad.sos_sent = int(latest_sos_progress.get("sent", 0))
+	game.squad.sos_mask = int(latest_sos_progress.get("mask", 0))
 	var converted := fighter_proxies.duplicate()
 	fighter_proxies.clear()
 	for id in converted:
@@ -1359,6 +1427,8 @@ func reconstruct_takeover() -> void:
 			unit.down = CampGuards.RESCUE_WINDOW * 0.5 # fallback takeover; full handover carries the exact timer
 		if int(meta.get("kind", 0)) == 2:
 			unit.discovered = bool(meta.get("discovered", false))
+			if bool(meta.get("sos", false)):
+				unit.sos_left = float(game.remote_sos.get("left", 0.0))
 		if int(meta.get("kind", 0)) == 3:
 			unit.route_index = int(meta.get("slot", 0))
 			game.camp_guards.route = game.camp_config.patrol_route(game.camp.camp_level)
@@ -1481,9 +1551,10 @@ func _update_fighter_proxy(unit, rec: Dictionary) -> void:
 	meta.slot = int(rec.get("slot", 65535))
 	meta.role = str(rec.get("role", ""))
 	meta.wounded = meta.down and (int(rec.flags) & 8 != 0) and meta.kind in [3, 4]
+	meta.sos = int(rec.flags) & 16 != 0 and meta.kind == 2
 	unit.role = meta.role
 	unit.down = 1.0 if meta.wounded else 0.0 # guest uses the host flag, never a local bleed-out clock
-	game.squad.show_wound(unit, meta.wounded)
+	game.squad.show_wound(unit, meta.wounded or meta.sos)
 	unit.floor_height = float(rec.floor)
 	unit.hp = unit.max_hp * float(rec.hp_share) / 255.0
 	unit.armor = unit.max_armor * float(rec.armor_share) / 255.0
@@ -1537,6 +1608,6 @@ func _step_guest(delta: float) -> void:
 			meta.discovered = meta.discovered or (game.phase == "day"
 				and unit.at.distance_squared_to(game.hero_at) < 64.0
 				and absf(game.hero_altitude() - unit.floor_height) <= 0.65)
-			visible = visible and meta.discovered
+			visible = visible and (meta.discovered or bool(meta.get("sos", false)))
 		unit.model.visible = visible
 		fighter_meta[id] = meta

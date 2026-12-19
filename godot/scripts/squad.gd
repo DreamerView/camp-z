@@ -24,6 +24,8 @@ class Fighter:
 	var at: Vector2
 	var floor_height := 0.0
 	var discovered := false
+	var sos_left := 0.0
+	var escort_player := 0
 	var model: Node3D
 	var pose: ActorPose          # fallback when the model has no humanoid rig or there is no library
 	var anim: CrowdAnimator
@@ -78,6 +80,82 @@ var navigation := AStarGrid2D.new()
 var navigation_dirty := true
 ## Followers the camp's barracks add to the role's limit (Game.camp_squad_bonus, set when the camp's view changes).
 var extra_followers := 0
+const SOS_DURATION := 50.0
+const SOS_TEAM_LIMIT := 3
+const SOS_SIGNAL_LIMIT := 3
+var sos_wait := INF
+var sos_sent := 0
+var sos_mask := 0
+
+func uses_sos(game) -> bool:
+	return not Rules.TOWN_ENABLED and game.tutorial == null
+
+func sos_unit() -> Fighter:
+	for unit in waiting:
+		if unit.sos_left > 0.0:
+			return unit
+	return null
+
+func step_sos(game, delta: float) -> void:
+	if not uses_sos(game) or not game.active or game.coop_is_guest():
+		return
+	var suspect := sos_unit()
+	if suspect != null:
+		suspect.sos_left = maxf(0.0, suspect.sos_left - delta)
+		if suspect.sos_left <= 0.0:
+			waiting.erase(suspect)
+			suspect.model.queue_free()
+			sos_wait = encounter_rng.randf_range(48.0, 90.0)
+			game.ui.notice("SOS: сигнал потерян")
+		return
+	if sos_sent >= SOS_SIGNAL_LIMIT or fighters.size() >= SOS_TEAM_LIMIT:
+		return
+	sos_wait -= delta
+	if sos_wait > 0.0:
+		return
+	var count := waiting.size()
+	spawn_recruit(game, "follower", false)
+	if waiting.size() <= count:
+		sos_wait = encounter_rng.randf_range(8.0, 16.0)
+		return
+	var unit := waiting[-1]
+	for i in Rules.FIGHTERS.size():
+		if unit.spec.model == Rules.FIGHTERS[i].model:
+			sos_mask |= 1 << i
+			break
+	sos_sent += 1
+	unit.hp = 0.0
+	unit.armor = 0.0
+	unit.sos_left = SOS_DURATION
+	show_wound(unit, true)
+
+func can_rescue_sos(game, unit: Fighter, at: Vector2, height: float) -> bool:
+	return unit != null and unit.sos_left > 0.0 and fighters.size() < SOS_TEAM_LIMIT \
+		and game.can_reach_rescue_point(at, height, unit.at, unit.floor_height)
+
+func rescue_sos(game, unit: Fighter, at: Vector2, height: float, escort_id := 0) -> bool:
+	if not can_rescue_sos(game, unit, at, height) or not sign_recruit(game, unit):
+		return false
+	unit.sos_left = 0.0
+	unit.escort_player = escort_id
+	unit.hp = unit.max_hp * 0.5
+	show_wound(unit, false)
+	show_bar(unit)
+	sos_wait = encounter_rng.randf_range(48.0, 90.0)
+	game.ui.notice("Выживший спасён и вступил в отряд")
+	return true
+
+func escort(game, unit: Fighter):
+	return game.coop_remotes().get(unit.escort_player, null) if unit.escort_player > 0 else null
+
+func formation_anchor(game, unit: Fighter) -> Vector2:
+	var remote = escort(game, unit)
+	return remote.at if remote != null and not remote.dead else game.squad_anchor()
+
+func formation_facing(game, unit: Fighter) -> Vector2:
+	var remote = escort(game, unit)
+	return Vector2(sin(remote.yaw), cos(remote.yaw)) if remote != null and not remote.dead else game.squad_facing()
+
 var occupied_navigation_cells: Dictionary[Vector2i, bool] = {}
 
 func hide_recruits(game, run_seed: int) -> void:
@@ -87,11 +165,16 @@ func hide_recruits(game, run_seed: int) -> void:
 	else:
 		encounter_rng.seed = run_seed
 		combat_rng.seed = run_seed ^ 0x41A7
+	if uses_sos(game):
+		sos_wait = encounter_rng.randf_range(18.0, 42.0)
+		return
 	spawn_recruit(game, "follower", true)
 	for slot in range(1, Survivors.START_COUNT):
 		spawn_recruit(game, roll_role(), slot > 1 and encounter_rng.randf() < Survivors.INDOOR_CHANCE)
 
 func dawn(game) -> void:
+	if uses_sos(game):
+		return
 	for index in range(waiting.size() - 1, -1, -1):
 		var unit := waiting[index]
 		if game.night - unit.since_day >= Survivors.DAYS_AVAILABLE:
@@ -147,10 +230,13 @@ func spawn_recruit(game, role: String, indoors: bool) -> void:
 	var spec: Dictionary
 	if role == "follower":
 		var variants: Array = []
-		for option in Rules.FIGHTERS:
+		for i in Rules.FIGHTERS.size():
+			var option: Dictionary = Rules.FIGHTERS[i]
+			if uses_sos(game) and sos_mask & (1 << i) != 0:
+				continue
 			if not fighters.any(func(unit): return unit.spec == option) and not waiting.any(func(unit): return unit.spec == option):
 				variants.append(option)
-		if variants.is_empty() and fighters.size() + waiting.size() < role_limit(role):
+		if not uses_sos(game) and variants.is_empty() and fighters.size() + waiting.size() < role_limit(role):
 			# the barracks' extra place: more followers than kinds, so a kind may come twice (its own copy)
 			variants = Rules.FIGHTERS.map(func(option: Dictionary) -> Dictionary: return option.duplicate())
 		if variants.is_empty():
@@ -257,6 +343,8 @@ static func in_recruit_room(unit: Fighter, at: Vector2) -> bool:
 	return room.has_point(Homes.local_point(site, at))
 
 func recruit_block(game, unit: Fighter) -> String:
+	if unit.sos_left > 0.0:
+		return "Отряд полон" if fighters.size() >= SOS_TEAM_LIMIT else ""
 	if game.phase != "day":
 		return "Найм доступен днём"
 	if not game.camp_operational():
@@ -311,6 +399,9 @@ func reset() -> void:
 	fighters.clear()
 	guards.clear()
 	waiting.clear()
+	sos_wait = INF
+	sos_sent = 0
+	sos_mask = 0
 	navigation_dirty = true
 
 func step(game, delta: float) -> void:
@@ -319,18 +410,19 @@ func step(game, delta: float) -> void:
 	var altitude: float = game.hero_altitude()
 	for person in waiting:
 		var close: bool = person.at.distance_squared_to(game.hero_at) < 64.0
-		var visible: bool = game.phase == "day" and (person.discovered or (close and absf(altitude - person.floor_height) <= 0.65 and in_recruit_room(person, game.hero_at)))
+		var visible: bool = person.sos_left > 0.0 or (game.phase == "day" and (person.discovered or (close and absf(altitude - person.floor_height) <= 0.65 and in_recruit_room(person, game.hero_at))))
 		if person.model.visible != visible:
 			person.model.visible = visible
-		if close and visible and person.anim != null:
+		if visible and (close or person.sos_left > 0.0) and person.anim != null:
 			person.anim.move(0.0, delta)
 	for slot in fighters.size():
 		var unit := fighters[slot]
-		var home: Vector2 = game.resolve_ground_actor(slot_position(game, slot), RADIUS, 0.0)
-		var anchor: Vector2 = game.squad_anchor()
+		var anchor := formation_anchor(game, unit)
+		var face := formation_facing(game, unit)
+		var home: Vector2 = game.resolve_ground_actor(anchor + face.rotated(2.02 + float(slot) * 2.39996) * (1.68 + float(slot) * 0.25), RADIUS, 0.0)
 		if game.camp_gated() and game.inside_gates(home) != game.inside_gates(anchor):
 			# the hero stands by the fence and his slot falls on its far side: the place beside him instead
-			home = game.resolve_ground_actor(anchor - game.squad_facing() * 0.9, RADIUS, 0.0)
+			home = game.resolve_ground_actor(anchor - face * 0.9, RADIUS, 0.0)
 		if unit.down > 0:
 			# a broken camp takes no one back: the fallen wait (at the end of their count) until it is mended
 			unit.down = maxf(unit.down - delta, 0.0 if game.camp_operational() else WAIT_FOR_CAMP)
@@ -532,13 +624,13 @@ func keep_formation(game, unit: Fighter, home: Vector2, delta: float) -> void:
 	# nearest first, sight lines only until one is clear (Game.nearest_target)
 	for item in game.in_range(unit.at, float(unit.spec.sight)):
 		var enemy = game.enemies[int(item.y)]
-		if enemy.hp > 0 and game.hero_at.distance_squared_to(enemy.at) < LEASH * LEASH and can_see(game, unit, enemy.at, game.aim_height(enemy, 1.05)):
+		if enemy.hp > 0 and formation_anchor(game, unit).distance_squared_to(enemy.at) < LEASH * LEASH and can_see(game, unit, enemy.at, game.aim_height(enemy, 1.05)):
 			unit.enemy = enemy
 			return
 
 func handle_target(game, unit: Fighter, home: Vector2, delta: float) -> void:
 	var enemy = unit.enemy
-	if enemy.hp <= 0 or game.hero_at.distance_squared_to(enemy.at) > LEASH * LEASH:
+	if enemy.hp <= 0 or formation_anchor(game, unit).distance_squared_to(enemy.at) > LEASH * LEASH:
 		order_return(unit)
 		return
 	var visible := can_see(game, unit, enemy.at, game.aim_height(enemy, 1.05))

@@ -155,7 +155,7 @@ func verify() -> void:
 	assert(ui.camp_menu.tab == "shop" and ui.camp_menu.pages.shop.visible and not ui.camp_menu.pages.camp.visible)
 	ui.camp_menu.gear["weapon:shotgun"].act.pressed.emit()
 	assert(game.weapon == "shotgun" and game.weapons.has("shotgun"))
-	assert(ui.camp_menu.gear["ammo:shotgun"].card.visible and not ui.camp_menu.gear["ammo:m4"].card.visible)
+	assert(ui.camp_menu.gear["ammo:shotgun"].act.visible and not ui.camp_menu.gear["ammo:m4"].act.visible)
 	game.set_camp_menu(false)
 	ui.refresh()
 	assert(not ui.camp_menu.visible and ui.fire_button.visible)

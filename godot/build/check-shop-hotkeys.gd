@@ -37,6 +37,16 @@ func verify() -> void:
 	assert(journal.last_purchases.get("shop") == "weapon:shotgun")
 	assert(journal.repeat_button() == null, "a weapon already in the kit must not be bought twice")
 	assert(journal.gear["ammo:shotgun"].act.text.begins_with("[G]"), "newly available ammo has a stable key")
+	assert(journal.gear["ammo:shotgun"].act.text.contains("Купить патроны"))
+	assert(journal.gear["weapon:shotgun"].line.text.contains("Оружие уже куплено"))
+	assert(journal.gear["ammo:shotgun"].act.get_parent() == journal.gear["weapon:shotgun"].act.get_parent(), "shared card")
+	assert(journal.gear["ammo:shotgun"].act.get_index() < journal.gear["weapon:shotgun"].act.get_index(), "ammo is the primary action")
+	var args := OS.get_cmdline_user_args()
+	if not args.is_empty():
+		journal.scroll.ensure_control_visible(journal.gear["weapon:shotgun"].card)
+		await process_frame
+		await RenderingServer.frame_post_draw
+		assert(root.get_texture().get_image().save_png(args[0].path_join("armory-owned-ammo.png")) == OK)
 	game.reserves["shotgun"] = 0
 	journal.refresh()
 	var pack_price: int = game.ammo_price("shotgun")

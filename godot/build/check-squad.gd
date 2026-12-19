@@ -38,94 +38,93 @@ func verify() -> void:
 	game.start_game()
 	game.set_physics_process(false)
 	game.sound_on = false
-	assert(game.squad.fighters.is_empty() and game.squad.waiting.size() == 3)
-	var initial_gold: int = game.gold
-	game.recruit_nearby()
-	assert(game.gold == initial_gold and game.squad.fighters.is_empty(), "camp is too far from the recruits")
-	var key := InputEventKey.new()
-	key.physical_keycode = KEY_J
-	key.pressed = true
-	if not Rules.TOWN_ENABLED:
-		check_forest_recruits(game, key)
-	var distributions := {}
-	for run_seed in ([19, 24, 31, 43, 53, 77] if Rules.TOWN_ENABLED else []):
-		game.run_seed = run_seed
-		game.start_game()
-		var houses := {}
-		for unit in game.squad.waiting:
-			assert(not unit.discovered and not unit.model.visible)
-			if unit.home_plot.is_empty():
-				continue
-			var house: Array = unit.home_plot[0]
-			assert(not houses.has(house[0]))
-			assert(Homes.RECRUIT_SPOTS[house[0]].any(func(spot): return Homes.site_point(house, spot).is_equal_approx(unit.at)))
-			houses[house[0]] = true
-		assert(not houses.is_empty())
-		var ordered := houses.keys()
-		ordered.sort()
-		distributions[str(ordered)] = true
-	assert(distributions.size() > 1 or not Rules.TOWN_ENABLED, "occupied houses change with the run seed")
-	for site in (Homes.HOUSES if Rules.TOWN_ENABLED else []):
-		for point: Vector2 in Homes.RECRUIT_SPOTS[site[0]]:
-			game.start_game()
-			for generated in game.squad.waiting:
-				generated.model.queue_free()
-			game.squad.waiting.clear()
-			var person: Squad.Fighter = game.squad.place_recruit(game, site, point, Rules.FIGHTERS[0])
-			var porch := Homes.site_point(site, Homes.ENTRANCES[site[0]][0])
-			game.place_hero(porch)
-			game.hero_floor = person.floor_height
-			game.squad.step(game, 1.0 / 30.0)
-			assert(not person.discovered and not person.model.visible and game.squad.nearby_recruit(game) == null,
-				site[0] + " gives no recruit marker or model at the entrance")
-			assert(game.resolve_ground_actor(person.at, Squad.RADIUS, person.floor_height).distance_to(person.at) < 0.12,
-				site[0] + " has space for the waiting fighter")
-			walk_inside(game, person, site[0])
-			game.gold = Rules.RECRUIT_COST - 1
-			assert(game.squad.nearby_recruit(game) == person and person.discovered, site[0] + " offers a recruit in the house")
-			game._unhandled_input(key)
-			assert(game.gold == Rules.RECRUIT_COST - 1 and game.squad.fighters.is_empty())
-			game.gold = Rules.RECRUIT_COST
-			game._unhandled_input(key)
-			assert(game.gold == 0 and game.squad.fighters == [person] and not game.squad.waiting.has(person))
-			game._unhandled_input(key)
-			assert(game.squad.fighters.size() == 1, "the same fighter cannot be bought twice")
-			var outside: Vector2 = Homes.ENTRANCES[site[0]][1]
-			game.place_hero(outside)
-			for frame in 480:
-				game.squad.step(game, 1.0 / 30.0)
-				if person.at.distance_to(outside) < 3.0:
-					break
-			assert(person.at.distance_to(outside) < 3.0, "%s fighter exits from %s: %s -> %s" % [site[0], point, person.at, outside])
-	game.start_game()
-	var first: Squad.Fighter = game.squad.waiting[0]
-	var role := (Rules.FIGHTERS.find(first.spec) + 1) % Rules.FIGHTERS.size()
-	game.gold = 200
-	move_inside(game, first)
-	game._unhandled_input(key)
-	assert(game.squad.fighters == [first])
-	var second: Squad.Fighter
 	if Rules.TOWN_ENABLED:
-		var house: Array = first.home_plot[0]
-		second = game.squad.place_recruit(game, house, Homes.RECRUIT_SPOTS[house[0]][0], Rules.FIGHTERS[role])
-	else:
-		second = game.squad.place_outdoors(game, Rules.FIGHTERS[role], game.resolve_ground_actor(Rules.CAMP_AT + Survivors.OUTDOOR_CAMP[5], Squad.RADIUS, 0.0))
-	game.hurt_structure("hq", 99999.0)
-	move_inside(game, second)
-	var before_repair: int = game.gold
-	game._unhandled_input(key)
-	assert(second.discovered and game.squad.waiting.has(second) and game.gold == before_repair)
-	assert(game.squad.fighters == [first] and game.squad.active(first), "fall of the camp keeps the current fighter")
-	assert(not game.squad.sign_recruit(game, second), "camp gate applies to the squad transaction as well")
-	game.place_hero(game.camp_level().interact_point())
-	game.repair_structure("hq")
-	assert(game.camp_operational())
-	var before_second: int = game.gold
-	move_inside(game, second)
-	game._unhandled_input(key)
-	assert(game.squad.fighters == [first, second] and game.gold == before_second - Rules.RECRUIT_COST)
-	game.start_game()
-	assert(game.squad.fighters.is_empty() and game.squad.waiting.size() == 3)
+		assert(game.squad.fighters.is_empty() and game.squad.waiting.size() == 3)
+		var initial_gold: int = game.gold
+		game.recruit_nearby()
+		assert(game.gold == initial_gold and game.squad.fighters.is_empty(), "camp is too far from the recruits")
+		var key := InputEventKey.new()
+		key.physical_keycode = KEY_J
+		key.pressed = true
+		var distributions := {}
+		for run_seed in ([19, 24, 31, 43, 53, 77] if Rules.TOWN_ENABLED else []):
+			game.run_seed = run_seed
+			game.start_game()
+			var houses := {}
+			for unit in game.squad.waiting:
+				assert(not unit.discovered and not unit.model.visible)
+				if unit.home_plot.is_empty():
+					continue
+				var house: Array = unit.home_plot[0]
+				assert(not houses.has(house[0]))
+				assert(Homes.RECRUIT_SPOTS[house[0]].any(func(spot): return Homes.site_point(house, spot).is_equal_approx(unit.at)))
+				houses[house[0]] = true
+			assert(not houses.is_empty())
+			var ordered := houses.keys()
+			ordered.sort()
+			distributions[str(ordered)] = true
+		assert(distributions.size() > 1 or not Rules.TOWN_ENABLED, "occupied houses change with the run seed")
+		for site in (Homes.HOUSES if Rules.TOWN_ENABLED else []):
+			for point: Vector2 in Homes.RECRUIT_SPOTS[site[0]]:
+				game.start_game()
+				for generated in game.squad.waiting:
+					generated.model.queue_free()
+				game.squad.waiting.clear()
+				var person: Squad.Fighter = game.squad.place_recruit(game, site, point, Rules.FIGHTERS[0])
+				var porch := Homes.site_point(site, Homes.ENTRANCES[site[0]][0])
+				game.place_hero(porch)
+				game.hero_floor = person.floor_height
+				game.squad.step(game, 1.0 / 30.0)
+				assert(not person.discovered and not person.model.visible and game.squad.nearby_recruit(game) == null,
+					site[0] + " gives no recruit marker or model at the entrance")
+				assert(game.resolve_ground_actor(person.at, Squad.RADIUS, person.floor_height).distance_to(person.at) < 0.12,
+					site[0] + " has space for the waiting fighter")
+				walk_inside(game, person, site[0])
+				game.gold = Rules.RECRUIT_COST - 1
+				assert(game.squad.nearby_recruit(game) == person and person.discovered, site[0] + " offers a recruit in the house")
+				game._unhandled_input(key)
+				assert(game.gold == Rules.RECRUIT_COST - 1 and game.squad.fighters.is_empty())
+				game.gold = Rules.RECRUIT_COST
+				game._unhandled_input(key)
+				assert(game.gold == 0 and game.squad.fighters == [person] and not game.squad.waiting.has(person))
+				game._unhandled_input(key)
+				assert(game.squad.fighters.size() == 1, "the same fighter cannot be bought twice")
+				var outside: Vector2 = Homes.ENTRANCES[site[0]][1]
+				game.place_hero(outside)
+				for frame in 480:
+					game.squad.step(game, 1.0 / 30.0)
+					if person.at.distance_to(outside) < 3.0:
+						break
+				assert(person.at.distance_to(outside) < 3.0, "%s fighter exits from %s: %s -> %s" % [site[0], point, person.at, outside])
+		game.start_game()
+		var first: Squad.Fighter = game.squad.waiting[0]
+		var role := (Rules.FIGHTERS.find(first.spec) + 1) % Rules.FIGHTERS.size()
+		game.gold = 200
+		move_inside(game, first)
+		game._unhandled_input(key)
+		assert(game.squad.fighters == [first])
+		var second: Squad.Fighter
+		if Rules.TOWN_ENABLED:
+			var house: Array = first.home_plot[0]
+			second = game.squad.place_recruit(game, house, Homes.RECRUIT_SPOTS[house[0]][0], Rules.FIGHTERS[role])
+		else:
+			second = game.squad.place_outdoors(game, Rules.FIGHTERS[role], game.resolve_ground_actor(Rules.CAMP_AT + Survivors.OUTDOOR_CAMP[5], Squad.RADIUS, 0.0))
+		game.hurt_structure("hq", 99999.0)
+		move_inside(game, second)
+		var before_repair: int = game.gold
+		game._unhandled_input(key)
+		assert(second.discovered and game.squad.waiting.has(second) and game.gold == before_repair)
+		assert(game.squad.fighters == [first] and game.squad.active(first), "fall of the camp keeps the current fighter")
+		assert(not game.squad.sign_recruit(game, second), "camp gate applies to the squad transaction as well")
+		game.place_hero(game.camp_level().interact_point())
+		game.repair_structure("hq")
+		assert(game.camp_operational())
+		var before_second: int = game.gold
+		move_inside(game, second)
+		game._unhandled_input(key)
+		assert(game.squad.fighters == [first, second] and game.gold == before_second - Rules.RECRUIT_COST)
+		game.start_game()
+		assert(game.squad.fighters.is_empty() and game.squad.waiting.size() == 3)
 	add_fighters(game, Rules.SQUAD_MAX)
 	assert(game.squad.fighters.size() == 3)
 	game.start_game()

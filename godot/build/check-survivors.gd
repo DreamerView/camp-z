@@ -13,6 +13,9 @@ func verify() -> void:
 	root.add_child(game)
 	game.set_physics_process(false)
 	game.sound_on = false
+	if not Rules.TOWN_ENABLED:
+		verify_without_guards(game)
+		return
 	var layouts := {}
 	var roles := {}
 	for seed_value in [19, 24, 31, 43, 53, 77]:
@@ -169,17 +172,21 @@ func candidate(game, role: String, index: int) -> Squad.Fighter:
 	return unit
 
 ## Without the town (ADR-0019) the settlement's guards have no posts: they are never offered. Their bodies
-## are the camp people's bodies now (guards, staff and the level-1 residents share the staff set, ADR-0032),
-## so loading is checked against the camp's own people below; followers keep the camp gate, the price, the
-## squad cap and the reset of a new run.
+## are the camp people's bodies now. The three forest encounters use the SOS path instead.
 func verify_without_guards(game) -> void:
-	for seed_value in range(1, 40):
+	var timings := {}
+	var locations := {}
+	for seed_value in [19, 24, 31, 43, 53, 77]:
 		game.run_seed = seed_value
 		game.start_game()
-		for day in range(2, 12):
-			game.night = day
-			game.squad.dawn(game)
-		assert(game.squad.waiting.all(func(unit): return unit.role == "follower"), "no settlement guards offered")
+		assert(game.squad.waiting.is_empty())
+		timings[game.squad.sos_wait] = true
+		game.squad.step_sos(game, game.squad.sos_wait + 0.01)
+		var unit: Squad.Fighter = game.squad.sos_unit()
+		assert(unit != null and unit.home_plot.is_empty() and unit.role == "follower")
+		assert(Rules.WORLD.has_point(unit.at) and unit.at.distance_to(Rules.CAMP_AT) > 14.0)
+		locations[unit.at] = true
+	assert(timings.size() > 1 and locations.size() > 1, "SOS timing and placement vary with the seed")
 	var camp_people: Array = Array(game.camp_config.guard_models)
 	for place in game.camp_model.staff_places():
 		camp_people.append(String(place.get_meta(&"model")))
@@ -195,22 +202,18 @@ func verify_without_guards(game) -> void:
 			if not camp_people.has(id):         # the camp's own people (guards, staff, residents) share these bodies
 				assert(not game.world.model_cache.has(id), id + " is not loaded")
 	game.start_game()
-	var person: Squad.Fighter = game.squad.waiting[0]
-	close_to(game, person)
-	game.gold = Rules.RECRUIT_COST - 1
-	game.recruit_nearby()
-	assert(game.squad.waiting.has(person) and game.squad.fighters.is_empty(), "not enough money")
-	game.hurt_structure("hq", 99999.0)
-	game.gold = 1000
-	game.recruit_nearby()
-	assert(game.squad.waiting.has(person), "the camp gate applies")
-	game.repair_structure("hq")
-	close_to(game, person)
-	game.recruit_nearby()
-	assert(game.squad.fighters == [person] and game.gold < 1000, "hired in the forest")
+	assert(game.squad.sos_sent == 0 and game.squad.waiting.is_empty())
+	game.squad.step_sos(game, game.squad.sos_wait + 0.01)
+	var person: Squad.Fighter = game.squad.sos_unit()
+	assert(person != null)
+	game.gold = 0
+	game.place_hero(person.at)
+	assert(game.try_rescue_signal())
+	assert(game.squad.fighters == [person] and game.gold == 0, "a successful SOS costs nothing")
 	game.exit_to_menu()
 	assert(game.squad.guards.is_empty() and game.squad.waiting.is_empty())
 	game.start_game()
-	assert(game.squad.guards.is_empty() and game.squad.fighters.is_empty() and game.squad.waiting.size() == Survivors.START_COUNT)
-	print("PASS survivors: town off, followers only in the forest, no settlement guards, costs, camp gate and reset")
+	assert(game.squad.guards.is_empty() and game.squad.fighters.is_empty() and game.squad.waiting.is_empty())
+	assert(game.squad.sos_sent == 0 and game.squad.sos_mask == 0, "new run resets all three SOS opportunities")
+	print("PASS survivors: variable SOS timing and position, no town guards, free rescue, new run reset")
 	quit()
