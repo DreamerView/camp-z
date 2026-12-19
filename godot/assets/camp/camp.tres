@@ -177,23 +177,23 @@ effects = {}
 script = ExtResource("2_level")
 cost = 150
 build_seconds = 40.0
-max_hp = 420.0
+max_hp = 590.0
 benefit = "Деревянное ограждение и ворота"
 effects = {}
 
 [sub_resource type="Resource" id="fence_3"]
 script = ExtResource("2_level")
-cost = 280
+cost = 310
 build_seconds = 60.0
-max_hp = 620.0
+max_hp = 1080.0
 benefit = "Металлическое ограждение и ворота"
 effects = {}
 
 [sub_resource type="Resource" id="fence_4"]
 script = ExtResource("2_level")
-cost = 450
+cost = 520
 build_seconds = 90.0
-max_hp = 880.0
+max_hp = 1580.0
 benefit = "Укреплённая стена и новые ворота"
 effects = {}
 

@@ -8,7 +8,22 @@
 
 Номер версии хранится в `project.godot` (`application/config/version`) и меняется командой `py tools/bump_version.py patch|minor|major`. Версия видна в главном меню, в меню паузы и на экране загрузки. Каждая версия отмечена в git тегом `vX.Y.Z`.
 
+## 3.20.5
+
+- Require the top of a real ladder or staircase to descend from a wall or watchtower. Bridges no longer offer a dismount.
+
+## 3.20.4
+
+- Watchtower hiring shows the actual compass flank. Hired sentries prioritize their own sector, and a critically damaged section can trigger a throttled call for help in solo and co-op.
+
 ## [Не выпущено]
+
+## [3.20.3] - 2026-12-19
+
+- Караульные распределяют цели, удерживают опасный фланг, отступают под ближней атакой и возвращаются к маршруту.
+- Часовые используют свободную линию огня с площадки; дальность выстрелов всех союзных NPC соответствует их оружию.
+- Живые защитники частично восстанавливаются на рассвете, пока работает медпункт.
+- Ограждения II–IV дольше держат натиск. Серия ударов по одному пролёту ослабляется, но не перестаёт наносить урон.
 
 ## [3.20.2] - 2026-12-19
 

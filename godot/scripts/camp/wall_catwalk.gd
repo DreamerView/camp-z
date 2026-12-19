@@ -63,46 +63,41 @@ static func append_route(camp, result: Array[Dictionary], span: Dictionary, is_x
 	var inward := width_axis if (camp.origin() as Vector2).dot(width_axis) > float(span.line) else -width_axis
 	var deck_size := along * length + width_axis * WIDTH
 	var deck := Rect2(center - deck_size * 0.5, deck_size)
-	# The north/headquarters side has too little depth behind the command buildings for a stair run.
-	# Keep the other sides and the original towers exactly as before.
-	var vertical := is_x and inward == Vector2.DOWN
-	var foot := Vector2.INF
-	var ladder := center
-	var climb_at := Vector2.INF
-	for offset in [0.0, -0.24, 0.24, -0.38, 0.38]:
-		ladder = center + along * length * float(offset)
-		if vertical and absf(float(offset)) * length + 0.65 > length * 0.5:
-			continue
-		var edge := ladder + inward * (WIDTH * 0.5)
-		climb_at = edge + inward * LADDER_STANDOFF
-		foot = climb_at + inward * 0.25 if vertical else edge + inward * (STAIR_RUN + 0.42)
-		if (camp.plate() as Rect2).grow(-0.36).has_point(foot):
-			if vertical and not camp.blocked(foot, 0.46) and not camp.blocked(climb_at, 0.46):
-				break
-			if not vertical and stair_clear(camp, ladder, inward, foot):
-				break
-		foot = Vector2.INF
-	# A short island behind an obstruction is still a physical platform, not an access.
+	# All tiers use the same climb envelope; only the materials change.
 	var route := {"catwalk": true, "generation": revision, "deck": deck, "floor": float(span.floor),
-		"foot": foot, "arrive": ladder, "out": inward, "reach": ACCESS_REACH, "along": along}
-	if vertical and foot.is_finite():
-		route.ladder_at = climb_at
-		route.rungs = ladder + inward * (WIDTH * 0.5 + 0.045)
+		"foot": Vector2.INF, "arrive": center, "out": inward, "reach": ACCESS_REACH, "along": along, "has_access": false}
+	attach_access(camp, route)
 	result.append(route)
 
-static func stair_clear(camp, center: Vector2, inward: Vector2, foot: Vector2) -> bool:
-	for i in 6:
-		var at := center.lerp(foot, lerpf(0.42, 1.0, float(i) / 5.0))
-		if camp.blocked(at, 0.46):
-			return false
-	return true
+## Pick a free landing directly in front of the real edge. The avatar walks
+## to the rungs only while climbing; ordinary movement sees a solid face.
+static func attach_access(camp, route: Dictionary) -> bool:
+	var deck: Rect2 = route.deck
+	var axis: Vector2 = route.along
+	var inward: Vector2 = route.out
+	var width := deck.size.dot(axis.abs())
+	var center := deck.get_center()
+	for fraction in [0.0, -0.24, 0.24, -0.38, 0.38]:
+		var offset := width * float(fraction)
+		if absf(offset) + LADDER_HALF + 0.10 > width * 0.5:
+			continue
+		var arrive := center + axis * offset
+		var rungs := arrive + inward * (deck.size.dot(inward.abs()) * 0.5 + 0.08)
+		var climb := rungs + inward * LADDER_STANDOFF
+		var foot := climb + inward * 0.28
+		if not (camp.plate() as Rect2).grow(-0.26).has_point(foot):
+			continue
+		if camp.blocked(foot, 0.46) or camp.blocked(climb, 0.41):
+			continue
+		var top := arrive + inward * maxf(0.0, deck.size.dot(inward.abs()) * 0.5 - 0.47)
+		route.merge({"foot": foot, "arrive": top, "ladder_at": climb, "rungs": rungs, "has_access": true}, true)
+		return true
+	return false
 
 static var tier_meshes: Dictionary = {}
 const ATLAS_PATHS := ["res://assets/models-optimized/wooden_fence_texture_pbr_20250901.jpg",
 	"res://assets/models-optimized/metal_fence_texture_pbr_20250901.jpg", "res://assets/models-optimized/level_4_wall_texture_pbr_20250901.jpg"]
 const SURFACE = preload("res://shaders/walkway_surface.gdshader")
-const STAIR_RUN := 2.52
-const STAIR_WIDTH := 1.10
 
 ## The boot pack has the shader, but the atlas remaps arrive with model packs.
 static func shared_mesh(level: int) -> BoxMesh:
@@ -137,12 +132,12 @@ static func warm_item(level: int) -> MultiMeshInstance3D:
 	node.multimesh = items
 	return node
 
-static func geometry(camp, paths: Array[Dictionary], level: int, camera_solids: Array[AABB] = []) -> MultiMeshInstance3D:
-	if paths.is_empty():
+static func geometry(camp, paths: Array[Dictionary], level: int, camera_solids: Array[AABB] = [], tower_ladders: Array[Dictionary] = []) -> MultiMeshInstance3D:
+	if paths.is_empty() and tower_ladders.is_empty():
 		return null
 	var boxes: Array[Dictionary] = []
 	var laid: Array[Rect2] = []
-	var floor_y := float(paths[0].floor)
+	var floor_y := float(paths[0].floor) if not paths.is_empty() else 0.0
 	for route in paths:
 		var deck: Rect2 = route.deck
 		var pieces: Array[Rect2] = [deck]
@@ -190,7 +185,7 @@ static func geometry(camp, paths: Array[Dictionary], level: int, camera_solids: 
 					edges = cut(edges, midpoint - reach, midpoint + reach)
 			if not route.has("bridge") and (route.foot as Vector2).is_finite() and face_normal == route.out:
 				var climb: Vector2 = route.arrive
-				var opening := LADDER_HALF + 0.15 if route.has("ladder_at") else STAIR_WIDTH * 0.55
+				var opening := LADDER_HALF + 0.15
 				edges = cut(edges, climb.dot(axis) - opening, climb.dot(axis) + opening)
 			for edge in edges:
 				if edge.y - edge.x > 0.075:
@@ -203,16 +198,41 @@ static func geometry(camp, paths: Array[Dictionary], level: int, camera_solids: 
 					var hi := start.max(finish) + Vector2.ONE * 0.07
 					camera_solids.append(AABB(Vector3(lo.x, floor_y - 0.02, lo.y),
 						Vector3(hi.x - lo.x, 0.94, hi.y - lo.y)))
-		if not route.has("bridge") and (route.foot as Vector2).is_finite():
-			var first_part := boxes.size()
-			if route.has("ladder_at"):
-				build_ladder(boxes, route, floor_y, level)
-			else:
-				build_stairs(boxes, route, floor_y, level)
-			for part in range(first_part, boxes.size()):
-				var piece: Transform3D = boxes[part].place
-				var size := piece.basis.get_scale()
-				camera_solids.append(AABB(piece.origin - size / 2.0, size))
+		if route.get("aux_platform", false):
+			var span := floor_y - SLAB
+			for offset: Vector2 in [Vector2(-0.24, -0.24), Vector2(0.24, -0.24), Vector2(-0.24, 0.24), Vector2(0.24, 0.24)]:
+				var stand := deck.get_center() + offset * deck.size
+				blocks(boxes, stand, span * 0.5, Vector2.ONE * 0.13, span, Color(0.77, 0.67, 0.55))
+	for ladder in paths + tower_ladders:
+		if not ladder.has("ladder_at"):
+			continue
+		var first := boxes.size()
+		if ladder.has("landing"):
+			var landing: Rect2 = ladder.landing
+			var rise := float(ladder.floor)
+			var along: Vector2 = ladder.along
+			var normal: Vector2 = ladder.out
+			var inset: Rect2 = ladder.guard_deck
+			var pieces: Array[Rect2] = []
+			minus(pieces, landing, inset)
+			for panel in pieces:
+				build_floor(boxes, panel, along, rise, level)
+			for facing: Vector2 in [Vector2.LEFT, Vector2.RIGHT, Vector2.UP, Vector2.DOWN]:
+				var axis := facing.orthogonal().abs()
+				var edge := landing.get_center() + facing * landing.size.dot(facing.abs()) * 0.5
+				var half := landing.size.dot(axis) * 0.5
+				var sections: Array[Vector2] = [Vector2(-half, half)]
+				if facing == normal:
+					var mouth := ((ladder.rungs as Vector2) - edge).dot(axis)
+					sections = cut(sections, mouth - LADDER_HALF - 0.15, mouth + LADDER_HALF + 0.15)
+				for section in sections:
+					var line := edge - facing * 0.012
+					build_rail(boxes, line + axis * section.x, line + axis * section.y, rise, level)
+		build_ladder(boxes, ladder, float(ladder.floor), level)
+		for part in range(first, boxes.size()):
+			var piece: Transform3D = boxes[part].place
+			var size := piece.basis.get_scale()
+			camera_solids.append(AABB(piece.origin - size / 2.0, size))
 	for arm in paths:
 		if arm.get("wall_bracket_start", false):
 			build_brackets(boxes, arm, true, floor_y, level)
@@ -336,34 +356,6 @@ static func build_ladder(boxes: Array[Dictionary], route: Dictionary, floor_y: f
 	while height < floor_y + 0.03:
 		blocks(boxes, at, height, axis * (LADDER_HALF * 2.0) + inward.abs() * 0.058, 0.052, tone)
 		height += LADDER_STEP
-
-static func build_stairs(boxes: Array[Dictionary], route: Dictionary, floor_y: float, level: int) -> void:
-	var axis: Vector2 = route.along
-	var inward: Vector2 = route.out
-	var head: Vector2 = (route.arrive as Vector2) + inward * (WIDTH * 0.5)
-	var count := ceili(floor_y / 0.216)
-	var run := STAIR_RUN / float(count)
-	var tone := [Color(1.01, 0.88, 0.72), Color(0.89, 0.93, 0.89), Color(0.93, 0.94, 0.91)][level - 2] as Color
-	for i in count:
-		var center := head + inward * ((i + 0.5) * run)
-		var y := floor_y * (1.0 - float(i) / count)
-		var tread := y if level == 4 else (0.070 if level == 2 else 0.044)
-		blocks(boxes, center, y - tread * 0.5, axis * STAIR_WIDTH + inward.abs() * (run - 0.005), tread, tone)
-		if level >= 3:
-			blocks(boxes, center + inward * (run * 0.45), y + 0.008,
-				axis * (STAIR_WIDTH - 0.035) + inward.abs() * 0.023, 0.017, tone.darkened(0.21))
-	for side in [-1.0, 1.0]:
-		var edge := head + axis * float(side) * (STAIR_WIDTH * 0.48)
-		var heel := edge + inward * STAIR_RUN
-		if level < 4:
-			beam(boxes, Vector3(edge.x, floor_y - 0.17, edge.y), Vector3(heel.x, 0.03, heel.y),
-				0.10, 0.19 if level == 2 else 0.13, tone.darkened(0.24))
-		beam(boxes, Vector3(edge.x, floor_y + 0.81, edge.y), Vector3(heel.x, 0.81, heel.y),
-			0.096 if level == 2 else 0.055, 0.085 if level == 2 else 0.055, tone)
-		for ratio in [0.0, 0.35, 0.68, 1.0]:
-			var at := edge.lerp(heel, ratio)
-			var y := floor_y * (1.0 - float(ratio))
-			blocks(boxes, at, y + 0.405, Vector2.ONE * (0.11 if level != 3 else 0.063), 0.81, tone)
 
 ## Stepped bridge arms are carried by brackets seated in the adjacent fence
 ## panels, not by anything bolted onto the original watchtower model.

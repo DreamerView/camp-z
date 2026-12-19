@@ -263,6 +263,10 @@ var camp_shake := 0.0
 ## The plate when the camp's scene is not loaded (Camp.footprint otherwise).
 var camp_plate_rect := Rect2(Rules.CAMP_AT - Vector2(5.0, 5.0), Vector2(10.0, 10.0))
 var camp_warning := 0.0
+const GUARD_ASSIST_INTERVAL := 14.0
+const GUARD_ASSIST_PANEL_HP := 0.55
+const GUARD_FLANKS := ["Восток", "Запад", "Юг", "Север"]
+var guard_assist_until := PackedFloat64Array([INF, INF, INF, INF])
 ## The tent menu (scripts/camp/camp_menu.gd) is open: the game goes on and the hero fires by himself meanwhile
 ## (auto-aim for as long as it is open; his own setting comes back when it closes).
 var camp_menu_open := false
@@ -1436,9 +1440,14 @@ func tower_at_hero() -> Dictionary:
 	if not wall_ladder.is_empty():
 		return {}
 	if not hero_tower.is_empty():
-		if hero_tower.has("ladder_at") and hero_at.distance_squared_to(hero_tower.arrive) > 1.15 * 1.15:
+		# Bridges can have a fallback ground anchor, but only a real access permits descent.
+		if hero_tower.has("bridge") or (hero_tower.has("catwalk") and not hero_tower.get("has_access", false)):
 			return {}
-		return hero_tower
+		if not (hero_tower.foot as Vector2).is_finite():
+			return {}
+		var deck := (hero_tower.deck as Rect2).grow(-PLAYER_RADIUS)
+		var top: Vector2 = (hero_tower.arrive as Vector2).clamp(deck.position, deck.end)
+		return hero_tower if deck.grow(0.006).has_point(hero_at) and hero_at.distance_squared_to(top) <= 0.85 * 0.85 else {}
 	if hero_altitude() > 0.4:
 		return {}
 	var tower := camp_model.tower_near(hero_at, TOWER_REACH)
@@ -1575,7 +1584,7 @@ func step_wall_ladder(delta: float) -> void:
 		return
 	place_hero(finish_at if up else resolve_ground_actor(finish_at, PLAYER_RADIUS, 0.0))
 	if up:
-		hero_tower = route
+		hero_tower = camp_model.connected_post(route) if route.has("watch_slot") else route
 		hero_floor = floor_y
 		hero_at = deck_position(hero_at, hero_at)
 		hero_model.position = World.to_3d(hero_at, hero_floor)
@@ -1853,6 +1862,13 @@ func staff_any_alive(role: String) -> bool:
 func sentry_post_count() -> int:
 	return camp_model.watch_markers.size() if is_instance_valid(camp_model) else 7
 
+## Compass direction of the actual hired post, updated with the camp layout.
+func sentry_flank(slot: int) -> String:
+	if not is_instance_valid(camp_model) or slot < 0 or slot >= camp_model.watch_markers.size():
+		return ""
+	var at := camp_model.relative(camp_model.watch_markers[slot]).origin
+	return GUARD_FLANKS[perimeter_side(Vector2(at.x, at.z))]
+
 ## Why `role` (in `slot`, -1: the first free post) cannot be hired now ("" when it can). Money is the caller's.
 func staff_block(role: String, slot := -1) -> String:
 	var def := staff_def(role)
@@ -1923,7 +1939,9 @@ func hire_staff(role: String, slot := -1) -> bool:
 		qa_trace.record(&"hire", night, role)
 	if is_instance_valid(camp_model):
 		camp_guards.sync_staff(self, camp_model)
-	ui.notice("%s нанят%s" % [String(staff_def(role).get("title", role)), " · пост %d" % (filled + 1) if filled >= 0 else ""])
+	var flank := sentry_flank(filled) if role == "sentry" else ""
+	var assignment := (" · %s, вышка %d" % [flank, filled + 1]) if flank != "" else (" · пост %d" % (filled + 1) if filled >= 0 else "")
+	ui.notice("%s нанят%s" % [String(staff_def(role).get("title", role)), assignment])
 	play_sound("build", -8.0)
 	check_quests()
 	ui.refresh()
@@ -2536,6 +2554,7 @@ func start_night() -> void:
 	phase = "night"
 	if qa_trace != null:
 		qa_trace.record(&"night_start", night)
+	guard_assist_until.fill(INF)
 	defense_kills.fill(0)
 	defense_intact = defense_standing_flanks()
 	dawn_defense_banner = 0
@@ -2907,6 +2926,7 @@ func start_day() -> void:
 	night += 1
 	phase = "day"
 	squad.dawn(self)
+	squad.recover_watch(self)
 	phase_time = Rules.DAY_TIME
 	hero_hp = minf(hero_max_hp, hero_hp + 14)
 	top_up(weapon)
@@ -4105,6 +4125,27 @@ func note_camp_attack(at: Vector2) -> void:
 	if active and not coop_is_guest() and ui.note_compass_attack(at) and coop_is_host():
 		coop_world.queue_compass_attack(at)
 
+## Only call for help when a manned flank is actually losing a section.
+## The event ride-along contains no NPC/snapshot state and guests don't run the AI.
+func show_guard_assist(side: int, at: Vector2) -> void:
+	if not active or phase != "night" or side < 0 or side >= GUARD_FLANKS.size() \
+			or not at.is_finite() or not Rules.WORLD.has_point(at) or perimeter_side(at) != side:
+		return
+	ui.note_compass_guard_help(side, at)
+	ui.notice("%s: караул зовёт на помощь" % GUARD_FLANKS[side])
+
+func guard_assist_side(at: Vector2) -> int:
+	if phase != "night" or not active or coop_is_guest() or not at.is_finite() or not Rules.WORLD.has_point(at):
+		return -1
+	var side := perimeter_side(at)
+	if phase_time > guard_assist_until[side]:
+		return -1
+	for unit in camp_guards.sentries:
+		if unit != null and unit.down <= 0.0 and is_instance_valid(unit.model) and unit.model.visible \
+				and perimeter_side(unit.post) == side and unit.post.distance_squared_to(at) <= pow(float(unit.spec.range), 2):
+			return side
+	return -1
+
 ## Damage and the detection event of a blow on a camp structure. A fence blow hurts only the segment under it.
 func strike_structure(e: Enemy, id: String, amount: float) -> void:
 	if id == CampState.FENCE:
@@ -4114,14 +4155,24 @@ func strike_structure(e: Enemy, id: String, amount: float) -> void:
 		if sid == "" or not camp.fence_segments.has(sid):
 			return
 		# Perimeter material absorbs part of each enemy blow. Max HP, repair costs and stored segment HP stay the same.
-		var resisted := amount * SiegeBalance.fence_damage_scale(camp.of(CampState.FENCE).level)
-		var hit_point: Vector2 = camp.fence_segments[sid].get("center", e.at)
-		if camp.damage_fence_segment(sid, resisted) <= 0.0:
+		var section: Dictionary = camp.fence_segments[sid]
+		var hit_point: Vector2 = section.get("center", e.at)
+		var critical_hp := float(section.max_hp) * GUARD_ASSIST_PANEL_HP
+		# Avoid checking the roster for routine taps on healthy sections. Check
+		# before applying damage so a hit that destroys a tower can still warn.
+		var side := guard_assist_side(hit_point) if float(section.hp) - amount <= critical_hp else -1
+		if camp.strike_fence_segment(sid, amount, float(night) * 1000.0 - phase_time) <= 0.0:
 			return
 		zombie_cue(e, "attack", -5.0)
 		note_camp_attack(hit_point if hit_point.is_finite() else e.at)
 		camp_shake = 0.18
-		if camp_warning <= 0.0 and camp.operational(id):
+		if side >= 0 and float(camp.fence_segments.get(sid, section).get("hp", 0.0)) <= critical_hp:
+			guard_assist_until[side] = phase_time - GUARD_ASSIST_INTERVAL
+			camp_warning = maxf(camp_warning, 3.8)
+			show_guard_assist(side, hit_point)
+			if coop_is_host():
+				coop_world.send_guard_assist(side, hit_point)
+		elif camp_warning <= 0.0 and camp.operational(id):
 			ui.notice("Ограждение под атакой")
 			camp_warning = 3.2
 		if camp.operational(id):
@@ -5533,6 +5584,10 @@ func interact_nearby() -> void:
 		return
 	if not active or paused:
 		return
+	if not hero_tower.is_empty():
+		if not use_tower():
+			ui.notice("Чтобы спуститься, подойди к лестнице")
+		return
 	if not camp_menu_open and claim_supply_nearby():
 		return
 	var raised: Dictionary = tower_at_hero()
@@ -5637,11 +5692,11 @@ func in_range(at: Vector2, radius: float) -> Array[Vector2]:
 	return near
 
 ## A fighter's or guard's shot (origin_height: its muzzle) or, without one, a shot from the hero's chest.
-func make_projectile(at: Vector2, heading: Vector2, speed: float, life: float, damage: float, _source: Object, elevation := 0.0, origin_height := -1.0) -> void:
+func make_projectile(at: Vector2, heading: Vector2, speed: float, life: float, damage: float, _source: Object, elevation := 0.0, origin_height := -1.0, npc_muzzle_advance := 0.38) -> void:
 	var ray := World.to_3d(heading, elevation).normalized()
 	var height := origin_height if origin_height >= 0 else muzzle_height()
 	var center := World.to_3d(at, height)
-	var muzzle := center + ray * (0.38 if origin_height >= 0 else 0.64)
+	var muzzle := center + ray * (npc_muzzle_advance if origin_height >= 0 else 0.64)
 	fire_bullet(center, muzzle, ray, speed, life, damage, null, tracer if origin_height < 0 else guard_tracer)
 
 ## Bullets fly BULLET_SPEED times faster than the balance numbers in Rules (life is cut to match, so the reach

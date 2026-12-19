@@ -168,6 +168,7 @@ var projectile_slats_top := -INF
 ## Spatial buckets for repeated point queries while choosing stair approaches.
 const BLOCK_CELL := 3.0
 var block_cells: Dictionary = {}
+var ladder_box_start := 0
 ## Structure id -> the rectangle its visible modules cover (enemies strike it once the fence is down).
 var structure_rects := {}
 ## What show_structures last applied: id -> [level, destroyed], and the camp level.
@@ -867,15 +868,29 @@ func rebuild_boxes() -> void:
 					projectile_slats[index] = entry
 				projectile_slats_top = maxf(projectile_slats_top, top)
 	boxes = result
+	ladder_box_start = box_count()
 	block_cells.clear()
 	for index in box_count():
-		var rect := box_rect(index)
-		var low := Vector2i((rect.position / BLOCK_CELL).floor())
-		var high := Vector2i((rect.end / BLOCK_CELL).floor())
-		for z in range(low.y, high.y + 1):
-			for x in range(low.x, high.x + 1):
-				var list: Array = block_cells.get_or_add(Vector2i(x, z), [])
-				list.append(index)
+		index_block_box(index)
+
+func index_block_box(index: int) -> void:
+	var rect := box_rect(index)
+	var low := Vector2i((rect.position / BLOCK_CELL).floor())
+	var high := Vector2i((rect.end / BLOCK_CELL).floor())
+	for z in range(low.y, high.y + 1):
+		for x in range(low.x, high.x + 1):
+			var list: Array = block_cells.get_or_add(Vector2i(x, z), [])
+			list.append(index)
+
+## Actor/navigation collisions only. Rungs do not become an opaque strip
+## for bullets; the camera uses the actual ladder geometry proxies.
+func append_ladder_collision(route: Dictionary) -> void:
+	var at: Vector2 = route.rungs
+	var axis: Vector2 = (route.along as Vector2).abs()
+	var size := axis * (WallCatwalk.LADDER_HALF * 2.0 + 0.078) + (route.out as Vector2).abs() * 0.078
+	var index := box_count()
+	boxes.append_array(PackedFloat32Array([at.x, at.y, size.x * 0.5, size.y * 0.5, route.floor]))
+	index_block_box(index)
 
 ## The visible gates (`gate` metadata) from their bounds: the opening they close and the camp's side of it.
 func rebuild_gates() -> void:
@@ -933,14 +948,51 @@ func rebuild_watch_access() -> void:
 		var center := rect.get_center()
 		var visual: Vector2 = watch_batch.get_meta(&"visual_half") * Vector2(defense.scale.x, defense.scale.z)
 		var inward := center.direction_to(origin())
-		var foot := watch_access_point(center, inward, rect.size.length() * 0.5 + 0.65)
-		if not foot.is_finite():
-			continue
-		var arrive := Vector2(rect.end.x if inward.x >= 0.0 else rect.position.x,
-			rect.end.y if inward.y >= 0.0 else rect.position.y)
-		towers.append({"module": watch_batch, "watch_slot": i, "deck": rect, "arrive": arrive,
-			"floor": relative(watch_markers[i]).origin.y, "ceiling": watch_batch.get_meta(&"ceiling"),
-			"roof": rect.grow(0.2), "outline": Rect2(center - visual, visual * 2.0), "foot": foot, "out": inward, "reach": 0.85})
+		inward = Vector2(signf(inward.x), 0.0) if absf(inward.x) > absf(inward.y) else Vector2(0.0, signf(inward.y))
+		var floor_y := relative(watch_markers[i]).origin.y
+		var outline := Rect2(center - visual, visual * 2.0)
+		var tower := {"module": watch_batch, "watch_slot": i, "deck": rect, "arrive": center,
+			"floor": floor_y, "ceiling": watch_batch.get_meta(&"ceiling"), "roof": rect.grow(0.2),
+			"outline": outline, "foot": Vector2.INF, "out": inward, "along": inward.orthogonal().abs(),
+			"reach": 0.95, "generation": catwalk_revision + 1}
+		if floor_y < 0.40:
+			# The original first-tier post is ground-level. Preserve its model
+			# and sentry, and give the player a separate small timber platform.
+			var landing := center + inward * (outline.size.dot(inward.abs()) * 0.5 + 0.81)
+			tower.merge({"guard_deck": rect, "deck": Rect2(landing - Vector2.ONE * 0.78, Vector2.ONE * 1.56),
+				"arrive": landing, "floor": 1.28, "aux_platform": true}, true)
+		if not WallCatwalk.attach_access(self, tower):
+			# Try a second ladder orientation within the camp if a prop blocks the usual face.
+			var across := inward.orthogonal()
+			for alternate: Vector2 in [across, -across]:
+				tower.out = alternate
+				tower.along = alternate.orthogonal().abs()
+				if WallCatwalk.attach_access(self, tower):
+					break
+		if not tower.has("ladder_at") and floor_y >= 0.40:
+			# A corner has two fences under its deck. Make a small side landing
+			# into the camp so the ladder stands clear of both panels.
+			var to_center := center.direction_to(origin())
+			for face: Vector2 in [inward, inward.orthogonal() * signf(to_center.dot(inward.orthogonal()))]:
+				if face.is_zero_approx():
+					continue
+				var side := face.orthogonal() * signf(to_center.dot(face.orthogonal()))
+				if side.is_zero_approx():
+					continue
+				for extension: float in [0.85, 1.2, 1.55, 1.9, 2.25, 2.6, 3.0]:
+					var corner := rect.get_center() + side * (rect.size.dot(side.abs()) * 0.5 + extension)
+					corner += face * (rect.size.dot(face.abs()) * 0.5 + extension)
+					var enlarged := rect.expand(corner)
+					tower.merge({"deck": enlarged, "out": face, "along": face.orthogonal().abs()}, true)
+					if not WallCatwalk.attach_access(self, tower):
+						continue
+					tower.guard_deck = rect
+					tower.landing = enlarged
+					break
+				if tower.has("ladder_at"):
+					break
+		if tower.has("ladder_at"):
+			towers.append(tower)
 
 ## Resolve the inside approach while rebuilding the perimeter, including when a pavilion is upgraded.
 func watch_access_point(center: Vector2, inward: Vector2, start: float) -> Vector2:
@@ -976,12 +1028,23 @@ func rebuild_catwalks() -> void:
 	walkway_posts = connected.posts
 	var draws: Array[Dictionary] = catwalks.duplicate()
 	draws.append_array(walkway_bridges)
-	update_catwalk_visual(draws, level)
+	var tower_ladders: Array[Dictionary] = []
+	for tower in towers:
+		if not tower.has("ladder_at"):
+			continue
+		if tower.get("aux_platform", false):
+			draws.append(tower)
+		else:
+			tower_ladders.append(tower)
+	for access in draws + tower_ladders:
+		if access.has("ladder_at"):
+			append_ladder_collision(access)
+	update_catwalk_visual(draws, level, tower_ladders)
 
 ## Reuse geometrically identical stairs/decks after unrelated upgrades and after repairing a breach.
 ## Collision and tower connectivity are still rebuilt synchronously from the live supports above.
-func update_catwalk_visual(draws: Array[Dictionary], level: int) -> void:
-	if draws.is_empty():
+func update_catwalk_visual(draws: Array[Dictionary], level: int, tower_ladders: Array[Dictionary]) -> void:
+	if draws.is_empty() and tower_ladders.is_empty():
 		camera_catwalk_solids = []
 		if is_instance_valid(catwalk_geometry):
 			catwalk_geometry.hide()
@@ -991,6 +1054,8 @@ func update_catwalk_visual(draws: Array[Dictionary], level: int) -> void:
 		key.append([route.deck, route.floor, route.along, route.out, route.foot, route.arrive,
 			route.get("bridge", false), route.get("begin", Vector2.ZERO), route.get("ladder_at", Vector2.INF),
 			route.get("wall_bracket_start", false), route.get("wall_bracket_end", false)])
+	for tower in tower_ladders:
+		key.append([tower.watch_slot, tower.floor, tower.rungs, tower.along, tower.out, tower.get("landing", Rect2())])
 	for index in catwalk_visuals.size():
 		var entry: Dictionary = catwalk_visuals[index]
 		if entry.key == key:
@@ -1002,7 +1067,7 @@ func update_catwalk_visual(draws: Array[Dictionary], level: int) -> void:
 				catwalk_geometry.show()
 			return
 	var camera_solids: Array[AABB] = []
-	var next := WallCatwalk.geometry(self, draws, level, camera_solids)
+	var next := WallCatwalk.geometry(self, draws, maxi(2, level), camera_solids, tower_ladders)
 	if next == null:
 		return
 	# Expand once when the visual changes, not on every camera ray.
@@ -1444,7 +1509,7 @@ func segment_hit(a: Vector3, b: Vector3, pad: float, none: float, shots := false
 	if maxf(a.y, b.y) < -0.002 or low_y > cover_top or low_x > bounds_all[2] or high_x < bounds_all[0] \
 			or low_z > bounds_all[3] or high_z < bounds_all[1]:
 		return best
-	for index in box_count():
+	for index in ladder_box_start:
 		var i := index * 5
 		if low_x > bounds[i + 2] or high_x < bounds[i] or low_z > bounds[i + 3] or high_z < bounds[i + 1]:
 			continue

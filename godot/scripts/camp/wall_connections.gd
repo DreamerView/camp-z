@@ -27,7 +27,7 @@ static func topology(camp, walls: Array[Dictionary], towers: Array[Dictionary], 
 		post.links = []
 		paths.append(post)
 		post_by_slot[int(tower.watch_slot)] = post.route_idx
-		var deck: Rect2 = tower.deck
+		var deck: Rect2 = tower.get("guard_deck", tower.deck) if not tower.get("aux_platform", false) else tower.deck
 		var outline: Rect2 = tower.get("outline", deck)
 		var center := deck.get_center()
 		var approaches: Array[Dictionary] = []

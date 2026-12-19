@@ -65,11 +65,11 @@ static var PATH: String = ModelSet.camp_config()
 ## The tent below this share of its health (or destroyed) pauses the guards' respawn; the living fight on.
 @export var guard_pause_below := 0.35
 ## Weapon (Rules.WEAPONS id), hp, armor, speed (m/s), range (m), damage, interval (s), pellets.
-@export var guard_stats := {"weapon": "m4", "hp": 110, "armor": 30, "speed": 4.6, "range": 9.5, "damage": 18.0, "interval": 1.0, "pellets": 1}
+@export var guard_stats := {"weapon": "m4", "hp": 130, "armor": 45, "speed": 4.6, "range": 15.0, "damage": 24.0, "interval": 0.72, "pellets": 1}
 @export var guard_models := PackedStringArray(["staff_guard_1", "staff_guard_2"])
 @export var guard_names := PackedStringArray(["Часовой", "Дозорный", "Караульный"])
 ## Guards look for zombies this far from themselves and chase them no further than `guard_leash` from the camp.
-@export var guard_sight := 14.0
+@export var guard_sight := 20.0
 @export var guard_leash := 17.0
 ## Seconds between two searches for a target.
 @export var guard_search := 0.3
@@ -88,8 +88,8 @@ static var PATH: String = ModelSet.camp_config()
 @export var resident_pause_max := 5.0
 ## Sentries on the watchtowers (CampLevelSpec.posts): how far they look and shoot from the platform, and the
 ## seconds between two sentries reporting when the towers are built (no hitch: one body a moment).
-@export var sentry_sight := 17.0
-@export var sentry_range := 15.0
+@export var sentry_sight := 25.0
+@export var sentry_range := 23.0
 @export var sentry_stagger := 0.6
 ## Patrol route in camp space (x, z), walked in order.
 @export var patrol := PackedVector2Array([Vector2(0.0, 3.0), Vector2(-2.2, 2.0), Vector2(-2.4, -0.6), Vector2(2.3, -1.2), Vector2(2.4, 1.9)])

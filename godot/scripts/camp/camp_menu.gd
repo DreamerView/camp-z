@@ -459,6 +459,10 @@ func refresh_staff() -> void:
 		var blocked: String = game.staff_block(role, slot)
 		var price: int = game.staff_price(role)
 		var effect := String(def.get("effect", ""))
+		if role == "sentry":
+			var flank: String = game.sentry_flank(slot)
+			if flank != "":
+				effect = "Фланг: %s. Прикрывает свою сторону лагеря." % flank
 		entry.line.text = effect if state == "alive" else note(effect, "Погиб, можно нанять заново" if state == "dead" and blocked == "" else blocked)
 		entry.picture.modulate = Style.ORANGE if state == "alive" else Style.LIGHT
 		act.text = "На посту" if state == "alive" else "Нанять, $%d" % price

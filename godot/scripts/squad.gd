@@ -13,6 +13,11 @@ const STRIKE_TIME := 0.50
 const LEASH := 23.0
 ## An ally this close to the spot in front of a shut gate goes through it (move_toward_goal).
 const GATE_USE := 0.9
+const SHOOTER_SPEED := 35.0
+const SHOOTER_MUZZLE := 1.18
+const SHOOTER_PAD := 0.045
+const WATCH_DAWN_HP := 0.22
+const WATCH_DAWN_ARMOR := 0.40
 
 class Fighter:
 	var net_id := 0                # host-assigned co-op replication id (0: not yet assigned)
@@ -67,6 +72,7 @@ var guards: Array[Fighter] = []
 var waiting: Array[Fighter] = []
 var body_groups := [fighters, guards, waiting]
 var encounter_rng := RandomNumberGenerator.new()
+var combat_rng := RandomNumberGenerator.new()
 var navigation := AStarGrid2D.new()
 var navigation_dirty := true
 ## Followers the camp's barracks add to the role's limit (Game.camp_squad_bonus, set when the camp's view changes).
@@ -76,8 +82,10 @@ var occupied_navigation_cells: Dictionary[Vector2i, bool] = {}
 func hide_recruits(game, run_seed: int) -> void:
 	if run_seed == 0:
 		encounter_rng.randomize()
+		combat_rng.randomize()
 	else:
 		encounter_rng.seed = run_seed
+		combat_rng.seed = run_seed ^ 0x41A7
 	spawn_recruit(game, "follower", true)
 	for slot in range(1, Survivors.START_COUNT):
 		spawn_recruit(game, roll_role(), slot > 1 and encounter_rng.randf() < Survivors.INDOOR_CHANCE)
@@ -425,6 +433,22 @@ func rejoin(game, unit: Fighter, home: Vector2) -> void:
 	unit.model.visible = true
 	show_bar(unit)
 
+## Survivors regroup at dawn. This restores neither a dead guard nor destroyed camp infrastructure.
+func recover_watch(game) -> void:
+	var medpost: CampStructure = game.camp.of("medpost")
+	if not medpost.operational():
+		return
+	for group: Array in [game.camp_guards.alive(), game.camp_guards.sentries_alive(), fighters, guards]:
+		for unit: Fighter in group:
+			if not active(unit) or unit.hp <= 0.0:
+				continue
+			# A follower still out in the forest must visit the medpost like the hero.
+			if unit.role != CampGuards.ROLE and unit.at.distance_squared_to(Rules.CAMP_AT) > 18.0 * 18.0:
+				continue
+			heal_unit(unit, WATCH_DAWN_HP)
+			unit.armor = minf(unit.max_armor, unit.armor + unit.max_armor * WATCH_DAWN_ARMOR)
+			show_bar(unit)
+
 func show_bar(unit: Fighter) -> void:
 	if unit.bar != null:
 		unit.bar.show_values(unit.hp / unit.max_hp, unit.armor / unit.max_armor if unit.max_armor > 0 else 0.0)
@@ -514,13 +538,23 @@ func fire_at(game, unit: Fighter, enemy) -> void:
 	if unit.spec.pellets == 0:
 		unit.strike = 0.0
 		return
-	var muzzle := 1.18 + unit.floor_height
+	var muzzle := shooter_muzzle(unit)
+	var target_at: Vector2 = enemy.at
+	var distance := unit.at.distance_to(target_at)
+	var rise: float = game.aim_height(enemy, 1.05) - muzzle
+	var elevation := rise / maxf(0.20, distance)
+	# The gameplay range is horizontal. Compensate for the length of a slanted shot from a tower,
+	# and use the same enemy-radius allowance as the targeting logic.
+	var reach := float(unit.spec.range) + float(enemy.radius)
+	var travel := Vector2(reach, rise).length()
+	var life := (travel + 0.1) / SHOOTER_SPEED
+	var half_spread := 0.008 if unit.role == CampGuards.ROLE and unit.stationed else 0.014
+	var forward := unit.at.direction_to(target_at) if distance > 0.001 else unit.heading
 	for i in int(unit.spec.pellets):
 		if game.projectiles.size() >= Rules.MAX_PROJECTILES:
 			break
-		var spread := float(i - 1) * 0.075 if unit.spec.pellets > 1 else randf_range(-0.02, 0.02)
-		var elevation: float = (game.aim_height(enemy, 1.05) - muzzle) / maxf(0.4, unit.at.distance_to(enemy.at))
-		game.make_projectile(unit.at, unit.heading.rotated(spread), 25.0, 0.58, unit.spec.damage, null, elevation, muzzle)
+		var spread := float(i - 1) * 0.075 if unit.spec.pellets > 1 else combat_rng.randf_range(-half_spread, half_spread)
+		game.make_projectile(unit.at, forward.rotated(spread), SHOOTER_SPEED, life, unit.spec.damage, null, elevation, muzzle, minf(0.38, distance * 0.4))
 	unit.recoil = 0.16
 	if unit.anim != null:
 		unit.anim.play("fire")                      # the pack's firing clip, when it has one
@@ -621,8 +655,11 @@ func move_toward_goal(game, unit: Fighter, goal: Vector2, delta: float, speed :=
 	unit.at = Vector2(movement.x, movement.z)
 	unit.floor_height = movement.y
 
+static func shooter_muzzle(unit: Fighter) -> float:
+	return unit.floor_height + (1.38 if unit.role == CampGuards.ROLE and unit.stationed and unit.floor_height > 0.65 else SHOOTER_MUZZLE)
+
 static func can_see(game, unit: Fighter, target: Vector2, height := 1.05) -> bool:
-	return game.obstacle_hit(World.to_3d(unit.at, 1.18 + unit.floor_height), World.to_3d(target, height), null, 0.065) > 1.0
+	return game.obstacle_hit(World.to_3d(unit.at, shooter_muzzle(unit)), World.to_3d(target, height), null, SHOOTER_PAD, false, true) > 1.0
 
 ## A follower's place in the formation: round the hero, or round the stairs' foot while he is up a watchtower
 ## (Game.squad_anchor: they wait below).

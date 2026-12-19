@@ -33,6 +33,8 @@ class Compass extends Control:
 	const SPAN := PI * 0.9           # how much of the horizon fits the strip
 	const LETTERS := {0: "С", 2: "В", 4: "Ю", 6: "З"}
 	const ATTACK_LIFE_MS := 2400
+	const GUARD_HELP_LIFE_MS := 3800
+	const GUARD_HELP_COLOR := Color(1.0, 0.81, 0.24)
 	const ATTACK_RELAY_MS := 900
 	const MAX_ATTACKS := 5
 	const GROUP_RADIUS_SQ := 6.25
@@ -40,6 +42,7 @@ class Compass extends Control:
 	var camp := 0.0                  # the direction of the camp, the same way
 	var near := true                 # in the camp: no mark
 	var attacks: Array[Vector2] = []
+	var guard_help: Dictionary = {}
 	var expires := PackedInt64Array()
 	var relayed_at := PackedInt64Array()
 	var own_attack := Vector2.INF
@@ -62,6 +65,7 @@ class Compass extends Control:
 
 	func clear_markers() -> void:
 		attacks.clear()
+		guard_help.clear()
 		expires.clear()
 		relayed_at.clear()
 		own_attack = Vector2.INF
@@ -104,11 +108,15 @@ class Compass extends Control:
 		queue_redraw()
 		return true
 
+	func mark_guard_help(side: int, at: Vector2) -> void:
+		guard_help[side] = {"at": at, "until": Time.get_ticks_msec() + GUARD_HELP_LIFE_MS}
+		queue_redraw()
+
 	func update_markers(at: Vector2, landed: Vector2) -> void:
 		var redraw := supply != landed
 		observer = at
 		supply = landed
-		if attacks.is_empty() and own_expires == 0 and not supply.is_finite():
+		if attacks.is_empty() and guard_help.is_empty() and own_expires == 0 and not supply.is_finite():
 			if redraw:
 				queue_redraw()
 			return
@@ -123,6 +131,10 @@ class Compass extends Control:
 			own_expires = 0
 			own_attack = Vector2.INF
 			redraw = true
+		for side in guard_help.keys():
+			if marker_time >= int(guard_help[side].until):
+				guard_help.erase(side)
+				redraw = true
 		var tick := floori(float(marker_time) * 0.01)
 		if tick != pulse_tick:
 			pulse_tick = tick
@@ -167,18 +179,26 @@ class Compass extends Control:
 			var at := Vector2(clampf(along(camp), 10.0, size.x - 10.0), 29)
 			draw_circle(at, 9, Color(Style.BG, 0.6))
 			Style.Icons.draw(self, "camp", at, 6, Style.ORANGE)
-		if not attacks.is_empty() or own_attack.is_finite() or supply.is_finite():
+		if not attacks.is_empty() or not guard_help.is_empty() or own_attack.is_finite() or supply.is_finite():
 			var strength := 0.5 + sin(float(marker_time % 1000) * TAU / 1000.0) * 0.5
 			for at in attacks:
-				pulse_dot(marker_x(at), 29.0, Style.SALMON, strength)
+				var replaced := false
+				for warning: Dictionary in guard_help.values():
+					replaced = replaced or at.distance_squared_to(warning.at) <= GROUP_RADIUS_SQ
+				if not replaced:
+					pulse_dot(marker_x(at), 29.0, Style.SALMON, strength)
 			if own_attack.is_finite():
 				pulse_dot(marker_x(own_attack), 29.0, Style.SALMON, strength)
+			for warning: Dictionary in guard_help.values():
+				pulse_dot(marker_x(warning.at), 29.0, GUARD_HELP_COLOR, strength)
 			if supply.is_finite():
 				var x := marker_x(supply)
 				# Keep the different meanings legible even when both bearings are the same.
 				var shared := own_attack.is_finite() and absf(x - marker_x(own_attack)) < 12.0
 				for at in attacks:
 					shared = shared or absf(x - marker_x(at)) < 12.0
+				for warning: Dictionary in guard_help.values():
+					shared = shared or absf(x - marker_x(warning.at)) < 12.0
 				pulse_dot(x, 37.0 if shared else 29.0, Color.WHITE, 1.0 - strength, true)
 
 ## The weapons the hero carries with their keys; the one in hand is amber. One weapon: nothing to choose, no strip.

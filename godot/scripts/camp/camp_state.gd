@@ -27,6 +27,10 @@ signal fence_segment(id: String, destroyed_now: bool)
 
 const HQ := "hq"
 const FENCE := "fence"
+const FENCE_SIEGE = preload("res://scripts/night/siege_balance.gd")
+## Short-lived host-only hit pressure by segment. Keep last clock in GDScript float precision.
+## Never sent or saved, since it only tunes spacing between active strikes.
+var fence_pressure: Dictionary = {}
 ## Metres gained along each edge for each completed fence upgrade.
 const FENCE_TERRITORY_STEP := 0.5
 const FENCE_TERRITORY_MAX := 3 * FENCE_TERRITORY_STEP
@@ -64,6 +68,7 @@ func reset() -> void:
 	camp_waited = 0.0
 	fence_segments.clear()
 	fence_def_order.clear()
+	fence_pressure.clear()
 	staff = {"single": {}, "patrol": [], "sentries": []}
 	changed.emit(CAMP)
 
@@ -240,6 +245,30 @@ func fence_segment_at(at: Vector2) -> String:
 			best = sid
 	return best
 
+## Authoritative enemy hit. Independent wear per section; a clear gap recovers the full
+## force of the next strike. Every hit still counts, including a large simultaneous wave.
+func strike_fence_segment(sid: String, raw: float, stamp: float) -> float:
+	if raw <= 0.0 or not fence_segments.has(sid):
+		return 0.0
+	var seg: Dictionary = fence_segments[sid]
+	if float(seg.hp) <= 0.0:
+		return 0.0
+	var tier := of(FENCE).level
+	var damage := FENCE_SIEGE.fence_strike_damage(raw, tier, float(seg.max_hp))
+	if tier <= 1:
+		return damage_fence_segment(sid, damage)
+	var before: Dictionary = fence_pressure.get(sid, {})
+	var elapsed := stamp - float(before.get("stamp", stamp))
+	var pressure := maxf(0.0, float(before.get("pressure", 0.0)) - elapsed * FENCE_SIEGE.FENCE_PRESSURE_DECAY) if elapsed >= 0.0 else 0.0
+	var scaled := damage * FENCE_SIEGE.fence_pressure_multiplier(tier, pressure)
+	before["stamp"] = stamp
+	before["pressure"] = minf(FENCE_SIEGE.FENCE_PRESSURE_LIMIT, pressure + 1.0)
+	fence_pressure[sid] = before
+	var lost := damage_fence_segment(sid, scaled)
+	if not fence_segment_standing(sid):
+		fence_pressure.erase(sid)
+	return lost
+
 ## Damage to one segment only; returns the health lost. Emits fence_segment (and the fence's own destroyed when
 ## the last segment falls).
 func damage_fence_segment(sid: String, amount: float) -> float:
@@ -302,6 +331,7 @@ func finish_upgrade(item: CampStructure) -> void:
 	item.upgrade_left = 0.0
 	item.upgrade_total = 0.0
 	if item.id() == FENCE and not fence_segments.is_empty():
+		fence_pressure.clear()
 		# the new fence level's budget stretches the persistent segments (the gate): their growth is added to the
 		# health they still have, a fallen segment stays fallen until repaired.
 		var counts := {"panel": 0, "gate": 0, "post": 0}
@@ -608,6 +638,7 @@ func restore(data: Dictionary) -> void:
 	# the fence segments: their centres are re-registered by the view; until then the saved ones aim the blows
 	fence_segments.clear()
 	fence_def_order.clear()
+	fence_pressure.clear()
 	var segs: Dictionary = (data.get(FENCE, {}) as Dictionary).get("segments", {})
 	for sid in segs:
 		var seg: Dictionary = segs[sid]

@@ -1,9 +1,8 @@
 ## Camp guards: hired watchmen (CampState's staff roster), apart from the hero's followers (Squad). Nobody
 ## appears on their own: a patrol slot (the tent's `guards` effect plus the camp level's) or a tower post is
 ## manned only while its roster entry is hired and alive (Game.hire_staff); a fallen one stays empty until
-## rehired in the tent menu. They walk the patrol route point to point, pausing to look outwards, shoot the
-## nearest zombie they can see (over level 1's low fence included), close in on it no further
-## than the leash from the camp and walk back to the route.
+## rehired in the tent menu. They walk the patrol route point to point, pausing to look outwards, prioritize
+## threats to the camp or themselves, move to an open firing line without leaving their sector, and return to patrol.
 ##
 ## Bodies, clips, paths and shots are the squad's (Squad.make_fighter, move_toward_goal, can_see, fire_at,
 ## update_model): nothing is duplicated. Zombies see them through Game.cache_targets like any fighter, and
@@ -14,7 +13,7 @@
 ##
 ## Sentries (the military outpost's watchtowers, CampLevelSpec.posts) are guards too, on top of that count: one per
 ## platform, hired per post like the patrol. They stand on it (floor height), look farther (CampConfig.sentry_sight) and shoot whatever zombie they
-## see; they never walk, chase or come down, so zombies neither hunt nor reach them (they are not in alive()). A
+## see; they may shift their stance on the deck but never leave it to chase. They are not in alive(). A
 ## fallen one's post stays empty until rehired; a fallen post segment steps its sentry away until repaired. New towers' sentries report one after another
 ## (CampConfig.sentry_stagger), so the level's completion creates no burst of bodies.
 ##
@@ -40,6 +39,11 @@ const Rules = preload("res://scripts/rules.gd")
 const Squad = preload("res://scripts/squad.gd")
 
 const ROLE := "camp_guard"
+# Selection scans the horde once, but only this many expensive geometry checks follow.
+const SIGHT_CHECKS := 8
+const CLOSE_THREAT := 3.0
+const COVER_INSET := 1.15
+const POSITION_MARGIN := 0.85
 
 var config: CampConfig
 ## The last state seen (step/sync_staff): a fall marks its roster entry dead there (rehire in the tent menu).
@@ -63,6 +67,7 @@ var residents_key := ""
 ## Sentries: one entry per tower post (the sentry, or null while it waits to come back) and their timers.
 var sentries: Array = []
 var sentry_markers: Array[Marker3D] = []
+var sentry_decks: Array[Rect2] = []
 var sentry_respawn: Array[float] = []
 
 func setup(source: CampConfig) -> CampGuards:
@@ -88,6 +93,7 @@ func reset() -> void:
 			unit.model.queue_free()
 	sentries.clear()
 	sentry_markers.clear()
+	sentry_decks.clear()
 	sentry_respawn.clear()
 	route = config.patrol_route(1) if config != null else PackedVector2Array()
 
@@ -159,6 +165,7 @@ func spawn(game, slot: int) -> Squad.Fighter:
 	unit.post = point
 	unit.stationed = false
 	unit.phase = float(slot)
+	unit.search_delay = fmod(float(slot) * 0.11, maxf(0.24, config.guard_search))
 	unit.bar = StatusBar.attach(unit.model, 2.08)
 	game.squad.show_bar(unit)
 	spawned += 1
@@ -371,60 +378,102 @@ func step_guard(game, unit: Squad.Fighter, delta: float) -> void:
 	unit.search_delay -= delta
 	var previous := unit.at
 	var enemy = unit.enemy
-	var far := config.guard_sight * 1.4
-	if enemy != null and (enemy.hp <= 0 or unit.at.distance_squared_to(enemy.at) > far * far):
-		unit.enemy = null
-		enemy = null
-		unit.obscured = 0.0
-		unit.path.clear()
-		resume_patrol(unit)
-	if enemy == null and unit.search_delay <= 0.0 and not game.enemies.is_empty():
-		unit.search_delay = config.guard_search
-		enemy = find_target(game, unit)
-		unit.enemy = enemy
+	var sight := maxf(config.guard_sight, float(unit.spec.range))
+	if not target_available(unit, enemy, sight * 1.20):
 		if enemy != null:
+			clear_engagement(unit)
+		enemy = null
+	if unit.search_delay <= 0.0:
+		unit.search_delay = maxf(0.24, config.guard_search)
+		var next = find_target(game, unit)
+		if next != enemy:
+			unit.enemy = next
+			unit.obscured = 0.0
 			unit.wait_left = 0.0
 			unit.path.clear()
-	if enemy != null:
-		var visible := Squad.can_see(game, unit, enemy.at, game.aim_height(enemy, 1.05))
-		unit.obscured = 0.0 if visible else unit.obscured + delta
-		if visible:
-			unit.heading = unit.at.direction_to(enemy.at)
-			var reach := float(unit.spec.range) + float(enemy.radius)
-			if unit.at.distance_squared_to(enemy.at) <= reach * reach:
-				if unit.cooldown <= 0.0:
-					game.squad.fire_at(game, unit, enemy)
-			else:
-				# close in to just inside the weapon's reach, never past the leash round the camp: a zombie
-				# at the fence is shot over it (level 1) or taken at the fence line, not run down in the forest
-				var aim: Vector2 = enemy.at - unit.heading * reach * 0.8
-				var from_camp: Vector2 = aim - Rules.CAMP_AT
-				if from_camp.length() > config.guard_leash:
-					aim = Rules.CAMP_AT + from_camp.normalized() * config.guard_leash
-				walk_to(game, unit, aim, delta)
-		elif unit.obscured > config.guard_lose_sight:
-			unit.enemy = null
-			unit.obscured = 0.0
-			unit.path.clear()
-			resume_patrol(unit)
-		else:
-			if unit.obscured > 0.6 and unit.search_delay <= 0.0 and not game.enemies.is_empty():
-				unit.search_delay = config.guard_search
-				var other = find_target(game, unit)
-				if other != null and other != enemy:
-					enemy = other
-					unit.enemy = other
-					unit.obscured = 0.0
-					unit.path.clear()
-					game.squad.update_model(game, unit, previous, delta)
-					return
-			if game.inside_gates(unit.at) == game.inside_gates(enemy.at):
-				walk_to(game, unit, enemy.at, delta)        # the same side of the fence: go and find it
-			else:
-				walk_to(game, unit, fence_line_point(game, enemy.at), delta)   # across the fence: its line, on our side
-	else:
+			if next == null:
+				clear_engagement(unit)
+			enemy = next
+		# For patrols last_home is the frozen firing/retreat point for this decision, not a formation slot.
+		# Do not move the goal every simulation frame: that bypasses Squad's path-query throttle.
+		unit.last_home = maneuver_goal(game, unit, enemy) if enemy != null else Vector2.INF
+	if enemy == null:
 		patrol(game, unit, delta)
+	else:
+		if unit.last_home.is_finite() and unit.at.distance_squared_to(unit.last_home) > POSITION_MARGIN * POSITION_MARGIN:
+			walk_to(game, unit, unit.last_home, delta)
+		unit.heading = unit.at.direction_to(enemy.at)
+		if unit.cooldown <= 0.0 and within_fire_range(unit, enemy):
+			if Squad.can_see(game, unit, enemy.at, game.aim_height(enemy, 1.05)):
+				game.squad.fire_at(game, unit, enemy)
 	game.squad.update_model(game, unit, previous, delta)
+
+func clear_engagement(unit: Squad.Fighter) -> void:
+	unit.enemy = null
+	unit.obscured = 0.0
+	unit.last_home = Vector2.INF
+	unit.path.clear()
+	resume_patrol(unit)
+
+func maneuver_goal(game, unit: Squad.Fighter, enemy) -> Vector2:
+	var d := unit.at.distance_to(enemy.at)
+	var direction := unit.at.direction_to(enemy.at)
+	if direction.is_zero_approx():
+		direction = unit.heading
+	var visible := Squad.can_see(game, unit, enemy.at, game.aim_height(enemy, 1.05))
+	var plate: Rect2 = game.camp_plate()
+	var inside := plate.has_point(unit.at)
+	if visible:
+		if d < CLOSE_THREAT:
+			var safe := clamp_patrol_goal(unit.at - direction * 3.3, inside, plate)
+			# When backed against a fence, sidestep along it instead of trying to step through it.
+			if safe.distance_squared_to(unit.at) < 1.20:
+				var tangent := Vector2(-direction.y, direction.x)
+				var left := clamp_patrol_goal(unit.at - direction * 1.6 + tangent * 3.0, inside, plate)
+				var right := clamp_patrol_goal(unit.at - direction * 1.6 - tangent * 3.0, inside, plate)
+				safe = left if left.distance_squared_to(enemy.at) >= right.distance_squared_to(enemy.at) else right
+			return safe if safe.distance_squared_to(enemy.at) > d * d + 0.5 else Vector2.INF
+		if within_fire_range(unit, enemy):
+			return Vector2.INF
+		return clamp_patrol_goal(enemy.at - direction * float(unit.spec.range) * 0.74, inside, plate)
+	var line := fence_line_point(game, enemy.at)
+	var same_side := inside == plate.has_point(enemy.at)
+	var approach: Vector2 = enemy.at - direction * clampf(float(unit.spec.range) * 0.45, 2.8, 6.0) if same_side else line
+	var tangent := Vector2(-direction.y, direction.x)
+	var base := clamp_patrol_goal(approach, inside, plate)
+	if not same_side:
+		# Search along the wall rather than toward the centre of the whole camp.
+		var outside: Vector2 = enemy.at - enemy.at.clamp(plate.position, plate.end)
+		if not outside.is_zero_approx():
+			tangent = Vector2.UP if absf(outside.x) > absf(outside.y) else Vector2.RIGHT
+	var target := Vector3(enemy.at.x, game.aim_height(enemy, 1.05), enemy.at.y)
+	var face := tangent if (unit.at - base).dot(tangent) >= 0.0 else -tangent
+	# At most five rays, only on tactical orders. Try plausible holes/angles before holding close to the predicted breach.
+	for offset: float in [0.0, 3.3, -3.3, 6.3, -6.3]:
+		var point := clamp_patrol_goal(base + face * offset, inside, plate)
+		var muzzle := Vector3(point.x, 1.18 + unit.floor_height, point.y)
+		if game.obstacle_hit(muzzle, target, null, 0.045, false, true) > 1.0:
+			return point
+	# An intact opaque wall stops shots. Camp patrols already inside hold their threatened sector even if a breach opened elsewhere.
+	return base
+
+func clamp_patrol_goal(goal: Vector2, stay_inside: bool, plate: Rect2) -> Vector2:
+	var offset := goal - Rules.CAMP_AT
+	if offset.length_squared() > config.guard_leash * config.guard_leash:
+		goal = Rules.CAMP_AT + offset.normalized() * config.guard_leash
+	if stay_inside:
+		var inset := plate.grow(-COVER_INSET)
+		if inset.has_area():
+			goal = goal.clamp(inset.position, inset.end)
+	return goal
+
+static func target_available(unit: Squad.Fighter, enemy, reach: float) -> bool:
+	return enemy != null and enemy.hp > 0.0 and not enemy.retreating and unit.at.distance_squared_to(enemy.at) <= reach * reach
+
+static func within_fire_range(unit: Squad.Fighter, enemy) -> bool:
+	# Match the nominal weapon reach; the visible collision shape still decides whether a shot lands.
+	var reach := float(unit.spec.range)
+	return unit.at.distance_squared_to(enemy.at) <= reach * reach
 
 ## Walking the patrol route: the next point is the guard's own index (never looked up by position, which
 ## float drift turned into "back to the first point"), a pause at each point looking outwards, and a point
@@ -479,14 +528,100 @@ func fence_line_point(game, enemy_at: Vector2) -> Vector2:
 func walk_to(game, unit: Squad.Fighter, goal: Vector2, delta: float, speed := -1.0) -> void:
 	game.squad.move_toward_goal(game, unit, goal, delta, speed)
 
-## The nearest zombie in sight (nearest first, sight lines only until one is clear). Engaging is bounded
-## by the guard's own sight; the chase stops at the leash (step_guard's intercept clamp).
-func find_target(game, unit: Squad.Fighter):
-	for item in game.in_range(unit.at, config.guard_sight):
-		var enemy = game.enemies[int(item.y)]
-		if enemy.hp > 0 and Squad.can_see(game, unit, enemy.at, game.aim_height(enemy, 1.05)):
+## Important enemies are not simply the nearest: the defenders cover different threats and an attacker
+## actively swinging at a structure gets priority, except for a zombie in immediate melee range.
+func find_target(game, unit: Squad.Fighter, sentry := false, deck := Rect2()):
+	if game.enemies.is_empty():
+		return null
+	var sight := config.sentry_sight if sentry else config.guard_sight
+	sight = maxf(sight, float(unit.spec.range))
+	var d_max := sight * sight
+	var plateau: Rect2 = game.camp_plate()
+	var cohort: Array = sentries if sentry else units
+	var picks: Array[Vector2] = []
+	var cover = null
+	var cover_score := -INF
+	var home_side: int = game.perimeter_side(unit.post) if sentry else -1
+	for i in game.enemies.size():
+		var enemy = game.enemies[i]
+		if enemy.hp <= 0.0 or enemy.retreating:
+			continue
+		var d := unit.at.distance_squared_to(enemy.at)
+		if d > d_max or (sentry and not within_fire_range(unit, enemy)):
+			continue
+		var near_wall: bool = enemy.at.distance_squared_to(enemy.at.clamp(plateau.position, plateau.end)) <= 16.0
+		var hits_camp: bool = enemy.strike_time >= 0.0 and enemy.strike_kind == "camp"
+		var approaches_wall: bool = near_wall and not enemy.assault_segment.is_empty()
+		var threat := 25.0 if hits_camp else (11.0 if approaches_wall else 0.0)
+		if near_wall and enemy.kamikaze_arming:
+			threat += 11.0
+		var score := threat - sqrt(d)
+		# The selected tower protects its own wall first. Self-defense still wins,
+		# and a clear shot on a neighboring flank is useful when this one is quiet.
+		if sentry and near_wall:
+			var objective: Dictionary = game.camp.fence_segments.get(enemy.assault_segment, {})
+			var anchor: Vector2 = objective.get("center", enemy.at)
+			if not anchor.is_finite():
+				anchor = enemy.at
+			if game.perimeter_side(anchor) == home_side:
+				score += 20.0
+		if d < CLOSE_THREAT * CLOSE_THREAT:
+			score += 30.0
+		if enemy.strike_time >= 0.0 and enemy.strike_kind == "fighter" and enemy.strike_fighter == unit:
+			score += 30.0
+		if enemy == unit.enemy:
+			score += 1.75
+		for peer in cohort:
+			if peer != null and peer != unit and peer.down <= 0.0 and peer.enemy == enemy:
+				score -= 7.0
+		if not sentry and (hits_camp or approaches_wall) and score > cover_score:
+			cover = enemy
+			cover_score = score
+		var insert_at := picks.size()
+		while insert_at > 0 and picks[insert_at - 1].x < score:
+			insert_at -= 1
+		if insert_at < SIGHT_CHECKS:
+			if picks.size() == SIGHT_CHECKS:
+				picks.pop_back()
+			picks.insert(insert_at, Vector2(score, i))
+	var probes := SIGHT_CHECKS
+	for index in picks.size():
+		var enemy = game.enemies[int(picks[index].y)]
+		probes -= 1
+		if Squad.can_see(game, unit, enemy.at, game.aim_height(enemy, 1.05)):
+			if sentry:
+				unit.last_home = unit.at
 			return enemy
-	return null
+		if sentry and deck.has_area() and index < 2:
+			for offset: float in [0.0, -0.48, 0.48]:
+				# Leave at least two ordinary visibility checks for other targets; never exceed the scan budget.
+				if probes <= 2:
+					break
+				probes -= 1
+				var point := sentry_firing_point(game, unit, enemy, deck, offset)
+				if point.is_finite():
+					unit.last_home = point
+					return enemy
+		if probes <= 0:
+			break
+	return cover
+
+func sentry_firing_point(game, unit: Squad.Fighter, enemy, deck: Rect2, offset: float) -> Vector2:
+	# Move the actor, not the ray. Every candidate leaves room for the body inside the actual deck.
+	var interior := deck.grow(-0.27)
+	if not interior.has_area():
+		return Vector2.INF
+	var center := deck.get_center()
+	var heading: Vector2 = center.direction_to(enemy.at)
+	if heading.is_zero_approx():
+		return Vector2.INF
+	var outward := (center + heading * deck.size.length()).clamp(interior.position, interior.end)
+	var candidate := (outward + heading.orthogonal() * offset).clamp(interior.position, interior.end)
+	if candidate.distance_squared_to(enemy.at) > pow(float(unit.spec.range), 2):
+		return Vector2.INF
+	var from := Vector3(candidate.x, Squad.shooter_muzzle(unit), candidate.y)
+	var target := Vector3(enemy.at.x, game.aim_height(enemy, 1.05), enemy.at.y)
+	return candidate if game.obstacle_hit(from, target, null, Squad.SHOOTER_PAD, false, true) > 1.0 else Vector2.INF
 
 # --- sentries on the watchtowers --------------------------------------------------------------------------
 
@@ -499,6 +634,11 @@ func sentries_alive() -> Array:
 func sync_sentries(game, camp: Camp) -> void:
 	state = game.camp
 	sentry_markers = camp.watch_markers.duplicate()
+	sentry_decks.resize(sentry_markers.size())
+	sentry_decks.fill(Rect2())
+	for tower in camp.towers:
+		if tower.has("watch_slot") and int(tower.watch_slot) < sentry_decks.size():
+			sentry_decks[int(tower.watch_slot)] = tower.get("guard_deck", tower.deck)
 	while sentries.size() > sentry_markers.size():
 		var gone = sentries.pop_back()
 		sentry_respawn.pop_back()
@@ -515,10 +655,11 @@ func sync_sentries(game, camp: Camp) -> void:
 			continue
 		var place := camp.relative(sentry_markers[slot])
 		var at := Vector2(place.origin.x, place.origin.z)
-		if unit.at != at or not is_equal_approx(unit.floor_height, place.origin.y):
+		if unit.post != at or not is_equal_approx(unit.floor_height, place.origin.y):
 			unit.at = at
 			unit.post = at
 			unit.floor_height = place.origin.y
+			unit.last_home = Vector2.INF
 			unit.model.position = place.origin
 		unit.model.visible = standing and camp.post_standing(slot) and state.staff_sentry_at(slot) == "alive"
 
@@ -532,7 +673,7 @@ func step_sentries(game, delta: float, open: bool, near: bool) -> void:
 			if open and state != null and state.staff_sentry_at(slot) == "alive" and camp.post_standing(slot):
 				sentries[slot] = spawn_sentry(game, slot, camp.relative(sentry_markers[slot]).origin)
 		elif near and camp.post_standing(slot):
-			step_sentry(game, unit, delta)
+			step_sentry(game, unit, delta, sentry_decks[slot])
 
 func spawn_sentry(game, slot: int, post: Vector3) -> Squad.Fighter:
 	var stats: Dictionary = config.guard_stats.duplicate()
@@ -546,6 +687,7 @@ func spawn_sentry(game, slot: int, post: Vector3) -> Squad.Fighter:
 	unit.post = at
 	unit.stationed = true
 	unit.phase = float(slot)
+	unit.search_delay = fmod((float(slot) + 0.5) * 0.11, maxf(0.24, config.guard_search))
 	if unit.anim != null and unit.anim.player.current_animation != &"":
 		var player: AnimationPlayer = unit.anim.player
 		player.seek(player.current_animation_length * float(slot) / sentries.size(), true)
@@ -554,38 +696,32 @@ func spawn_sentry(game, slot: int, post: Vector3) -> Squad.Fighter:
 	spawned += 1
 	return unit
 
-## A sentry looks round from its platform and shoots the nearest zombie it sees; it stays where it stands.
-func step_sentry(game, unit: Squad.Fighter, delta: float) -> void:
+## A sentry stays on its platform. Only reachable targets are retained; a blocked target cannot tie it
+## up for the old 2.2 second timeout while another zombie is exposed.
+func step_sentry(game, unit: Squad.Fighter, delta: float, deck := Rect2()) -> void:
+	var previous := unit.at
 	unit.cooldown = maxf(0.0, unit.cooldown - delta)
 	unit.recoil = maxf(0.0, unit.recoil - delta)
 	unit.search_delay -= delta
-	var enemy = unit.enemy
-	var far := config.sentry_sight * 1.3
-	if enemy != null and (enemy.hp <= 0 or unit.at.distance_squared_to(enemy.at) > far * far):
-		enemy = null
+	if not target_available(unit, unit.enemy, float(unit.spec.range)):
 		unit.enemy = null
-		unit.obscured = 0.0
-	if enemy == null and unit.search_delay <= 0.0 and not game.enemies.is_empty():
-		unit.search_delay = config.guard_search
-		for item in game.in_range(unit.at, config.sentry_sight):
-			var near = game.enemies[int(item.y)]
-			if near.hp > 0 and Squad.can_see(game, unit, near.at, game.aim_height(near, 1.05)):
-				enemy = near
-				break
-		unit.enemy = enemy
+	if unit.search_delay <= 0.0:
+		unit.search_delay = maxf(0.24, config.guard_search)
+		unit.last_home = Vector2.INF
+		unit.enemy = find_target(game, unit, true, deck)
+	var enemy = unit.enemy
+	if deck.has_area():
+		var stance := unit.last_home if enemy != null and unit.last_home.is_finite() else unit.post
+		var safe := deck.grow(-0.26)
+		if safe.has_area():
+			unit.at = unit.at.move_toward(stance.clamp(safe.position, safe.end), delta * 2.2)
 	if enemy != null:
 		unit.heading = unit.at.direction_to(enemy.at)
-		var visible := Squad.can_see(game, unit, enemy.at, game.aim_height(enemy, 1.05))
-		unit.obscured = 0.0 if visible else unit.obscured + delta
-		if unit.obscured > config.guard_lose_sight:
-			unit.enemy = null
-		elif visible and unit.cooldown <= 0.0:
-			var reach := float(unit.spec.range) + float(enemy.radius)
-			if unit.at.distance_squared_to(enemy.at) <= reach * reach:
-				game.squad.fire_at(game, unit, enemy)
+		if unit.cooldown <= 0.0 and within_fire_range(unit, enemy) and Squad.can_see(game, unit, enemy.at, game.aim_height(enemy, 1.05)):
+			game.squad.fire_at(game, unit, enemy)
 	else:
 		unit.heading = (unit.at - Rules.CAMP_AT).normalized()
-	game.squad.update_model(game, unit, unit.at, delta)
+	game.squad.update_model(game, unit, previous, delta)
 
 ## Squad.hurt: a guard down. Its roster entry falls with it: the slot stays empty until rehired in the tent
 ## menu (CampState.staff), never on a timer.

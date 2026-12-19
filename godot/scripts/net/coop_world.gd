@@ -170,6 +170,9 @@ func send_night_begin(context, wave: String) -> void:
 func send_perimeter_alert(side: int, gate: bool) -> void:
 	client.send_event({"e": "perimeter_alert", "night": game.night, "side": side, "gate": gate})
 
+func send_guard_assist(side: int, at: Vector2) -> void:
+	client.send_event({"e": "guard_assist", "night": game.night, "side": side, "at": at})
+
 func send_spitter_cast(id: int, from: Vector3, to: Vector3) -> void:
 	client.send_event({"e": "spitter_cast", "night": game.night, "id": id, "origin": from, "landing": to})
 
@@ -769,6 +772,11 @@ func _on_event(from: int, event: Dictionary) -> void:
 		"night_begin":
 			if is_guest() and from == client.host:
 				game.apply_remote_night(event)
+		"guard_assist":
+			if is_guest() and from == client.host and int(event.get("night", 0)) == game.night:
+				var point = event.get("at")
+				if point is Vector2:
+					game.show_guard_assist(int(event.get("side", -1)), point)
 		"perimeter_alert":
 			if is_guest() and from == client.host and int(event.get("night", 0)) == game.night:
 				game.show_perimeter_alert(int(event.get("side", -1)), bool(event.get("gate", false)))

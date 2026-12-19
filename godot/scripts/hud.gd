@@ -1051,9 +1051,11 @@ func cycle_weapon() -> void:
 func context_action() -> Dictionary:
 	if not game.active or game.paused or game.hero_hp <= 0 or game.camp_menu_open:
 		return {}
+	var tower: Dictionary = game.tower_at_hero()
+	if not game.hero_tower.is_empty():
+		return {} if tower.is_empty() else {"text": tower_prompt(false, tower), "do": "tower"}
 	if game.supply_in_reach():
 		return {"text": "Открыть ящик с припасами", "do": "supplies"}
-	var tower: Dictionary = game.tower_at_hero()
 	if tower.has("watch_slot") or tower.has("catwalk"):
 		return {"text": tower_prompt(false, tower), "do": "tower"}
 	var spot: String = game.menu_spot()
@@ -1079,7 +1081,7 @@ func context_action() -> Dictionary:
 ## A watchtower (ADR-0025): up to its deck from the stairs' foot, down from the deck.
 func tower_prompt(key_hint: bool, tower := {}) -> String:
 	var label := "Подняться на стену" if tower.has("catwalk") else "Подняться на вышку"
-	return "%s%s" % ["E  " if key_hint else "", "Спуститься" if not game.hero_tower.is_empty() else label]
+	return "%s%s" % ["E  " if key_hint else "", "Спуститься по лестнице" if not game.hero_tower.is_empty() else label]
 
 ## A shut gate (ADR-0025): out of the camp from inside, into it from outside.
 func gate_prompt(key_hint: bool) -> String:
@@ -1282,6 +1284,11 @@ func note_compass_attack(at: Vector2, local_hero := false) -> bool:
 	if compass == null or not at.is_finite() or not Rules.WORLD.has_point(at):
 		return false
 	return compass.mark_attack(at, local_hero)
+
+## The host-validated request for help is distinct from a normal hit.
+func note_compass_guard_help(side: int, at: Vector2) -> void:
+	if compass != null and at.is_finite() and Rules.WORLD.has_point(at):
+		compass.mark_guard_help(side, at)
 
 ## On a phone the details of the ability open where the quest is.
 func ability_covers_quest() -> bool:
