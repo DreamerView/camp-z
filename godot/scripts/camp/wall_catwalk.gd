@@ -107,7 +107,7 @@ static func shared_mesh(level: int) -> BoxMesh:
 		var path: String = ATLAS_PATHS[level - 2]
 		var texture: Texture2D = load(path) if ResourceLoader.exists(path) else null
 		# Sample material swatches within the original GLB atlases, not the atlas gutters.
-		var patches := [Vector4(0.100, 0.073, 0.165, 0.012), Vector4(0.446, 0.340, 0.033, 0.045),
+		var patches := [Vector4(0.111, 0.198, 0.156, 0.015), Vector4(0.446, 0.340, 0.033, 0.045),
 			Vector4(0.461, 0.386, 0.052, 0.058)]
 		if texture == null:
 			return BoxMesh.new() # an unmounted pack may be retried; never cache the fallback
@@ -151,54 +151,20 @@ static func geometry(camp, paths: Array[Dictionary], level: int, camera_solids: 
 		laid.append(deck)
 		for piece in pieces:
 			build_floor(boxes, piece, route.along, floor_y, level)
-	# Only the perimeter of the combined deck receives railings; no stray rails
-	# cross a joint, and deck overlaps are cut before meshing to avoid z-fighting.
-	var decks: Array[Rect2] = []
+	# Trace the outer edges once, including tower landings. Separate edge
+	# loops used to leave double bars and pairs of posts at their joints.
+	var posts := {}
+	for run in rail_plan(paths, tower_ladders):
+		var start: Vector2 = run.a
+		var finish: Vector2 = run.b
+		var y: float = run.floor
+		build_rail(boxes, start, finish, y, level, posts)
+		var lo := start.min(finish) - Vector2.ONE * 0.07
+		var hi := start.max(finish) + Vector2.ONE * 0.07
+		camera_solids.append(AABB(Vector3(lo.x, y - 0.02, lo.y), Vector3(hi.x - lo.x, 0.94, hi.y - lo.y)))
 	for route in paths:
-		decks.append(route.deck)
-	for i in paths.size():
-		var route: Dictionary = paths[i]
-		var deck := decks[i]
-		var center := deck.get_center()
-		# Only adjacent rectangles can interrupt an edge. Keep the original face test,
-		# tolerance and order for that short list so joins render exactly as before.
-		var edge_search := deck.grow(0.008)
-		var neighbours := PackedInt32Array()
-		for j in decks.size():
-			if j != i and edge_search.intersects(decks[j]):
-				neighbours.append(j)
-		for normal in [Vector2.LEFT, Vector2.RIGHT, Vector2.UP, Vector2.DOWN]:
-			var face_normal: Vector2 = normal
-			var axis := face_normal.orthogonal().abs()
-			var outward := face_normal.abs()
-			var end := center + face_normal * deck.size.dot(outward) * 0.5
-			var extent := deck.size.dot(axis) * 0.5
-			var edges: Array[Vector2] = [Vector2(end.dot(axis) - extent, end.dot(axis) + extent)]
-			for j in neighbours:
-				var other := decks[j]
-				var other_center := other.get_center()
-				var half := other.size.dot(outward) * 0.5
-				var plane := (other_center - end).dot(face_normal)
-				if plane + half > 0.003 and plane - half < 0.005 or (j < i and absf(plane + half) < 0.004):
-					var midpoint := other_center.dot(axis)
-					var reach := other.size.dot(axis) * 0.5
-					edges = cut(edges, midpoint - reach, midpoint + reach)
-			if not route.has("bridge") and (route.foot as Vector2).is_finite() and face_normal == route.out:
-				var climb: Vector2 = route.arrive
-				var opening := LADDER_HALF + 0.15
-				edges = cut(edges, climb.dot(axis) - opening, climb.dot(axis) + opening)
-			for edge in edges:
-				if edge.y - edge.x > 0.075:
-					var start := face_normal * (end.dot(face_normal) - 0.036) + axis * edge.x
-					var finish := face_normal * (end.dot(face_normal) - 0.036) + axis * edge.y
-					build_rail(boxes, start, finish, floor_y, level)
-					# A camera should not peer between beams a few centimetres from its eye.
-					# Store one proxy per visible rail span; openings cut above stay open.
-					var lo := start.min(finish) - Vector2.ONE * 0.07
-					var hi := start.max(finish) + Vector2.ONE * 0.07
-					camera_solids.append(AABB(Vector3(lo.x, floor_y - 0.02, lo.y),
-						Vector3(hi.x - lo.x, 0.94, hi.y - lo.y)))
 		if route.get("aux_platform", false):
+			var deck: Rect2 = route.deck
 			var span := floor_y - SLAB
 			for offset: Vector2 in [Vector2(-0.24, -0.24), Vector2(0.24, -0.24), Vector2(-0.24, 0.24), Vector2(0.24, 0.24)]:
 				var stand := deck.get_center() + offset * deck.size
@@ -211,23 +177,12 @@ static func geometry(camp, paths: Array[Dictionary], level: int, camera_solids: 
 			var landing: Rect2 = ladder.landing
 			var rise := float(ladder.floor)
 			var along: Vector2 = ladder.along
-			var normal: Vector2 = ladder.out
 			var inset: Rect2 = ladder.guard_deck
 			var pieces: Array[Rect2] = []
 			minus(pieces, landing, inset)
 			for panel in pieces:
 				build_floor(boxes, panel, along, rise, level)
-			for facing: Vector2 in [Vector2.LEFT, Vector2.RIGHT, Vector2.UP, Vector2.DOWN]:
-				var axis := facing.orthogonal().abs()
-				var edge := landing.get_center() + facing * landing.size.dot(facing.abs()) * 0.5
-				var half := landing.size.dot(axis) * 0.5
-				var sections: Array[Vector2] = [Vector2(-half, half)]
-				if facing == normal:
-					var mouth := ((ladder.rungs as Vector2) - edge).dot(axis)
-					sections = cut(sections, mouth - LADDER_HALF - 0.15, mouth + LADDER_HALF + 0.15)
-				for section in sections:
-					var line := edge - facing * 0.012
-					build_rail(boxes, line + axis * section.x, line + axis * section.y, rise, level)
+
 		build_ladder(boxes, ladder, float(ladder.floor), level)
 		for part in range(first, boxes.size()):
 			var piece: Transform3D = boxes[part].place
@@ -278,6 +233,95 @@ static func geometry(camp, paths: Array[Dictionary], level: int, camera_solids: 
 	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return node
 
+## All visual runs are axis-aligned. Build a union at deck height, subtract
+## ladder openings and original watch-post models, then share corner posts.
+const RAIL_EPS := 0.014
+const RAIL_INSET := 0.065
+const RAIL_MIN := 0.13
+
+static func rail_plan(paths: Array[Dictionary], towers: Array[Dictionary]) -> Array[Dictionary]:
+	var surfaces := paths.duplicate()
+	for tower in towers:
+		if tower.has("landing"):
+			surfaces.append(tower)
+	var bands := {}
+	for i in surfaces.size():
+		var surface: Dictionary = surfaces[i]
+		var deck: Rect2 = surface.deck
+		var y := float(surface.floor)
+		for normal: Vector2 in [Vector2.LEFT, Vector2.RIGHT, Vector2.UP, Vector2.DOWN]:
+			var axis := normal.orthogonal().abs()
+			var edge := deck.get_center() + normal * deck.size.dot(normal.abs()) * 0.5
+			var line := edge.dot(normal)
+			var mid := edge.dot(axis)
+			var half := deck.size.dot(axis) * 0.5
+			var spans: Array[Vector2] = [Vector2(mid - half, mid + half)]
+			for other: Dictionary in surfaces:
+				if other == surface or absf(float(other.floor) - y) > 0.14:
+					continue
+				var plate: Rect2 = other.deck
+				# Only a surface reaching out past this edge removes it.
+				if projection(plate, normal, -1.0) > line + RAIL_EPS or projection(plate, normal, 1.0) <= line + RAIL_EPS:
+					continue
+				spans = cut(spans, projection(plate, axis, -1.0), projection(plate, axis, 1.0))
+			var key := Vector3i(roundi(y * 200.0), roundi(line * 150.0), int(normal.x) + int(normal.y) * 2)
+			var band: Dictionary = bands.get_or_add(key, {"floor": y, "line": line, "normal": normal, "axis": axis, "spans": []})
+			band.spans.append_array(spans)
+	var result: Array[Dictionary] = []
+	for band in bands.values():
+		var y := float(band.floor)
+		var normal: Vector2 = band.normal
+		var axis: Vector2 = band.axis
+		var line := float(band.line)
+		var spans := merge_spans(band.spans)
+		for ladder: Dictionary in surfaces:
+			if not ladder.has("ladder_at") or ladder.out != normal or absf(float(ladder.floor) - y) > 0.14:
+				continue
+			if absf(projection(ladder.deck, normal, 1.0) - line) <= RAIL_EPS:
+				var mouth := (ladder.rungs as Vector2).dot(axis)
+				spans = cut(spans, mouth - LADDER_HALF - 0.16, mouth + LADDER_HALF + 0.16)
+		for tower in towers:
+			if not tower.has("outline") or absf(float(tower.floor) - y) > 0.45:
+				continue
+			var outline := (tower.outline as Rect2).grow(0.055)
+			if projection(outline, normal, -1.0) <= line and projection(outline, normal, 1.0) >= line:
+				spans = cut(spans, projection(outline, axis, -1.0), projection(outline, axis, 1.0))
+		for span: Vector2 in spans:
+			if span.y - span.x >= RAIL_MIN:
+				result.append({"raw_a": normal * line + axis * span.x,
+					"raw_b": normal * line + axis * span.y, "floor": y, "normal": normal})
+	for run in result:
+		run.a = rail_corner(result, run, run.raw_a)
+		run.b = rail_corner(result, run, run.raw_b)
+	return result
+
+static func projection(rect: Rect2, axis: Vector2, side: float) -> float:
+	return rect.get_center().dot(axis) + rect.size.dot(axis.abs()) * 0.5 * side
+
+static func merge_spans(input: Array) -> Array[Vector2]:
+	var result: Array[Vector2] = []
+	input.sort_custom(func(a: Vector2, b: Vector2) -> bool: return a.x < b.x)
+	for span: Vector2 in input:
+		if result.is_empty() or span.x > result[-1].y + RAIL_EPS:
+			result.append(span)
+		else:
+			result[-1].y = maxf(result[-1].y, span.y)
+	return result
+
+static func rail_corner(runs: Array[Dictionary], source: Dictionary, tip: Vector2) -> Vector2:
+	var normal: Vector2 = source.normal
+	var inset := tip - normal * RAIL_INSET
+	for other in runs:
+		if absf((other.normal as Vector2).dot(normal)) > 0.1 or absf(float(other.floor) - float(source.floor)) > 0.045:
+			continue
+		var on_a := tip.distance_squared_to(other.raw_a) <= RAIL_EPS * RAIL_EPS
+		var on_b := tip.distance_squared_to(other.raw_b) <= RAIL_EPS * RAIL_EPS
+		if on_a or on_b:
+			# Intersect the two inset centerlines. No doubled post at a corner.
+			var across: Vector2 = other.normal
+			return inset + across * (((other.raw_a as Vector2).dot(across) - RAIL_INSET) - inset.dot(across))
+	return inset
+
 static func minus(result: Array[Rect2], a: Rect2, b: Rect2) -> void:
 	var both := a.intersection(b)
 	if not both.has_area():
@@ -322,31 +366,37 @@ static func build_floor(boxes: Array[Dictionary], rect: Rect2, axis: Vector2, fl
 		blocks(boxes, rect.get_center(), floor_y - SLAB - 0.045, axis * length + crosswise * maxf(width - 0.10, width * 0.65),
 			0.09, Color(0.66, 0.66, 0.63))
 
-static func build_rail(boxes: Array[Dictionary], a: Vector2, b: Vector2, floor_y: float, level: int) -> void:
+static func build_rail(boxes: Array[Dictionary], a: Vector2, b: Vector2, floor_y: float, level: int, posts: Dictionary) -> void:
 	var length := a.distance_to(b)
+	if length < 0.08:
+		return
 	var axis := a.direction_to(b).abs()
 	var other := axis.orthogonal().abs()
-	var height := [0.80, 0.84, 0.76][level - 2] as float
-	var tone := [Color(1.03, 0.92, 0.78), Color(0.76, 0.80, 0.76), Color(0.86, 0.87, 0.83)][level - 2] as Color
-	var thick := [0.105, 0.054, 0.108][level - 2] as float
+	var height := [0.82, 0.84, 0.82][level - 2] as float
+	var tone := [Color(0.74, 0.75, 0.77), Color(0.71, 0.76, 0.74), Color(0.79, 0.81, 0.78)][level - 2] as Color
+	var thick := [0.088, 0.048, 0.084][level - 2] as float
 	for bar in [0.0, 1.0]:
-		blocks(boxes, a.lerp(b, 0.5), floor_y + height * (0.46 if bar == 0.0 else 1.0),
-			axis * length + other * thick, thick * (1.3 if level == 2 else 1.0), tone)
-	var columns := maxi(1, ceili(length / (1.38 if level == 4 else 1.04)))
+		blocks(boxes, a.lerp(b, 0.5), floor_y + height * (0.47 if bar == 0.0 else 1.0),
+			axis * length + other * thick, thick * (1.16 if level == 2 else 1.0), tone)
+	var columns := maxi(1, ceili(length / (1.28 if level == 4 else 1.08)))
 	for i in range(columns + 1):
-		var at := a.lerp(b, lerpf(minf(0.04 / length, 0.45), maxf(1.0 - 0.04 / length, 0.55), float(i) / columns))
-		var width := [0.125, 0.069, 0.185][level - 2] as float
+		var at := a.lerp(b, float(i) / columns)
+		var key := Vector3i(roundi(at.x * 100.0), roundi(floor_y * 100.0), roundi(at.y * 100.0))
+		if posts.has(key):
+			continue
+		posts[key] = true
+		var width := [0.118, 0.068, 0.144][level - 2] as float
 		blocks(boxes, at, floor_y + height * 0.5, Vector2.ONE * width, height + thick, tone)
 		if level > 2:
-			blocks(boxes, at, floor_y + 0.028, Vector2.ONE * (width + 0.078), 0.055, tone.darkened(0.15))
-			if level == 4:
-				blocks(boxes, at, floor_y + height + 0.08, Vector2.ONE * 0.22, 0.06, tone.lightened(0.22))
+			blocks(boxes, at, floor_y + 0.022, Vector2.ONE * (width + 0.044), 0.044, tone.darkened(0.15))
+		if level == 4:
+			blocks(boxes, at, floor_y + height + thick * 0.5, Vector2.ONE * (width + 0.026), 0.037, tone.lightened(0.12))
 
 static func build_ladder(boxes: Array[Dictionary], route: Dictionary, floor_y: float, level: int) -> void:
 	var at: Vector2 = route.rungs
 	var axis: Vector2 = route.along
 	var inward: Vector2 = route.out
-	var tone := [Color(1.0, 0.87, 0.73), Color(0.78, 0.85, 0.82), Color(0.67, 0.70, 0.67)][level - 2] as Color
+	var tone := [Color(0.84, 0.85, 0.87), Color(0.78, 0.85, 0.82), Color(0.67, 0.70, 0.67)][level - 2] as Color
 	for side in [-1.0, 1.0]:
 		var rail := at + axis * float(side) * LADDER_HALF
 		blocks(boxes, rail, (floor_y + 0.73) * 0.5, Vector2.ONE * 0.078, floor_y + 0.73, tone.darkened(0.14))
@@ -365,7 +415,7 @@ static func build_brackets(boxes: Array[Dictionary], route: Dictionary, at_start
 	var along := entry.direction_to(tip)
 	var across := along.orthogonal()
 	var stretch := entry.distance_to(tip)
-	var tone := [Color(0.87, 0.74, 0.56), Color(0.74, 0.78, 0.73), Color(0.89, 0.88, 0.84)][level - 2] as Color
+	var tone := [Color(0.71, 0.72, 0.74), Color(0.74, 0.78, 0.73), Color(0.89, 0.88, 0.84)][level - 2] as Color
 	for direction in [-1.0, 1.0]:
 		var anchor := entry + across * float(direction) * 0.44
 		var top := anchor + along * minf(1.42, stretch + 0.28)

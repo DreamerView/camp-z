@@ -18,7 +18,7 @@ void fragment() {
 	weights /= (weights.x + weights.y + weights.z);
 	vec3 p = world_at * (tier == 2 ? vec3(0.45, 2.3, 1.6) : vec3(0.82));
 	vec3 texture_base = stock(p.zy) * weights.x + stock(p.xz) * weights.y + stock(p.xy) * weights.z;
-	ALBEDO = texture_base * COLOR.rgb * (tier == 2 ? vec3(1.27, 1.12, 0.91) : vec3(1.14));
+	ALBEDO = texture_base * COLOR.rgb * (tier == 2 ? vec3(1.0) : vec3(1.14));
 	ROUGHNESS = tier == 3 ? 0.63 : 0.9;
 	METALLIC = tier == 3 ? 0.36 : 0.0;
 }

@@ -8,6 +8,11 @@
 
 Номер версии хранится в `project.godot` (`application/config/version`) и меняется командой `py tools/bump_version.py patch|minor|major`. Версия видна в главном меню, в меню паузы и на экране загрузки. Каждая версия отмечена в git тегом `vX.Y.Z`.
 
+## 3.20.6
+
+- Align upper fence rails into continuous runs with shared corner posts, clear ladder openings and clean joins by the existing towers.
+- Match tier II railings, decks and ladders to the original palisade wood.
+
 ## 3.20.5
 
 - Require the top of a real ladder or staircase to descend from a wall or watchtower. Bridges no longer offer a dismount.
