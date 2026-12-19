@@ -8,6 +8,15 @@
 
 Номер версии хранится в `project.godot` (`application/config/version`) и меняется командой `py tools/bump_version.py patch|minor|major`. Версия видна в главном меню, в меню паузы и на экране загрузки. Каждая версия отмечена в git тегом `vX.Y.Z`.
 
+## 3.20.8
+
+- A working medical post treats surviving NPCs throughout the camp. Players, including guests, heal at the clinic, not automatically at dawn.
+
+## 3.20.7
+
+- Hired patrols and sentries can be rescued before bleeding out; interact on desktop or touch to restore half their health.
+- In co-op, rescue a nearby downed teammate before the timer runs out. The host checks range, elevation and the current wound.
+
 ## 3.20.6
 
 - Align upper fence rails into continuous runs with shared corner posts, clear ladder openings and clean joins by the existing towers.

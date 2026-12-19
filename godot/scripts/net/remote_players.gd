@@ -30,6 +30,7 @@ class Remote:
 	var aim := false
 	var grounded := true
 	var dead := false
+	var wound_token := 0
 	var armor := 0.0               # vest points, from the state tail byte (the host validates purchases against it)
 	var age := 0.0
 	var state_at := -1
@@ -95,10 +96,16 @@ func own_state() -> PackedByteArray:
 	out.put_float(game.move_velocity.x)
 	out.put_float(game.move_velocity.y)
 	var flags := int(game.shoulder_aim) | int(game.hero_height <= 0.0 and game.jump_speed <= 0.0) << 1 | int(game.hero_hp <= 0.0) << 2
-	out.put_u8(flags)
+	var wounded: bool = game.player_wound_left > 0.0 and game.hero_hp <= 0.0
+	out.put_u8(flags | 8 if wounded else flags)
 	out.put_u8(maxi(0, Rules.WEAPONS.keys().find(game.weapon)))
-	out.put_u8(int(clampf(game.hero_hp / maxf(game.hero_max_hp, 1.0), 0.0, 1.0) * 255.0))
-	out.put_u8(int(clampf(game.armor, 0.0, 255.0)))   # tail byte: the host caps vest purchases against it
+	# While down, HP and armor are already zero. Reuse those bytes for the episode token,
+	# retaining the same STATE packet size for older clients and the existing relay.
+	if wounded:
+		out.put_u16(game.player_wound_id)
+	else:
+		out.put_u8(int(clampf(game.hero_hp / maxf(game.hero_max_hp, 1.0), 0.0, 1.0) * 255.0))
+		out.put_u8(int(clampf(game.armor, 0.0, 255.0)))
 	out.put_u8(maxi(0, HERO_WIRE.find(game.hero_id)))
 	# A guest's current leg to the host, for teammates who cannot measure it
 	# directly in the star. The host uses its own probes instead. No new frames.
@@ -172,16 +179,16 @@ func on_state(from: int, data: PackedByteArray) -> void:
 	remote.aim = flags & 1 != 0
 	remote.grounded = flags & 2 != 0
 	var dead := flags & 4 != 0
-	if dead != remote.dead and remote.animator != null:
-		if dead:
-			remote.animator.die()
-		else:
-			remote.animator.revive()
-	remote.dead = dead
+	var token := (hp_share | (int(armor_value) << 8)) if dead and flags & 8 != 0 and armor_value >= 0.0 else 0
+	if remote.dead != dead or remote.wound_token != token:
+		remote.dead = dead
+		remote.wound_token = token
+		pose_life_state(remote)
+		update_tag(remote)
 	remote.age = 0.0
 	remote.state_at = Time.get_ticks_msec()
 	remote.hp_percent = 0 if dead else maxi(1, roundi(hp_share * (100.0 / 255.0)))
-	remote.armor_known = armor_value >= 0.0
+	remote.armor_known = armor_value >= 0.0 and remote.wound_token == 0
 	if remote.armor_known:
 		remote.armor = armor_value
 	remote.host_network = network
@@ -237,7 +244,7 @@ func build_visual(remote: Remote) -> void:
 	remote.model.set_meta("coop_player", remote.id)
 	game.world.add_shadow(remote.model, Vector2(0.93, 0.78))
 	remote.tag = Label3D.new()
-	remote.tag.text = client.player_name(remote.id)
+	update_tag(remote)
 	remote.tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	remote.tag.no_depth_test = true
 	remote.tag.fixed_size = true
@@ -267,8 +274,24 @@ func arm(remote: Remote, weapon: String) -> void:
 	if model != null:
 		model.set_meta("held_weapon", true)
 		game.world.hold_weapon(remote.model, model, bool(spec.get("two_handed", false)), remote.animator, Rules.weapon_grip(spec))
-	if remote.dead and remote.animator != null:
+	pose_life_state(remote)
+
+func wound_fallback(remote: Remote) -> bool:
+	return remote.wound_token > 0 and (remote.animator == null \
+		or not (remote.animator.has_role("dead") or remote.animator.has_role("kneel")))
+
+func pose_life_state(remote: Remote) -> void:
+	if is_instance_valid(remote.model):
+		remote.model.rotation.x = -PI * 0.46 if wound_fallback(remote) else 0.0
+	if remote.animator == null:
+		return
+	if remote.wound_token > 0:
+		if not wound_fallback(remote):
+			remote.animator.knock_down()
+	elif remote.dead:
 		remote.animator.die()
+	elif remote.animator.state in ["dead", "down"]:
+		remote.animator.revive()
 
 func step(remote: Remote, delta: float) -> void:
 	if not is_instance_valid(remote.model):
@@ -279,7 +302,7 @@ func step(remote: Remote, delta: float) -> void:
 	var previous := remote.at
 	remote.at = remote.at.lerp(remote.target, 1.0 - exp(-delta * FOLLOW))
 	remote.yaw = lerp_angle(remote.yaw, remote.target_yaw, 1.0 - exp(-delta * FOLLOW * 1.4))
-	remote.model.position = World.to_3d(remote.at, remote.height)
+	remote.model.position = World.to_3d(remote.at, remote.height + (0.14 if wound_fallback(remote) else 0.0))
 	remote.model.rotation.y = remote.yaw
 	if remote.animator == null or remote.dead:
 		return
@@ -287,6 +310,11 @@ func step(remote: Remote, delta: float) -> void:
 	var velocity := (remote.at - previous) / maxf(delta, 0.0001)
 	var local := Vector2(velocity.dot(Vector2(-cos(remote.yaw), sin(remote.yaw))), velocity.dot(Vector2(sin(remote.yaw), cos(remote.yaw))))
 	remote.animator.move_local(local, remote.grounded, delta)
+
+func update_tag(remote: Remote) -> void:
+	if is_instance_valid(remote.tag):
+		remote.tag.text = client.player_name(remote.id) + (" · нужна помощь" if remote.wound_token > 0 else "")
+		remote.tag.position = Vector3(0.0, 0.0, 1.28) if wound_fallback(remote) else Vector3.UP * (1.28 if remote.wound_token > 0 else 2.15)
 
 func on_joined(id: int) -> void:
 	if game != null and game.active:
@@ -317,7 +345,7 @@ func on_room_changed() -> void:
 		if not remote.hero_from_state and Rules.heroes().has(hero) and hero != remote.hero:
 			replace_hero(remote, hero)
 		if is_instance_valid(remote.tag):
-			remote.tag.text = client.player_name(id)
+			update_tag(remote)
 
 func on_failed(text: String) -> void:
 	if game != null and game.active:

@@ -44,6 +44,7 @@ const SIGHT_CHECKS := 8
 const CLOSE_THREAT := 3.0
 const COVER_INSET := 1.15
 const POSITION_MARGIN := 0.85
+const RESCUE_WINDOW := 24.0
 
 var config: CampConfig
 ## The last state seen (step/sync_staff): a fall marks its roster entry dead there (rehire in the tent menu).
@@ -133,7 +134,9 @@ func step(game, state: CampState, delta: float) -> void:
 			if open and slot < count and state.staff_patrol_at(slot) == "alive":
 				units[slot] = spawn(game, slot)
 			continue
-		if near:
+		if unit.down > 0.0:
+			step_wound(game, unit, delta)
+		elif near:
 			step_guard(game, unit, delta)
 	step_sentries(game, delta, open, near)
 	if near:
@@ -665,10 +668,16 @@ func sync_sentries(game, camp: Camp) -> void:
 
 func step_sentries(game, delta: float, open: bool, near: bool) -> void:
 	var camp: Camp = game.camp_model
-	if not is_instance_valid(camp) or not is_instance_valid(camp.watch_batch) or not camp.watch_batch.visible:
+	if not is_instance_valid(camp):
 		return
+	var posts_visible := is_instance_valid(camp.watch_batch) and camp.watch_batch.visible
 	for slot in sentries.size():
 		var unit = sentries[slot]
+		if unit != null and unit.down > 0.0:
+			step_wound(game, unit, delta)
+			continue
+		if not posts_visible:
+			continue
 		if unit == null:
 			if open and state != null and state.staff_sentry_at(slot) == "alive" and camp.post_standing(slot):
 				sentries[slot] = spawn_sentry(game, slot, camp.relative(sentry_markers[slot]).origin)
@@ -726,6 +735,42 @@ func step_sentry(game, unit: Squad.Fighter, delta: float, deck := Rect2()) -> vo
 ## Squad.hurt: a guard down. Its roster entry falls with it: the slot stays empty until rehired in the tent
 ## menu (CampState.staff), never on a timer.
 func fall(game, unit: Squad.Fighter) -> void:
+	if unit.down > 0.0:
+		return
+	unit.down = RESCUE_WINDOW
+	unit.enemy = null
+	unit.strike = -1.0
+	unit.recoil = 0.0
+	unit.pace = 0.0
+	unit.path.clear()
+	unit.last_home = Vector2.INF
+	game.squad.show_wound(unit, true)
+	game.ui.notice("%s: нужна помощь!" % unit.spec.name)
+	var side: int = game.perimeter_side(unit.at)
+	if side >= 0:
+		game.ui.note_compass_guard_help(side, unit.at)
+
+func step_wound(game, unit: Squad.Fighter, delta: float) -> void:
+	unit.down = maxf(0.0, unit.down - delta / maxf(0.05, game.frame_time_scale))
+	if unit.down <= 0.0:
+		expire_wound(game, unit)
+	elif unit.anim != null and unit.model.visible and unit.anim.dead:
+		unit.anim.move(0.0, delta)
+
+func rescue(game, unit: Squad.Fighter) -> bool:
+	if unit.down <= 0.0 or not is_finite(unit.down) or unit.hp > 0.0:
+		return false
+	if not units.has(unit) and not sentries.has(unit):
+		return false
+	unit.hp = unit.max_hp * 0.5
+	unit.down = 0.0
+	unit.cooldown = maxf(unit.cooldown, 0.55)
+	unit.search_delay = 0.0
+	game.squad.show_wound(unit, false)
+	game.squad.show_bar(unit)
+	return true
+
+func expire_wound(game, unit: Squad.Fighter) -> void:
 	var post := sentries.find(unit)
 	if post >= 0:
 		unit.down = INF

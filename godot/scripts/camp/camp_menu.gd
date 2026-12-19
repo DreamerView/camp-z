@@ -366,6 +366,9 @@ func refresh_camp() -> void:
 			if not item.maxed():
 				var next := item.next()
 				lines.append("Уровень %d: %s. Строится %s" % [item.level + 1, next.benefit, clock(next.build_seconds)])
+		if id == "medpost":
+			lines.append("Лечение остановлено до ремонта." if item.destroyed() else \
+				"Лечит союзников в лагере. Игроку нужно подойти к медпункту.")
 		row.line.text = "\n".join(lines)
 		var upgrade: Button = row.upgrade
 		var blocked: String = game.camp.upgrade_block(id)

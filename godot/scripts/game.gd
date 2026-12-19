@@ -284,7 +284,13 @@ var hero_tower := {}
 var wall_ladder := {}
 var wall_ladder_ik: Array[SkeletonIK3D] = []
 var jump_speed := 0.0
+const CAMP_CARE_INTERVAL := 0.25
+const CAMP_CARE_RATE := 0.55
+var camp_care_elapsed := 0.0
 var hero_hp := 100.0
+var player_wound_left := 0.0
+var player_wound_id := 0
+var player_wound_perks := false
 var hero_speed := 6.625
 var hero_max_hp := 100.0
 ## How far ahead of the hero the aim point lies on the ground.
@@ -897,6 +903,9 @@ func start_game() -> void:
 	ability.select(Rules.hero_class(hero_id), settings)
 	var hero: Dictionary = Rules.heroes()[hero_id]
 	hero_hp = hero.hp
+	camp_care_elapsed = 0.0
+	player_wound_left = 0.0
+	player_wound_perks = false
 	hero_max_hp = hero.hp
 	hero_speed = hero.speed
 	economy.reset(int(hero.gold))
@@ -2012,34 +2021,47 @@ func check_quests() -> void:
 		play_sound("gold", -8.0)
 	ui.refresh_quest()
 
-## The medical post heals the hero (and at its top level the fighters and guards) within its radius of each of
-## its places (its first corner; from the survivors' camp on also the medical zone), once however many reach.
-## A hired medic speeds the post's care up (and from level 2 tends the hired watch too).
+## The medic can reach living allies anywhere in camp; players must visit the clinic.
+## Co-op guests heal only their own local hero from the host's replicated clinic state.
 func step_medpost(delta: float) -> void:
 	var heal := float(camp_effect("medpost", "heal", 0.0))
 	if heal <= 0.0 or not is_instance_valid(camp_model):
+		camp_care_elapsed = 0.0
 		return
 	if staff_alive("medic"):
 		heal *= 1.6
+	if hero_hp > 0.0 and hero_hp < hero_max_hp and hero_in_medpost_zone():
+		hero_hp = minf(hero_max_hp, hero_hp + heal * delta)
+	if coop_is_guest():
+		return
+	camp_care_elapsed += delta
+	if camp_care_elapsed < CAMP_CARE_INTERVAL:
+		return
+	var fraction := heal * camp_care_elapsed * CAMP_CARE_RATE / 100.0
+	camp_care_elapsed = 0.0
+	var grounds := camp_plate()
+	for group: Array in [camp_guards.units, squad.fighters, squad.guards]:
+		for unit: Squad.Fighter in group:
+			if unit != null and unit.hp > 0.0 and unit.hp < unit.max_hp and grounds.has_point(unit.at):
+				squad.heal_unit(unit, fraction)
+	# Tower decks can run just beyond the edge of the camp plate. They are part of the
+	# camp, but an empty, destroyed or unavailable post does not get treated.
+	for slot in camp_guards.sentries.size():
+		var unit: Squad.Fighter = camp_guards.sentries[slot]
+		if unit != null and unit.hp > 0.0 and unit.hp < unit.max_hp \
+				and is_instance_valid(unit.model) and unit.model.visible and camp_model.post_standing(slot):
+			squad.heal_unit(unit, fraction)
+
+func medpost_distance_squared(at: Vector2) -> float:
+	var nearest := INF
+	if is_instance_valid(camp_model):
+		for center: Vector2 in camp_model.structure_centers("medpost"):
+			nearest = minf(nearest, at.distance_squared_to(center))
+	return nearest
+
+func hero_in_medpost_zone() -> bool:
 	var radius := float(camp_effect("medpost", "radius", 0.0))
-	var centers := camp_model.structure_centers("medpost")
-	if hero_hp > 0.0:
-		for center in centers:
-			if hero_at.distance_squared_to(center) < radius * radius:
-				hero_hp = minf(hero_max_hp, hero_hp + heal * delta)
-				break
-	var heals_allies: bool = bool(camp_effect("medpost", "allies", false)) \
-			or (staff_alive("medic") and camp.of("medpost").level >= 2)
-	if heals_allies:
-		var fraction := heal * delta / 100.0
-		if centers.size() == 1:
-			squad.heal_near(centers[0], radius, fraction, camp_guards.alive())
-			return
-		for unit in squad.fighters + squad.guards + camp_guards.alive():
-			for center in centers:
-				if unit.at.distance_squared_to(center) < radius * radius:
-					squad.heal_unit(unit, fraction)
-					break
+	return radius > 0.0 and hero_altitude() <= 0.55 and medpost_distance_squared(hero_at) < radius * radius
 
 func recruit_nearby() -> void:
 	if not active or paused or ui.portrait or hero_hp <= 0 or pinned_by != null:
@@ -2122,6 +2144,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		if not active:
+			return
+		if player_wound_left > 0.0 and event.physical_keycode not in [KEY_ESCAPE, KEY_P]:
 			return
 		if camp_menu_open and not paused:
 			if event.ctrl_pressed or event.alt_pressed or event.meta_pressed:
@@ -2410,8 +2434,11 @@ func tick(delta: float) -> void:
 	var local_menu := paused or ui.portrait
 	if not active or solo_pointer_hold() or (local_menu and not coop_active()):
 		return
-	step_player(delta)
-	if hero_hp <= 0:
+	if hero_hp > 0.0:
+		step_player(delta)
+	elif player_wound_left > 0.0:
+		player_wound_left = maxf(0.0, player_wound_left - delta / maxf(0.05, frame_time_scale))
+	if hero_hp <= 0.0 and player_wound_left <= 0.0:
 		finish()
 		return
 	# A pre-3.14.1 host may still pause its world; this guest can look and move.
@@ -2455,7 +2482,7 @@ func tick(delta: float) -> void:
 	step_effects(delta)
 	world.light_for_night(phase == "night", delta)
 	qa_cost(&"effects_lighting_cpu", visual_started)
-	if hero_hp <= 0:
+	if hero_hp <= 0.0 and player_wound_left <= 0.0:
 		finish()
 		return
 	hud_delay -= delta / frame_time_scale
@@ -2901,7 +2928,7 @@ func dawn_announcement(bonus: int, defense: int) -> void:
 	ui.announce("РАССВЕТ", subtitle)
 
 func start_day() -> void:
-	if phase != "night" or not active or coop_is_guest() or hero_hp <= 0.0:
+	if phase != "night" or not active or coop_is_guest() or (hero_hp <= 0.0 and player_wound_left <= 0.0):
 		return
 	collapse_at_dawn()
 	remaining = 0
@@ -2928,7 +2955,6 @@ func start_day() -> void:
 	squad.dawn(self)
 	squad.recover_watch(self)
 	phase_time = Rules.DAY_TIME
-	hero_hp = minf(hero_max_hp, hero_hp + 14)
 	top_up(weapon)
 	reload_time = 0
 	dawn_announcement(bonus, defense)
@@ -2938,11 +2964,11 @@ func start_day() -> void:
 	if coop_is_host():
 		coop_world.send_day_begin(bonus, defense)
 
-## A guest's dawn, on the host's word: the same heal and top-up as solo; the dawn money is already in the
+## A guest's dawn, on the host's word: the same ammunition top-up as solo; the dawn money is already in the
 ## shared wallet the host reports (see the snapshot header), so nothing is earned twice.
 func apply_remote_day(data: Dictionary) -> void:
 	var incoming := int(data.get("night", night))
-	if not active or hero_hp <= 0.0 or incoming <= remote_dawn_seen or incoming < night:
+	if not active or (hero_hp <= 0.0 and player_wound_left <= 0.0) or incoming <= remote_dawn_seen or incoming < night:
 		return
 	remote_dawn_seen = incoming
 	release_pin()
@@ -2952,7 +2978,6 @@ func apply_remote_day(data: Dictionary) -> void:
 	night = incoming
 	phase = "day"
 	phase_time = float(data.get("phase_time", Rules.DAY_TIME))
-	hero_hp = minf(hero_max_hp, hero_hp + 14)
 	top_up(weapon)
 	reload_time = 0
 	dawn_defense_banner = clampi(int(data.get("defense", 0)), 0, 45)
@@ -2969,6 +2994,9 @@ func perk_value(id: String) -> float:
 
 ## Dawn: PERK_OFFER perks not maxed out; the game waits for the pick (pick_perk), like the pause menu.
 func offer_perks() -> void:
+	if player_wound_left > 0.0:
+		player_wound_perks = true
+		return
 	var open: Array = []
 	for id in Rules.PERKS:
 		if int(perks.get(id, 0)) < int(Rules.PERKS[id].max):
@@ -3183,6 +3211,8 @@ func finish(retired := false) -> void:
 	var show_death := not retired and hero_hp <= 0 and can_finish_solo_run() and is_instance_valid(hero_model)
 	qa_finish(&"retired" if retired else &"defeat")
 	result_retired = retired
+	player_wound_left = 0.0
+	player_wound_perks = false
 	result_solo = can_finish_solo_run()
 	stop_ability()
 	active = false
@@ -3425,7 +3455,7 @@ func _hero_head_eye() -> Vector3:
 ## The fused hero skin cannot hide just the torso and legs. Hide the local world model without changing
 ## its bones. Display a separate, camera-relative view of the same weapon and the hero's arms.
 func sync_first_person_hero() -> void:
-	var want := active and world.camera.is_first_person() and world.camera.head_eye.is_finite() and is_instance_valid(hero_model)
+	var want := active and player_wound_left <= 0.0 and world.camera.is_first_person() and world.camera.head_eye.is_finite() and is_instance_valid(hero_model)
 	if want != hero_fp_hidden:
 		hero_fp_hidden = want
 		if is_instance_valid(hero_model):
@@ -3988,11 +4018,68 @@ func hurt_hero(amount: float, protection := 0.42, origin := Vector2.INF) -> void
 		var health_after := Hud.HealthFeedback.level(hero_hp / maxf(hero_max_hp, 1.0))
 		if health_before != health_after or hero_hp <= 0.0:
 			qa_trace.record(&"health_band", night, "%d→%d (%d HP)" % [health_before, health_after, ceili(hero_hp)])
-	if hero_animator != null:
-		if hero_hp <= 0:
+	var wounded := hero_hp <= 0.0 and begin_player_wound()
+	if hero_animator != null and not wounded:
+		if hero_hp <= 0.0:
 			hero_animator.die()
 		elif not is_instance_valid(hero_hit_react) and not hero_animator.is_playing("reload"):
 			hero_animator.play("hit")
+
+func begin_player_wound() -> bool:
+	if not coop_active() or not active or hero_hp > 0.0 or player_wound_left > 0.0:
+		return false
+	var teammate := false
+	for remote in coop_remotes().values():
+		if not remote.dead:
+			teammate = true
+			break
+	if not teammate:
+		return false
+	player_wound_id = player_wound_id % 65535 + 1
+	player_wound_left = CampGuards.RESCUE_WINDOW
+	player_wound_perks = false
+	firing = false
+	shoulder_aim = false
+	move_velocity = Vector2.ZERO
+	move_local = Vector2.ZERO
+	clear_wall_ladder()
+	jump_speed = 0.0
+	hero_height = 0.0
+	release_pin()
+	if is_instance_valid(hero_model):
+		var authored := hero_animator != null and (hero_animator.has_role("dead") or hero_animator.has_role("kneel"))
+		hero_model.position.y = hero_floor if authored else hero_floor + 0.14
+		hero_model.rotation.x = 0.0 if authored else -PI * 0.46
+		if authored:
+			hero_animator.knock_down()
+	stop_ability()
+	ui.reset_touch()
+	ui.notice("Вы ранены · напарник может помочь")
+	sync_first_person_hero()
+	coop_players.send_now()
+	return true
+
+func apply_player_rescue(token: int) -> bool:
+	if not active or not coop_active() or hero_hp > 0.0 or player_wound_left <= 0.0 or token != player_wound_id:
+		return false
+	player_wound_left = 0.0
+	hero_hp = hero_max_hp * 0.5
+	invincible = 0.85
+	pending_hits = 0.0
+	pending_push = Vector2.ZERO
+	if is_instance_valid(hero_model):
+		hero_model.rotation.x = 0.0
+		hero_model.position.y = hero_floor
+	if hero_animator != null:
+		hero_animator.revive()
+	ui.notice("Вас подняли · 50% здоровья")
+	if player_wound_perks:
+		player_wound_perks = false
+		offer_perks()
+	sync_first_person_hero()
+	coop_players.send_now()
+	ui.refresh()
+	return true
 
 ## Sound knowledge for an actual enemy hit, with unchanged damage/protection rules.
 func enemy_hurt_hero(e: Enemy, amount: float, protection := 0.42) -> void:
@@ -4892,9 +4979,9 @@ func cache_targets() -> void:
 func enemy_target(at: Vector2, camp_first := false) -> Vector2:
 	if not targets_cached:
 		cache_targets()
-	var target := hero_at
+	var target := hero_at if hero_hp > 0.0 else Rules.CAMP_AT
 	# blood night: the hero looks closer than he is; siege: the camp does
-	var best := at.distance_squared_to(hero_at) / hero_focus
+	var best := at.distance_squared_to(hero_at) / hero_focus if hero_hp > 0.0 else INF
 	for unit in hunt_fighters:
 		var distance := at.distance_squared_to(unit.at)
 		if unit.down <= 0.0 and distance < best and (unit.role == "follower" or distance < Survivors.GUARD_THREAT_RADIUS * Survivors.GUARD_THREAT_RADIUS):
@@ -4968,7 +5055,7 @@ func resolve_enemy_hits(e: Enemy) -> void:
 		elif camp_plate_distance(e.at) < e.radius:
 			e.at = Camp.push_out_of_rect(e.at, e.radius, camp_plate())
 			start_enemy_strike(e, "camp", camp_target_structure(e.at), camp.fence_segment_at(e.at))
-	if e.at.distance_squared_to(hero_at) < pow(e.radius + PLAYER_RADIUS, 2) and absf(hero_altitude() - e.floor_height) < 0.66 and not camp_shelters(hero_at):
+	if hero_hp > 0.0 and e.at.distance_squared_to(hero_at) < pow(e.radius + PLAYER_RADIUS, 2) and absf(hero_altitude() - e.floor_height) < 0.66 and not camp_shelters(hero_at):
 		e.at = push_circle(e.at, hero_at, e.radius + PLAYER_RADIUS)   # it stops at the hero, not inside him
 		start_enemy_strike(e, "hero")
 		return
@@ -5577,12 +5664,96 @@ func contextual_action() -> void:
 ## E: break free, else the tent: restore it when it lies in ruins, open its menu otherwise; at a shut gate:
 ## through it (before repairing a hurt gate segment: a tank working on the gate must not lock the hero in);
 ## at a hurt fence segment: repair it in place.
+## Same floor and unobstructed reach, for a desktop tap, the touch context, and host validation alike.
+func can_reach_wounded(unit: Squad.Fighter, at: Vector2, height: float) -> bool:
+	if unit == null or unit.down <= 0.0 or not is_finite(unit.down) or not at.is_finite() \
+			or not is_finite(height) or not is_instance_valid(unit.model) or not unit.model.visible:
+		return false
+	return can_reach_rescue_point(at, height, unit.at, unit.floor_height)
+
+func can_reach_rescue_point(at: Vector2, height: float, target: Vector2, floor_y: float) -> bool:
+	if not at.is_finite() or not target.is_finite() or not is_finite(height) or not is_finite(floor_y):
+		return false
+	if absf(height - floor_y) > 0.55 or at.distance_squared_to(target) > 1.85 * 1.85:
+		return false
+	return obstacle_hit(World.to_3d(at, height + 0.65), World.to_3d(target, floor_y + 0.65), null, 0.0) > 1.0
+
+func rescue_player_nearby() -> int:
+	if not active or not coop_active() or paused or world_paused or hero_hp <= 0.0 or camp_menu_open or pinned_by != null or not wall_ladder.is_empty():
+		return 0
+	var best := INF
+	var target := 0
+	for id in coop_remotes():
+		var remote = coop_remotes()[id]
+		if not remote.dead or remote.wound_token <= 0 or remote.age > 1.0:
+			continue
+		var d := hero_at.distance_squared_to(remote.at)
+		if d < best and can_reach_rescue_point(hero_at, hero_altitude(), remote.at, remote.height):
+			target = int(id)
+			best = d
+	return target
+
+func try_rescue_nearby() -> bool:
+	var target := rescue_player_nearby()
+	if target > 0:
+		var remote = coop_remotes()[target]
+		if coop_is_guest():
+			coop_world.request_action("revive_player", str(target), remote.wound_token)
+			return true
+		return coop_world.approve_player_rescue(coop_peer.me, target, remote.wound_token)
+	return revive_guard(wounded_nearby())
+
+func wounded_nearby() -> Squad.Fighter:
+	if not active or paused or world_paused or hero_hp <= 0.0 or camp_menu_open or pinned_by != null or not wall_ladder.is_empty():
+		return null
+	var result: Squad.Fighter = null
+	var best := INF
+	var groups: Array = [coop_world.fighter_proxies.values()] if coop_is_guest() else [camp_guards.units, camp_guards.sentries]
+	for group in groups:
+		for unit: Squad.Fighter in group:
+			if unit == null or unit.role != CampGuards.ROLE or unit.down <= 0.0:
+				continue
+			var d := hero_at.distance_squared_to(unit.at)
+			if d < best and can_reach_wounded(unit, hero_at, hero_altitude()):
+				result = unit
+				best = d
+	return result
+
+func revive_guard(unit: Squad.Fighter) -> bool:
+	if unit == null:
+		return false
+	if coop_is_guest():
+		if unit.net_id <= 0:
+			return false
+		coop_world.request_action("revive_guard", str(unit.net_id))
+		return true
+	if camp_guards.rescue(self, unit):
+		ui.notice("Союзник поднялся · 50% здоровья")
+		return true
+	return false
+
+func revive_guard_for_guest(player: int, unit_id: int) -> bool:
+	if not active or world_paused or not coop_is_host():
+		return false
+	var remote = coop_remotes().get(player, null)
+	if remote == null or remote.dead or not remote.grounded or remote.state_at < 0 or remote.age > 1.0:
+		return false
+	for group in [camp_guards.units, camp_guards.sentries]:
+		for unit: Squad.Fighter in group:
+			if unit != null and unit.net_id == unit_id and can_reach_wounded(unit, remote.target, remote.height):
+				return camp_guards.rescue(self, unit)
+	return false
+
 func interact_nearby() -> void:
 	if not wall_ladder.is_empty():
 		return
 	if struggle():
 		return
 	if not active or paused:
+		return
+	if try_rescue_nearby():
+		return
+	if hero_hp <= 0.0:
 		return
 	if not hero_tower.is_empty():
 		if not use_tower():

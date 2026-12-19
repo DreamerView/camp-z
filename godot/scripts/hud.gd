@@ -1051,6 +1051,15 @@ func cycle_weapon() -> void:
 func context_action() -> Dictionary:
 	if not game.active or game.paused or game.hero_hp <= 0 or game.camp_menu_open:
 		return {}
+	if game.rescue_player_nearby() > 0:
+		return {"text": "Помочь" if has_touch else "Помочь напарнику", "do": "revive"}
+	var wound = game.wounded_nearby()
+	if wound != null:
+		var text := "Помочь"
+		if not game.coop_is_guest():
+			text += " · %d с" % ceili(wound.down)
+		# Keep the touch label stable while the thumb owns the existing context button.
+		return {"text": "Помочь" if has_touch else text, "do": "revive"}
 	var tower: Dictionary = game.tower_at_hero()
 	if not game.hero_tower.is_empty():
 		return {} if tower.is_empty() else {"text": tower_prompt(false, tower), "do": "tower"}
@@ -1125,7 +1134,7 @@ func start_night_from_touch() -> void:
 
 func use_context() -> void:
 	var action := context_action()
-	if action.get("do", "") in ["tent", "building", "supplies"]:
+	if action.get("do", "") in ["tent", "building", "supplies", "revive"]:
 		game.interact_nearby()
 	elif action.get("do", "") == "recruit":
 		game.recruit_nearby()
@@ -1332,6 +1341,8 @@ func refresh_prompt() -> void:
 			0.55 if action.get("disabled", false) else 1.0)
 
 func passive_approach_text() -> String:
+	if game.player_wound_left > 0.0:
+		return "Вы ранены · помощь напарника · %d с" % ceili(game.player_wound_left)
 	var cargo := supply_approach_text()
 	return cargo if not cargo.is_empty() else building_approach_text()
 
@@ -1402,7 +1413,9 @@ func refresh_quest() -> void:
 
 func refresh_touch(is_day: bool, clear: bool) -> void:
 	var spec: Dictionary = Rules.WEAPONS[game.weapon]
-	for control in [fire_button, jump_button, reload_button, scope_button, menu_toggle, view_toggle, gold_chip, touch_kills_label, weapon_chip]:
+	for control in [fire_button, jump_button, reload_button, scope_button, view_toggle]:
+		control.visible = clear and game.player_wound_left <= 0.0
+	for control in [menu_toggle, gold_chip, touch_kills_label, weapon_chip]:
 		control.visible = clear
 	gold_chip.text = "$" + Style.number(game.gold)
 	touch_kills_label.text = "Убито %d" % game.kills
@@ -1613,14 +1626,12 @@ func critical_health_hint(share: float, state: int) -> String:
 		return HealthFeedback.hint_for(share, true, true)
 	if state == 2:
 		return HealthFeedback.hint_for(share, true, false, false)
-	var radius := float(game.camp_effect("medpost", "radius", 0.0))
-	var distance_sq := INF
-	if radius > 0.0 and is_instance_valid(game.camp_model):
-		for center: Vector2 in game.camp_model.structure_centers("medpost"):
-			distance_sq = minf(distance_sq, game.hero_at.distance_squared_to(center))
-	if is_finite(distance_sq) and distance_sq >= radius * radius:
+	if game.hero_in_medpost_zone():
+		return HealthFeedback.hint_for(share, true, false, true, true)
+	var distance_sq: float = game.medpost_distance_squared(game.hero_at)
+	if is_finite(distance_sq):
 		return "Медпункт · %d м" % ceili(sqrt(distance_sq))
-	return HealthFeedback.hint_for(share, true, false, true, distance_sq < radius * radius)
+	return HealthFeedback.hint_for(share, true, false, true, false)
 
 # ---------------------------------------------------------------- widgets
 

@@ -16,7 +16,6 @@ const GATE_USE := 0.9
 const SHOOTER_SPEED := 35.0
 const SHOOTER_MUZZLE := 1.18
 const SHOOTER_PAD := 0.045
-const WATCH_DAWN_HP := 0.22
 const WATCH_DAWN_ARMOR := 0.40
 
 class Fighter:
@@ -34,6 +33,8 @@ class Fighter:
 	var armor := 0.0
 	var max_armor := 0.0
 	var down := 0.0              # seconds until a knocked-out fighter rejoins
+	var wound_marker: Label3D
+	var wound_tilt := false
 	var pace := 0.0              # current walking speed (m/s), eased so following the hero has no stop-go
 	var last_home := Vector2.INF # formation slot on the previous tick, to measure how fast it moves
 	var enemy
@@ -433,7 +434,7 @@ func rejoin(game, unit: Fighter, home: Vector2) -> void:
 	unit.model.visible = true
 	show_bar(unit)
 
-## Survivors regroup at dawn. This restores neither a dead guard nor destroyed camp infrastructure.
+## Survivors regroup at dawn and replenish armor. HP is handled by the clinic during play.
 func recover_watch(game) -> void:
 	var medpost: CampStructure = game.camp.of("medpost")
 	if not medpost.operational():
@@ -445,9 +446,42 @@ func recover_watch(game) -> void:
 			# A follower still out in the forest must visit the medpost like the hero.
 			if unit.role != CampGuards.ROLE and unit.at.distance_squared_to(Rules.CAMP_AT) > 18.0 * 18.0:
 				continue
-			heal_unit(unit, WATCH_DAWN_HP)
 			unit.armor = minf(unit.max_armor, unit.armor + unit.max_armor * WATCH_DAWN_ARMOR)
 			show_bar(unit)
+
+## Visual state shared by the authoritative guard and the network mirror.
+func show_wound(unit: Fighter, wounded: bool) -> void:
+	if not is_instance_valid(unit.model):
+		return
+	if wounded:
+		if is_instance_valid(unit.wound_marker):
+			return
+		if unit.anim != null and unit.anim.has_role("dead"):
+			unit.anim.die()
+		else:
+			unit.wound_tilt = true
+			unit.model.rotation.x = -PI / 2.0
+		var label := Label3D.new()
+		label.text = "НУЖНА ПОМОЩЬ"
+		label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		label.modulate = Color(1.0, 0.79, 0.29)
+		label.outline_size = 6
+		label.pixel_size = 0.004
+		label.font_size = 30
+		label.visibility_range_end = 34.0
+		unit.model.add_child(label)
+		label.position = Vector3(0.0, 0.0, 1.28) if unit.wound_tilt else Vector3.UP * 1.28
+		unit.wound_marker = label
+	elif is_instance_valid(unit.wound_marker):
+		unit.wound_marker.hide()
+		unit.wound_marker.queue_free()
+		unit.wound_marker = null
+		if unit.wound_tilt:
+			unit.model.rotation.x = 0.0
+			unit.wound_tilt = false
+		if unit.anim != null and unit.anim.dead:
+			unit.anim.dead = false
+			unit.anim.move(0.0, 0.0)
 
 func show_bar(unit: Fighter) -> void:
 	if unit.bar != null:

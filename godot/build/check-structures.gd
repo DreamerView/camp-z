@@ -110,7 +110,9 @@ func verify() -> void:
 	assert(guards[0].enemy == null)
 	# death: the roster entry falls with the guard; the slot stays empty until rehired in the tent menu
 	game.squad.hurt(game, guards[0], 9999.0)
-	assert(game.camp_guards.alive().size() == 1 and camp.staff_patrol_at(0) == "dead")
+	assert(game.camp_guards.alive().size() == 1 and camp.staff_patrol_at(0) == "alive")
+	game.camp_guards.step(game, camp, CampGuards.RESCUE_WINDOW + 0.1)
+	assert(camp.staff_patrol_at(0) == "dead", "the guard dies only after time to rescue expires")
 	game.camp_guards.step(game, camp, 1.0)
 	assert(game.camp_guards.units[0] == null, "no replacement without hiring")
 	# a rehired guard reports only once the tent stands high enough (the old pause, now on reporting)

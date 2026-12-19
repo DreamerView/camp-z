@@ -50,7 +50,7 @@ script = ExtResource("2_level")
 cost = 0
 build_seconds = 0.0
 max_hp = 160.0
-benefit = "Лечение 2,5 HP/с рядом"
+benefit = "Лечение 2,5 HP/с у медпункта"
 effects = {"heal": 2.5, "radius": 4.5}
 
 [sub_resource type="Resource" id="medpost_2"]
@@ -74,8 +74,8 @@ script = ExtResource("2_level")
 cost = 380
 build_seconds = 90.0
 max_hp = 370.0
-benefit = "Лечение 8 HP/с, лечит союзников"
-effects = {"heal": 8.0, "radius": 6.5, "medkits": true, "allies": true}
+benefit = "Лечение 8 HP/с и большая зона"
+effects = {"heal": 8.0, "radius": 6.5, "medkits": true}
 
 [sub_resource type="Resource" id="spec_medpost"]
 script = ExtResource("3_spec")

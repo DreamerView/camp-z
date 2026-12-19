@@ -85,7 +85,10 @@ func bind(owner_game: Node, peer: CoopClient) -> void:
 	game.camp.changed.connect(func(_id: String): camp_dirty = true)
 
 ## A new run: drop every mirror (the field itself is cleared by Game.clear_run) and restart the host's ids.
+var player_rescue_tokens: Dictionary = {}
+
 func clear_all() -> void:
+	player_rescue_tokens.clear()
 	compass_attacks.clear()
 	for id in enemy_proxies:
 		var e = enemy_proxies[id]
@@ -412,6 +415,8 @@ func build_snapshot(advance_seq := true) -> PackedByteArray:
 			flags |= 2
 		if pair[1]:
 			flags |= 4
+		if unit.role == CampGuards.ROLE and unit.down > 0.0 and is_finite(unit.down) and is_instance_valid(unit.model) and unit.model.visible:
+			flags |= 8
 		var model := String(unit.spec.get("model", ""))
 		out.put_u32(unit.net_id)
 		out.put_float(unit.at.x)
@@ -606,12 +611,46 @@ func _host_do_request(from: int, msg: Dictionary) -> void:
 			game.hire_staff(id, int(msg.get("slot", -1)))
 		"recruit":
 			_host_recruit(from, msg)
+		"revive_player":
+			var token = msg.get("slot", 0)
+			if from != client.me and client.players.has(from) and token is int and _rate_ok(req_windows, from, 8) and id.is_valid_int():
+				approve_player_rescue(from, int(id), token)
+		"revive_guard":
+			if from != client.me and client.players.has(from) and _rate_ok(req_windows, from, 8) and id.is_valid_int() and int(id) > 0:
+				game.revive_guard_for_guest(from, int(id))
 		"supply_drop":
 			if _rate_ok(req_windows, from, 8) and id.is_valid_int() and int(id) == game.supply_drop.serial:
 				# Use the host's last position for this guest, never the coordinates in a request.
 				game.collect_supply_drop(game.remote_hero_at(from), from)
 		"weapon", "ammo", "armor", "medkit":
 			_host_charge(from, msg)
+
+func approve_player_rescue(rescuer: int, target: int, token: int) -> bool:
+	if not is_host() or not game.active or game.world_paused or rescuer == target or token <= 0 or token > 65535:
+		return false
+	if not client.players.has(target) or not client.players.has(rescuer):
+		return false
+	var at: Vector2 = game.hero_at
+	var y: float = game.hero_altitude()
+	if rescuer == client.me:
+		if game.hero_hp <= 0.0 or game.paused or not game.wall_ladder.is_empty():
+			return false
+	else:
+		var remote = game.coop_remotes().get(rescuer)
+		if remote == null or remote.dead or remote.state_at < 0 or remote.age > 1.0 or not remote.grounded:
+			return false
+		at = remote.target
+		y = remote.height
+	if target == client.me:
+		return game.can_reach_rescue_point(at, y, game.hero_at, game.hero_altitude()) and game.apply_player_rescue(token)
+	var casualty = game.coop_remotes().get(target)
+	if casualty == null or not casualty.dead or casualty.age > 1.0 or casualty.wound_token != token:
+		return false
+	if int(player_rescue_tokens.get(target, 0)) == token or not game.can_reach_rescue_point(at, y, casualty.target, casualty.height):
+		return false
+	player_rescue_tokens[target] = token
+	client.send_direct(target, CoopClient.EVENT, var_to_bytes({"e": "player_rescued", "token": token}))
+	return true
 
 func send_supply_bonus(to: int, id: int, coins: int, ammo_weapon: String) -> void:
 	var ledger := _ledger_for(to)
@@ -820,6 +859,10 @@ func _on_event(from: int, event: Dictionary) -> void:
 				if points is PackedVector2Array and points.size() <= MAX_COMPASS_PINGS:
 					for at in points:
 						game.ui.note_compass_attack(at)
+		"player_rescued":
+			var token = event.get("token", 0)
+			if is_guest() and from == client.host and token is int:
+				game.apply_player_rescue(token)
 		"hero_hit":
 			if is_guest() and from == client.host:
 				var push := Vector2.ZERO
@@ -1187,6 +1230,8 @@ func apply_dump(data: Dictionary) -> void:
 			unit.bar = StatusBar.attach(unit.model, 2.08)
 			game.squad.show_bar(unit)
 		_place_fighter(unit, int(fd.kind), int(fd.slot))
+		if unit.role == CampGuards.ROLE and unit.down > 0.0 and is_finite(unit.down):
+			game.squad.show_wound(unit, true)
 		max_fighter = maxi(max_fighter, int(fd.id))
 	var phase: Dictionary = data.get("phase", {})
 	game.remaining = int(phase.get("remaining", game.remaining))
@@ -1310,6 +1355,8 @@ func reconstruct_takeover() -> void:
 		unit.exit_route.clear()
 		if bool(meta.get("down", false)) and int(meta.get("kind", 0)) == 0:
 			unit.down = Rules.FIGHTER_RESPAWN
+		if bool(meta.get("wounded", false)):
+			unit.down = CampGuards.RESCUE_WINDOW * 0.5 # fallback takeover; full handover carries the exact timer
 		if int(meta.get("kind", 0)) == 2:
 			unit.discovered = bool(meta.get("discovered", false))
 		if int(meta.get("kind", 0)) == 3:
@@ -1320,7 +1367,7 @@ func reconstruct_takeover() -> void:
 		if int(meta.get("kind", 0)) == 4:
 			unit.stationed = true
 		if is_instance_valid(unit.model):
-			unit.model.visible = not bool(meta.get("down", false)) \
+			unit.model.visible = not bool(meta.get("down", false)) or bool(meta.get("wounded", false)) \
 				or (int(meta.get("kind", 0)) == 2 and bool(meta.get("discovered", false)))
 		_place_fighter(unit, int(meta.get("kind", 0)), int(meta.get("slot", 65535)))
 		next_fighter_id = maxi(next_fighter_id, int(id) + 1)
@@ -1433,6 +1480,10 @@ func _update_fighter_proxy(unit, rec: Dictionary) -> void:
 	meta.kind = int(rec.get("kind", 0))
 	meta.slot = int(rec.get("slot", 65535))
 	meta.role = str(rec.get("role", ""))
+	meta.wounded = meta.down and (int(rec.flags) & 8 != 0) and meta.kind in [3, 4]
+	unit.role = meta.role
+	unit.down = 1.0 if meta.wounded else 0.0 # guest uses the host flag, never a local bleed-out clock
+	game.squad.show_wound(unit, meta.wounded)
 	unit.floor_height = float(rec.floor)
 	unit.hp = unit.max_hp * float(rec.hp_share) / 255.0
 	unit.armor = unit.max_armor * float(rec.armor_share) / 255.0
@@ -1481,7 +1532,7 @@ func _step_guest(delta: float) -> void:
 		if meta.firing and not meta.was_firing and unit.anim != null and unit.anim.has_role("fire"):
 			unit.anim.play("fire")
 		meta.was_firing = meta.firing
-		var visible: bool = not meta.down
+		var visible: bool = not meta.down or bool(meta.get("wounded", false))
 		if meta.waiting:
 			meta.discovered = meta.discovered or (game.phase == "day"
 				and unit.at.distance_squared_to(game.hero_at) < 64.0
