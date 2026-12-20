@@ -552,6 +552,7 @@ func stream(budget_ms: int) -> void:
 		elif item.begins_with("body:"):
 			prepare_enemy_reserve(item.substr(5))
 		elif item == "menus":
+			ui.prepare_live_portrait()
 			ui.camp_menu.build()
 			ui.camp_menu.refresh()
 			ui.camp_menu.show_all_pages(true)
@@ -806,6 +807,8 @@ func choose_hero(id: String, save := true) -> void:
 			menu_hero.hide()
 			menu_hero.queue_free()
 		show_menu_hero()
+		if content_ready:
+			ui.prepare_live_portrait()
 	if save:
 		save_options()
 
@@ -985,6 +988,7 @@ func start_game() -> void:
 	if not coop_is_guest():
 		squad.hide_recruits(self, run_seed)   # a guest's squad is the host's, mirrored (CoopWorld)
 	update_weapon_model()
+	ui.prepare_live_portrait()
 	_hero_head_eye()
 	if is_instance_valid(hero_rig):
 		hero_hit_react = HeroHitReact.new()
@@ -2147,6 +2151,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		perf_overlay.toggle()
 		get_viewport().set_input_as_handled()
 		return
+	if qa_trace_enabled and active and event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_F8:
+		ui.toggle_qa_portrait()
+		get_viewport().set_input_as_handled()
+		return
 	if event is InputEventKey and event.pressed and not event.echo and not perk_choices.is_empty():
 		var pick: int = event.physical_keycode - KEY_1
 		if pick >= 0 and pick < perk_choices.size():
@@ -2470,10 +2478,11 @@ func tick(delta: float) -> void:
 		qa_cost(&"phase_cpu", phase_started)
 		if paused and not coop_active():
 			return
-		supply_drop.step(self, delta, not coop_is_guest())
 		var field_delta := delta / maxf(0.05, frame_time_scale)
-		squad.step_sos(self, field_delta)
+		# If both timers cross zero this frame, resolve the earlier deadline first.
 		step_field_tasks(field_delta)
+		supply_drop.step(self, delta, not coop_is_guest())
+		squad.step_sos(self, field_delta)
 	var camp_started := qa_timer()
 	step_camp(delta)
 	qa_cost(&"camp_cpu", camp_started)
@@ -5765,13 +5774,21 @@ func interact_nearby() -> void:
 		return
 	if not active or paused:
 		return
-	if not own_field_task().is_empty() or try_rescue_nearby() or try_rescue_signal():
+	if not own_field_task().is_empty() or try_rescue_nearby():
+		return
+	if sos_in_reach() and not field_task_has_time("sos"):
+		ui.notice("Не успеть")
+		return
+	if try_rescue_signal():
 		return
 	if hero_hp <= 0.0:
 		return
 	if not hero_tower.is_empty():
 		if not use_tower():
 			ui.notice("Чтобы спуститься, подойди к лестнице")
+		return
+	if not camp_menu_open and supply_in_reach() and not field_task_has_time("supply"):
+		ui.notice("Не успеть")
 		return
 	if not camp_menu_open and claim_supply_nearby():
 		return
@@ -5805,7 +5822,7 @@ func sos_in_reach() -> bool:
 	return squad.can_rescue_sos(self, squad.sos_unit(), hero_at, hero_altitude())
 
 func try_rescue_signal() -> bool:
-	if not sos_in_reach():
+	if not sos_in_reach() or not field_task_has_time("sos"):
 		return false
 	if coop_is_guest():
 		coop_world.request_action("rescue_sos", str(remote_sos.id))
@@ -5816,12 +5833,23 @@ func supply_in_reach() -> bool:
 	return hero_altitude() < 1.25 and supply_drop.ready_at(hero_at)
 
 func claim_supply_nearby() -> bool:
-	if not supply_in_reach():
+	if not supply_in_reach() or not field_task_has_time("supply"):
 		return false
 	if coop_is_guest():
 		coop_world.request_action("supply_drop", str(supply_drop.serial))
 		return true
 	return begin_field_task("supply", supply_drop.serial)
+
+func field_task_has_time(kind: String, remaining := -1.0) -> bool:
+	var required := remaining if remaining >= 0.0 else float(FIELD_TASK_SECONDS.get(kind, INF))
+	var left := 0.0
+	if kind == "sos":
+		left = float(sos_state().get("left", 0.0))
+	elif kind == "supply":
+		# Use normal speed: slow motion can end before the action completes.
+		left = supply_drop.loot_left() / maxf(1.0, frame_time_scale)
+	# Expiry wins when the deadlines are equal.
+	return left > required + 0.001
 
 # Keep the countdown on the authority. A request never carries a time or position.
 func field_actor_point(who: int) -> Vector3:
@@ -5850,7 +5878,7 @@ func begin_field_task(kind: String, target: int, who := 0) -> bool:
 	for task in field_tasks.values():
 		if int(task.who) == who:
 			return false
-	if not field_target_valid(kind, target, field_actor_point(who)):
+	if not field_task_has_time(kind) or not field_target_valid(kind, target, field_actor_point(who)):
 		return false
 	field_tasks[kind] = {"who": who, "target": target, "left": FIELD_TASK_SECONDS[kind]}
 	return true
@@ -5877,6 +5905,9 @@ func step_field_tasks(delta: float) -> void:
 		var who := int(task.who)
 		var point := field_actor_point(who)
 		if not field_target_valid(kind, int(task.target), point):
+			field_tasks.erase(kind)
+			continue
+		if not field_task_has_time(kind, float(task.left)):
 			field_tasks.erase(kind)
 			continue
 		task.left = maxf(0.0, float(task.left) - delta)

@@ -55,6 +55,27 @@ static func mark_tutorial_answered() -> void:
 	cfg.set_value("tutorial", "answered", true)
 	write_profile(cfg)
 
+## The last real solo lobby that successfully entered a match, not the currently browsed options.
+static func last_solo() -> Dictionary:
+	var cfg := ConfigFile.new()
+	if cfg.load(PATH) != OK:
+		return {}
+	return {
+		"hero": str(cfg.get_value("last_solo", "hero", "")),
+		"difficulty": str(cfg.get_value("last_solo", "difficulty", "")),
+		"season": str(cfg.get_value("last_solo", "season", "")),
+	}
+
+static func remember_solo(hero: String, difficulty: String, season: String) -> void:
+	if DevMode.enabled:
+		return
+	var cfg := ConfigFile.new()
+	cfg.load(PATH)
+	cfg.set_value("last_solo", "hero", hero)
+	cfg.set_value("last_solo", "difficulty", difficulty)
+	cfg.set_value("last_solo", "season", season)
+	write_profile(cfg)
+
 static func write_profile(cfg: ConfigFile) -> bool:
 	if cfg.save(PATH) != OK:
 		return false

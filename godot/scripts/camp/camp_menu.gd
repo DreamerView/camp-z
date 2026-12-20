@@ -332,9 +332,38 @@ func show_breaches(warning: String) -> void:
 	if not built:
 		return
 	breach_alert.visible = not warning.is_empty()
-	if breach_alert.visible and breach_alert.text != warning:
-		breach_alert.text = warning
+	if breach_alert.visible:
+		var nearby := nearest_breach_hint()
+		var copy := warning if nearby.is_empty() else warning + "\n" + nearby
+		if breach_alert.text != copy:
+			breach_alert.text = copy
 	alerts.visible = breach_alert.visible or boss_alert.get_parent().visible
+
+## The map points to one destroyed section. The repair itself still happens in place.
+func nearest_breach_hint() -> String:
+	var hero: Vector2 = game.hero_at
+	var nearest := ""
+	var offset := Vector2.ZERO
+	var best := INF
+	for sid: String in game.camp.fence_breaches():
+		var center: Vector2 = game.camp.fence_segments[sid].center
+		if not center.is_finite():
+			continue
+		var delta := center - hero
+		var distance := delta.length_squared()
+		if distance < best:
+			nearest = sid
+			offset = delta
+			best = distance
+	if nearest.is_empty():
+		return ""
+	var compass := ["С", "СВ", "В", "ЮВ", "Ю", "ЮЗ", "З", "СЗ"]
+	var octant := posmod(roundi(atan2(offset.x, -offset.y) / (TAU / 8.0)), 8)
+	var direction := "рядом" if best < 1.0 else "%s, %d м" % [compass[octant], roundi(sqrt(best))]
+	var price: int = game.fence_segment_price(nearest)
+	var blocked: String = game.camp.fence_segment_block(nearest)
+	var hint := "К ближайшему: %s · ремонт $%d" % [direction, price]
+	return hint if blocked.is_empty() else hint + "\n" + blocked
 
 func show_boss(title: String, health_text: String, health: float) -> void:
 	if not built:

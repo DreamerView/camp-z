@@ -436,6 +436,9 @@ var has_touch := false
 var portrait := false
 var profile_text_field: LineEdit
 var pause_backdrop := ShaderMaterial.new()
+const LivePortrait = preload("res://scripts/live_portrait.gd")
+var live_portrait: LivePortrait
+var portrait_qa_muted := false
 const HealthFeedback = preload("res://scripts/health_feedback.gd")
 var health_feedback := HealthFeedback.new()
 var health_hint: Label
@@ -546,6 +549,34 @@ func make_vitals() -> void:
 	ability_icon = Style.glyph(ability, "aim", 18, Style.LIGHT)
 	ability_name = Style.text(ability, "", 16, Style.LIGHT, true, 500)
 	ability_state = Style.text(ability, "", 16, Style.ORANGE, true)
+
+func prepare_live_portrait() -> void:
+	if live_portrait == null:
+		if not LivePortrait.permitted(has_touch):
+			return
+		live_portrait = LivePortrait.new()
+		live_portrait.name = "LivePortrait"
+		add_child(live_portrait)
+	live_portrait.prepare(game.world, game.hero_id)
+
+func toggle_qa_portrait() -> void:
+	if live_portrait == null:
+		return
+	portrait_qa_muted = not portrait_qa_muted
+	if portrait_qa_muted:
+		face.texture = Style.portrait(game.hero_id)
+	if OS.has_feature("web"):
+		JavaScriptBridge.eval("performance.mark('cz-portrait-%s')" % ("off" if portrait_qa_muted else "on"), true)
+
+func update_live_portrait(delta: float) -> void:
+	if live_portrait == null:
+		return
+	var visible_now: bool = not portrait_qa_muted and game.active and not game.paused and status.is_visible_in_tree() and vital_panel.visible and not portrait
+	live_portrait.step(delta, visible_now, game)
+	if visible_now and live_portrait.rendered and live_portrait.hero == game.hero_id:
+		var current: Texture2D = live_portrait.target.get_texture()
+		if face.texture != current:
+			face.texture = current
 
 func make_quest() -> void:
 	quest_panel = cluster(Control.PRESET_TOP_LEFT, Style.flat(Color.TRANSPARENT, 14, 4) if has_touch else Style.fade("top_left", Vector4(26, 22, 60, 16)))
@@ -1124,7 +1155,7 @@ func context_action() -> Dictionary:
 	if game.rescue_player_nearby() > 0:
 		return {"text": "Помочь" if has_touch else "Помочь напарнику", "do": "revive"}
 	if game.sos_in_reach():
-		return {"text": "Спасти выжившего", "do": "sos"}
+		return field_prompt("sos", "Спасти выжившего", "sos")
 	var wound = game.wounded_nearby()
 	if wound != null:
 		var text := "Помочь"
@@ -1136,7 +1167,7 @@ func context_action() -> Dictionary:
 	if not game.hero_tower.is_empty():
 		return {} if tower.is_empty() else {"text": tower_prompt(false, tower), "do": "tower"}
 	if game.supply_in_reach():
-		return {"text": "Открыть ящик с припасами", "do": "supplies"}
+		return field_prompt("supply", "Открыть ящик с припасами", "supplies")
 	if tower.has("watch_slot") or tower.has("catwalk"):
 		return {"text": tower_prompt(false, tower), "do": "tower"}
 	var spot: String = game.menu_spot()
@@ -1158,6 +1189,11 @@ func context_action() -> Dictionary:
 	if not tower.is_empty():
 		return {"text": tower_prompt(false), "do": "tower"}
 	return {}
+
+func field_prompt(kind: String, title: String, action: String) -> Dictionary:
+	if not game.field_task_has_time(kind):
+		return {"text": "Не успеть", "do": action, "disabled": true, "passive": true}
+	return {"text": title, "do": action}
 
 ## A watchtower (ADR-0025): up to its deck from the stairs' foot, down from the deck.
 func tower_prompt(key_hint: bool, tower := {}) -> String:
@@ -1206,6 +1242,8 @@ func start_night_from_touch() -> void:
 
 func use_context() -> void:
 	var action := context_action()
+	if action.get("passive", false):
+		return
 	if action.get("do", "") in ["tent", "building", "supplies", "revive", "sos"]:
 		game.interact_nearby()
 	elif action.get("do", "") == "recruit":
@@ -1412,7 +1450,8 @@ func refresh_prompt() -> void:
 	if action.is_empty():
 		show_building_hint(passive_approach_text(), "", -104.0)
 	else:
-		show_building_hint(action.text, "J" if action.get("do", "") == "recruit" else "E", -104.0,
+		var key := "" if action.get("passive", false) else ("J" if action.get("do", "") == "recruit" else "E")
+		show_building_hint(action.text, key, -104.0,
 			0.55 if action.get("disabled", false) else 1.0)
 
 func passive_approach_text() -> String:
@@ -1653,6 +1692,7 @@ func notice(message: String) -> void:
 	notice_panel.show()
 
 func _process(delta: float) -> void:
+	update_live_portrait(delta / maxf(0.05, game.frame_time_scale))
 	relay_ui_in -= delta
 	if relay_ui_in <= 0.0:
 		relay_ui_in = 0.25

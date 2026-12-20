@@ -169,6 +169,14 @@ func verify() -> void:
 	assert(host.squad.waiting.has(casualty), "host rejects remote rescue from far away")
 	host.coop_players.on_state(2, bytes)
 	var before: int = host.gold
+	var rescue_left := casualty.sos_left
+	casualty.sos_left = 6.0
+	assert(guest.try_rescue_signal(), "the previous snapshot can still offer the action")
+	assert(host.field_tasks.is_empty(), "host rejects the guest's stale SOS offer")
+	assert(guest.coop_world.apply_snapshot(host.coop_world.build_snapshot()))
+	assert(guest.ui.context_action().disabled and not guest.try_rescue_signal())
+	casualty.sos_left = rescue_left
+	assert(guest.coop_world.apply_snapshot(host.coop_world.build_snapshot()))
 	guest.interact_nearby()
 	assert(host.squad.fighters.is_empty() and host.field_tasks.sos.who == 2)
 	host.step_field_tasks(3.0)
@@ -193,6 +201,14 @@ func verify() -> void:
 	guest.place_hero(host.supply_drop.at)
 	host.coop_players.on_state(2, guest.coop_players.own_state())
 	var wallet: int = host.gold
+	var drop_age: float = host.supply_drop.age
+	host.supply_drop.age = Supply.LAND + Supply.CLOSED_LIFE - 2.0
+	assert(guest.claim_supply_nearby(), "the previous snapshot can still offer the crate")
+	assert(host.field_tasks.is_empty(), "host rejects the guest's stale crate offer")
+	assert(guest.coop_world.apply_snapshot(host.coop_world.build_snapshot()))
+	assert(guest.ui.context_action().disabled and not guest.claim_supply_nearby())
+	host.supply_drop.age = drop_age
+	assert(guest.coop_world.apply_snapshot(host.coop_world.build_snapshot()))
 	assert(guest.claim_supply_nearby())
 	assert(host.field_tasks.supply.who == 2 and is_equal_approx(host.field_tasks.supply.left, 3.0))
 	assert(guest.coop_world.apply_snapshot(host.coop_world.build_snapshot()))

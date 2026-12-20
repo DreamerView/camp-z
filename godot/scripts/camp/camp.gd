@@ -460,7 +460,7 @@ func show_levels(levels: Dictionary, camp_level := 1, seg_hp := {}) -> bool:
 		rebuild_boxes()
 		rebuild_gates()
 		rebuild_towers()
-		rebuild_fence_segments()
+		refresh_standing_fence_rects()
 		rebuild_catwalks()
 		measure_structures()
 		return true
@@ -558,6 +558,20 @@ func fence_segment_defs() -> Array:
 	if not fence_defs_ready:
 		rebuild_fence_segments()
 	return fence_defs_cache
+
+## With the same layout, every segment's ID, placement and reference is unchanged.
+## Only the standing collision candidates change; preserve their full-rebuild order.
+func refresh_standing_fence_rects() -> void:
+	if not fence_defs_ready:
+		rebuild_fence_segments()
+		return
+	fence_rects.clear()
+	fence_rect_ids.clear()
+	for def in fence_defs_cache:
+		var sid: String = def.id
+		if not seg_destroyed(sid):
+			fence_rects.append(fence_rect_by_id[sid])
+			fence_rect_ids.append(sid)
 
 func rebuild_fence_segments() -> Array:
 	seg_refs.clear()

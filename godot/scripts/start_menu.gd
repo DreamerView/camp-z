@@ -153,6 +153,7 @@ var coop_play_confirmed := false
 var coop_starting := false
 var hero_play: Button
 var difficulty_button: Button
+var quick_solo_button: Button
 var utility_back := Callable()
 var coop_back: Button
 var canvas: Control
@@ -437,6 +438,10 @@ func show_progress() -> void:
 		start_button.disabled = not ready
 		Style.light_row(start_button)
 	start_button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if ready else Control.CURSOR_ARROW
+	if is_instance_valid(quick_solo_button) and quick_solo_button.disabled == ready:
+		quick_solo_button.disabled = not ready
+		Style.light_row(quick_solo_button)
+		quick_solo_button.mouse_default_cursor_shape = start_button.mouse_default_cursor_shape
 	meter.visible = not ready
 	meter_label.visible = not ready
 	record_line.visible = ready
@@ -462,6 +467,8 @@ func reveal(delta: float) -> void:
 
 ## The run is on: the menu is not needed any more (the game has its own pause and result menus).
 func enter_run() -> void:
+	if game != null and game.active and not training_requested and game.tutorial == null and not DevMode.enabled and not (coop != null and coop.in_room()):
+		Profile.remember_solo(game.hero_id, game.run_difficulty, WorldSeason.IDS[WorldSeason.valid(game.world.season)])
 	if OS.has_feature("web"):
 		report_web_run_frame()
 	hero_buttons.clear()
@@ -700,7 +707,37 @@ func place_card() -> void:
 	if game != null and not game.active:
 		game.world.camera.resize_menu_framing(hero_framing)
 
+func quick_solo_settings() -> Dictionary:
+	var saved := Profile.last_solo()
+	if DevMode.enabled or saved.is_empty():
+		return {}
+	if not Rules.heroes().has(saved.hero) or not Difficulty.TITLES.has(saved.difficulty) or not WorldSeason.IDS.has(saved.season):
+		return {}
+	# Never bypass the first-run screen or a pending intro; normal Play always remains available.
+	if tutorial_offer_needed() or Story.pending(saved.hero, settings):
+		return {}
+	return saved
+
+func start_quick_solo() -> void:
+	if waiting or coop_starting or orientation_prompt.visible or not home.visible or not ready_to_play() or (coop != null and coop.in_room()):
+		return
+	var saved := quick_solo_settings()
+	if saved.is_empty():
+		return
+	if _needs_player_name(home, start_quick_solo):
+		return
+	settings.set_value("options", "hero", saved.hero)
+	settings.set_value("options", "difficulty", saved.difficulty)
+	var season := WorldSeason.IDS.find(saved.season)
+	WorldSeason.save_choice(settings, season)
+	game.settings.set_value("options", "hero", saved.hero)
+	game.settings.set_value("options", "difficulty", saved.difficulty)
+	WorldSeason.save_choice(game.settings, season)
+	game.choose_hero(saved.hero, false)
+	start()
+
 func build_home() -> void:
+	var quick := quick_solo_settings()
 	var list := Style.column(home, 0)
 	list.set_anchors_and_offsets_preset(Control.PRESET_LEFT_WIDE)
 	list.custom_minimum_size.x = 300 if touch else 380
@@ -710,11 +747,17 @@ func build_home() -> void:
 	Style.gap(list, 4 if touch else 8)
 	var subtitle := Style.caption(list, "Последняя ночь", Style.SOFT, 14 if touch else 18)
 	subtitle.add_theme_font_override("font", Style.display(500, 4))
-	Style.gap(list, 10 if touch else 52)
+	Style.gap(list, (6 if touch else 30) if not quick.is_empty() else (10 if touch else 52))
 
-	var row_size := 23 if touch else 28
+	var row_size := (20 if not quick.is_empty() else 23) if touch else 28
 	start_button = menu_row(list, "Начать игру", open_heroes, row_size + (3 if touch else 6))
 	start_button.name = "Start"
+	quick_solo_button = null
+	if not quick.is_empty():
+		quick_solo_button = menu_row(list, "Быстрая игра", start_quick_solo, row_size)
+		quick_solo_button.name = "QuickSolo"
+		quick_solo_button.tooltip_text = "%s · %s · %s" % [Rules.heroes()[quick.hero].title,
+			Difficulty.title(quick.difficulty), WorldSeason.title(WorldSeason.IDS.find(quick.season))]
 	menu_row(list, "Сетевая игра", open_coop, row_size).name = "Coop"
 	menu_row(list, "Снаряжение", show_equipment, row_size)
 	menu_row(list, "Обучение", show_controls, row_size)
@@ -981,7 +1024,7 @@ func confirm_run_season(index: int) -> void:
 			game.save_profile()
 		else:
 			save_settings()
-		if not Profile.tutorial_answered() and not settings.has_section("records") and not settings.has_section("story"):
+		if tutorial_offer_needed():
 			show_tutorial_offer()
 			return
 		start()
@@ -1083,6 +1126,9 @@ func show_home() -> void:
 	var score := int(settings.get_value("records", "score", 0))
 	record_line.text = "Рекорд: %s, %s %s" % [Style.nights(best), Style.number(score), Style.plural(score, "очко", "очка", "очков")] if best > 0 or score > 0 else "Рекорда пока нет. Переживи первую ночь."
 	refresh_options()
+
+func tutorial_offer_needed() -> bool:
+	return not Profile.tutorial_answered() and not settings.has_section("records") and not settings.has_section("story")
 
 func show_tutorial_offer() -> void:
 	show_utility("Перед первой игрой", show_run_season)

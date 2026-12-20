@@ -62,6 +62,7 @@ var last_kit_bytes := PackedByteArray()
 var kit_in := 0.0
 var snap_seq := 0
 var last_seq := -1
+var snapshot_host := -1
 var missed_snapshots := 0
 var lan_sync_pending := false
 var lan_sync_request := 0
@@ -117,6 +118,7 @@ func clear_all() -> void:
 	handover_total = 0
 	kit_restored_for.clear()
 	last_seq = -1
+	snapshot_host = -1
 	missed_snapshots = 0
 	lan_sync_pending = false
 	lan_sync_request = 0
@@ -972,6 +974,12 @@ func apply_snapshot(data: PackedByteArray) -> bool:
 	var snap := decode_snapshot(data)
 	if snap.is_empty() or not game.active:
 		return false
+	# WORLD packets are authenticated against client.host in _on_world. Sequence
+	# numbers are only comparable within that host's stream; a successor can begin at 0.
+	# Rebase on the first valid packet, keeping the old mirrors available for takeover.
+	if snapshot_host != client.host:
+		snapshot_host = client.host
+		last_seq = -1
 	game.phase = "night" if snap.night_phase else "day"
 	game.night = int(snap.night)
 	game.phase_time = float(snap.phase_time)

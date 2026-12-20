@@ -8,6 +8,30 @@
 
 Номер версии хранится в `project.godot` (`application/config/version`) и меняется командой `py tools/bump_version.py patch|minor|major`. Версия видна в главном меню, в меню паузы и на экране загрузки. Каждая версия отмечена в git тегом `vX.Y.Z`.
 
+## 3.20.17
+
+- Rebase co-op snapshots when authority changes so SOS, supply and interaction indicators keep updating.
+- Show when there is not enough time for an SOS rescue or supply crate. Keep the original 7s and 3s durations.
+- Add Quick Play for the last completed solo setup, preserving first-run training and story.
+- Show distance, direction and current repair cost for the nearest breach in the camp journal.
+- Reuse unchanged per-segment fence layout data on panel breaks and repairs.
+
+## 3.20.16 (local experiment)
+
+- Shifted the live HUD portrait to the right to give the held weapon more room.
+
+## 3.20.15 (local experiment)
+
+- Framed the live desktop portrait from head to waist.
+
+## 3.20.14 (local experiment)
+
+- The desktop HUD portrait mirrors the player's current pose, held weapon and damage reaction. It shows only the character, including in first-person view.
+
+## 3.20.13 (local experiment)
+
+- Desktop can show a live 3D hero portrait at 256x256 and at most 15 updates per second. Mobile retains the static portrait. Use ?portrait=0 to opt out.
+
 ## 3.20.12
 
 - Owned weapons are marked as purchased in the armory, with ammo as the main action on the same card. Equipping remains available separately.

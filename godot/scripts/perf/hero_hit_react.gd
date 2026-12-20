@@ -30,19 +30,20 @@ func clear() -> void:
 	active = false
 
 func _process_modification() -> void:
-	var rig := get_skeleton()
-	var weight := intensity()
-	if rig == null or chest < 0 or weight <= 0.0:
+	var body := body_model.global_basis if is_instance_valid(body_model) else Basis.IDENTITY
+	apply_pose(get_skeleton(), chest, body, Vector3(incoming.x, 0.0, incoming.y), intensity())
+
+func apply_pose(rig: Skeleton3D, joint: int, actor_basis: Basis, hit: Vector3, weight: float) -> void:
+	if rig == null or joint < 0 or weight <= 0.0:
 		return
-	var parent := rig.get_bone_parent(chest)
+	var parent := rig.get_bone_parent(joint)
 	var pose := rig.get_bone_global_pose(parent).basis.orthonormalized() if parent >= 0 else Basis.IDENTITY
 	var to_parent := pose.inverse() * rig.global_basis.orthonormalized().inverse()
-	var body := body_model.global_basis.orthonormalized() if is_instance_valid(body_model) else rig.global_basis.orthonormalized()
+	var body := actor_basis.orthonormalized()
 	var right := body.x
 	var forward := body.z
-	var hit := Vector3(incoming.x, 0.0, incoming.y)
 	var side := hit.dot(right)
 	var fore := hit.dot(forward)
 	var bend := Quaternion((to_parent * right).normalized(), weight * (-0.10 - 0.29 * fore))
 	var lean := Quaternion((to_parent * forward).normalized(), weight * 0.34 * side)
-	rig.set_bone_pose_rotation(chest, lean * bend * rig.get_bone_pose_rotation(chest))
+	rig.set_bone_pose_rotation(joint, lean * bend * rig.get_bone_pose_rotation(joint))
