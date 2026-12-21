@@ -1,0 +1,86 @@
+name: Publish verified CAMP-Z web build
+on:
+  workflow_dispatch:
+    inputs:
+      asset_id:
+        description: ID of the GitHub release asset containing the verified web build
+        required: true
+        type: string
+      archive_digest:
+        description: Expected SHA256 digest of the release archive
+        required: true
+        type: string
+      game_version:
+        description: Expected game version
+        required: true
+        type: string
+      revision:
+        description: Expected web build revision
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: github-pages
+  cancel-in-progress: false
+jobs:
+  prepare:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Verify and extract the compiled build
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ASSET_ID: ${{ inputs.asset_id }}
+          ARCHIVE_DIGEST: ${{ inputs.archive_digest }}
+          GAME_VERSION: ${{ inputs.game_version }}
+          REVISION: ${{ inputs.revision }}
+        run: |
+          set -euo pipefail
+          [[ "$ASSET_ID" =~ ^[0-9]+$ && "$ARCHIVE_DIGEST" =~ ^[0-9a-f]{64}$ ]]
+          cd "$RUNNER_TEMP"
+          gh api "repos/$GITHUB_REPOSITORY/releases/assets/$ASSET_ID" -H 'Accept: application/octet-stream' > camp-z-web.zip
+          printf '%s  %s\n' "$ARCHIVE_DIGEST" camp-z-web.zip | sha256sum -c -
+          python3 - <<'PY'
+          import json, os, zipfile
+          from pathlib import Path, PurePosixPath
+          root = Path("camp-z-pages")
+          required = {"index.html","index.js","index.wasm","index.wasm.gz","index.pck","manifest.json","version.json"}
+          with zipfile.ZipFile("camp-z-web.zip") as archive:
+              paths = archive.namelist()
+              assert len(set(paths)) == len(paths) and required.issubset(paths)
+              for name in paths:
+                  path = PurePosixPath(name)
+                  assert not path.is_absolute() and ".." not in path.parts and chr(92) not in name, name
+                  assert (len(path.parts) == 1 and (name.startswith("index.") or name in required)
+                          or len(path.parts) == 2 and path.parts[0] in {"loading","packs","radio"}), name
+              archive.extractall(root)
+          assert json.loads((root/"version.json").read_text()) == {
+              "version": os.environ["GAME_VERSION"], "revision": os.environ["REVISION"]}
+          manifest = json.loads((root/"manifest.json").read_text())
+          for pack in manifest["packs"]:
+              for variant in (pack, pack.get("etc2", pack)):
+                  for entry, size in (("url","size"),("gz","download")):
+                      assert (root/variant[entry]).stat().st_size == variant[size], variant[entry]
+          assert len(list((root/"loading").glob("*.webp"))) == 8
+          assert len(list((root/"radio").glob("*.ogg"))) == 4
+          PY
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: ${{ runner.temp }}/camp-z-pages
+  deploy:
+    needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/configure-pages@v5
+      - uses: actions/deploy-pages@v4
+        id: deployment
