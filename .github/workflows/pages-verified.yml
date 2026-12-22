@@ -65,7 +65,23 @@ jobs:
                   for entry, size in (("url","size"),("gz","download")):
                       assert (root/variant[entry]).stat().st_size == variant[size], variant[entry]
           assert len(list((root/"loading").glob("*.webp"))) == 8
-          assert len(list((root/"radio").glob("*.ogg"))) == 4
+          radio_root = root/"radio"
+          radio_files = {p.name for p in radio_root.glob("*.ogg")}
+          playlist = radio_root/"manifest.json"
+          if playlist.is_file():
+              import hashlib, re
+              tracks = json.loads(playlist.read_text())["tracks"]
+              assert tracks and len({track["id"] for track in tracks}) == len(tracks)
+              referenced = set()
+              for track in tracks:
+                  name = track["file"]
+                  assert re.fullmatch(r"[0-9a-f]{64}\.ogg", name), name
+                  assert name not in referenced
+                  referenced.add(name)
+                  assert hashlib.sha256((radio_root/name).read_bytes()).hexdigest() == name[:-4]
+              assert radio_files == referenced
+          else:
+              assert len(radio_files) == 4  # Legacy bundles used a fixed four-track playlist.
           PY
       - uses: actions/upload-pages-artifact@v4
         with:
